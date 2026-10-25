@@ -1,0 +1,470 @@
+"""Grading model on top of the results store (part 4): scores, marks, comments,
+identification decisions and flags. Used by the GUI and by the exports.
+
+Scoring (plan/4-gui.md):
+    item score  = (max - errors) / max * weight, floored at 0
+    errors      = sum of marks: X = 1, ~ = 0.5, 0 = all of the item's points
+    exam score  = sum of item scores / W * 100, W = total weight of the non-bonus items
+"""
+
+import json
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+import pymupdf
+
+from .store import Store
+
+MARK_VALUES = {"X": 1.0, "~": 0.5}
+ZERO = "0"        # mark meaning "no points for this item" (blank or entirely wrong answer)
+MARK_KINDS = ("X", "~", ZERO)
+COMMENT_MODES = ("inline", "numbered")
+ID_FLAG_KINDS = ("id-unclear", "id-duplicate", "id-failed", "id-no-page")
+
+
+@dataclass(frozen=True)
+class Item:
+    question: str
+    part: str
+    max: float
+    weight: float
+    bonus: bool
+    text: str
+    solution: str
+    comment_mode: str
+    title: str = ""
+    areas: tuple[tuple[str, str], ...] = ()   # (prompt, solution) of each answer area
+    section: str = ""                          # LaTeX \section the question is in
+
+    @property
+    def key(self) -> str:
+        return f"{self.question}{self.part}"
+
+    @property
+    def label(self) -> str:
+        return f"Q{self.key}" + (" (bonus)" if self.bonus else "")
+
+    @property
+    def caption(self) -> str:
+        """Question title (and, for a part, the start of its own text), or the start
+        of the question text when there is no title."""
+        own = self.text.split(f"({self.part}) ", 1)[-1] if self.part else ""
+        first = (own or self.text).split("\n")[0] if not self.title or self.part else ""
+        caption = " – ".join(x for x in (self.title, first) if x)
+        return caption if len(caption) <= 80 else caption[:79] + "…"
+
+    @property
+    def description(self) -> str:
+        """First line of the item's own text, without the question title (shown apart)."""
+        own = self.text.split(f"({self.part}) ", 1)[-1] if self.part else self.text
+        if self.title and own.startswith(self.title + "."):
+            own = own[len(self.title) + 1:]
+        line = own.strip().split("\n")[0].strip().removeprefix("- ")
+        return line if len(line) <= 200 else line[:199] + "…"
+
+
+def _sort_key(q: str, p: str) -> tuple:
+    return (int(q) if q.isdigit() else 0, q, p)
+
+
+def items(store: Store) -> list[Item]:
+    rows = store.db.execute("SELECT * FROM items").fetchall()
+    return sorted((Item(r["question"], r["part"], r["max"], r["weight"], bool(r["bonus"]), r["text"] or "",
+                        r["solution"] or "", r["comment_mode"] or "inline", r["title"] or "",
+                        tuple(tuple(a) for a in json.loads(r["areas"] or "[]")), r["section"] or "")
+                   for r in rows),
+                  key=lambda i: _sort_key(i.question, i.part))
+
+
+def item_score(item: Item, errors: float) -> float:
+    if item.max <= 0:
+        return 0.0
+    return max(0.0, (item.max - errors) / item.max * item.weight)
+
+
+def errors_of(marks: list, item: Item) -> float:
+    """Errors counted by a list of marks (rows with a `kind`)."""
+    if any(m["kind"] == ZERO for m in marks):
+        return item.max
+    return sum(MARK_VALUES.get(m["kind"], 0.0) for m in marks)
+
+
+# -- answers and their status ------------------------------------------------
+
+def answer_status(store: Store, copy: int, item: Item) -> str:
+    """done: finished by the corrector; auto: multiple choice read and marked
+    automatically (no open problem); started: has marks; todo: nothing yet;
+    absent: no crop and no bubbles (page missing)."""
+    q, p = item.question, item.part
+    if store.db.execute("SELECT 1 FROM answers_done WHERE copy = ? AND question = ? AND part = ?",
+                        (copy, q, p)).fetchone():
+        return "done"
+    has_bubbles = store.db.execute("SELECT 1 FROM bubbles WHERE copy = ? AND question = ? AND part = ?",
+                                   (copy, q, p)).fetchone()
+    if has_bubbles:
+        flagged = store.db.execute("""SELECT 1 FROM flags WHERE resolved = 0 AND copy = ? AND question = ?
+                                      AND part = ?""", (copy, q, p)).fetchone()
+        return "started" if flagged else "auto"
+    if store.db.execute("SELECT 1 FROM marks WHERE copy = ? AND question = ? AND part = ?", (copy, q, p)).fetchone():
+        return "started"
+    if not store.db.execute("SELECT 1 FROM crops WHERE copy = ? AND question = ? AND part = ?",
+                            (copy, q, p)).fetchone():
+        return "absent"
+    return "todo"
+
+
+def set_done(store: Store, copy: int, item: Item, done: bool = True) -> None:
+    """Mark an answer finished (or not). Finished, its bubble flags (ambiguous bubble,
+    several answers) are over: the corrector has looked at it; they come back at the next
+    Read if it is marked not finished."""
+    with store.db:
+        if done:
+            store.db.execute("INSERT OR IGNORE INTO answers_done VALUES (?, ?, ?)", (copy, item.question, item.part))
+            store.db.execute("""DELETE FROM flags WHERE copy = ? AND question = ? AND part = ?
+                                AND kind IN ('bubble-ambiguous', 'multiple-answers')""",
+                             (copy, item.question, item.part))
+        else:
+            store.db.execute("DELETE FROM answers_done WHERE copy = ? AND question = ? AND part = ?",
+                             (copy, item.question, item.part))
+
+
+def crops_of(store: Store, copy: int, item: Item) -> list:
+    return store.db.execute("SELECT * FROM crops WHERE copy = ? AND question = ? AND part = ? ORDER BY n",
+                            (copy, item.question, item.part)).fetchall()
+
+
+# -- marks -------------------------------------------------------------------
+
+def marks_of(store: Store, copy: int, item: Item) -> list:
+    return store.db.execute("SELECT * FROM marks WHERE copy = ? AND question = ? AND part = ? ORDER BY id",
+                            (copy, item.question, item.part)).fetchall()
+
+
+def add_mark(store: Store, copy: int, item: Item, page: int, x: float, y: float, kind: str) -> int:
+    if kind not in MARK_KINDS:
+        raise ValueError(f"unknown mark {kind!r}")
+    with store.db:
+        return store.db.execute(
+            "INSERT INTO marks (copy, question, part, page, x, y, kind, source) VALUES (?, ?, ?, ?, ?, ?, ?, 'manual')",
+            (copy, item.question, item.part, page, round(x, 2), round(y, 2), kind)).lastrowid
+
+
+def delete_mark(store: Store, mark_id: int) -> None:
+    """Delete a mark. Deleting an automatic mark turns the item's remaining automatic
+    marks into manual ones, so that re-running `omr read` won't bring it back."""
+    row = store.db.execute("SELECT * FROM marks WHERE id = ?", (mark_id,)).fetchone()
+    if not row:
+        return
+    with store.db:
+        store.db.execute("DELETE FROM marks WHERE id = ?", (mark_id,))
+        if row["source"] == "auto":
+            store.db.execute("UPDATE marks SET source = 'manual' WHERE copy = ? AND question = ? AND part = ?",
+                             (row["copy"], row["question"], row["part"]))
+
+
+# -- comments ----------------------------------------------------------------
+
+def comments_of(store: Store, copy: int, item: Item | None = None) -> list:
+    if item is None:
+        return store.db.execute("SELECT * FROM comments WHERE copy = ? ORDER BY page, y, x", (copy,)).fetchall()
+    return store.db.execute("SELECT * FROM comments WHERE copy = ? AND question = ? AND part = ? ORDER BY id",
+                            (copy, item.question, item.part)).fetchall()
+
+
+def add_comment(store: Store, copy: int, item: Item, page: int, x: float, y: float, text: str,
+                mode: str = "inline", suggestion: tuple[str, str] | None = None, save: bool = True) -> int:
+    """`suggestion` = (model, raw text) when the text was generated by the local model;
+    `save` also keeps the text in the item's saved comments, for reuse."""
+    if mode not in COMMENT_MODES:
+        raise ValueError(f"unknown comment mode {mode!r}")
+    text = text.strip()
+    with store.db:
+        cid = store.db.execute(
+            """INSERT INTO comments (copy, question, part, page, x, y, text, mode, source, model, raw, time)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (copy, item.question, item.part, page, round(x, 2), round(y, 2), text, mode,
+             "suggested" if suggestion else "manual", *(suggestion or (None, None)),
+             datetime.now().isoformat(timespec="seconds"))).lastrowid
+        if save:
+            store.db.execute("""INSERT INTO comment_library (question, part, text, uses) VALUES (?, ?, ?, 1)
+                                ON CONFLICT (question, part, text) DO UPDATE SET uses = uses + 1""",
+                             (item.question, item.part, text))
+    return cid
+
+
+def draft(store: Store, copy: int, item: Item, n: int) -> dict:
+    """Comment box of an answer area: text, and model/raw when it was generated."""
+    row = store.db.execute("""SELECT text, model, raw FROM comment_drafts
+                              WHERE copy = ? AND question = ? AND part = ? AND n = ?""",
+                           (copy, item.question, item.part, n)).fetchone()
+    return dict(row) if row else {"text": "", "model": None, "raw": None}
+
+
+def set_draft(store: Store, copy: int, item: Item, n: int, text: str,
+              suggestion: tuple[str, str] | None = None) -> None:
+    """Save the comment box. A new `suggestion` (model, raw) replaces the recorded one;
+    without it, an edit keeps it (the text still comes from the model)."""
+    with store.db:
+        if not text and not suggestion:
+            store.db.execute("DELETE FROM comment_drafts WHERE copy = ? AND question = ? AND part = ? AND n = ?",
+                             (copy, item.question, item.part, n))
+        elif suggestion:
+            store.db.execute("""INSERT OR REPLACE INTO comment_drafts (copy, question, part, n, text, model, raw)
+                                VALUES (?, ?, ?, ?, ?, ?, ?)""", (copy, item.question, item.part, n, text, *suggestion))
+        else:
+            store.db.execute("""INSERT INTO comment_drafts (copy, question, part, n, text) VALUES (?, ?, ?, ?, ?)
+                                ON CONFLICT (copy, question, part, n) DO UPDATE SET text = excluded.text""",
+                             (copy, item.question, item.part, n, text))
+
+
+def update_comment(store: Store, comment_id: int, text: str, mode: str) -> None:
+    with store.db:
+        store.db.execute("UPDATE comments SET text = ?, mode = ? WHERE id = ?", (text.strip(), mode, comment_id))
+
+
+def delete_comment(store: Store, comment_id: int) -> None:
+    with store.db:
+        store.db.execute("DELETE FROM comments WHERE id = ?", (comment_id,))
+
+
+def comment_library(store: Store, item: Item) -> list[str]:
+    return [r["text"] for r in store.db.execute(
+        "SELECT text FROM comment_library WHERE question = ? AND part = ? ORDER BY uses DESC, text",
+        (item.question, item.part))]
+
+
+# -- items -------------------------------------------------------------------
+
+def set_item_params(store: Store, item: Item, max_: float, weight: float) -> None:
+    with store.db:
+        store.db.execute("UPDATE items SET max = ?, weight = ?, edited = 1 WHERE question = ? AND part = ?",
+                         (max_, weight, item.question, item.part))
+
+
+def set_comment_mode(store: Store, item: Item, mode: str) -> None:
+    with store.db:
+        store.db.execute("UPDATE items SET comment_mode = ? WHERE question = ? AND part = ?",
+                         (mode, item.question, item.part))
+
+
+# -- scores ------------------------------------------------------------------
+
+@dataclass
+class SheetScore:
+    copy: int
+    items: dict[str, float] = field(default_factory=dict)   # item key -> score
+    errors: dict[str, float] = field(default_factory=dict)
+    status: dict[str, str] = field(default_factory=dict)
+    raw: float = 0.0
+    total_weight: float = 0.0
+
+    @property
+    def percent(self) -> float:
+        return self.raw / self.total_weight * 100 if self.total_weight else 0.0
+
+    @property
+    def to_grade(self) -> int:
+        return sum(1 for s in self.status.values() if s in ("todo", "started"))
+
+
+def sheet_score(store: Store, copy: int, all_items: list[Item] | None = None) -> SheetScore:
+    all_items = all_items if all_items is not None else items(store)
+    score = SheetScore(copy, total_weight=sum(i.weight for i in all_items if not i.bonus))
+    for item in all_items:
+        errors = errors_of(marks_of(store, copy, item), item)
+        status = answer_status(store, copy, item)
+        s = 0.0 if status == "absent" else item_score(item, errors)
+        score.items[item.key], score.errors[item.key], score.status[item.key] = s, errors, status
+        score.raw += s
+    return score
+
+
+# -- identification and flags ------------------------------------------------
+
+def sheet(store: Store, copy: int):
+    return store.db.execute("SELECT * FROM sheets WHERE copy = ?", (copy,)).fetchone()
+
+
+def student(store: Store, email: str | None):
+    return store.db.execute("SELECT * FROM students WHERE email = ?", (email,)).fetchone() if email else None
+
+
+def students(store: Store) -> list:
+    return store.db.execute("SELECT * FROM students ORDER BY last_name, first_name").fetchall()
+
+
+def candidates(store: Store, copy: int) -> list:
+    return store.db.execute("""SELECT c.*, s.first_name, s.last_name FROM candidates c
+                               LEFT JOIN students s ON s.email = c.email WHERE copy = ? ORDER BY rank""",
+                            (copy,)).fetchall()
+
+
+def confirm_student(store: Store, copy: int, email: str) -> None:
+    """The corrector confirms (or chooses) the student of a sheet."""
+    with store.db:
+        store.db.execute("""INSERT INTO sheets (copy, email, status) VALUES (?, ?, 'confirmed')
+                            ON CONFLICT (copy) DO UPDATE SET email = excluded.email, status = 'confirmed'""",
+                         (copy, email))
+        store.db.execute(f"UPDATE flags SET resolved = 1 WHERE copy = ? AND kind IN {ID_FLAG_KINDS}", (copy,))
+        # another sheet still proposed for the same student: flag it
+        for r in store.db.execute("SELECT copy FROM sheets WHERE email = ? AND copy != ? AND status != 'confirmed'",
+                                  (email, copy)).fetchall():
+            store.db.execute("""INSERT INTO flags (copy, page, kind, message) VALUES (?, 1, 'id-duplicate', ?)""",
+                             (r["copy"], f"copy {r['copy']}: {email} was confirmed for copy {copy}"))
+
+
+def unconfirm_student(store: Store, copy: int) -> None:
+    with store.db:
+        store.db.execute("UPDATE sheets SET status = 'proposed' WHERE copy = ? AND email IS NOT NULL", (copy,))
+
+
+def open_flags(store: Store, identification: bool | None = None) -> list:
+    """Open flags; identification=True only identification flags, False all others."""
+    rows = store.db.execute("SELECT * FROM flags WHERE resolved = 0 ORDER BY copy IS NULL, copy, page, id").fetchall()
+    if identification is None:
+        return rows
+    return [r for r in rows if (r["kind"] in ID_FLAG_KINDS) == identification]
+
+
+# -- pages not recognised: assigned by hand, or ignored ---------------------------
+
+def scanned_page(store: Store, page_id: int):
+    """A scanned page with its file."""
+    return store.db.execute("""SELECT p.*, f.path AS file FROM pages p JOIN scan_files f ON f.id = p.file_id
+                               WHERE p.id = ?""", (page_id,)).fetchone()
+
+
+def copy_pages(store: Store, copy: int) -> list[int]:
+    """Pages of a copy found in the scans (ignored ones left out), sorted."""
+    return sorted({r["page"] for r in store.db.execute(
+        "SELECT page FROM pages WHERE copy = ? AND status != 'ignored'", (copy,))})
+
+
+def missing_pages(store: Store) -> list[tuple[int, int]]:
+    return [(r["copy"], r["page"]) for r in store.db.execute(
+        "SELECT copy, page FROM flags WHERE kind = 'missing-page' ORDER BY copy, page")]
+
+
+def suggest_assignment(store: Store, page_id: int, n_pages: int) -> tuple[int, int] | None:
+    """(copy, page) most likely for a page: where it is now; else what the model read on
+    its footer; else from its neighbours in the same scan file (the page after copy 3
+    page 1 is copy 3 page 2); else the only missing page of the exam; else the first
+    missing page; else None."""
+    row = scanned_page(store, page_id)
+    if row["copy"] is not None:
+        return row["copy"], row["page"]
+    if row["footer"]:
+        copy, page = row["footer"].split("/")
+        return int(copy), int(page)
+    near = store.db.execute(
+        """SELECT copy, page, idx FROM pages WHERE file_id = ? AND copy IS NOT NULL AND status != 'ignored'
+           AND idx IN (?, ?)""", (row["file_id"], row["idx"] - 1, row["idx"] + 1)).fetchall()
+    for r in sorted(near, key=lambda r: r["idx"]):
+        if r["idx"] < row["idx"] and r["page"] < n_pages:
+            return r["copy"], r["page"] + 1
+        if r["idx"] > row["idx"] and r["page"] > 1:
+            return r["copy"], r["page"] - 1
+    missing = missing_pages(store)
+    return missing[0] if missing else None
+
+
+def copy_summary(store: Store, copy: int, n_pages: int) -> str:
+    """Who a copy belongs to, and which of its pages were found: for choosing a copy."""
+    pages = copy_pages(store, copy)
+    s = sheet(store, copy)
+    who = student(store, s["email"]) if s else None
+    name = f"{who['first_name']} {who['last_name']}" if who else (s["email"] if s and s["email"] else "")
+    status = {"confirmed": "confirmed", "proposed": "proposed by the model"}.get(s["status"], "") if s else ""
+    whose = f"{name} ({status})" if name else "student not identified yet"
+    if not pages:
+        return f"Copy {copy}: no page found yet; {whose}"
+    missing = [p for p in range(1, n_pages + 1) if p not in pages]
+    return (f"Copy {copy}: {whose}; pages found {', '.join(map(str, pages))}"
+            + (f", missing {', '.join(map(str, missing))}" if missing else ", complete"))
+
+
+def page_scan(store: Store, copy: int, page: int):
+    """The scanned page used for (copy, page) (the first one not ignored), with its file."""
+    return store.db.execute("""SELECT p.*, f.path AS file FROM pages p JOIN scan_files f ON f.id = p.file_id
+                               WHERE p.copy = ? AND p.page = ? AND p.status != 'ignored' AND p.aligned = 1
+                               ORDER BY p.id LIMIT 1""", (copy, page)).fetchone()
+
+
+def page_pdf(store: Store, copy: int, page: int, out: Path) -> Path | None:
+    """One-page PDF of a page as scanned, turned upright, to open in the user's viewer
+    (viewers can't be told which page to show): from the scan PDF, or the aligned image
+    for image scans. None if the page wasn't scanned."""
+    row = page_scan(store, copy, page)
+    if row is None:
+        return None
+    out.parent.mkdir(parents=True, exist_ok=True)
+    doc = pymupdf.open()
+    source = Path(row["file"])
+    if source.suffix.lower() == ".pdf" and source.exists():
+        with pymupdf.open(source) as scan:
+            doc.insert_pdf(scan, from_page=row["idx"], to_page=row["idx"])
+        turn = round((row["rotation_deg"] or 0) / 90) * 90 % 360   # the alignment's rotation, to nearest 90°
+        doc[0].set_rotation((doc[0].rotation + turn) % 360)
+    else:   # an image scan, or the PDF moved away: the aligned page
+        image = store.work / row["image"]
+        if not image.exists():
+            return None
+        pix = pymupdf.Pixmap(str(image))
+        w, h = 595.0, 595.0 * pix.height / pix.width   # A4 width, the image's proportions
+        doc.new_page(width=w, height=h).insert_image(pymupdf.Rect(0, 0, w, h), filename=str(image))
+    doc.save(out)
+    return out
+
+
+def page_image(store: Store, copy: int, page: int):
+    return store.page_images().get((copy, page))
+
+
+def transcription(store: Store, copy: int, item: Item, n: int) -> str | None:
+    row = store.db.execute("""SELECT text FROM transcriptions WHERE copy = ? AND question = ? AND part = ?
+                              AND n = ?""", (copy, item.question, item.part, n)).fetchone()
+    return row["text"] if row else None
+
+
+def model_progress(store: Store, item: Item) -> tuple[int, int, int]:
+    """(answers with written answer areas, transcribed, commented) for an item. An answer
+    is transcribed when all its areas are; commented when a comment box of it is filled
+    or a comment was added to it. Multiple choice and missing pages have no areas."""
+    key = (item.question, item.part)
+    where = "WHERE question = ? AND part = ?"
+    areas: dict[int, set[int]] = {}
+    for r in store.db.execute(f"SELECT copy, n FROM crops {where}", key):
+        areas.setdefault(r["copy"], set()).add(r["n"])
+    read: dict[int, set[int]] = {}
+    for r in store.db.execute(f"SELECT copy, n FROM transcriptions {where}", key):
+        read.setdefault(r["copy"], set()).add(r["n"])
+    commented = {r["copy"] for r in store.db.execute(
+        f"SELECT copy FROM comment_drafts {where} AND text != '' UNION SELECT copy FROM comments {where}", key + key)}
+    return (len(areas), sum(1 for c, ns in areas.items() if ns <= read.get(c, set())),
+            sum(1 for c in areas if c in commented))
+
+
+def is_commented(store: Store, copy: int, item: Item) -> bool:
+    """A comment box of the answer is filled, or a comment was added to it."""
+    args = (copy, item.question, item.part)
+    return bool(store.db.execute(
+        """SELECT 1 FROM comment_drafts WHERE copy = ? AND question = ? AND part = ? AND text != ''
+           UNION SELECT 1 FROM comments WHERE copy = ? AND question = ? AND part = ?""", args + args).fetchone())
+
+
+def edit_transcription(store: Store, copy: int, item: Item, n: int, text: str) -> None:
+    """The corrector's correction of a transcription: the text changes, the model that
+    made it stays recorded ("corrector" when there was none)."""
+    with store.db:
+        store.db.execute("""INSERT INTO transcriptions VALUES (?, ?, ?, ?, ?, 'corrector', '', NULL, ?)
+                            ON CONFLICT (copy, question, part, n) DO UPDATE SET text = excluded.text""",
+                         (copy, item.question, item.part, n, text, datetime.now().isoformat(timespec="seconds")))
+
+
+def save_transcription(store: Store, copy: int, item: Item, n: int, text: str, model: str,
+                       prompt_version: str, seconds: float) -> None:
+    with store.db:
+        store.db.execute("INSERT OR REPLACE INTO transcriptions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                         (copy, item.question, item.part, n, text.strip(), model, prompt_version,
+                          round(seconds, 2), datetime.now().isoformat(timespec="seconds")))

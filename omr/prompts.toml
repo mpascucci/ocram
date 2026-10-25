@@ -1,0 +1,57 @@
+# Prompts for the local model (Ollama), read when omr starts: restart the apps after a change.
+# Change a prompt's version when you change its text (it is stored with what the model wrote).
+
+[transcription]
+# Handwriting of one answer area (image), in the grading screen and `omr read --transcribe`.
+version = "1"
+text = """Transcribe the handwritten answer in this image exactly as written by the student:
+keep their spelling and mistakes, and keep line breaks and the indentation of code.
+Ignore printed text and ruled lines. Write [?] for a word you cannot read.
+Output only the transcription, nothing else."""
+
+[identification]
+# The identification block of page 1 (image). The answer is JSON with the fields
+# first_name, last_name, email (a schema imposed by omr/ident.py).
+text = """This image is the identification section of a handwritten exam sheet. It contains:
+- FIRST NAME and LAST NAME, handwritten in capital letters, one letter per box;
+- EMAIL: a whole email address, handwritten on a line.
+Transcribe exactly what is handwritten, character by character. Do not guess, complete or correct
+anything. Use an empty string for a field where nothing is written. Ignore all printed text."""
+
+[footer]
+# The footer of a page whose QR code couldn't be read (image), during Read and with
+# "Read the footer" in the Assign dialog. The answer is JSON with the fields copy and
+# page (a schema imposed by omr/footer.py).
+text = """This image is the bottom of a printed exam page. It shows a printed line like
+"Copy 17 · page 3/7": the copy number, then the page number and the number of pages.
+Give the copy number and the page number (3 in the example, not 7)."""
+
+[comment]
+# "Auto-generate" in the grading screen: a comment on one answer. Placeholders,
+# filled in by omr/assist.py:
+#   {question}  question text (for one blank of a list: also "This answer is for: <its line>")
+#   {solution}  reference solution from the answer key
+#   {answer}    transcription of the student's handwriting
+#   {marks}     the marks already placed, e.g. "1 error and 1 minor error (1.5 points lost)"
+# Write {{ and }} for literal braces.
+version = "1"
+text = """You help a teacher write feedback on a student's exam answer.
+
+Question:
+{question}
+
+Reference solution:
+{solution}
+
+Student's answer (transcribed from handwriting; may contain transcription errors):
+{answer}
+
+The teacher marked: {marks}.
+
+Write one comment for the student, in English: neutral and concise (one or two short
+sentences), impersonal (not "you").
+
+Follow these rules:
+- If the student's answer is wrong, explaining the main error rather than giving the whole solution;
+- If the student's answer is right but it does not fully answer the question, explain what is missing "The answer is incomplete because...";
+- Instead, if the student's answer is complete abd correct, only say first "Correct.". """

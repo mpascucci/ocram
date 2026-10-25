@@ -1,0 +1,34 @@
+# real exams (not public): to be moved out of the project
+temp_exam_folder/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# LaTeX auxiliary files
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.out
+*.toc
+
+# editors and OS
+.vscode/
+.idea/
+.DS_Store
+
+# student data must never be committed (scans, read folders, exports, class lists)
+scans/
+export/
+*.sqlite
+
+# notes kept out of the repository
+no_git/
+CLAUDE.md
+

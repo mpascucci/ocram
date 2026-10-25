@@ -1,0 +1,342 @@
+"""First tab of the correction app: Scan and read.
+
+1. how to scan on the copier (instructions only: scanning happens on the copier);
+2. the working folder;
+3. what the folder holds: the exam as printed (its snapshot, omr/snapshot.py),
+   class list, scans, sheets already read;
+4. where the scans are (copied into the scans folder if elsewhere) and the class
+   list (copied into the working folder);
+5. Read: align and group the pages (part 2), then read bubbles, crop answers and
+   identify the students (part 3), with the exam of the snapshot. Copies printed
+   with a name (copies.csv) are identified from their copy number.
+
+Registered by register(), called by app.setup().
+"""
+
+import shutil
+from pathlib import Path
+
+from nicegui import run, ui
+
+from . import app as A
+from . import settings
+from .. import snapshot
+from .common import ROSTER_EXT, check_folder, open_path, pick_path, run_step, scan_files, step_status
+from ..examfolder import config as exam_config, copies_file, exam_heading, exam_tex, layout_file, read_dir, \
+    results_db, \
+    roster_path, save_config
+from ..layout import load_layout
+from ..printing import read_copies
+from ..read import report_read, run_read
+from ..roster import load_roster
+from ..scan import check_data_location, report, run_scan
+from ..scanio import count_images
+from ..store import Store
+
+SCAN_ADVICE = [
+    "Scan to PDF (TIFF, PNG or JPG also work), 300 dpi, grayscale: not black and white, which loses "
+    "lightly filled bubbles and faint pencil.",
+    "Actual size: no \"fit to page\", no cropping, no automatic blank-page removal, no image enhancement.",
+    "Feed the sheets in any order and either way up: pages are recognized by their QR code. One or "
+    "several files, as you like.",
+    "Pages with only the student's writing (extra sheets) are kept and flagged.",
+    "Put the files in the scans folder of the working folder, or anywhere and choose that folder below "
+    "(its files are copied into the scans folder).",
+]
+
+
+def exam_dir() -> Path | None:
+    d = A.CTX.settings.get("exam_dir")
+    return Path(d) if d and Path(d).is_dir() else None
+
+
+def exam_info(folder: Path) -> list[tuple[str, str]]:
+    """What the working folder holds, as (what, value) rows; no page images, so quick.
+    The exam is the one of its snapshot (as printed), else its source, not yet printed."""
+    rows = []
+    snap = snapshot.current(folder)
+    if snap:
+        d = snapshot.info(snap)
+        rows.append(("Exam", " — ".join(x for x in (d["course"], d["title"]) if x) or d["exam"]))
+        rows.append(("As printed", f"{snap.name} (made {d['created'].replace('T', ' ')}): {d['pages']} pages, "
+                                   f"{len(d['items'])} graded items, total weight {d['total_weight']:g}"))
+        rows.append(("Copies", f"{d['copies']}" + (f", {d['named_copies']} with a name" if d["named_copies"] else "")))
+    else:
+        tex = exam_tex(folder)
+        if tex is None:
+            rows.append(("Exam", "no exam source (.tex) found: create it in the generation app"))
+        else:
+            course, title = exam_heading(tex)
+            rows.append(("Exam", " — ".join(x for x in (course, title) if x) or tex.stem))
+            rows.append(("As printed", "no snapshot: make the print PDF in the generation app (older folders: "
+                                       "read with the layout file of the folder)"))
+    roster = roster_path(folder)
+    if roster and roster.exists():
+        try:
+            rows.append(("Class list", f"{roster.name}: {len(load_roster(roster, warn=lambda _: None))} students"))
+        except Exception as e:   # a malformed spreadsheet: shown, not fatal
+            rows.append(("Class list", f"{roster.name}: cannot be read ({e})"))
+    else:
+        rows.append(("Class list", "none chosen"))
+    files = scan_files(folder / "scans")
+    pages = sum(count_images(f) for f in files)
+    rows.append(("Scans", f"{len(files)} files, {pages} pages" if files else "none yet"))
+    work = read_dir(folder)
+    if results_db(work).exists():
+        store = Store(work)
+        try:
+            copies = len(store.copies())
+            try:
+                status = dict(store.db.execute("SELECT status, COUNT(*) FROM sheets GROUP BY status").fetchall())
+            except Exception:   # scanned, not read yet
+                status = {}
+        finally:
+            store.close()
+        read = f"{copies} copies" + (f", {status.get('confirmed', 0)} identified (confirmed)" if status else
+                                     ", not read yet")
+        rows.append(("Already read", read))
+    return rows
+
+
+def layout_options(folder: Path) -> dict[str, str]:
+    """Without a snapshot (older folders): the layout files of the working folder (build/,
+    or next to the source), its exam's first."""
+    tex = exam_tex(folder)
+    first = [layout_file(tex)] if tex and layout_file(tex).exists() else []
+    found = sorted(folder.glob("*.omr.csv")) + sorted((folder / "build").glob("*.omr.csv"))
+    return {str(p): p.relative_to(folder).as_posix() for p in dict.fromkeys(first + found)}
+
+
+def import_scans(source: Path, folder: Path) -> tuple[int, int]:
+    """Copy the scan files of `source` (and its subfolders) into the scans folder, keeping
+    their relative paths; a file already there with the same size is skipped.
+    Returns (copied, skipped)."""
+    dest = folder / "scans"
+    copied = skipped = 0
+    for f in scan_files(source):
+        target = dest / f.relative_to(source)
+        if target.exists() and target.stat().st_size == f.stat().st_size:
+            skipped += 1
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, target)
+        copied += 1
+    return copied, skipped
+
+
+def scan_and_read(layout_path: Path | None, folder: Path, roster: Path | None, identify: bool):
+    """Part 2 (only the new scan files) then part 3, as `omr scan` and `omr read` do, with
+    the exam of the snapshot (`layout_path` None) or, without one, that layout file;
+    identification with the models of the settings."""
+    s = A.CTX.settings
+
+    def work(log, progress) -> None:
+        w = read_dir(folder)
+        check_data_location(w, "read folder", False, log)
+        if snapshot.restore_results(folder):
+            log("results store restored from the snapshot (last export)")
+        snap = snapshot.current(folder) if layout_path is None else None
+        texts = thresholds = None
+        if snap:
+            path = snapshot.extract(snap, folder)
+            info = snapshot.info(snap)
+            texts = snapshot.item_texts(info)
+            thresholds = info.get("print", {}).get("bubbles")
+            if thresholds:
+                log("bubble thresholds from the print calibration")
+            log(f"exam as printed: {snap.name}")
+        else:
+            path = layout_path
+        layout = load_layout(path)
+        log(f"{layout.exam} v{layout.version}, {layout.n_pages} pages; read folder {w}")
+        summary = run_scan(layout, w, [folder / "scans"], log=log, progress=progress, drop_missing=True)
+        store = Store(w)
+        try:
+            if snap:
+                with store.db:
+                    store.db.execute("INSERT OR REPLACE INTO meta VALUES ('snapshot', ?)", (snap.name,))
+            report(summary, store, layout.n_pages, log=log)
+        finally:
+            store.close()
+        students = load_roster(roster, warn=log) if roster else None
+        tex = exam_tex(folder)
+        printed = read_copies(path.parent / "copies.csv" if snap else copies_file(tex) if tex else folder / "copies.csv")
+        tex = path.with_name(path.name.removesuffix(".omr.csv") + ".tex")
+        if not tex.exists() and path.parent.name == "build":
+            tex = path.parent.parent / tex.name
+        summary = run_read(layout, w, students, tex=tex, identify_students=identify,
+                           ollama=A.ollama("ident"), fast=s["ident_model"], strong=s["ident_model2"], log=log,
+                           progress=progress, printed=printed, texts=texts, thresholds=thresholds)
+        report_read(summary, Store(w), log=log)
+    return work
+
+
+def register() -> None:
+    @ui.page("/scan")
+    async def scan_page() -> None:
+        A.header("Scan and read")
+
+        # 1. scanning
+        with ui.card().classes("w-full"):
+            ui.label("1. Scan the sheets on the copier").classes("text-lg font-bold")
+            for line in SCAN_ADVICE:
+                with ui.row().classes("items-start gap-2 no-wrap"):
+                    ui.icon("check", color="primary")
+                    ui.label(line).classes("text-sm")
+
+        # 2. working folder
+        with ui.card().classes("w-full"):
+            ui.label("2. Working folder").classes("text-lg font-bold")
+            ui.label("The exam's folder (the one used to generate it), with the copier files in its scans "
+                     "subfolder. Outside OneDrive and outside this project.").classes("text-sm text-grey-8")
+            with ui.row().classes("items-center gap-2 w-full"):
+                path = ui.input("Working folder", value=A.CTX.settings.get("exam_dir", "")).classes("w-[40rem]")
+                ui.button("Browse", icon="folder_open",
+                          on_click=lambda: pick_path(path.value, lambda p: (path.set_value(p), use(p)))
+                          ).props("outline")
+                ui.button("Use", icon="check", on_click=lambda: use(path.value))
+            if A.CTX.problem:
+                with ui.row().classes("items-start gap-2 no-wrap"):
+                    ui.icon("error", color="negative")
+                    ui.label(A.CTX.problem).classes("text-negative")
+
+        def use(value: str) -> None:
+            folder = Path(value).expanduser()
+            result = check_folder(folder)
+            if isinstance(result, str):
+                ui.notify(result, type="negative", multi_line=True)
+                return
+            for w in result:
+                ui.notify(w, type="warning", multi_line=True, timeout=10000)
+            (folder / "scans").mkdir(exist_ok=True)
+            A.CTX.settings["exam_dir"] = str(folder)
+            settings.save(A.CTX.settings)
+            if snapshot.restore_results(folder):   # build/ deleted: the store of the last export
+                ui.notify("Results store restored from the snapshot (last export)")
+            work = read_dir(folder)
+            A.CTX.work = A.CTX.layout = None
+            A.CTX.problem = ""
+            if results_db(work).exists():
+                A.load_work(work)   # on a problem, CTX.problem: shown below the folder
+            ui.navigate.to("/scan")   # header and contents for the new folder
+
+        folder = exam_dir()
+        if folder is None:
+            ui.label("Choose the working folder to continue.").classes("text-lg")
+            return
+        # 3. what the folder holds
+        with ui.card().classes("w-full"):
+            with ui.row().classes("items-center gap-4"):
+                ui.label("3. This exam").classes("text-lg font-bold")
+                ui.button("Open folder", icon="folder_open", on_click=lambda: open_path(folder)).props("flat dense")
+                ui.button("Open scans folder", icon="folder_open",
+                          on_click=lambda: open_path(folder / "scans")).props("flat dense")
+            rows = await run.io_bound(exam_info, folder)
+            with ui.grid(columns="auto 1fr").classes("gap-x-6 gap-y-1"):
+                for what, value in rows:
+                    ui.label(what).classes("text-sm text-grey-8")
+                    ui.label(value).classes("text-sm")
+
+        # 4. scans and class list
+        with ui.card().classes("w-full"):
+            ui.label("4. Scans and class list").classes("text-lg font-bold")
+            with ui.row().classes("items-center gap-2 w-full"):
+                scans = ui.input("Scans folder", value=str(folder / "scans")).classes("w-[40rem]")
+                ui.button("Browse", icon="folder_open", on_click=lambda: pick_path(
+                    scans.value, lambda p: (scans.set_value(p), take_scans(p)))).props("outline")
+                ui.button("Use", icon="check", on_click=lambda: take_scans(scans.value))
+            with ui.row().classes("items-center gap-2 w-full"):
+                chosen = roster_path(folder)
+                roster_in = ui.input("Class list file", value=str(chosen) if chosen else "").classes("w-[40rem]")
+                ui.button("Browse", icon="folder_open", on_click=lambda: pick_path(
+                    roster_in.value or str(folder), lambda p: (roster_in.set_value(p), take_roster(p)),
+                    files=ROSTER_EXT)).props("outline")
+                ui.button("Use", icon="check", on_click=lambda: take_roster(roster_in.value))
+            ui.label("A class list chosen here is copied into the working folder (the one of the generation "
+                     "app is already there).").classes("text-sm text-grey-8")
+
+        async def take_scans(value: str) -> None:
+            source = Path(value).expanduser()
+            if not source.is_dir():
+                ui.notify(f"Not a folder: {source}", type="negative")
+                return
+            if source.resolve() != (folder / "scans").resolve():
+                problems = check_folder(source)   # OneDrive...: a warning, the copies are local
+                for w in [problems] if isinstance(problems, str) else problems:
+                    ui.notify(w, type="warning", multi_line=True)
+                n = ui.notification("Copying the scans...", spinner=True, timeout=None)
+                try:
+                    copied, skipped = await run.io_bound(import_scans, source, folder)
+                finally:
+                    n.dismiss()
+                ui.notify(f"{copied} files copied into the scans folder" + (f", {skipped} already there"
+                                                                            if skipped else ""))
+            ui.navigate.to("/scan")
+
+        def take_roster(value: str) -> None:
+            value = value.strip()
+            name = ""
+            if value:
+                source = Path(value).expanduser()
+                if not source.is_file():
+                    ui.notify(f"Not a file: {source}", type="negative")
+                    return
+                try:
+                    load_roster(source, warn=lambda _: None)
+                except (OSError, ValueError) as e:
+                    ui.notify(str(e), type="negative", multi_line=True)
+                    return
+                name = source.name
+                if source.resolve() != (folder / name).resolve():
+                    shutil.copy2(source, folder / name)
+                    ui.notify(f"Copied {name} into the working folder")
+            save_config(folder, exam_config(folder) | {"roster": name})
+            ui.navigate.to("/scan")
+
+        # 5. read
+        buttons: list = []
+        with ui.card().classes("w-full"):
+            ui.label("5. Read").classes("text-lg font-bold")
+            ui.label("Align and group the new scanned pages, read the bubbles, cut out the answers, and "
+                     "identify the students: from the copy number for the copies printed with a name, "
+                     "otherwise from their handwriting with the local model (about 10-30 s per sheet on "
+                     "CPU). Safe to run again: what is done is kept, and new scans are added.") \
+                .classes("text-sm text-grey-8")
+            snap = snapshot.current(folder)
+            layouts = {} if snap else layout_options(folder)
+            if not snap and not layouts:
+                ui.label("No exam to read with: make the print PDF in the generation app (omr generate-gui).") \
+                    .classes("text-negative")
+                return
+            roster = roster_path(folder)
+            if not (roster and roster.exists()) and snap:
+                # the class list of the exam folder is gone: the snapshot's copy
+                roster = snapshot.roster(folder)
+            roster = roster if roster and roster.exists() else None
+            with ui.row().classes("items-center gap-4"):
+                if snap:
+                    ui.label(f"Exam as printed: {snap.name}").classes("text-sm")
+                    layout = None
+                else:
+                    layout = ui.select(layouts, value=next(iter(layouts)), label="Exam layout (no snapshot)"
+                                       ).classes("w-80")
+                identify = ui.switch("Identify students", value=bool(roster))
+                if not roster:
+                    identify.disable()
+                s = A.CTX.settings
+                with ui.row().classes("items-center gap-1"):
+                    ui.label(f"Models: {s['ident_model']}" + (f", then {s['ident_model2']}" if s["ident_model2"] else "")
+                             ).classes("text-sm text-grey-8")
+                    ui.link("(Settings)", "/settings").classes("text-sm")
+            with ui.row().classes("items-center gap-4"):
+                buttons.append(ui.button("Read", icon="visibility", on_click=lambda: read(
+                    Path(layout.value) if layout else None, roster, identify.value and bool(roster))))
+                ui.link("Then: Overview", "/")
+        step_status(buttons)
+
+        def read(layout_path: Path | None, roster: Path | None, identify: bool) -> None:
+            if identify and A.model_busy():   # identification uses the model: one request at a time
+                ui.notify("The model is busy: wait for it, or cancel it (top right)", type="warning")
+                return
+            run_step("Read", scan_and_read(layout_path, folder, roster, identify),
+                     lambda: A.load_work(read_dir(folder)))

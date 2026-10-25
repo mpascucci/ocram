@@ -1,0 +1,172 @@
+"""The exam as printed, frozen in export/ (omr/snapshot.py), and Read with it."""
+
+import shutil
+import zipfile
+from pathlib import Path
+
+import pytest
+
+from omr import snapshot
+from omr.examfolder import config, save_config
+from omr.export import scores_name
+from omr.items import parse_items
+from omr.layout import load_layout
+from omr.store import Store
+from test_part3 import read_run  # noqa: F401  (module fixture: scan + read)
+
+DATA = Path(__file__).with_name("data")
+STEM = "midterm_CP1-Fall2026"
+
+
+def exam_folder(tmp_path: Path) -> Path:
+    """A working folder as the generation app leaves it after a build (layout file in build/)."""
+    folder = tmp_path / "exam"
+    (folder / "build" / "latex").mkdir(parents=True)
+    for f in (f"{STEM}.tex", f"{STEM}.pdf"):
+        shutil.copy(DATA / f, folder)
+    shutil.copy(DATA / f"{STEM}.omr.csv", folder / "build")
+    shutil.copy(Path(__file__).parent.parent / "omr" / "latex" / "heading_modern.tex", folder / "build" / "latex")
+    (folder / "makefile").write_text("all:\n", encoding="utf-8")
+    save_config(folder, {"tex": STEM + ".tex"})
+    return folder
+
+
+def make(folder: Path) -> Path:
+    tex = folder / f"{STEM}.tex"
+    out = folder / "export" / f"{STEM}_to_print.pdf"
+    out.write_bytes(b"%PDF print")
+    return snapshot.make(folder, tex, load_layout(folder / "build" / f"{STEM}.omr.csv"), out, 3, 0, None)
+
+
+def test_make_and_extract(tmp_path):
+    folder = exam_folder(tmp_path)
+    snap = make(folder)
+    assert snap.parent == folder and snap.name.startswith(f"{STEM}_snapshot_")
+    with zipfile.ZipFile(snap) as z:
+        # paths of the working folder: unzipped there, it restores the exam
+        assert set(z.namelist()) == {f"{STEM}.tex", f"{STEM}.pdf", "makefile", "export/exam.toml",
+                                     f"export/{STEM}_to_print.pdf", "build/latex/heading_modern.tex",
+                                     f"build/{STEM}.omr.csv", "build/exam.json"}
+    data = snapshot.info(snap)
+    assert not (folder / "build" / "exam.json").exists()   # only in the zip
+    assert data["course"] == "CP1 — Computer Programming 1" and data["title"] == "Midterm Exam · Fall 2026"
+    assert data["pages"] == 7 and data["copies"] == 3 and len(data["items"]) == 24 and data["created"]
+    texts = parse_items(folder / f"{STEM}.tex")
+    assert snapshot.item_texts(data) == {k: texts[k] for k in snapshot.item_texts(data)}
+    layout = load_layout(snapshot.extract(snap, folder))
+    assert layout.path.parent == folder / "build" / "read" / "exam" and layout.n_pages == 7
+    assert layout.pdf_path().exists() and scores_name(layout) == "CP1_Midterm_Exam_Fall_2026_scores.csv"
+    # a new snapshot replaces it while no scans were read
+    assert snapshot.read_with(folder) is None
+    assert snapshot.current(folder) == snap
+    assert config(folder)["copies_made"] == data["created"]     # export/exam.toml: when the copies were made
+
+
+def test_refused_after_read(tmp_path, read_run):
+    _, work, *_ = read_run
+    folder = exam_folder(tmp_path)
+    shutil.copytree(work, folder / "build" / "read")   # scans read without a snapshot (older folder)
+    assert snapshot.read_with(folder) == ""
+    with pytest.raises(RuntimeError, match="already read"):
+        make(folder)
+
+
+def test_read_with_snapshot(tmp_path, read_run):
+    """Read in the GUI uses the snapshot: edits of the source after printing don't matter."""
+    import omr.gui.app as A
+    from omr.gui.scanread import scan_and_read
+    _, work, *_ = read_run
+    folder = exam_folder(tmp_path)
+    snap = make(folder)
+    tex = folder / f"{STEM}.tex"
+    tex.write_text(tex.read_text(encoding="utf-8").replace("Midterm Exam", "Edited Exam"), encoding="utf-8")
+    shutil.copytree(work.parent / "scans", folder / "scans")
+    A.CTX.settings = dict(A.CTX.settings)
+    scan_and_read(None, folder, None, False)(lambda _: None, lambda *_: None)
+    assert (folder / "build" / "read" / "results.sqlite").exists()
+    store = Store(folder / "build" / "read")
+    try:
+        meta = dict(store.db.execute("SELECT key, value FROM meta").fetchall())
+        assert meta["snapshot"] == snap.name
+        assert Path(meta["layout"]).parent == (folder / "build" / "read" / "exam").resolve()
+        assert len(store.copies()) == 3
+        texts = [r[0] for r in store.db.execute("SELECT text FROM items WHERE text != ''")]
+        assert texts and not any("Edited Exam" in t for t in texts)
+    finally:
+        store.close()
+    with pytest.raises(RuntimeError, match="already read"):
+        make(folder)
+
+
+def test_print_step(tmp_path):
+    """Make print PDF in the generation app: the copies in export/, copies.csv in build/,
+    the snapshot with the class list, the time in exam.toml."""
+    from omr.gui.generate import print_pdf
+    from omr.roster import Student
+    folder = exam_folder(tmp_path)
+    roster = folder / "roster.csv"
+    roster.write_text("First name,Last name,Email address\nAna,Lopez,ana.lopez26@example.edu\n", encoding="utf-8")
+    tex = folder / f"{STEM}.tex"
+    out = folder / "export" / f"{STEM}_to_print.pdf"
+    students = [Student("Ana", "Lopez", "ana.lopez26@example.edu", 0)]
+    print_pdf(tex, out, students, 1, roster)(lambda _: None, lambda *_: None)
+    assert out.exists() and (folder / "build" / "copies.csv").exists() and not (folder / "copies.csv").exists()
+    snap = snapshot.current(folder)
+    with zipfile.ZipFile(snap) as z:
+        assert {"roster.csv", "build/copies.csv", f"export/{out.name}"} <= set(z.namelist())
+    data = snapshot.info(snap)
+    assert data["copies"] == 2 and data["named_copies"] == 1 and data["print_pdf"] == f"export/{out.name}"
+    assert config(folder)["copies_made"] == data["created"]
+    roster.unlink()                                  # gone from the exam folder: the snapshot's copy
+    assert snapshot.roster(folder).read_text(encoding="utf-8").startswith("First name")
+
+
+def test_export_completes_the_snapshot(tmp_path, read_run):
+    """Each Export adds the results to the snapshot, never changing the entries of Make
+    print PDF; with the scans, the snapshot restores everything (build/ deleted)."""
+    import numpy as np
+    import omr.gui.app as A
+    from omr.gui.scanread import scan_and_read
+    from omr.scanio import read_png
+    _, work, *_ = read_run
+    folder = exam_folder(tmp_path)
+    snap = make(folder)
+    with zipfile.ZipFile(snap) as z:
+        printed = {e.filename: z.read(e.filename) for e in z.infolist()}
+    shutil.copytree(work.parent / "scans", folder / "scans")
+    A.CTX.settings = dict(A.CTX.settings)
+    read = scan_and_read(None, folder, None, False)
+    read(lambda _: None, lambda *_: None)
+    store = Store(folder / "build" / "read")
+    with store.db:
+        store.db.execute("INSERT INTO meta VALUES ('kept', 'yes')")   # stands for the grading work
+    images = {k: read_png(p) for k, p in store.page_images().items()}
+    store.close()
+    export = folder / "export"
+    (export / "correction-pdf").mkdir()
+    pdfs = [export / "correction-pdf" / "Lopez_Ana_c001.pdf", export / "correction-pdf" / "copy002.pdf"]
+    for p in pdfs:
+        p.write_bytes(b"%PDF annotated")
+    scores = export / "CP1_Midterm_Exam_Fall_2026_scores.csv"
+    scores.write_text("first,last\n", encoding="utf-8")
+    snapshot.add_results(folder, folder / "build" / "read", scores, pdfs)
+    snapshot.add_results(folder, folder / "build" / "read", scores, pdfs[:1])   # again: replaced, not added
+    with zipfile.ZipFile(snap) as z:
+        names = z.namelist()
+        assert all(z.read(n) == b for n, b in printed.items())      # the exam as printed, unchanged
+        assert len(names) == len(set(names))
+        assert set(names) - set(printed) == {"build/read/results.sqlite", f"export/{scores.name}",
+                                             "export/correction-pdf/Lopez_Ana_c001.pdf"}
+    # build/ deleted: Read takes the store back from the snapshot and writes the images again
+    shutil.rmtree(folder / "build")
+    assert snapshot.read_with(folder) == snap.name                  # still no new copies
+    read(lambda _: None, lambda *_: None)
+    store = Store(folder / "build" / "read")
+    try:
+        assert store.db.execute("SELECT value FROM meta WHERE key = 'kept'").fetchone()[0] == "yes"
+        again = store.page_images()
+        assert set(again) == set(images)
+        for k, p in again.items():
+            assert np.array_equal(read_png(p), images[k]), k
+    finally:
+        store.close()

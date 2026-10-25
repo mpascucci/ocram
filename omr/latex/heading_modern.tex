@@ -1,0 +1,516 @@
+% Modern exam styling (for the `exam` document class)
+\usepackage[a4paper,margin=2.3cm,headsep=0.8cm]{geometry}
+\usepackage[T1]{fontenc}
+% Print calibration (omr calibrate): latex/omr-print.tex, written by the generation
+% app from the user's print settings, may set \omrfont, \omrboxgray, \omrrulegray
+% and \omroutline; without it, the defaults below
+\InputIfFileExists{latex/omr-print.tex}{}{}
+\providecommand{\omrfont}{\usepackage{libertinus}}
+\providecommand{\omrboxgray}{9CA3AF}   % outlines: identification boxes, bubbles, answer frames
+\providecommand{\omrrulegray}{D1D5DB}  % answer lines
+\providecommand{\omroutline}{0.4pt}    % thickness of the bubble and box outlines
+\omrfont
+\usepackage[varqu,scaled=0.95]{zi4} % Inconsolata for code, straight quotes
+\usepackage[table]{xcolor}
+\usepackage{setspace}
+\usepackage{multicol}
+\usepackage[most]{tcolorbox}
+\usepackage{pdfpages}
+\usepackage{xparse}
+\usepackage{listings}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage[explicit]{titlesec}
+\usepackage{etoolbox}
+\usepackage{pict2e}
+\usepackage[nolinks]{qrcode}
+
+% ---- Palette -------------------------------------------------------------
+\definecolor{accent}{HTML}{2563EB}   % blue
+\definecolor{ink}{HTML}{1F2937}      % near-black text
+\definecolor{muted}{HTML}{6B7280}    % gray for secondary text
+\definecolor{rulegray}{HTML}{\omrrulegray} % answer lines
+\definecolor{boxgray}{HTML}{\omrboxgray}   % identification boxes and bubbles
+\definecolor{codebg}{HTML}{F3F4F6}   % inline code background
+\definecolor{rowalt}{HTML}{F5F8FF}   % table zebra rows
+
+\color{ink}
+\setstretch{1.1}
+\setlength{\parskip}{0.4em}
+
+% ---- Optical reading: layout file ----------------------------------------
+% The student build writes <jobname>.omr.csv with the position (mm from the
+% top-left corner of the page) of every identification box, bubble and answer
+% area, plus the corner markers, page QR codes and grading parameters.
+% See plan/1-exam-layout.md. The solution build writes nothing.
+\providecommand{\showSolutions}{0}
+\makeatletter
+\newif\ifomr@log
+\if\showSolutions0 \omr@logtrue \fi
+\newwrite\omr@out
+\ifomr@log
+  \immediate\openout\omr@out=\jobname.omr.csv
+  \immediate\write\omr@out{page,question,part,kind,label,x,y,w,h,correct,max,weight,bonus}
+\fi
+
+% Course code, term code and exam code (e.g. CP1, F26, M; capitals and digits
+% only, so that the QR code stays small), redefined after \input: the exam
+% identifier encoded in the page QR code is <course>-<term>-<exam>, else the job
+% name. Older sources redefine \examid itself.
+\def\coursecode{}
+\def\examterm{}
+\def\examcode{}
+\newcommand{\examid}{\ifx\coursecode\@empty\jobname\else\coursecode-\examterm-\examcode\fi}
+\newcommand{\examversion}{1}   % no longer in the QR code (older sources may set it)
+
+% Length expression -> mm, rounded (expandable, so usable inside \write)
+\def\omr@mm#1{\fpeval{round((#1)/2.845275591,2)}}
+\def\omr@X{(\the\pdflastxpos sp)}
+\def\omr@Y{(\the\pdflastypos sp)}
+
+% Current question and part, frozen when a macro runs (part empty outside parts)
+\def\omr@lvquestion{question}
+\def\omr@setkey{%
+  \ifcsname @queslevel\endcsname
+    \edef\omr@q{\arabic{question}}%
+    \ifx\@queslevel\omr@lvquestion \def\omr@p{}\else \edef\omr@p{\alph{partno}}\fi
+  \else
+    \def\omr@q{}\def\omr@p{}%
+  \fi}
+
+% One CSV row, expanded at shipout right after the \pdfsavepos it refers to:
+% #1 "question,part,kind,label", #2 width, #3 height, #4 depth (fp
+% expressions), #5 "correct,max,weight,bonus"
+\def\omr@row#1#2#3#4#5{\thepage,#1,\omr@mm{\omr@X},%
+  \omr@mm{\paperheight-\omr@Y-(#3)},\omr@mm{#2},\omr@mm{#3+#4},#5}
+
+% \omr@lograw{kind}{label}{width}{height}{depth}{trailing columns}
+% Records the box whose reference point is the current position.
+\newcommand{\omr@lograw}[6]{%
+  \ifomr@log
+    \omr@setkey
+    \leavevmode\pdfsavepos
+    \edef\omr@tmp{\write\omr@out{\noexpand\omr@row{\omr@q,\omr@p,#1,#2}{#3}{#4}{#5}{#6}}}%
+    \omr@tmp
+  \fi}
+
+% \omr@log{kind}{label}{correct}{width}{height}{depth}: answer space or bubble;
+% also remembers the item, to warn if it has no \grading
+\def\omr@items{}
+\def\omr@needsgrading{%
+  \ifomr@log
+    \ifx\omr@q\@empty\else
+      \ifcsname omr@needs@\omr@q-\omr@p\endcsname\else
+        \global\expandafter\let\csname omr@needs@\omr@q-\omr@p\endcsname\relax
+        \xdef\omr@items{\unexpanded\expandafter{\omr@items}\noexpand\do{\omr@q}{\omr@p}}%
+      \fi
+      \omr@noteqlevel
+    \fi
+  \fi}
+\newcommand{\omr@log}[6]{%
+  \omr@lograw{#1}{#2}{\the\dimexpr#4\relax}{\the\dimexpr#5\relax}{\the\dimexpr#6\relax}{#3,,,}%
+  \omr@needsgrading}
+
+% Same, for a box that extends to the end of the line
+\newcommand{\omr@logtoend}[3]{% kind, height, depth
+  \omr@lograw{#1}{}%
+    {\the\dimexpr1in+\hoffset+\oddsidemargin+\@totalleftmargin+\linewidth\relax-\noexpand\omr@X}%
+    {\the\dimexpr#2\relax}{\the\dimexpr#3\relax}{0,,,}%
+  \omr@needsgrading}
+
+% ---- Grading parameters (printed nowhere) ---------------------------------
+% \grading{max}{weight} after \tquestion or \part; \grading* for a bonus item,
+% whose weight is not counted in the total.
+\def\omr@totalweight{0}
+\NewDocumentCommand{\grading}{s m m}{%
+  \ifomr@log
+    \omr@setkey
+    \ifcsname omr@graded@\omr@q-\omr@p\endcsname
+      \PackageWarning{omr}{Question \omr@q\omr@p\space has more than one \string\grading}%
+    \fi
+    \global\expandafter\let\csname omr@graded@\omr@q-\omr@p\endcsname\relax
+    \omr@noteqlevel
+    \IfBooleanTF{#1}{\def\omr@bonus{1}}%
+      {\def\omr@bonus{0}\xdef\omr@totalweight{\fpeval{\omr@totalweight+(#3)}}}%
+    \immediate\write\omr@out{,\omr@q,\omr@p,grading,,,,,,,#2,#3,\omr@bonus}%
+  \fi
+  \ignorespaces}
+
+% A question with parts must have nothing graded outside its parts (no \grading
+% after \tquestion, no answer space before or after the parts): every graded item
+% is then either a whole question or a part. Questions with answer space or
+% \grading at question level are listed here; questions with parts are marked by
+% the parts environment.
+\def\omr@qlevel{}
+\def\omr@noteqlevel{%
+  \ifx\omr@p\@empty\ifx\omr@q\@empty\else
+    \ifcsname omr@qlevel@\omr@q\endcsname\else
+      \global\expandafter\let\csname omr@qlevel@\omr@q\endcsname\relax
+      \xdef\omr@qlevel{\unexpanded\expandafter{\omr@qlevel}\noexpand\do{\omr@q}}%
+    \fi
+  \fi\fi}
+\AtBeginEnvironment{parts}{\ifomr@log
+  \global\expandafter\let\csname omr@hasparts@\arabic{question}\endcsname\relax\fi}
+\def\omr@checkparts#1{\ifcsname omr@hasparts@#1\endcsname
+  \PackageError{omr}{Question #1 has parts and also answer space or \string\grading\space
+    outside them}{Make that answer space a part of its own (\string\part\space\string\grading{..}{..} ...),
+    or turn the parts into a list if one answer covers them all.}\fi}
+
+\def\omr@checkgrading#1#2{\ifcsname omr@graded@#1-#2\endcsname\else
+  \PackageWarningNoLine{omr}{Question #1#2 has answer space but no \string\grading}\fi}
+\AtEndDocument{\ifomr@log
+  \let\do\omr@checkgrading \omr@items
+  \let\do\omr@checkparts \omr@qlevel
+  \PackageWarningNoLine{omr}{Total weight of the graded items: \omr@totalweight}%
+\fi}
+
+% ---- Corner markers and page QR code -------------------------------------
+% ArUco DICT_4X4_50 markers, 6x6 cells row by row from the top, 1 = black.
+% Generated by omr/make_markers.py.
+\expandafter\def\csname omr@marker@tl\endcsname{111111101001110101111001111011111111} % ID 0
+\expandafter\def\csname omr@marker@tr\endcsname{111111111111100001101101101011111111} % ID 1
+\expandafter\def\csname omr@marker@br\endcsname{111111111001111001111011100101111111} % ID 2
+\expandafter\def\csname omr@marker@bl\endcsname{111111101101101101110111110011111111} % ID 3
+\def\omr@msize{10}   % marker side (mm)
+\def\omr@medge{10}   % distance of the marker from the paper edge (mm)
+\def\omr@qrsize{14}  % QR code side (mm)
+\newcount\omr@cellcol
+\newcount\omr@cellrow
+
+% \omr@marker{corner}{id}{x}{y}: draw a marker with its top-left corner at
+% (x, y) mm from the top-left of the page, in the shipout picture
+\def\omr@marker#1#2#3#4{%
+  \edef\omr@mx{#3}\edef\omr@my{#4}%
+  \omr@cellcol=0 \omr@cellrow=0
+  \expandafter\expandafter\expandafter\omr@cells\csname omr@marker@#1\endcsname\relax
+  \immediate\write\omr@out{\thepage,,,marker,#2,\omr@mx,\omr@my,\omr@msize,\omr@msize,,,,}}
+\def\omr@cells#1{%
+  \ifx#1\relax\else
+    \if#11%
+      \put(\fpeval{\omr@mx+\omr@cellcol*\omr@msize/6},%
+           \fpeval{-(\omr@my+(\omr@cellrow+1)*\omr@msize/6)}){%
+        \rule{\fpeval{\omr@msize/6+0.03}mm}{\fpeval{\omr@msize/6+0.03}mm}}%
+    \fi
+    \advance\omr@cellcol\@ne
+    \ifnum\omr@cellcol=6 \omr@cellcol=0 \advance\omr@cellrow\@ne\fi
+    \expandafter\omr@cells
+  \fi}
+
+% The rows are written at once: the hook runs while the page is shipped out.
+\ifomr@log
+  \AddToHook{shipout/background}{%
+    \setlength{\unitlength}{1mm}%
+    \edef\omr@pw{\fpeval{round(\paperwidth/2.845275591,2)}}%
+    \edef\omr@ph{\fpeval{round(\paperheight/2.845275591,2)}}%
+    \immediate\write\omr@out{\thepage,,,page,,0,0,\omr@pw,\omr@ph,,,,}%
+    \omr@marker{tl}{0}{\omr@medge}{\omr@medge}%
+    \omr@marker{tr}{1}{\fpeval{\omr@pw-\omr@medge-\omr@msize}}{\omr@medge}%
+    \omr@marker{br}{2}{\fpeval{\omr@pw-\omr@medge-\omr@msize}}{\fpeval{\omr@ph-\omr@medge-\omr@msize}}%
+    \omr@marker{bl}{3}{\omr@medge}{\fpeval{\omr@ph-\omr@medge-\omr@msize}}%
+    % QR code at the bottom right, its bottom aligned with the markers
+    \edef\omr@qx{\fpeval{\omr@pw-\omr@medge-\omr@msize-6-\omr@qrsize}}%
+    \edef\omr@qy{\fpeval{\omr@ph-\omr@medge-\omr@qrsize}}%
+    \edef\omr@qrtext{\examid/\thepage}% <exam>/<page>; the print PDF adds the copy: omr/qrcodes.py
+    \put(\omr@qx,-\fpeval{\omr@ph-\omr@medge}){\raisebox{\depth}{\qrcode[height=\omr@qrsize mm]{\omr@qrtext}}}%
+    \immediate\write\omr@out{\thepage,,,qr,\omr@qrtext,\omr@qx,\omr@qy,\omr@qrsize,\omr@qrsize,,,,}%
+  }
+\fi
+
+% ---- Identification boxes ------------------------------------------------
+\def\omr@boxw{3.9} % mm
+\def\omr@boxh{6}
+% \omr@idboxes{kind}{number of boxes}: a row of character boxes
+\newcommand{\omr@idboxes}[2]{%
+  \begingroup
+    \setlength{\unitlength}{1mm}\linethickness{\omroutline}\color{boxgray}%
+    \count@=0
+    \loop\ifnum\count@<#2
+      \advance\count@\@ne
+      \omr@lograw{#1}{\the\count@}{\omr@boxw mm}{\omr@boxh mm}{0pt}{,,,}%
+      \begin{picture}(\omr@boxw,\omr@boxh)%
+        \put(0,0){\line(1,0){\omr@boxw}}\put(0,\omr@boxh){\line(1,0){\omr@boxw}}%
+        \put(0,0){\line(0,1){\omr@boxh}}%
+      \end{picture}%
+    \repeat
+    \begin{picture}(0,\omr@boxh)\put(0,0){\line(0,1){\omr@boxh}}\end{picture}%
+  \endgroup}
+\newlength{\omr@namewidth}
+\setlength{\omr@namewidth}{\fpeval{20*\omr@boxw}mm}
+
+% \omr@writeline{kind}{width}: a line to write on, recorded with the writing
+% room above it
+\newcommand{\omr@writeline}[2]{%
+  \omr@lograw{#1}{}{\the\dimexpr#2\relax}{8mm}{1.5mm}{,,,}%
+  \textcolor{boxgray}{\rule[-0.5pt]{#2}{0.5pt}}}
+
+\newsavebox{\omr@emailbox}
+
+% Multiple choice used anywhere in the document? \omr@hasbubbles is read back
+% from the aux file of the previous run, for the instructions in the header.
+\newif\ifomr@hasbubbles
+\newif\ifomr@usedbubbles
+\AtEndDocument{\ifomr@usedbubbles\if@filesw
+  \immediate\write\@auxout{\string\global\string\omr@hasbubblestrue}\fi\fi}
+\makeatother
+
+% ---- Header block --------------------------------------------------------
+% \examheader{course}{exam title}: main line and the line above it (in capitals),
+% e.g. \examheader{CP1 – Computer Programming 1}{Midterm · Fall 2026}
+\makeatletter
+\NewDocumentCommand{\examheader}{m m}{%
+  \begin{tcolorbox}[enhanced, colback=accent, colframe=accent, arc=3pt,
+      boxrule=0pt, left=12pt, right=12pt, top=10pt, bottom=10pt]
+    {\sffamily\color{white}%
+     {\small\MakeUppercase{#2}}\par\vspace{2pt}%
+     {\LARGE\bfseries #1}}%
+  \end{tcolorbox}
+  \if\showSolutions1\omr@plainheader\else\omr@idheader\fi
+}
+% Answer key: plain name and date lines (no boxes, same layout as before)
+\newcommand{\omr@plainheader}{\vspace{0.6em}\namedatelines\vspace{1.2em}}
+% Student version: character boxes for first and last name, a line for the
+% whole email address (read by the local vision model, matched to the roster)
+\newcommand{\omr@idheader}{%
+  \vspace{0.1em}
+  \begin{tcolorbox}[enhanced, colback=accent!10, colframe=accent!10, arc=2pt,
+      boxrule=0pt, left=6pt, right=6pt, top=3pt, bottom=3pt]
+    \centering\sffamily\bfseries\color{accent}Write in CAPITAL LETTERS:
+    one letter per box, starting from the left.
+  \end{tcolorbox}
+  \vspace{0.2em}
+  {\sffamily\small\color{muted}\setlength{\parskip}{0pt}%
+   \noindent\makebox[\linewidth][l]{FIRST NAME\hspace{\fill}\makebox[\omr@namewidth][l]{LAST NAME}}\par\vspace{0.8mm}
+   \noindent\omr@idboxes{firstname}{20}\hfill\omr@idboxes{lastname}{20}\par\vspace{1.5mm}
+   % the whole address, handwritten: the line takes the rest of the text width
+   \sbox{\omr@emailbox}{EMAIL\enspace}%
+   \noindent\rule{0pt}{8mm}\usebox{\omr@emailbox}%
+     \omr@writeline{email}{\dimexpr\linewidth-\wd\omr@emailbox-1pt\relax}\par
+   \ifomr@hasbubbles\vspace{1.2mm}\noindent{\footnotesize Multiple choice: fill the circle
+     completely. To change an answer, cross out the old circle with a large X extending
+     beyond it.}\par\fi}
+  \vspace{0.2em}
+}
+\makeatother
+\newcommand{\namedatelines}{%
+  {\sffamily\small\color{muted}\noindent
+   NAME\hspace{6pt}\textcolor{ink}{\rule[-3pt]{0.48\linewidth}{0.5pt}}\hspace{18pt}%
+   DATE\hspace{6pt}\textcolor{ink}{\rule[-3pt]{0.2\linewidth}{0.5pt}}\par}}
+
+% ---- Running header / footer ---------------------------------------------
+\pagestyle{headandfoot}
+\firstpageheader{}{}{}
+% Short exam name for the running header; redefine after \input if needed
+\newcommand{\examshort}{Midterm}
+% Running header: the exam name, then the name line to the right margin;
+% \examrunninghead[text before Name:]
+\newcommand{\examrunninghead}[1][]{\sffamily\footnotesize\color{muted}\examshort\hspace{1.5em}#1Name:\enspace
+  \leaders\hrule height -2pt depth 2.4pt\hfill\kern0pt}
+\runningheader{\makebox[\textwidth][l]{\examrunninghead}}{}{}
+\runningheadrule
+% Footer "page / pages"; the student build records its box (footer row), which
+% the print PDF covers with "Copy X · page Y/N" (omr/printing.py)
+\makeatletter
+\newsavebox{\omr@footbox}
+\newcommand{\omr@footer}{%
+  \sbox{\omr@footbox}{\sffamily\footnotesize\color{muted}\thepage\ / \numpages}%
+  \ifomr@log  % like \omr@lograw, without question: the footer belongs to the page
+    \leavevmode\pdfsavepos
+    \edef\omr@tmp{\write\omr@out{\noexpand\omr@row{,,footer,}{\the\wd\omr@footbox}%
+      {\the\ht\omr@footbox}{\the\dp\omr@footbox}{,,,}}}%
+    \omr@tmp
+  \fi
+  \usebox{\omr@footbox}}
+\footer{}{\omr@footer}{}
+\makeatother
+
+% ---- Section headings ----------------------------------------------------
+\titleformat{\section}{\sffamily\large\bfseries\color{accent}}{}{0pt}%
+  {#1}[{\vspace{2pt}\color{accent!25}\titlerule[0.8pt]}]
+\titlespacing*{\section}{0pt}{1.6em}{0.8em}
+
+% ---- Questions and parts -------------------------------------------------
+\qformat{\colorbox{accent}{\sffamily\bfseries\small\color{white}\,Q\thequestion\,}%
+  \hspace{0.6em}\textbf{\qtitletext}\global\let\qtitletext\empty\hfill}
+\renewcommand{\partlabel}{\textsf{\color{accent}\bfseries\thepartno)}}
+\renewcommand{\questionshook}{\setlength{\itemsep}{1.4em}}
+
+% Question with a bold title: \tquestion{Title} text...
+\newcommand{\qtitletext}{}
+\NewDocumentCommand{\tquestion}{m}{\renewcommand{\qtitletext}{#1}\question}
+
+\setlist[enumerate]{label=\textsf{\color{accent}\small\arabic*.}, itemsep=0.5em}
+
+% ---- Code ----------------------------------------------------------------
+\definecolor{codekw}{HTML}{7C3AED}   % keywords
+\definecolor{codestr}{HTML}{15803D}  % strings
+\definecolor{codefn}{HTML}{2563EB}   % builtins
+\definecolor{codecom}{HTML}{6B7280}  % comments
+\lstset{language=Python,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{codekw}\bfseries,
+  keywordstyle=[2]\color{codefn},
+  morekeywords=[2]{print,len,max,min,range,input,int,float,str,list,dict,set,tuple,sum,sorted,type},
+  stringstyle=\color{codestr},
+  commentstyle=\color{codecom}\itshape,
+  showstringspaces=false, upquote=true,
+  backgroundcolor=\color{codebg},
+  frame=none, xleftmargin=6pt, framexleftmargin=6pt, columns=fullflexible}
+
+% Inline highlighted Python on a gray background: \code{print("hi")}
+% The argument is verbatim: write _ and # directly (no backslash);
+% \code cannot be used inside another command's argument.
+\DeclareTotalTCBox{\code}{ v }{enhanced, nobeforeafter, tcbox raise base,
+  colback=codebg, colframe=codebg, boxrule=0pt, arc=2pt,
+  left=2pt, right=2pt, top=1pt, bottom=1pt}%
+  {\lstinline[backgroundcolor=]^#1^}
+
+% ---- Tables --------------------------------------------------------------
+\newenvironment{datatable}[1]
+  {\begin{center}\rowcolors{2}{rowalt}{white}\begin{tabular}{#1}\toprule}
+  {\bottomrule\end{tabular}\end{center}}
+
+% ---- Answer lines --------------------------------------------------------
+% Every answer space is registered in the layout file as an answer area of
+% the current question/part.
+\makeatletter
+\newcount\answerlinecount
+\newdimen\omr@gap
+\newsavebox\omr@box
+% \answerlines[spacing]{n}: n ruled lines, with writing room above each one
+\NewDocumentCommand{\answerlines}{O{0.9em} m}{%
+  \par
+  \begingroup
+    \omr@gap=\dimexpr#1+\parskip+\baselineskip\relax
+    \setbox\omr@box\vbox{\hsize\linewidth\color@begingroup\color{rulegray}%
+      \answerlinecount=0
+      \vskip\dimexpr\omr@gap-\parskip\relax
+      \loop\ifnum\answerlinecount<#2
+        \ifnum\answerlinecount>0 \vskip\omr@gap\fi
+        \hrule height 0.5pt width\hsize
+        \advance\answerlinecount by 1
+      \repeat\color@endgroup}%
+    % frame on the edges of the answer area, to keep the writing inside the crop
+    % (drawn over the box, so the box and its logged size are unchanged)
+    \setbox\omr@box\hbox{\rlap{\color@begingroup\color{boxgray}%
+      \lower\dp\omr@box\vbox{%
+        \hrule height 0.5pt
+        \hbox to\wd\omr@box{%
+          \vrule width 0.5pt height\dimexpr\ht\omr@box+\dp\omr@box-1pt\relax
+          \hfil
+          \vrule width 0.5pt height\dimexpr\ht\omr@box+\dp\omr@box-1pt\relax}%
+        \hrule height 0.5pt}\color@endgroup}\box\omr@box}%
+    \noindent\omr@log{answer-area}{}{0}{\wd\omr@box}{\ht\omr@box}{\dp\omr@box}%
+    \box\omr@box\par
+  \endgroup
+}
+
+% Short inline blank for fill-in answers
+\newcommand{\blank}[1][5cm]{\omr@log{answer-area}{}{0}{#1}{6mm}{1.5mm}%
+  \textcolor{rulegray}{\rule[-2pt]{#1}{0.5pt}}}
+
+% \answerpage: a full page of answer lines for the current question or part
+% (student version only; the solution goes in a codesolution as usual)
+\newcommand{\answerpage}{%
+  \if\showSolutions0
+    \clearpage
+    \omr@setkey
+    \noindent{\sffamily\bfseries\color{accent}Answer page \textendash\ Question \omr@q\omr@p}\par
+    \begingroup
+      \omr@gap=\dimexpr0.9em+\parskip+\baselineskip\relax
+      \edef\omr@n{\the\numexpr(\dimexpr\pagegoal-\pagetotal-\omr@gap\relax
+        -\dimexpr\omr@gap/2\relax)/\dimexpr\omr@gap+0.5pt\relax\relax}%
+      \answerlines{\omr@n}%
+    \endgroup
+    \clearpage
+  \fi}
+\makeatother
+
+% Small tag for bonus questions/parts: \part \bonus What is ...
+\newcommand{\bonus}{\colorbox{accent!12}{\sffamily\scriptsize\bfseries\color{accent}BONUS}\ }
+
+% ---- Solutions -----------------------------------------------------------
+% Set \showSolutions to 1 before \input{latex/heading_modern} to print the
+% solutions in place of the answer space (default 0 = student version).
+% Same commands as latex/heading.tex, restyled.
+\definecolor{solution}{HTML}{B91C1C}
+\newcommand{\solstyle}{\color{solution}\sffamily\small}
+
+% Shown only in the solution version: \shortSolution{char}
+\newcommand{\shortSolution}[1]{\if\showSolutions1{\quad\solstyle #1}\fi}
+
+% Right-aligned blank, or the solution in its place: \inlineSolution{int}
+\newcommand{\inlineSolution}[1]{\hfill\if\showSolutions1%
+  \makebox[7cm][l]{\solstyle #1}\else\blank[7cm]\fi}
+
+% Answer lines, or the solution in their place:
+% \multilineSolution[spacing]{number of lines}{solution text}
+\NewDocumentCommand{\multilineSolution}{O{0.9em} m m}{%
+  \if\showSolutions1\par\vspace{0.6em}{\solstyle #3\par}%
+  \else\answerlines[#1]{#2}\fi}
+
+% Question followed by a blank to the end of the line
+\makeatletter
+\newcommand{\oneLineQuestion}[1]{#1\enspace\omr@logtoend{answer-area}{6mm}{1.5mm}%
+  \textcolor{rulegray}{\hrulefill}}
+\makeatother
+
+% Code solution block: \begin{codesolution}[lines] ... \end{codesolution}
+% (each on its own line). The student version shows `lines` answer lines
+% (default 8) in its place; the solution version shows the code.
+\if\showSolutions1
+  \lstnewenvironment{codesolution}[1][]{\lstset{keepspaces, frame=leftline,
+    framerule=2pt, rulecolor=\color{solution}, backgroundcolor=\color{solution!5},
+    aboveskip=0.5em, belowskip=0.3em}}{}
+  \runningheader{\makebox[\textwidth][l]{\examrunninghead[{\bfseries\color{solution}SOLUTIONS}\hspace{1.5em}]}}{}{}
+\else
+  \lstnewenvironment{codesolution}[1][8]{\answerlines{#1}\lstset{print=false}}{}
+\fi
+
+% ---- Multiple choice -----------------------------------------------------
+% \begin{oneparcheckboxes} \choice ... \CorrectChoice ... \end{oneparcheckboxes}
+% (or {checkboxes} for one option per line). Each option gets an empty circle;
+% in the solution version the correct one is filled in red.
+\usepackage{pifont}
+\makeatletter
+\newcount\omr@choicenum
+\def\omr@iscorrect{0}
+\def\omr@choicekind{choice}
+% Track which choice is the correct one, also in the student build
+\newcommand{\omr@wrapchoices}{%
+  \let\omr@choice@orig\choice \let\omr@correct@orig\CorrectChoice
+  \def\choice{\gdef\omr@iscorrect{0}\omr@choice@orig}%
+  \def\CorrectChoice{\gdef\omr@iscorrect{1}\omr@correct@orig}%
+  \let\correctchoice\CorrectChoice
+  \global\omr@choicenum=0 }
+\renewcommand{\checkboxeshook}{\omr@wrapchoices}
+\apptocmd{\oneparcheckboxes}{\omr@wrapchoices}{}{\PackageError{omr}{Cannot patch oneparcheckboxes}{}}
+
+% \omr@mark{shape}{filled}: a 4 mm bubble (circle or square), recorded
+\newcommand{\omr@mark}[2]{%
+  \global\omr@usedbubblestrue
+  \global\advance\omr@choicenum\@ne
+  \omr@log{\omr@choicekind}{\@Alph\omr@choicenum}{\omr@iscorrect}{4mm}{3.1mm}{0.9mm}%
+  \raisebox{-0.9mm}{\setlength{\unitlength}{1mm}\linethickness{\omroutline}%
+    \begin{picture}(4,4)%
+      \ifnum#2=1 \color{solution}\else\color{boxgray}\fi
+      \ifx c#1%
+        \ifnum#2=1 \put(2,2){\circle*{4}}\else\put(2,2){\circle{3.6}}\fi
+      \else
+        \ifnum#2=1 \polygon*(0.2,0.2)(3.8,0.2)(3.8,3.8)(0.2,3.8)%
+        \else\polygon(0.2,0.2)(3.8,0.2)(3.8,3.8)(0.2,3.8)\fi
+      \fi
+    \end{picture}}}
+\checkboxchar{\omr@mark{c}{0}}
+\checkedchar{\omr@mark{c}{1}}
+\if\showSolutions1\printanswers\fi
+
+% "Mark all that apply": square boxes, options listed in two columns
+% \begin{multicheckboxes} \CorrectChoice ... \choice ... \end{multicheckboxes}
+\newcommand{\squarebox}{\omr@mark{s}{0}}
+\newcommand{\filledsquarebox}{\omr@mark{s}{1}}
+\newenvironment{multicheckboxes}
+  {\checkboxchar{\squarebox}\checkedchar{\filledsquarebox}%
+   \def\omr@choicekind{multichoice}%
+   \raggedcolumns\begin{multicols}{2}\begin{checkboxes}}
+  {\end{checkboxes}\end{multicols}}
+\makeatother

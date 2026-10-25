@@ -1,0 +1,133 @@
+"""Part 4 back end (grading, exports) on the part 3 scenario: 3 filled-in CP1
+sheets, read and identified with a fake model."""
+
+import csv
+
+import pymupdf
+import pytest
+
+from omr import grading as g
+from omr.store import Store
+from test_part3 import ROSTER, read_run  # noqa: F401  (module fixture: scan + read)
+
+
+@pytest.fixture
+def store(read_run):
+    _, work, *_ = read_run
+    s = Store(work)
+    yield s
+    s.close()
+
+
+def item(store, key):
+    return next(i for i in g.items(store) if i.key == key)
+
+
+def test_items_and_untouched_scores(store):
+    items = g.items(store)
+    assert [i.key for i in items][:4] == ["1", "2", "3a", "3b"]
+    assert sum(i.weight for i in items if not i.bonus) == 100
+    s = g.sheet_score(store, 1, items)
+    # copy 1: multiple choice all right (auto), open answers not graded yet (full points so far)
+    assert s.status["1"] == "auto" and s.status["2"] == "todo" and s.to_grade > 0
+    assert s.percent == pytest.approx(100)
+    s3 = g.sheet_score(store, 3, items)
+    assert s3.status["1"] == "started"          # two answers marked: flag still open
+    assert s3.status["3a"] == "auto"            # left empty: X on the correct answer
+
+
+def test_item_captions_and_areas(store):
+    q2, q3b = item(store, "2"), item(store, "3b")
+    assert q2.caption == "Expressions"
+    assert q3b.caption.startswith("Types and casting – Consider the line")
+    # one (prompt, solution) per answer area, matching the crops: shown one row each
+    assert len(q2.areas) == 8 == len(g.crops_of(store, 1, q2))
+    assert q2.areas[0] == ("`7/2`", "expression, float")
+    assert q2.areas[1] == ("`x = 10 - 4`", "statement")
+
+
+def test_marks_change_scores(store):
+    q2, q3b = item(store, "2"), item(store, "3b")       # Q2 max 8 weight 8, Q3b max 1 weight 2
+    before = g.sheet_score(store, 1).raw
+    mid = g.add_mark(store, 1, q2, 1, 150, 160, "X")
+    g.add_mark(store, 1, q2, 1, 150, 170, "~")
+    g.add_mark(store, 1, q3b, 2, 50, 50, g.ZERO)
+    s = g.sheet_score(store, 1)
+    assert s.items["2"] == pytest.approx((8 - 1.5) / 8 * 8)
+    assert s.items["3b"] == 0 and s.status["2"] == "started"
+    assert s.raw == pytest.approx(before - 1.5 - 2)
+    g.delete_mark(store, mid)
+    assert g.sheet_score(store, 1).items["2"] == pytest.approx(7.5)
+    g.set_done(store, 1, q2)
+    assert g.answer_status(store, 1, q2) == "done"
+    g.set_item_params(store, q2, 10, 8)
+    q2 = item(store, "2")
+    assert q2.max == 10 and g.sheet_score(store, 1).items["2"] == pytest.approx((10 - 0.5) / 10 * 8)
+
+
+def test_deleting_an_auto_mark_keeps_it_deleted(store):
+    q5a = item(store, "5a")
+    auto = [m for m in g.marks_of(store, 3, q5a) if m["source"] == "auto"]
+    assert len(auto) == 5
+    g.delete_mark(store, auto[0]["id"])
+    left = g.marks_of(store, 3, q5a)
+    assert len(left) == 4 and {m["source"] for m in left} == {"manual"}
+
+
+def test_comments_and_library(store):
+    q = item(store, "4a")
+    c1 = g.add_comment(store, 2, q, 2, 60, 80, "Slicing excludes the end index.", "inline")
+    g.add_comment(store, 1, q, 2, 60, 80, "Slicing excludes the end index.", "numbered",
+                  suggestion=("qwen3.5:4b", "Slicing excludes the end index"))
+    assert g.comment_library(store, q) == ["Slicing excludes the end index."]
+    rows = g.comments_of(store, 1, q)
+    assert rows[0]["source"] == "suggested" and rows[0]["mode"] == "numbered"
+    g.update_comment(store, c1, "Edited.", "numbered")
+    assert g.comments_of(store, 2, q)[0]["text"] == "Edited."
+    g.delete_comment(store, c1)
+    assert not g.comments_of(store, 2, q)
+
+
+def test_exports(store, tmp_path):
+    from omr.export import export_all
+    q = item(store, "6b")
+    g.add_comment(store, 2, q, 4, 40, 120, "The else clause runs when no condition above is true.", "numbered")
+    g.add_comment(store, 2, q, 4, 40, 150, "Short inline note.", "inline")
+    summary = export_all(store, tmp_path)        # layout found through the store
+    with open(summary.scores, encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+    assert len(rows) == 5 and [r["copy"] for r in rows[3:]] == ["", ""]
+    assert rows[-1]["identification"] == "no sheet"
+    assert float(rows[0]["percent"]) > 0 and "Q5a" in rows[0]
+    assert any("not graded yet" in w for w in summary.warnings)
+    assert len(summary.pdfs) == 3
+    copy2 = next(p for p in summary.pdfs if p.name.endswith("_c002.pdf"))
+    doc = pymupdf.open(copy2)
+    assert len(doc) == 7 + 1                                   # 7 pages + feedback sheet
+    assert "[1]" in doc[3].get_text() and "else clause" in doc[7].get_text()
+    annots = [a for p in doc for a in p.annots()]
+    assert [a.info["content"] for a in annots] == ["Short inline note."]
+    assert "Score:" in doc[0].get_text()
+    copy3 = next(p for p in summary.pdfs if p.name.endswith("_c003.pdf"))
+    assert len(pymupdf.open(copy3)) == 7                       # no numbered comment: no feedback sheet
+
+
+def test_confirm_student(store):
+    assert g.sheet(store, 2)["status"] == "proposed"
+    g.confirm_student(store, 2, ROSTER[1][2])
+    assert g.sheet(store, 2)["status"] == "confirmed"
+    assert not [f for f in g.open_flags(store, identification=True) if f["copy"] == 2]
+    # choosing a student already proposed for another sheet flags that sheet
+    g.confirm_student(store, 1, ROSTER[2][2])
+    dup = [f for f in g.open_flags(store, identification=True) if f["kind"] == "id-duplicate"]
+    assert [f["copy"] for f in dup] == [3]
+    g.confirm_student(store, 1, ROSTER[0][2])
+    g.unconfirm_student(store, 1)
+    assert g.sheet(store, 1)["status"] == "proposed"
+
+
+def test_page_pdf(store, tmp_path):
+    out = g.page_pdf(store, 1, 1, tmp_path / "p.pdf")
+    doc = pymupdf.open(out)
+    assert doc.page_count == 1 and doc[0].get_images()
+    assert g.page_pdf(store, 99, 1, tmp_path / "none.pdf") is None

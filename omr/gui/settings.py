@@ -1,0 +1,66 @@
+"""GUI settings remembered between sessions, in a user config file (not in the
+work folder, not in this project): %APPDATA%\\omr\\gui.toml on Windows,
+~/.config/omr/gui.toml elsewhere; OMR_CONFIG overrides the path.
+
+Model settings (Settings tab), one group per use of the local model: answer
+transcription, comment suggestions, student identification. Timeouts are in
+seconds; max lengths are in tokens (Ollama's num_predict).
+"""
+
+import os
+import tomllib
+from pathlib import Path
+
+# image display size: pixels per mm of the page
+DISPLAY = {"small": 4.0, "normal": 5.5, "big": 7.5}
+# image quality for the model: scale applied before sending the image
+QUALITY = {"original": 1.0, "1/2": 1 / 2, "1/3": 1 / 3}
+DEFAULTS = {"display": "normal", "quality": "original",
+            "transcribe_model": "qwen3.5:4b", "transcribe_timeout": 120, "transcribe_tokens": 1024,
+            "comment_model": "qwen2.5-coder:3b", "comment_timeout": 10, "comment_tokens": 200,
+            "ident_model": "qwen3.5:2b", "ident_model2": "qwen3.5:4b",   # second model: "" for none
+            "ident_timeout": 120, "ident_tokens": 200,
+            "exam_dir": "",    # exam data folder (scans, roster, work), chosen in Scan and read
+            "tex": "",         # exam source in the project folder, chosen in Process
+            "auto_next": True}  # grading: the next answer opens when one is marked done
+CHOICES = {"display": DISPLAY, "quality": QUALITY}
+BOOLS = {k for k, v in DEFAULTS.items() if isinstance(v, bool)}
+NUMBERS = {k for k, v in DEFAULTS.items() if isinstance(v, int)} - BOOLS
+
+
+def path() -> Path:
+    if os.environ.get("OMR_CONFIG"):
+        return Path(os.environ["OMR_CONFIG"])
+    base = Path(os.environ["APPDATA"]) if os.name == "nt" and os.environ.get("APPDATA") else Path.home() / ".config"
+    return base / "omr" / "gui.toml"
+
+
+def load() -> dict:
+    settings = dict(DEFAULTS)
+    try:
+        saved = tomllib.loads(path().read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return settings
+    for key, value in saved.items():
+        if key in BOOLS:
+            if isinstance(value, bool):
+                settings[key] = value
+        elif key in NUMBERS:
+            if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+                settings[key] = value
+        elif key in DEFAULTS and isinstance(value, str):
+            settings[key] = value
+    for key, options in CHOICES.items():
+        if settings[key] not in options:
+            settings[key] = DEFAULTS[key]
+    return settings
+
+
+def save(settings: dict) -> None:
+    p = path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    lines = ["# omr grading GUI settings (written by the GUI)"]
+    # literal strings ('...'): Windows paths keep their backslashes
+    lines += [f"{key} = {str(settings[key]).lower()}" if key in BOOLS else
+              f"{key} = {settings[key]}" if key in NUMBERS else f"{key} = '{settings[key]}'" for key in DEFAULTS]
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8")

@@ -1,0 +1,92 @@
+% Print and scan calibration sheet (plan/5-calibration.md), one page. Built by
+% omr/make_calibration.py, which puts in the font samples rewritten by Ghostscript and
+% turns the rest of the text (instructions, labels) into an image, so that it prints
+% whatever the printer does with fonts; the PDF and its layout file are shipped with
+% the package. The texts to copy are
+% also in omr/calibrate.py (TRUTH): keep both the same.
+\documentclass[11pt]{exam}
+\providecommand{\showSolutions}{0}
+\input{latex/heading_modern}
+\renewcommand{\examshort}{omr calibration sheet}
+\renewcommand{\examid}{omr-calibration}
+\footer{}{}{}  % one page: no page number
+
+\makeatletter
+\newsavebox\cal@box
+% \calfont{label}{family}{bold 0/1}: a font sample, recorded as cal-font
+\newcommand{\calsample}{Q1 0123 @ àé fill}
+\newcommand{\calfont}[3]{%
+  \sbox\cal@box{\fontfamily{#2}\selectfont\ifnum#3=1 \bfseries\fi\calsample}%
+  \omr@lograw{cal-font}{#1}{\the\wd\cal@box}{\the\ht\cal@box}{\the\dp\cal@box}{,,,}\usebox\cal@box}
+% one row of the font table: a font in regular and bold, as built and (gs- labels) in the
+% column that omr/make_calibration.py replaces with the same samples rewritten by Ghostscript
+\newcommand{\calrow}[3]{% label, sample name, family
+  \noindent\makebox[22mm][l]{\footnotesize #1}%
+  \makebox[35mm][l]{\calfont{#2}{#3}{0}}\makebox[35mm][l]{\calfont{#2-bold}{#3}{1}}%
+  \makebox[35mm][l]{\calfont{gs-#2}{#3}{0}}\makebox[35mm][l]{\calfont{gs-#2-bold}{#3}{1}}\par}
+\newcommand{\calfonts}{%
+  {\small
+  \noindent\makebox[22mm][l]{}\makebox[70mm][l]{\footnotesize\bfseries As built}%
+    \makebox[70mm][l]{\footnotesize\bfseries Rewritten by Ghostscript}\par\smallskip
+  \calrow{Libertinus}{libertinus-serif}{LibertinusSerif-LF}
+  \calrow{}{libertinus-sans}{LibertinusSans-LF}
+  \calrow{TeX Gyre}{texgyre-serif}{qpl}
+  \calrow{}{texgyre-sans}{qhv}
+  \calrow{Latin Modern}{latinmodern-serif}{lmr}
+  \calrow{}{latinmodern-sans}{lmss}
+  \calrow{code}{code}{zi4}}}
+
+% \calbubble{label}: an exam bubble, recorded as cal-bubble; drawn with the darkest outline
+% sample (n. 5), so that it prints well visible whatever the printer
+\newcommand{\calbubble}[1]{%
+  \omr@lograw{cal-bubble}{#1}{4mm}{3.1mm}{0.9mm}{,,,}%
+  \raisebox{-0.9mm}{\setlength{\unitlength}{1mm}\linethickness{0.6pt}%
+    \begin{picture}(4,4)\color[HTML]{1F2937}\put(2,2){\circle{3.6}}\end{picture}}\hspace{3mm}}
+% \caloutline{n}{colour}{thickness}: circle and square samples, recorded as cal-outline
+\newcommand{\caloutline}[3]{%
+  \makebox[31mm][l]{\omr@lograw{cal-outline}{#1}{4mm}{3.1mm}{0.9mm}{,,,}%
+  \raisebox{-0.9mm}{\setlength{\unitlength}{1mm}\linethickness{#3}\color[HTML]{#2}%
+    \begin{picture}(4,4)\put(2,2){\circle{3.6}}\end{picture}\hspace{2mm}%
+    \begin{picture}(4,4)\polygon(0.2,0.2)(3.8,0.2)(3.8,3.8)(0.2,3.8)\end{picture}}%
+  \hspace{2mm}{\footnotesize\texttt{#1}}}}
+% \calline{n}{colour}: an answer line sample, recorded as cal-line
+\newcommand{\calline}[2]{%
+  \makebox[40mm][l]{\omr@lograw{cal-line}{#1}{30mm}{1.5mm}{1.5mm}{,,,}%
+    \textcolor[HTML]{#2}{\rule{30mm}{0.5pt}}\hspace{2mm}{\footnotesize\texttt{#1}}}}
+\makeatother
+
+\begin{document}
+% the banner of \examheader (one line), then the identification block as on an exam
+\begin{tcolorbox}[enhanced, colback=accent, colframe=accent, arc=3pt,
+    boxrule=0pt, left=12pt, right=12pt, top=10pt, bottom=10pt]
+  {\sffamily\color{white}\LARGE\bfseries Calibration Page}
+\end{tcolorbox}
+\medskip
+\noindent\textbf{1.} In the boxes below write, in capitals, one letter per box starting from the left:
+first name \textbf{MARY ANNE}, last name \textbf{O'CONNOR}; on the email line \textbf{MARYANNE.OCONNOR26@GMAIL.COM}.
+\par\medskip
+\makeatletter
+{\sffamily\small\color{muted}\setlength{\parskip}{0pt}%
+ \noindent\makebox[\linewidth][l]{FIRST NAME\hspace{\fill}\makebox[\omr@namewidth][l]{LAST NAME}}\par\vspace{0.8mm}
+ \noindent\omr@idboxes{firstname}{20}\hfill\omr@idboxes{lastname}{20}\par\vspace{1.5mm}
+ \sbox\cal@box{EMAIL\enspace}% the line takes the rest of the width: a whole address fits
+ \noindent\rule{0pt}{8mm}\usebox\cal@box\omr@writeline{email}{\dimexpr\linewidth-\wd\cal@box\relax}\par}
+\makeatother
+\medskip
+
+\noindent\textbf{2.} Copy this sentence in your normal handwriting:
+\textbf{This software is going to make grading your exams child's play!}
+\answerlines{2}
+
+\noindent\textbf{3.} With the pen students will use: fill these circles completely
+\calbubble{fill-1}\calbubble{fill-2}\calbubble{fill-3}\calbubble{fill-4}\par
+\noindent fill these two, then cross each out with a large X extending beyond the circle
+\calbubble{cross-1}\calbubble{cross-2}\par
+\noindent and leave these empty \calbubble{empty-1}\calbubble{empty-2}\calbubble{empty-3}\calbubble{empty-4}\par
+
+\noindent\textbf{4.} Nothing to do below: outline, line and font samples, read from the scan.\par\smallskip
+\noindent\caloutline{1}{9CA3AF}{0.4pt}\caloutline{2}{9CA3AF}{0.8pt}\caloutline{3}{6B7280}{0.6pt}%
+\caloutline{4}{4B5563}{0.6pt}\caloutline{5}{1F2937}{0.6pt}\par\medskip
+\noindent\calline{1}{D1D5DB}\calline{2}{9CA3AF}\calline{3}{6B7280}\calline{4}{4B5563}\par\bigskip
+\calfonts
+\end{document}

@@ -1,0 +1,319 @@
+"""Part 3: optical reading of the aligned pages produced by part 2 (`omr scan`).
+
+Steps, all safe to re-run (manual decisions are kept):
+    items      max, weight, question text and solution of each graded item
+    bubbles    multiple choice reading and automatic error marks
+    crops      answer areas cut per item, for grading by question
+    identify   student identification (local vision model + roster)
+    transcribe optional transcription of open answers (--transcribe)
+"""
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+from .bubbles import auto_marks, read_sheet
+from .crops import answer_crops, cut
+from .examfolder import results_db
+from .footer import PROMPT as FOOTER_PROMPT, SCHEMA as FOOTER_SCHEMA, has_footer, read_footers, unread
+from .ident import PROMPT as IDENT_PROMPT, SCHEMA as IDENT_SCHEMA, IdSummary, Transcriber, \
+    export_identification, identify
+from .items import parse_items
+from .layout import Layout
+from .ollama import Ollama, OllamaError
+from .prompts import PROMPTS
+from .reference import Reference
+from .roster import Student
+from .scanio import read_png, write_png
+from .store import Store
+
+BUBBLE_FLAGS = ("bubble-ambiguous", "multiple-answers")
+TRANSCRIBE_PROMPT_VERSION = PROMPTS["transcription"]["version"]
+TRANSCRIBE_PROMPT = PROMPTS["transcription"]["text"]
+
+
+@dataclass
+class ReadSummary:
+    items: int = 0
+    sheets: int = 0
+    bubbles: int = 0
+    auto_marks: int = 0
+    crops_new: int = 0
+    ident: IdSummary | None = None
+    id_csv: Path | None = None      # identification.csv, for a quick check
+    id_to_check: int = 0
+    transcribed: int = 0
+    printed: int = 0                # sheets identified by the name printed on them (copies.csv)
+    footers: int = 0                # pages not recognised whose footer gave copy and page
+    notes: list[str] = field(default_factory=list)
+
+
+def load_items(store: Store, layout: Layout, tex: Path | None, log: Callable[[str], None],
+               texts: dict | None = None) -> int:
+    """Items of the layout, with their texts: `texts` (from a snapshot's exam.json) or
+    parsed from the source `tex`."""
+    if texts is not None:
+        pass
+    elif tex and tex.exists():
+        texts = parse_items(tex)
+    else:
+        texts = {}
+        log(f"warning: {tex} not found: no question texts and solutions")
+    with store.db:
+        for g in layout.grading:
+            t = texts.get((g.question, g.part))
+            store.db.execute(
+                """INSERT INTO items (question, part, max, weight, bonus, text, solution, title, areas, section)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT (question, part) DO UPDATE SET
+                       max = CASE WHEN edited THEN max ELSE excluded.max END,
+                       weight = CASE WHEN edited THEN weight ELSE excluded.weight END,
+                       bonus = excluded.bonus, text = excluded.text, solution = excluded.solution,
+                       title = excluded.title, areas = excluded.areas, section = excluded.section""",
+                (g.question, g.part, g.max, g.weight, int(g.bonus),
+                 t.text if t else None, t.solution if t else None, t.title if t else None,
+                 json.dumps(t.areas) if t else None, t.section if t else None))
+    return len(layout.grading)
+
+
+def apply_printed(store: Store, printed: dict[int, str], students: list[Student]) -> int:
+    """Copies printed with a student's name (copies.csv): confirmed from the copy number,
+    so identification skips them. A decision already taken in the GUI is kept."""
+    emails = {s.email for s in students}
+    n = 0
+    with store.db:
+        for copy in store.copies():
+            email = printed.get(copy)
+            if not email or email not in emails:
+                continue
+            row = store.db.execute("SELECT status FROM sheets WHERE copy = ?", (copy,)).fetchone()
+            if row and row["status"] == "confirmed":
+                continue
+            store.db.execute("""INSERT INTO sheets (copy, email, status, clear) VALUES (?, ?, 'confirmed', 1)
+                                ON CONFLICT (copy) DO UPDATE SET email = excluded.email, status = 'confirmed'""",
+                             (copy, email))
+            n += 1
+    return n
+
+
+def save_roster(store: Store, students: list[Student]) -> None:
+    with store.db:
+        store.db.execute("DELETE FROM students")
+        store.db.executemany("INSERT INTO students VALUES (?, ?, ?, ?)",
+                             [(s.email, s.first_name, s.last_name, s.row) for s in students])
+
+
+def read_bubbles(store: Store, layout: Layout, ref: Reference, summary: ReadSummary,
+                 progress: Callable[[str, int, int], None] | None = None, thresholds: dict | None = None) -> None:
+    images = store.page_images()
+    bubble_pages = sorted({b.page for b in layout.boxes if b.kind in ("choice", "multichoice")})
+    if not bubble_pages:
+        return
+    blanks = {p: ref.page(p) for p in bubble_pages}
+    flags: list[dict] = []
+    copies = store.copies()
+    for k, copy in enumerate(copies, 1):
+        if progress:
+            progress("bubbles", k - 1, len(copies))
+        pages = {p: read_png(images[(copy, p)]) for p in bubble_pages if (copy, p) in images}
+        if not pages:
+            continue
+        bubbles = read_sheet(pages, blanks, layout, thresholds)
+        marks, item_flags = auto_marks(bubbles)
+        manual = {(r["question"], r["part"]) for r in store.db.execute(
+            "SELECT DISTINCT question, part FROM marks WHERE copy = ? AND source = 'manual'", (copy,))}
+        with store.db:
+            store.db.executemany(
+                "INSERT OR REPLACE INTO bubbles VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [(copy, b.box.page, b.box.question, b.box.part, b.box.kind, b.box.label, int(b.box.correct),
+                  b.box.x, b.box.y, b.box.w, b.box.h, round(b.fill, 4), round(b.outside, 4), b.cls)
+                 for b in bubbles])
+            # automatic marks are recomputed, except on items the corrector already touched
+            items = {b.item for b in bubbles} - manual
+            store.db.executemany("DELETE FROM marks WHERE copy = ? AND question = ? AND part = ? AND source = 'auto'",
+                                 [(copy, q, p) for q, p in items])
+            store.db.executemany(
+                "INSERT INTO marks (copy, question, part, page, x, y, kind, source) VALUES (?, ?, ?, ?, ?, ?, ?, 'auto')",
+                [(copy, m.question, m.part, m.page, round(m.x, 2), round(m.y, 2), m.kind)
+                 for m in marks if (m.question, m.part) in items])
+        # an answer the corrector marked done has been looked at: its flags are over
+        done = {(r["question"], r["part"]) for r in store.db.execute(
+            "SELECT question, part FROM answers_done WHERE copy = ?", (copy,))}
+        flags += [dict(f, copy=copy, message=f"copy {copy} {f['message']}") for f in item_flags
+                  if (f["question"], f["part"]) not in done]
+        summary.bubbles += len(bubbles)
+        summary.auto_marks += sum(1 for m in marks if (m.question, m.part) in items)
+    if progress:
+        progress("bubbles", len(copies), len(copies))
+    store.replace_flags(BUBBLE_FLAGS, flags)
+
+
+def make_crops(store: Store, layout: Layout, summary: ReadSummary,
+               progress: Callable[[str, int, int], None] | None = None) -> None:
+    images = store.page_images()
+    crops = answer_crops(layout)
+    # a crop is done if its rectangle is the current one (the margins can change between versions)
+    done = {(r["copy"], r["question"], r["part"], r["n"]): (r["x"], r["y"], r["w"], r["h"])
+            for r in store.db.execute("SELECT * FROM crops")}
+    copies = store.copies()
+    for k, copy in enumerate(copies, 1):
+        if progress:
+            progress("answer crops", k - 1, len(copies))
+        page_cache: dict[int, object] = {}
+        rows = []
+        for c in crops:
+            image = f"crops/{c.item}/c{copy:03d}_{c.n}.png"
+            rect = (round(c.x, 2), round(c.y, 2), round(c.w, 2), round(c.h, 2))
+            # done, unless its image was deleted (the read folder is temporary) or its rectangle changed
+            if (done.get((copy, c.question, c.part, c.n)) == rect and (store.work / image).exists()) \
+                    or (copy, c.page) not in images:
+                continue
+            if c.page not in page_cache:
+                page_cache[c.page] = read_png(images[(copy, c.page)])
+            write_png(store.work / image, cut(page_cache[c.page], c))
+            rows.append((copy, c.question, c.part, c.n, c.page, image, *rect))
+        with store.db:
+            store.db.executemany("INSERT OR REPLACE INTO crops VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+        summary.crops_new += len(rows)
+    if progress:
+        progress("answer crops", len(copies), len(copies))
+
+
+def parse_item_list(spec: str, layout: Layout) -> set[tuple[str, str]]:
+    """'none', 'all', or a list such as '3b,7' (7 = every item of question 7)."""
+    keys = {(g.question, g.part) for g in layout.grading}
+    spec = spec.strip().lower()
+    if spec in ("", "none"):
+        return set()
+    if spec == "all":
+        return keys
+    chosen: set[tuple[str, str]] = set()
+    for token in spec.replace(" ", "").split(","):
+        q, p = token.rstrip("abcdefghijklmnopqrstuvwxyz"), token.lstrip("0123456789")
+        match = {k for k in keys if k[0] == q and (not p or k[1] == p)}
+        if not match:
+            raise ValueError(f"--transcribe: no graded item {token!r}")
+        chosen |= match
+    return chosen
+
+
+def transcribe_answers(store: Store, items: set[tuple[str, str]], ollama: Ollama, model: str,
+                       summary: ReadSummary, log: Callable[[str], None]) -> None:
+    rows = store.db.execute(
+        """SELECT c.* FROM crops c LEFT JOIN transcriptions t
+               ON t.copy = c.copy AND t.question = c.question AND t.part = c.part AND t.n = c.n
+           WHERE t.copy IS NULL ORDER BY c.question, c.part, c.copy, c.n""").fetchall()
+    rows = [r for r in rows if (r["question"], r["part"]) in items]
+    if rows:
+        log(f"  transcribing {len(rows)} answers with {model} (resumable: Ctrl+C and re-run)")
+    for n, r in enumerate(rows, 1):
+        text, seconds = ollama.chat_image(model, TRANSCRIBE_PROMPT, read_png(store.work / r["image"]))
+        with store.db:
+            store.db.execute("INSERT OR REPLACE INTO transcriptions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                             (r["copy"], r["question"], r["part"], r["n"], text.strip(), model,
+                              TRANSCRIBE_PROMPT_VERSION, round(seconds, 2),
+                              datetime.now().isoformat(timespec="seconds")))
+        summary.transcribed += 1
+        if n % 10 == 0:
+            log(f"  {n}/{len(rows)} answers transcribed")
+
+
+def run_read(layout: Layout, work: Path, students: list[Student] | None, *, tex: Path | None = None,
+             identify_students: bool = True, transcribe: str = "none",
+             ollama: Ollama | None = None, fast: str = "qwen3.5:4b", strong: str = "qwen3.5:9b",
+             id_dpi: int = 150, ident_transcriber: Transcriber | None = None,
+             footer_reader: Callable | None = None,
+             log: Callable[[str], None] = print,
+             progress: Callable[[str, int, int], None] | None = None,
+             printed: dict[int, str] | None = None, texts: dict | None = None,
+             thresholds: dict | None = None) -> ReadSummary:
+    """`texts` (item texts of a snapshot) replaces parsing `tex`;
+    `ident_transcriber` and `footer_reader` replace the model calls of the identification
+    and of the footers of the pages not recognised (tests);
+    `progress(phase, done, total)` feeds the GUI progress bar; `printed` ({copy: email},
+    from copies.csv) identifies the personalized copies without the model; `thresholds`
+    (bubble reading, from the print calibration recorded in the snapshot) replace the
+    defaults."""
+    if not results_db(work).exists():
+        raise ValueError(f"no results store in {work}: run `omr scan` first")
+    store = Store(work)
+    try:
+        store.bind_exam(layout)
+        summary = ReadSummary(sheets=len(store.copies()))
+        ref = Reference(layout)
+        summary.items = load_items(store, layout, tex, log, texts)
+        if students:
+            save_roster(store, students)
+            if printed:
+                summary.printed = apply_printed(store, printed, students)
+        log("  bubbles...")
+        read_bubbles(store, layout, ref, summary, progress, thresholds)
+        log("  answer crops...")
+        make_crops(store, layout, summary, progress)
+
+        to_transcribe = parse_item_list(transcribe, layout)
+        footers = has_footer(layout) and bool(unread(store))
+        if (identify_students and students) or to_transcribe or footers:
+            ollama = ollama or Ollama()
+            try:
+                available = ollama.models()
+            except OllamaError as e:
+                summary.notes.append(f"{e}; identification, footers and transcription skipped")
+                return summary
+            missing = [m for m in (fast, strong) if m and m not in available]
+            if missing:
+                raise ValueError(f"Ollama models not installed: {', '.join(missing)} (ollama pull <model>)")
+            if footers:
+                log("  footers of the pages not recognised...")
+                summary.footers = read_footers(
+                    store, layout, footer_reader or (
+                        lambda image: ollama.chat_image(fast, FOOTER_PROMPT, image, FOOTER_SCHEMA)[0]), log)
+            if identify_students and students:
+                log("  identification...")
+                summary.ident = identify(
+                    store, layout, students,
+                    transcribe=ident_transcriber or (
+                        lambda copy, image, model: ollama.chat_image(model, IDENT_PROMPT, image, IDENT_SCHEMA)),
+                    read_image=read_png, fast=fast, strong=strong,
+                    low_dpi=id_dpi, unload=ollama.unload, log=log, progress=progress)
+                summary.id_csv = work / "identification.csv"
+                summary.id_to_check = export_identification(store, summary.id_csv)
+            if to_transcribe:
+                transcribe_answers(store, to_transcribe, ollama, fast, summary, log)
+        elif identify_students and not students:
+            summary.notes.append("no roster given: identification skipped (--roster)")
+        return summary
+    finally:
+        store.close()
+
+
+def report_read(summary: ReadSummary, store: Store, log: Callable[[str], None] = print) -> None:
+    """What `run_read` did, for the user (closes the store)."""
+    log(f"{summary.items} graded items; {summary.sheets} sheets")
+    log(f"bubbles read: {summary.bubbles}, automatic error marks: {summary.auto_marks}")
+    log(f"answer crops: {summary.crops_new} new")
+    if summary.footers:
+        log(f"pages not recognised whose footer gave copy and page: {summary.footers} (suggested in Flags)")
+    if summary.printed:
+        log(f"sheets identified by the printed name (copies.csv): {summary.printed}")
+    if summary.ident:
+        s = summary.ident
+        log(f"identification: {s.clear} clear proposals, {s.unclear} unclear, {s.failed} unreadable "
+            f"({s.calls} model calls, {s.seconds / 60:.1f} min); all to be confirmed in the GUI")
+        if s.absent:
+            log(f"roster students with no sheet ({len(s.absent)}): "
+                + ", ".join(st.name for st in s.absent[:15]) + (" ..." if len(s.absent) > 15 else ""))
+        if summary.id_csv:
+            log(f"copy -> student list: {summary.id_csv}"
+                + (f" ({summary.id_to_check} to check, see column 'check')" if summary.id_to_check else ""))
+    if summary.transcribed:
+        log(f"answers transcribed: {summary.transcribed}")
+    for note in summary.notes:
+        log(f"note: {note}")
+    try:
+        flags = store.open_flags()
+        log(f"open flags: {len(flags)}" + (" (python -m omr pages lists them)" if flags else ""))
+    finally:
+        store.close()
