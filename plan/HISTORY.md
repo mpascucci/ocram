@@ -1,1 +1,3 @@
 2026-10-26 09:01 — Student identifier (student ID or email) instead of the email, and class list import dialog (class_list.csv, printed label \idlabel, PDFs deleted when the class list changes, the correction app reads with the printed class list) — plan/6-identifier-roster.md
+2026-10-26 09:51 — Typst branch: plan decisions (Typst source only, native look, no LaTeX import); typst==0.15.0 added to the dependencies and installed
+2026-10-26 10:07 — Typst branch: PDF names (proof-reading exam PDF, solutions PDF, exam copies PDF) in docs, plans, code and labels; export/<name>_copies_to_print.pdf; the proof-reading exam PDF without QR codes (plan)

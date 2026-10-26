@@ -1,7 +1,7 @@
 """Realistic filled-in sheets for demos: fake students write their names, email and
 answers in handwriting-style fonts, and answer the multiple choice.
 
-Writing is added to the print PDF pages (vector text in a pen colour) before they
+Writing is added to the exam copies PDF pages (vector text in a pen colour) before they
 are rendered and "scanned" by synth.py. Answers are the reference solutions from
 the exam source with small mistakes, so transcriptions can be compared.
 """
@@ -209,7 +209,7 @@ def demo_class_list(students: list[FakeStudent], seed: int = 1) -> list[Student]
 
 def fill_print_pdf(layout: Layout, print_pdf: Path, tex: Path, students: list[FakeStudent], copies: int,
                    out_dir: Path, seed: int = 1, named: int = 0) -> Path:
-    """Fill every copy of the print PDF (copies 1..named have the name printed, so their
+    """Fill every copy of the exam copies PDF (copies 1..named have the name printed, so their
     students don't write it); write filled.pdf and truth.json (who wrote which copy, and
     their multiple-choice answers)."""
     rng = random.Random(seed)

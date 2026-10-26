@@ -1,4 +1,4 @@
-"""Make the print PDF: N copies of the student PDF, each page with its own QR.
+"""Make the exam copies PDF: N copies of the proof-reading exam PDF, each page with its own QR.
 
 The page QR drawn by LaTeX (``<exam>/3``) is covered with white and replaced
 by one that also carries the copy number (``<exam>/17/3``; older exams
@@ -8,7 +8,7 @@ grouped by copy whatever the scan order. The footer ("3 / 7") becomes
 code doesn't.
 
 With a class list, copies can be personalized: the student's name and identifier are
-printed in the identification boxes, and copies.csv (next to the print PDF)
+printed in the identification boxes, and copies.csv (next to the exam copies PDF)
 records which copy went to whom, so that `omr read` identifies those sheets
 from the copy number alone.
 """

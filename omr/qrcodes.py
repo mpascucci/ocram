@@ -1,7 +1,7 @@
 """Text encoded in the page QR codes.
 
-Format: ``<exam>/<copy>/<page>``, e.g. ``CP1-F26-M/17/3``. The student PDF built by
-LaTeX has no copy field (``CP1-F26-M/3``); the print PDF adds it. With an exam id of
+Format: ``<exam>/<copy>/<page>``, e.g. ``CP1-F26-M/17/3``. The proof-reading exam PDF built by
+LaTeX has no copy field (``CP1-F26-M/3``); the exam copies PDF adds it. With an exam id of
 capitals, digits and ``-`` (``\\coursecode-\\examterm-\\examcode``), the whole text is in
 the QR alphanumeric mode, so the code stays small (21x21 modules).
 

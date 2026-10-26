@@ -8,8 +8,9 @@
 pymupdf>=1.24          # PDF rendering, scan images, stamping, annotated PDFs
 opencv-python>=4.7     # ArUco markers, page alignment, QR reading
 numpy>=1.26
-segno>=1.6             # QR codes with the copy number, stamped onto the print PDF
+segno>=1.6             # QR codes with the copy number, stamped onto the exam copies PDF
 openpyxl>=3.1          # Excel rosters
 nicegui>=3.6           # GUI (local web app on 127.0.0.1)
+typst==0.15.0          # builds the exams (pinned: Typst is 0.x and may break between versions)
 
 pytest>=8              # tests (tests/)

@@ -16,13 +16,13 @@ Paper exams are still the norm for many courses, but grading them is slow, and t
 
 - **Open, handwritten answers** are graded on screen, one question at a time across all copies, with marks and comments that end up on each student's annotated PDF. Written code works too.
 - **Local AI only**: student identification, handwriting transcription and comment suggestions run on your computer with [Ollama](https://ollama.com). No student data goes to an online service, which matters under GDPR or FERPA.
-- **LaTeX exams**: the answer key comes from the same source, and the layout positions are written by LaTeX itself, so any question layout can be read.
+- **LaTeX exams**: the solutions PDF comes from the same source, and the layout positions are written by LaTeX itself, so any question layout can be read.
 
 Related tools: [Auto Multiple Choice](https://www.auto-multiple-choice.net/) (LaTeX, mature, focused on multiple choice), [R/exams](https://www.r-exams.org/) (exams generated in R, with scanning), Gradescope (grading by question, commercial, in the cloud).
 
 ## Features
 
-- **Generate**: a local app (in your browser) to start an exam from a template, build the student version and the answer key, and make the print PDF.
+- **Generate**: a local app (in your browser) to start an exam from a template, build the proof-reading exam PDF and the solutions PDF, and make the exam copies PDF.
 - **Print**: numbered copies with a QR code on every page; optionally one per student with the name and identifier (student ID or email) already printed.
 - **Scan**: any copier, any page order or orientation; pages are straightened and grouped by copy, and pages that can't be recognised are flagged.
 - **Read**: multiple choice read and scored, open answers cropped, students identified from the name boxes and the student ID or email (matched to the class list).
@@ -57,8 +57,8 @@ Run the tests with `pip install ".[test]"` and `pytest`; they don't need Ollama.
 
 ## How it works
 
-1. **Generate**: `omr generate-gui` initializes a working folder for the exam; you write the questions with the [exam macros](docs/writing-exams.md), build, and make the print PDF.
-2. **Print** the print PDF (not the student PDF: only the print PDF numbers the copies).
+1. **Generate**: `omr generate-gui` initializes a working folder for the exam; you write the questions with the [exam macros](docs/writing-exams.md), build, and make the exam copies PDF.
+2. **Print** the exam copies PDF (not the proof-reading exam PDF: only the exam copies PDF numbers the copies).
 3. **Scan** the completed exams into the folder's `scans/`.
 4. **Correct**: `omr correct-gui` reads the scans, then you confirm identifications, check flags, grade by question and export.
 

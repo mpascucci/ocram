@@ -42,7 +42,7 @@ The scan is aligned like an exam page (markers, QR), then:
 How they are applied:
 
 - **Build** (generation app): writes `build/latex/omr-print.tex` (font, colours, thickness), which `heading_modern.tex` loads when present. Older working folders with an older style ignore it.
-- **Make print PDF:** fonts rewritten by Ghostscript, or pages rasterized, if the calibration says so; the settings used are recorded in `build/exam.json` (so in the snapshot).
+- **Make exam copies PDF:** fonts rewritten by Ghostscript, or pages rasterized, if the calibration says so; the settings used are recorded in `build/exam.json` (so in the snapshot).
 - **Read:** bubble thresholds from the snapshot's `exam.json`, else the defaults.
 
 ## Benchmark
@@ -60,5 +60,5 @@ For each identification model of Settings: the identification prompt on the iden
 - **Outlines:** contrast of the printed outline in the scan (paper minus the darkest pixels around it); the lightest sample at 90% of the default's on-screen contrast is chosen. On a clean synthetic scan the default 0.4pt outline loses about 40% to blur, so the same grey at 0.8pt is proposed.
 - **Bubbles:** `filled_min` = 0.6 × the lightest filled circle (0.15–0.5), `empty_max` just above the empty ones, `cross_outside` halfway between the crossed circles and the others; defaults kept, with a warning, when the marks don't separate.
 - **Scale:** checked only for PDF scans of a standard paper size (phone scan apps crop the page).
-- **Applied:** `gui/common.build` writes `build/latex/omr-print.tex`; Make print PDF rewrites fonts (`printconfig.rewrite_fonts`, Ghostscript) or rasterizes the pages at 400 dpi, warns if the calibration changed since the build, and records the settings in `exam.json` (`print`); Read in the correction app passes `print.bubbles` to `bubbles.classify`. `omr read` on the command line keeps the default thresholds.
+- **Applied:** `gui/common.build` writes `build/latex/omr-print.tex`; Make exam copies PDF rewrites fonts (`printconfig.rewrite_fonts`, Ghostscript) or rasterizes the pages at 400 dpi, warns if the calibration changed since the build, and records the settings in `exam.json` (`print`); Read in the correction app passes `print.bubbles` to `bubbles.classify`. `omr read` on the command line keeps the default thresholds.
 - **Benchmark:** the identification prompt on the identification block (error over first name, last name and email user name together) and the transcription prompt on the cursive sample; error = edit distance / length, ignoring case and spacing.

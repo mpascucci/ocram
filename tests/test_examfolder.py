@@ -32,7 +32,7 @@ def test_init_exam(tmp_path):
     makefile = (folder / "makefile").read_text(encoding="utf-8")
     assert "EXAM := quiz-2_CS999-S27" in makefile and "@" + "STEM@" not in makefile
     readme = (folder / "README.md").read_text(encoding="utf-8")
-    assert "quiz-2_CS999-S27_to_print.pdf" in readme and "omr correct-gui" in readme
+    assert "quiz-2_CS999-S27_copies_to_print.pdf" in readme and "omr correct-gui" in readme
     text = tex.read_text(encoding="utf-8")
     assert "@" not in text
     assert r"\renewcommand{\coursecode}{CS999}" in text and r"\renewcommand{\examterm}{S27}" in text
@@ -73,7 +73,7 @@ def test_initialized_exam_builds(tmp_path):
     assert layout.pdf_path() == tmp_path / "exam.pdf"
     assert layout.exam == "CS999-S27-Q2" and layout.n_pages >= 1 and not layout.legacy_qr
     assert sum(g.weight for g in layout.grading if not g.bonus) > 0
-    # the print PDF's QR codes: <exam>/<copy>/<page>, 14 mm, recognised by the scan
+    # the exam copies PDF's QR codes: <exam>/<copy>/<page>, 14 mm, recognised by the scan
     import pymupdf
     from omr.align import read_qr
     from omr.printing import make_print_pdf

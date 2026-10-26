@@ -89,7 +89,7 @@ def exam_info(folder: Path) -> list[tuple[str, str]]:
         else:
             course, title = exam_heading(tex)
             rows.append(("Exam", " — ".join(x for x in (course, title) if x) or tex.stem))
-            rows.append(("As printed", "no snapshot: make the print PDF in the generation app (older folders: "
+            rows.append(("As printed", "no snapshot: make the exam copies PDF in the generation app (older folders: "
                                        "read with the layout file of the folder)"))
     roster = read_class_list(folder)
     if roster:
@@ -354,7 +354,7 @@ def register() -> None:
             snap = snapshot.current(folder)
             layouts = {} if snap else layout_options(folder)
             if not snap and not layouts:
-                ui.label("No exam to read with: make the print PDF in the generation app (omr generate-gui).") \
+                ui.label("No exam to read with: make the exam copies PDF in the generation app (omr generate-gui).") \
                     .classes("text-negative")
                 return
             roster = read_class_list(folder)

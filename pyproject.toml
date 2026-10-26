@@ -11,11 +11,11 @@ dependencies = [
     "pymupdf>=1.24",        # PDF rendering, scan images, stamping, annotated PDFs
     "opencv-python>=4.7",   # ArUco markers, page alignment, QR reading
     "numpy>=1.26",
-    "segno>=1.6",           # QR codes with the copy number, stamped onto the print PDF
+    "segno>=1.6",           # QR codes with the copy number, stamped onto the exam copies PDF
     "openpyxl>=3.1",        # Excel class lists
     "nicegui>=3.6",         # the two apps (local web apps on 127.0.0.1)
+    "typst==0.15.0",        # builds the exams (pinned: Typst is 0.x and may break between versions)
 ]
-# LaTeX (latexmk with pdflatex, e.g. MiKTeX or TeX Live) is needed to build exams;
 # Ollama with a vision model, to identify students and transcribe answers.
 
 [project.optional-dependencies]

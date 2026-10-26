@@ -60,7 +60,7 @@ def test_layout(layout):
     assert len(layout.boxes_on(1, "firstname")) == 20
 
 
-# -- print PDF -----------------------------------------------------------------
+# -- exam copies PDF -----------------------------------------------------------------
 
 def test_print_pdf_has_one_numbered_qr_per_page(layout, tmp_path):
     out = tmp_path / "print.pdf"

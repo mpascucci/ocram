@@ -2,9 +2,9 @@
 omr-<command> ..., e.g. omr-correct-gui: omr/run.py)
 
     init          make a new exam in a working folder without one (default: the current folder)
-    generate-gui  exam generation app in the browser: exam source, class list, PDFs, print PDF
+    generate-gui  exam generation app in the browser: exam source, class list, PDFs, exam copies PDF
     correct-gui   exam correction app in the browser: scan and read, review, grade, export
-    print         make the print PDF with N numbered copies
+    print         make the exam copies PDF with N numbered copies
     scan          align and identify scanned pages (part 2)
     read          read bubbles, crop answers, identify students (part 3)
     pages         export the page table and list open flags
@@ -179,12 +179,12 @@ def main(argv: list[str] | None = None, command: str | None = None) -> None:
         # its own name in the help of omr-<command>
         return sub.add_parser(name, prog=f"omr-{name}" if name == command else None, **kwargs)
 
-    p = add("print", help="make the print PDF with N numbered copies")
+    p = add("print", help="make the exam copies PDF with N numbered copies")
     p.add_argument("--layout", required=True, help="<exam>.omr.csv from the student build")
-    p.add_argument("--pdf", help="student PDF (default: next to the layout file)")
+    p.add_argument("--pdf", help="proof-reading exam PDF (default: next to the layout file)")
     p.add_argument("--copies", type=int, required=True)
     p.add_argument("--first-copy", type=int, default=1, help="number of the first copy (default 1)")
-    p.add_argument("--out", required=True, help="print PDF to write")
+    p.add_argument("--out", required=True, help="exam copies PDF to write")
     p.set_defaults(func=cmd_print)
 
     p = add("scan", help="align and identify scanned pages")
@@ -201,7 +201,7 @@ def main(argv: list[str] | None = None, command: str | None = None) -> None:
     p.add_argument("--roster", help="class list written by the apps (class_list.csv: First name, Last name, Identifier)")
     p.add_argument("--tex", help="exam source, for question texts and solutions (default: next to the layout)")
     p.add_argument("--no-ident", action="store_true", help="skip student identification")
-    p.add_argument("--copies", help="copies.csv of a print PDF with names: those sheets are identified "
+    p.add_argument("--copies", help="copies.csv of an exam copies PDF with names: those sheets are identified "
                    "from their copy number")
     p.add_argument("--transcribe", default="none",
                    help="transcribe open answers: none (default), all, or items such as 3b,7")

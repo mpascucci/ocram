@@ -109,7 +109,7 @@ def card() -> None:
         ui.label("Printer and scanner calibration").classes("text-lg font-bold")
         ui.label("Once per printer and scanner: a test sheet shows which fonts the printer handles, how dark "
                  "outlines must be to survive scanning, and how your pen marks the bubbles. The settings are "
-                 "used by the generation app (Build, Make print PDF) and by Read.").classes("text-sm text-grey-8")
+                 "used by the generation app (Build, Make exam copies PDF) and by Read.").classes("text-sm text-grey-8")
         with ui.row().classes("items-center gap-2"):
             saved_line(saved)
             bench_button = ui.button("Benchmark results", icon="table_view", on_click=bench_dialog.open).props(

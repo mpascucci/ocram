@@ -2,7 +2,7 @@
 in print.toml next to the GUI settings (%APPDATA%\\omr on Windows, ~/.config/omr
 elsewhere; with OMR_CONFIG set, next to that file).
 
-What they change: the exam font and how fonts are embedded in the print PDF, the
+What they change: the exam font and how fonts are embedded in the exam copies PDF, the
 outline colours and thickness (through build/latex/omr-print.tex, read by the
 style), and the bubble reading thresholds (recorded in the snapshot's exam.json).
 """
@@ -136,7 +136,7 @@ def write_latex(build: Path, cfg: PrintConfig | None) -> Path | None:
     return out
 
 
-# -- embedding in the print PDF ---------------------------------------------------------
+# -- embedding in the exam copies PDF ---------------------------------------------------------
 
 def ghostscript() -> str | None:
     for name in ("gs", "gswin64c", "gswin32c"):
@@ -168,7 +168,7 @@ def rasterize(pdf: Path, out: Path, dpi: int = IMAGE_DPI) -> None:
 
 
 def prepared_pdf(pdf: Path, embedding: str, tmp: Path) -> Path:
-    """The student PDF as it should go into the print PDF, for this embedding."""
+    """The proof-reading exam PDF as it should go into the exam copies PDF, for this embedding."""
     if embedding == "as-built":
         return pdf
     out = tmp / f"{pdf.stem}-{embedding}.pdf"

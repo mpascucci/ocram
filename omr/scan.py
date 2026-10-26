@@ -104,7 +104,7 @@ def check_code(text: str | None, layout: Layout) -> tuple[int | None, int | None
     if not 1 <= code.page <= layout.n_pages:
         return None, None, f"page {code.page} doesn't exist in this exam"
     if code.copy is None:
-        return None, None, "no copy number in the QR code: printed from the student PDF instead of the print PDF?"
+        return None, None, "no copy number in the QR code: printed from the proof-reading exam PDF instead of the exam copies PDF?"
     return code.copy, code.page, None
 
 

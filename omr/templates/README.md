@@ -4,8 +4,8 @@ Working folder of this exam, made by `omr init`. It holds everything for the exa
 
 ```
 @TEX@                     the exam source (you edit this)
-@STEM@.pdf                student version   } built in build/,
-@STEM@_solutions.pdf      answer key        } moved here
+@STEM@.pdf                proof-reading exam PDF   } built in build/,
+@STEM@_solutions.pdf      solutions PDF        } moved here
 makefile, README.md, the class list (optional)
 scans/                    the copier files
 @STEM@_snapshot_<date-time>.zip   the whole exam except scans/ (archive it with scans/)
@@ -20,23 +20,23 @@ Edit `@TEX@`: replace the example questions (each shows one kind of question). E
 ## 2. Build
 
 ```sh
-make            # @STEM@.pdf (student version), @STEM@_solutions.pdf (answer key), build/@STEM@.omr.csv (layout),
+make            # @STEM@.pdf (proof-reading exam PDF), @STEM@_solutions.pdf (solutions PDF), build/@STEM@.omr.csv (layout),
                 # then removes the LaTeX auxiliary files (kept in build/ meanwhile)
-make exam       # student version only
-make solutions  # answer key only
+make exam       # proof-reading exam PDF only
+make solutions  # solutions PDF only
 make clean      # remove the auxiliary files
 ```
 
-or **Build exam and answer key** in the generation app (`omr generate-gui`). Check both PDFs after each change.
+or **Build proof-reading and solutions PDFs** in the generation app (`omr generate-gui`). Check both PDFs after each change.
 
-## 3. Class list and print PDF
+## 3. Class list and exam copies PDF
 
 In `omr generate-gui` (this folder is its working folder):
 
-- **Class list** (optional): **Import class list** reads a CSV or Excel export of the class; in its dialog, choose the first name, last name and identifier columns (a student ID or an email address: students write it on the exam) and the label printed before the identifier line. Only those three columns are kept, in `class_list.csv`; the label goes into `build/latex/omr-identifier.tex`. Each student then gets a copy with name and identifier printed. Changing the class list deletes the PDFs made with the old one (build and make the print PDF again).
-- **Make print PDF**: `export/@STEM@_to_print.pdf`, numbered copies (with a class list: one per student, plus copies without name). It also writes `@STEM@_snapshot_<date-time>.zip`, the whole exam as printed (the source, PDFs, class list, `export/`, `build/` with the style, layout file, and `exam.json`, which exists only in the zip); grading uses it, so editing the source afterwards does no harm; once the scans have been read, new copies are refused. `export/exam.toml` records when the copies were made (`copies_made`).
+- **Class list** (optional): **Import class list** reads a CSV or Excel export of the class; in its dialog, choose the first name, last name and identifier columns (a student ID or an email address: students write it on the exam) and the label printed before the identifier line. Only those three columns are kept, in `class_list.csv`; the label goes into `build/latex/omr-identifier.tex`. Each student then gets a copy with name and identifier printed. Changing the class list deletes the PDFs made with the old one (build and make the exam copies PDF again).
+- **Make exam copies PDF**: `export/@STEM@_copies_to_print.pdf`, numbered copies (with a class list: one per student, plus copies without name). It also writes `@STEM@_snapshot_<date-time>.zip`, the whole exam as printed (the source, PDFs, class list, `export/`, `build/` with the style, layout file, and `exam.json`, which exists only in the zip); grading uses it, so editing the source afterwards does no harm; once the scans have been read, new copies are refused. `export/exam.toml` records when the copies were made (`copies_made`).
 
-Print `export/@STEM@_to_print.pdf`, not `@STEM@.pdf`: only the print PDF carries the copy numbers.
+Print `export/@STEM@_copies_to_print.pdf`, not `@STEM@.pdf`: only the exam copies PDF carries the copy numbers.
 
 ## 4. Scan
 

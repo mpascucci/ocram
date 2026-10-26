@@ -33,7 +33,7 @@ def exam_folder(tmp_path: Path) -> Path:
 
 def make(folder: Path) -> Path:
     tex = folder / f"{STEM}.tex"
-    out = folder / "export" / f"{STEM}_to_print.pdf"
+    out = folder / "export" / f"{STEM}_copies_to_print.pdf"
     out.write_bytes(b"%PDF print")
     return snapshot.make(folder, tex, load_layout(folder / "build" / f"{STEM}.omr.csv"), out, 3, 0, None)
 
@@ -45,7 +45,7 @@ def test_make_and_extract(tmp_path):
     with zipfile.ZipFile(snap) as z:
         # paths of the working folder: unzipped there, it restores the exam
         assert set(z.namelist()) == {f"{STEM}.tex", f"{STEM}.pdf", "makefile", "export/exam.toml",
-                                     f"export/{STEM}_to_print.pdf", "build/latex/heading_modern.tex",
+                                     f"export/{STEM}_copies_to_print.pdf", "build/latex/heading_modern.tex",
                                      f"build/{STEM}.omr.csv", "build/exam.json"}
     data = snapshot.info(snap)
     assert not (folder / "build" / "exam.json").exists()   # only in the zip
@@ -99,7 +99,7 @@ def test_read_with_snapshot(tmp_path, read_run):
 
 
 def test_print_step(tmp_path):
-    """Make print PDF in the generation app: the copies in export/, copies.csv in build/,
+    """Make exam copies PDF in the generation app: the copies in export/, copies.csv in build/,
     the snapshot with the class list, the time in exam.toml."""
     from omr.gui.generate import print_pdf
     from omr.roster import Student, write_roster
@@ -108,7 +108,7 @@ def test_print_step(tmp_path):
     students = [Student("Ana", "Lopez", "ana.lopez26@example.edu", 2)]
     write_roster(students, roster)
     tex = folder / f"{STEM}.tex"
-    out = folder / "export" / f"{STEM}_to_print.pdf"
+    out = folder / "export" / f"{STEM}_copies_to_print.pdf"
     print_pdf(tex, out, students, 1, roster)(lambda _: None, lambda *_: None)
     assert out.exists() and (folder / "build" / "copies.csv").exists() and not (folder / "copies.csv").exists()
     snap = snapshot.current(folder)
@@ -123,7 +123,7 @@ def test_print_step(tmp_path):
 
 def test_export_completes_the_snapshot(tmp_path, read_run):
     """Each Export adds the results to the snapshot, never changing the entries of Make
-    print PDF; with the scans, the snapshot restores everything (build/ deleted)."""
+    exam copies PDF; with the scans, the snapshot restores everything (build/ deleted)."""
     import numpy as np
     import omr.gui.app as A
     from omr.gui.scanread import scan_and_read

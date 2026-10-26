@@ -303,7 +303,7 @@ def step_status(buttons: list) -> None:
 # -- LaTeX ------------------------------------------------------------------------------
 
 def build(tex: Path, key: bool) -> Callable:
-    """Compile the student version (PDF + layout file) or the answer key with latexmk, in
+    """Compile the proof-reading exam PDF (PDF + layout file) or the solutions PDF with latexmk, in
     build/ (auxiliary files and layout file stay there), then move the PDF next to the
     source. The style is build/latex/heading_modern.tex; in an older folder, latex/ next
     to the source; without either, the package's."""

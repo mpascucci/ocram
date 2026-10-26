@@ -22,7 +22,7 @@ The current midterms are mostly open questions; only a few are multiple choice. 
 
 | Part | What | Produces |
 |---|---|---|
-| [1. Exam layout](1-exam-layout.md) | name/email character boxes, ArUco corner markers, page QR, hidden grading parameters, LaTeX macros writing positions | student PDF + `<exam>.omr.csv` |
+| [1. Exam layout](1-exam-layout.md) | name/email character boxes, ArUco corner markers, page QR, hidden grading parameters, LaTeX macros writing positions | proof-reading exam PDF + `<exam>.omr.csv` |
 | [2. Image processing](2-image-processing.md) | rasterize scans, detect markers, warp, read page QR, group pages into sheets | aligned page images + `pages.csv` |
 | [3. Optical reading (first pass)](3-optical-reading.md) | read name/email boxes and match the roster, read bubbles and place error marks, crop open answers, flag doubts | results store (SQLite), crops |
 | [4. GUI](4-gui.md) | two NiceGUI apps: exam generation; correction (fix flags, grade by question with X / ~ marks) | scores CSV, annotated PDFs, snapshot zip |
@@ -32,7 +32,7 @@ Each part reads only the outputs of the previous ones, so they can be built and 
 
 ## Order of work
 
-1. ~~Part 1, and check that both builds still compile and that the solution version is unaffected.~~ Done.
+1. ~~Part 1, and check that both builds still compile and that the solutions PDF is unaffected.~~ Done.
 2. ~~Part 2 with synthetic "scanned" sheets.~~ Done.
 3. ~~Part 3: bubble reading, answer crops, identification (local vision model + roster matching).~~ Done.
 4. ~~Part 4 (grading screen first, then review queue, then exports).~~ Done, before the dry run.

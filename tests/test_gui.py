@@ -361,7 +361,7 @@ def test_import_class_list(tmp_path):
     from omr.examfolder import BUILD, IDENTIFIER_TEX, ExamInfo, config, init_exam
     from omr.roster import load_roster
     tex = init_exam(tmp_path, "quiz.tex", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
-    pdfs = [tmp_path / "quiz.pdf", tmp_path / "quiz_solutions.pdf", tmp_path / "export" / "quiz_to_print.pdf"]
+    pdfs = [tmp_path / "quiz.pdf", tmp_path / "quiz_solutions.pdf", tmp_path / "export" / "quiz_copies_to_print.pdf"]
     for p in pdfs:
         p.write_bytes(b"%PDF")
     (tmp_path / "build" / "copies.csv").write_text("copy,first_name,last_name,identifier\n")
@@ -398,7 +398,7 @@ def test_import_class_list(tmp_path):
         assert field(user, ui.input, "Label printed on the sheet").value == "Student ID"
         press(user, "Save")
         await user.should_see("Use this class list?")
-        await user.should_see("export/quiz_to_print.pdf")
+        await user.should_see("export/quiz_copies_to_print.pdf")
         press(user, "Use")
         await user.should_see("Label on the sheet: Student ID")
 

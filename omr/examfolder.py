@@ -2,15 +2,15 @@
 any shared project (plan/student-data.md).
 
     <name>.tex                             the exam source
-    <name>.pdf, <name>_solutions.pdf       student version and answer key (built in build/, moved here)
+    <name>.pdf, <name>_solutions.pdf       proof-reading exam PDF and solutions PDF (built in build/, moved here)
     <class list>.csv/.xlsx                 a copy of the class list
     makefile, README.md                    building it; the steps from writing to grading
     scans/                                 copier files
     <name>_snapshot_<time>.zip             the whole exam except scans/, unzipped here it restores it
-                                           (omr/snapshot.py): written by Make print PDF, completed by
+                                           (omr/snapshot.py): written by Make exam copies PDF, completed by
                                            each Export; archive it with scans/
     export/                                exam.toml (which source and class list; when the copies
-                                           were last made), the copies to print (<name>_to_print.pdf),
+                                           were last made), the copies to print (<name>_copies_to_print.pdf),
                                            later the scores and the annotated PDFs (correction-pdf/)
     build/                                 never needs opening: latex/heading_modern.tex (the style),
                                            <name>.omr.csv (layout file), LaTeX auxiliary files,
@@ -263,8 +263,8 @@ def copies_file(tex: Path) -> Path:
 
 
 def print_pdf(tex: Path) -> Path:
-    """Default path of the print PDF of an exam: export/<name>_to_print.pdf."""
-    return tex.parent / EXPORT / (tex.stem + "_to_print.pdf")
+    """Default path of the exam copies PDF of an exam: export/<name>_copies_to_print.pdf."""
+    return tex.parent / EXPORT / (tex.stem + "_copies_to_print.pdf")
 
 
 def roster_path(folder: Path) -> Path | None:

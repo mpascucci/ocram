@@ -9,13 +9,13 @@ Each exam has its own **working folder**, anywhere on your computer, outside clo
 ```
 my-exam/
 ├── midterm_CP1-F26.tex                 the exam source (you edit this)
-├── midterm_CP1-F26.pdf                 student version
-├── midterm_CP1-F26_solutions.pdf       answer key
+├── midterm_CP1-F26.pdf                 proof-reading exam PDF
+├── midterm_CP1-F26_solutions.pdf       solutions PDF
 ├── class_list.csv                      class list (optional): first name, last name, identifier
 ├── makefile, README.md                 `make` builds both PDFs
 ├── midterm_CP1-F26_snapshot_<time>.zip the exam as printed (everything but the scans)
 ├── scans/                              the scanned copies
-├── export/                             exam.toml, the print PDF, scores, annotated PDFs
+├── export/                             exam.toml, the exam copies PDF, scores, annotated PDFs
 └── build/                              LaTeX files, the layout file, the results store, page images
 ```
 
@@ -23,19 +23,19 @@ Archive an exam by keeping the snapshot zip and `scans/`: unzipped in the folder
 
 ## 0. Calibrate (once per printer and scanner)
 
-Correction app → Settings → Printer and scanner calibration: download the one-page test sheet, print it, fill it in as it asks, scan it and read it. It finds the fonts your printer handles, the outline darkness that survives scanning and the bubble thresholds for your pen and scanner, and benchmarks the local identification models on your handwriting. The settings are saved for your user (`%APPDATA%\omr\print.toml` on Windows, `~/.config/omr/print.toml` elsewhere) and used by Build, Make print PDF and Read.
+Correction app → Settings → Printer and scanner calibration: download the one-page test sheet, print it, fill it in as it asks, scan it and read it. It finds the fonts your printer handles, the outline darkness that survives scanning and the bubble thresholds for your pen and scanner, and benchmarks the local identification models on your handwriting. The settings are saved for your user (`%APPDATA%\omr\print.toml` on Windows, `~/.config/omr/print.toml` elsewhere) and used by Build, Make exam copies PDF and Read.
 
 ## 1. Generate
 
 `omr generate-gui` (the orange app):
 
 1. Choose a folder with no exam source (empty, or with just the class list) and **Initialize** it: course code and title, exam, term. This writes the exam source from the template (one example question of each kind), the folder's own copy of the LaTeX style, a `makefile` and a `README.md`.
-2. Write the questions (see [Writing an exam](writing-exams.md)), import the class list (a CSV or Excel export: choose its first name, last name and identifier columns, a student ID or an email address, and the label printed on the sheet), and **Build** the student version and the answer key.
-3. **Make print PDF**: numbered copies, optionally one per student with the name and identifier already printed, plus copies without a name. Each page gets a QR code with the exam, copy and page numbers. This also writes the snapshot of the exam as printed: grading uses it, so later edits to the source do no harm.
+2. Write the questions (see [Writing an exam](writing-exams.md)), import the class list (a CSV or Excel export: choose its first name, last name and identifier columns, a student ID or an email address, and the label printed on the sheet), and **Build** the proof-reading exam PDF and the solutions PDF.
+3. **Make exam copies PDF**: numbered copies, optionally one per student with the name and identifier already printed, plus copies without a name. Each page gets a QR code with the exam, copy and page numbers. This also writes the snapshot of the exam as printed: grading uses it, so later edits to the source do no harm.
 
 ## 2. Print
 
-Print `export/<exam>_to_print.pdf`, **not the student PDF**: only the print PDF carries the copy numbers that group scanned pages.
+Print `export/<exam>_copies_to_print.pdf`, **not the proof-reading exam PDF**: only the exam copies PDF carries the copy numbers that group scanned pages.
 
 ## 3. Scan
 

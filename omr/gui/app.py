@@ -1187,7 +1187,7 @@ def results_page() -> None:
     copies = store.copies()
     scores = {c: g.sheet_score(store, c, items) for c in copies}
     sheets = {c: g.sheet(store, c) for c in copies}
-    out = exam_folder_of(CTX.work) / EXPORT   # with exam.toml and the print PDF
+    out = exam_folder_of(CTX.work) / EXPORT   # with exam.toml and the exam copies PDF
 
     async def do_export() -> None:
         n = ui.notification("Exporting...", spinner=True, timeout=None)

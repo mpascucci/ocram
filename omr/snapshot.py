@@ -4,10 +4,10 @@ Its entries are paths of the working folder, so unzipping it there (next to scan
 restores the exam:
 
     <name>.tex, <name>.pdf, <name>_solutions.pdf, the class list, makefile, README.md
-    export/exam.toml, export/<name>_to_print.pdf
+    export/exam.toml, export/<name>_copies_to_print.pdf
     build/latex/heading_modern.tex, build/<name>.omr.csv, build/copies.csv, build/exam.json
     (only in the zip, not in the folder), and the rest of build/ (not build/read/)
-                                  written by Make print PDF (generation app): a new zip,
+                                  written by Make exam copies PDF (generation app): a new zip,
                                   never changed afterwards
     build/read/results.sqlite, export/<scores>.csv, export/correction-pdf/...
                                   added (or replaced) by each Export (correction app)
@@ -97,8 +97,8 @@ def check_replace(folder: Path) -> None:
 
 
 def _generation_files(folder: Path, tex: Path, print_pdf: Path, roster: Path | None) -> list[Path]:
-    """What Make print PDF puts in the snapshot: the root files, export/ (exam.toml, the
-    print PDF), and build/ except build/read/."""
+    """What Make exam copies PDF puts in the snapshot: the root files, export/ (exam.toml, the
+    exam copies PDF), and build/ except build/read/."""
     root = [tex, tex.with_suffix(".pdf"), tex.with_name(tex.stem + "_solutions.pdf"), roster,
             folder / "makefile", folder / "README.md"]
     build = folder / BUILD
@@ -145,10 +145,10 @@ def make(folder: Path, tex: Path, layout: Layout, print_pdf: Path, copies: int, 
 def add_results(folder: Path, work: Path, scores: Path, pdfs: list[Path]) -> Path:
     """After an Export: put the results store, the scores and the annotated PDFs in the
     snapshot, replacing the ones of the previous export. The entries written by Make
-    print PDF are copied unchanged. Returns the snapshot."""
+    exam copies PDF are copied unchanged. Returns the snapshot."""
     snap = current(folder)
     if snap is None:
-        raise ValueError("no snapshot of the exam (make the print PDF in the generation app)")
+        raise ValueError("no snapshot of the exam (make the exam copies PDF in the generation app)")
     data = info(snap)
     generation = set(data.get("files", []))
     ours = {RESULTS, f"{EXPORT}/{scores.name}"} | {f"{EXPORT}/{CORRECTION_PDF}/{p.name}" for p in pdfs}

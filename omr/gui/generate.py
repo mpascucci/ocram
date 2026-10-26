@@ -2,8 +2,8 @@
 
 One page, in order: the working folder, initialized when it has no exam source (the exam source
 from the package's template, the style, exam.toml, scans/: omr/examfolder.py);
-the class list; then the student PDF, layout file and answer key (latexmk), and
-the print PDF: with a class list, one copy per student with the name and identifier
+the class list; then the proof-reading exam PDF, layout file and solutions PDF (latexmk), and
+the exam copies PDF: with a class list, one copy per student with the name and identifier
 printed in the boxes, plus copies without name (copies.csv records who got which
 copy, for the correction app).
 
@@ -39,7 +39,7 @@ def students_of(roster: str) -> tuple[list, list[str]]:
 
 
 def made_pdfs(folder: Path, tex: Path | None) -> list[Path]:
-    """The PDFs made with the class list and its label: exam, answer key, print PDF (its default
+    """The PDFs made with the class list and its label: exam, solutions PDF, exam copies PDF (its default
     name, and the one of the snapshot)."""
     if tex is None:
         return []
@@ -211,7 +211,7 @@ def generate_page() -> None:
                 "text-lg font-bold")
             if stale:
                 ui.label("These PDFs were made with the current class list and its label: they are deleted, "
-                         "and must be made again (Build, then Make print PDF):").classes("text-sm")
+                         "and must be made again (Build, then Make exam copies PDF):").classes("text-sm")
                 for p in stale:
                     ui.label(p.relative_to(folder).as_posix()).classes("text-sm font-mono")
             ui.label("If copies were already printed, cancel and keep the current list.").classes(
@@ -230,15 +230,15 @@ def generate_page() -> None:
         if tex is None:
             ui.label("Initialize the folder or choose the exam source first (step 2).").classes("text-negative")
             return
-        ui.label("Student PDF and answer key, next to the source (LaTeX runs in build/, which also keeps the "
+        ui.label("Proof-reading exam PDF and solutions PDF, next to the source (LaTeX runs in build/, which also keeps the "
                  "layout file: the positions of boxes, bubbles and answer areas).").classes("text-sm text-grey-8")
-        buttons.append(ui.button("Build exam and answer key", icon="build",
+        buttons.append(ui.button("Build proof-reading and solutions PDFs", icon="build",
                                  on_click=lambda: run_step("Build", build_both(tex), refresh_files)))
         calibration_status()
         ui.separator()
-        ui.label("Print PDF: numbered copies, each page with a QR code carrying its copy number"
+        ui.label("Exam copies PDF: numbered copies, each page with a QR code carrying its copy number"
                  + (", one per student with the name printed, then copies without name." if students else ".")
-                 + " Saved in export/. Print this file, not the student PDF.").classes("text-sm text-grey-8")
+                 + " Saved in export/. Print this file, not the proof-reading exam PDF.").classes("text-sm text-grey-8")
         with ui.row().classes("items-center gap-4"):
             out_name = ui.input("File name", value=print_name(tex).name).classes("w-80")
             if students:
@@ -246,7 +246,7 @@ def generate_page() -> None:
                 ui.label(f"+ {len(students)} with name")
             else:
                 blank = ui.number("Copies", value=30, min=1, step=1, format="%d").classes("w-28")
-            buttons.append(ui.button("Make print PDF", icon="print", on_click=lambda: run_step(
+            buttons.append(ui.button("Make exam copies PDF", icon="print", on_click=lambda: run_step(
                 "Print", print_pdf(tex, print_name(tex).with_name(out_name.value.strip()), students,
                                    int(blank.value or 0), current_roster), refresh_files)))
         snapshot_status(folder)
@@ -291,18 +291,18 @@ def calibration_status() -> None:
         ui.icon("tune", color="primary")
         names = " / ".join(n for n in (cfg.printer, cfg.scanner) if n)
         ui.label(f"Print calibration of {cfg.date}" + (f" ({names})" if names else "") + f": {cfg.summary()}. "
-                 "Used by Build and Make print PDF.").classes("text-sm")
+                 "Used by Build and Make exam copies PDF.").classes("text-sm")
 
 
 @ui.refreshable
 def snapshot_status(folder: Path) -> None:
-    """The snapshot made with the print PDF: when, and whether it can still be replaced."""
+    """The snapshot made with the exam copies PDF: when, and whether it can still be replaced."""
     snap = snapshot.current(folder)
     used = snapshot.read_with(folder)
     with ui.row().classes("items-center gap-2"):
         if snap is None:
             ui.icon("info", color="grey")
-            ui.label("Making the print PDF also saves the whole exam in a snapshot zip, next to the source (grading "
+            ui.label("Making the exam copies PDF also saves the whole exam in a snapshot zip, next to the source (grading "
                      "uses it, so later edits of the source don't matter).").classes("text-sm text-grey-8")
             return
         data = snapshot.info(snap)
@@ -322,13 +322,13 @@ def build_both(tex: Path):
 
 
 def print_pdf(tex: Path, out: Path, students: list, blank: int, roster: Path | None):
-    """The print PDF (export/), copies.csv (build/), then the snapshot of the exam as
+    """The exam copies PDF (export/), copies.csv (build/), then the snapshot of the exam as
     printed (export/)."""
     layout_file = layout_file_of(tex)
 
     def work(log, progress) -> None:
         if out.suffix.lower() != ".pdf" or out.parent != tex.parent / EXPORT:
-            raise RuntimeError("the print PDF name must end in .pdf (no folders)")
+            raise RuntimeError("the exam copies PDF name must end in .pdf (no folders)")
         if not layout_file.exists():
             raise RuntimeError(f"{layout_file.name} not found: build the exam first")
         snapshot.check_replace(tex.parent)
@@ -361,7 +361,7 @@ def print_pdf(tex: Path, out: Path, students: list, blank: int, roster: Path | N
             log(f"copies.csv: copies 1-{len(students)} with names, {blank} without")
 
         log(f"{out}: {copies} copies of {layout.exam} v{layout.version}, {copies * layout.n_pages} pages. "
-            "Print this file, not the student PDF.")
+            "Print this file, not the proof-reading exam PDF.")
         printing = {"calibrated": cfg.date, "printer": cfg.printer, "scanner": cfg.scanner, "font": cfg.font,
                     "embedding": embedding, "bubbles": cfg.thresholds()} if cfg else {}
         snap = snapshot.make(tex.parent, tex, layout, out, copies, len(students) if per_copy else 0, roster,

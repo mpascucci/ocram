@@ -1,6 +1,6 @@
 """Synthetic "scans" of filled-in exams, for testing without real exams.
 
-Renders pages of a print PDF, writes fake answers on them (letters in the name
+Renders pages of an exam copies PDF, writes fake answers on them (letters in the name
 boxes, filled bubbles, scribbles in answer areas), then distorts them like a
 copier would: small rotation, shift, scale and perspective, blur, noise and
 JPEG artefacts. Each output image comes with the true transform from the
@@ -173,7 +173,7 @@ def make_fake_scans(layout: Layout, print_pdf: Path, copies: int, rng: np.random
 def make_exam(out: Path, layout_file: str | None) -> tuple[Path, Layout]:
     """The demo exam in the working folder `out`: by default a new exam from the package's
     template (one question of each kind), built with latexmk; with `layout_file`, that exam
-    as already built (its .tex and student PDF next to the layout file)."""
+    as already built (its .tex and proof-reading exam PDF next to the layout file)."""
     from omr.examfolder import BUILD, HEADING, STYLE, ExamInfo, init_exam
     if layout_file is None:
         from omr.gui.common import build
@@ -210,14 +210,14 @@ def main() -> None:
         sys.exit(f"{out} is not empty: choose a new folder for the demo")
     # a working folder as the generation app leaves it: the class list (identifiers: email
     # addresses), source and PDFs at the root, the style and the layout file in build/, the
-    # print PDF in export/, the snapshot
+    # exam copies PDF in export/, the snapshot
     out.mkdir(parents=True, exist_ok=True)
     students = demo_students(args.copies, args.seed)
     save_class_list(out, demo_class_list(students, args.seed), "Email")
     tex, layout = make_exam(out, args.layout)
     per_copy: list = as_students(students[:named])
     per_copy += [None] * (args.copies - named)
-    print_pdf = out / "export" / f"{tex.stem}_to_print.pdf"
+    print_pdf = out / "export" / f"{tex.stem}_copies_to_print.pdf"
     print_pdf.parent.mkdir(exist_ok=True)
     make_print_pdf(layout, layout.pdf_path(), args.copies, print_pdf, students=per_copy if named else None)
     if named:
@@ -234,7 +234,7 @@ def main() -> None:
         write_png(out / "scans" / f"{n + 1:04d}.png", scans[i].image)
     print(f"{out}:\n  {tex.name}, {tex.stem}.pdf, {tex.stem}_solutions.pdf  the exam; build/: style, layout file\n"
           f"  {snap.name}  the snapshot (the exam as printed)\n"
-          f"  export/     exam.toml, the print PDF ({args.copies} numbered copies, "
+          f"  export/     exam.toml, the exam copies PDF ({args.copies} numbered copies, "
           f"{named} with the name printed: build/copies.csv)\n"
           f"  filled.pdf  the copies filled in by fake students (handwriting fonts; "
           f"{args.copies - named} with the name written by hand)\n"

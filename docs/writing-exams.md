@@ -1,8 +1,8 @@
 # Writing an exam
 
-Exams are LaTeX documents using the `exam` class and the omr style (`build/latex/heading_modern.tex` in each working folder, copied from `omr/latex/heading_modern.tex` when the folder is initialized). The style produces two versions from the same source: the **student version**, with answer space, identification boxes, corner markers and page QR codes, and the **answer key**, with the solutions in red.
+Exams are LaTeX documents using the `exam` class and the omr style (`build/latex/heading_modern.tex` in each working folder, copied from `omr/latex/heading_modern.tex` when the folder is initialized). The style produces two versions from the same source: the **proof-reading exam PDF**, with answer space, identification boxes, corner markers and page QR codes, and the **solutions PDF**, with the solutions in red.
 
-No positions are hard-coded in the Python tools: when the student version is built, LaTeX writes the position of every marker, QR code, box, bubble and answer area to a layout file (`build/<exam>.omr.csv`), and the tools read it from there. Question texts and solutions are read from the `.tex` source.
+No positions are hard-coded in the Python tools: when the proof-reading exam PDF is built, LaTeX writes the position of every marker, QR code, box, bubble and answer area to a layout file (`build/<exam>.omr.csv`), and the tools read it from there. Question texts and solutions are read from the `.tex` source.
 
 ## Skeleton
 
@@ -28,7 +28,7 @@ A new working folder starts from a template with one question of each kind (`omr
 \end{document}
 ```
 
-The identification block of the student version has character boxes for the first and last name and a line for the student's identifier, a student ID or an email address, whichever the class list holds. The label before that line is `\idlabel` ("Student ID or email" by default). The generation app sets it when you import the class list (in `build/latex/omr-identifier.tex`), so the source needs nothing; a `\renewcommand{\idlabel}{...}` after `\input` overrides it.
+The identification block of the proof-reading exam PDF has character boxes for the first and last name and a line for the student's identifier, a student ID or an email address, whichever the class list holds. The label before that line is `\idlabel` ("Student ID or email" by default). The generation app sets it when you import the class list (in `build/latex/omr-identifier.tex`), so the source needs nothing; a `\renewcommand{\idlabel}{...}` after `\input` overrides it.
 
 ## Questions and grading
 
@@ -39,9 +39,9 @@ The identification block of the student version has character boxes for the firs
 
 ## Answer space: always through a solution macro
 
-Every answer space goes through a solution macro, so that the student version shows blank space and the key shows the answer in red. Answer space drawn any other way is not in the layout file, so it is neither read nor cropped.
+Every answer space goes through a solution macro, so that the proof-reading exam PDF shows blank space and the solutions PDF shows the answer in red. Answer space drawn any other way is not in the layout file, so it is neither read nor cropped.
 
-| Macro | Student version | Answer key |
+| Macro | Proof-reading exam PDF | Solutions PDF |
 |---|---|---|
 | `\inlineSolution{ans}` | right-aligned 7 cm blank | the answer in place of the blank |
 | `\multilineSolution[spacing]{nlines}{ans}` | `nlines` ruled answer lines | the answer paragraph |
@@ -50,11 +50,11 @@ Every answer space goes through a solution macro, so that the student version sh
 
 `\shortSolution` gives the student no space, so it is only for notes after multiple choice.
 
-Other answer space: `\answerlines[spacing]{n}`, `\blank[width]`, `\oneLineQuestion{text}` (raw space, no solution), and `\answerpage`, a full page of answer lines for the current question or part (student version only).
+Other answer space: `\answerlines[spacing]{n}`, `\blank[width]`, `\oneLineQuestion{text}` (raw space, no solution), and `\answerpage`, a full page of answer lines for the current question or part (proof-reading exam PDF only).
 
 ## Multiple choice
 
-- `oneparcheckboxes` (on one line) or `checkboxes`, with `\choice` and `\CorrectChoice`: one answer, round bubbles; the correct one is filled in the key.
+- `oneparcheckboxes` (on one line) or `checkboxes`, with `\choice` and `\CorrectChoice`: one answer, round bubbles; the correct one is filled in the solutions PDF.
 - `multicheckboxes`: "mark all that apply", square boxes in two columns.
 
 Bubbles are read automatically, with error marks placed on the annotated PDF. A student who changes their mind crosses the old bubble out with a large X (the header explains it).
@@ -72,15 +72,15 @@ Bubbles are read automatically, with error marks placed on the annotated PDF. A 
 In the working folder, `make` builds both PDFs (`make exam`, `make solutions`, `make clean`), or use Build in the generation app. Both run latexmk with pdflatex (MiKTeX or TeX Live):
 
 ```sh
-latexmk -pdf -auxdir=build -outdir=. <name>.tex                                                              # student PDF + build/<name>.omr.csv
-latexmk -pdf -auxdir=build -outdir=. -jobname=<name>_solutions -usepretex='\def\showSolutions{1}' <name>.tex  # answer key
+latexmk -pdf -auxdir=build -outdir=. <name>.tex                                                              # proof-reading exam PDF + build/<name>.omr.csv
+latexmk -pdf -auxdir=build -outdir=. -jobname=<name>_solutions -usepretex='\def\showSolutions{1}' <name>.tex  # solutions PDF
 ```
 
-**Check both PDFs after editing**: the two versions paginate differently. Answer spaces are unbreakable boxes: one that doesn't fit jumps to the next page and leaves its question behind. Add page breaks guarded by version: `\if\showSolutions0\newpage\fi` (student version only) or `\if\showSolutions1\newpage\fi` (key only). `\showSolutions` must be a single character, `0` or `1`.
+**Check both PDFs after editing**: the two versions paginate differently. Answer spaces are unbreakable boxes: one that doesn't fit jumps to the next page and leaves its question behind. Add page breaks guarded by version: `\if\showSolutions0\newpage\fi` (proof-reading exam PDF only) or `\if\showSolutions1\newpage\fi` (key only). `\showSolutions` must be a single character, `0` or `1`.
 
 ## Editing after printing
 
-Print from the generation app (Make print PDF): it writes a snapshot of the exam as printed, and grading uses it. Editing or rebuilding the exam afterwards doesn't affect grading; once scans have been read, new copies are refused, since they wouldn't match.
+Print from the generation app (Make exam copies PDF): it writes a snapshot of the exam as printed, and grading uses it. Editing or rebuilding the exam afterwards doesn't affect grading; once scans have been read, new copies are refused, since they wouldn't match.
 
 ## Changing the style
 
