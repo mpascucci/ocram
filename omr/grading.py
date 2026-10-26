@@ -20,7 +20,6 @@ MARK_VALUES = {"X": 1.0, "~": 0.5}
 ZERO = "0"        # mark meaning "no points for this item" (blank or entirely wrong answer)
 MARK_KINDS = ("X", "~", ZERO)
 COMMENT_MODES = ("inline", "numbered")
-ID_FLAG_KINDS = ("id-unclear", "id-duplicate", "id-failed", "id-no-page")
 
 
 @dataclass(frozen=True)
@@ -35,7 +34,7 @@ class Item:
     comment_mode: str
     title: str = ""
     areas: tuple[tuple[str, str], ...] = ()   # (prompt, solution) of each answer area
-    section: str = ""                          # LaTeX \section the question is in
+    section: str = ""                          # the section (= heading) the question is in
 
     @property
     def key(self) -> str:
@@ -94,7 +93,7 @@ def errors_of(marks: list, item: Item) -> float:
 
 def answer_status(store: Store, copy: int, item: Item) -> str:
     """done: finished by the corrector; auto: multiple choice read and marked
-    automatically (no open problem); started: has marks; todo: nothing yet;
+    automatically (no warning: answer_warning); started: has marks; todo: nothing yet;
     absent: no crop and no bubbles (page missing)."""
     q, p = item.question, item.part
     if store.db.execute("SELECT 1 FROM answers_done WHERE copy = ? AND question = ? AND part = ?",
@@ -102,10 +101,8 @@ def answer_status(store: Store, copy: int, item: Item) -> str:
         return "done"
     has_bubbles = store.db.execute("SELECT 1 FROM bubbles WHERE copy = ? AND question = ? AND part = ?",
                                    (copy, q, p)).fetchone()
-    if has_bubbles:
-        flagged = store.db.execute("""SELECT 1 FROM flags WHERE resolved = 0 AND copy = ? AND question = ?
-                                      AND part = ?""", (copy, q, p)).fetchone()
-        return "started" if flagged else "auto"
+    if has_bubbles:   # read unclearly: to grade by hand
+        return "started" if answer_warning(store, copy, item) else "auto"
     if store.db.execute("SELECT 1 FROM marks WHERE copy = ? AND question = ? AND part = ?", (copy, q, p)).fetchone():
         return "started"
     if not store.db.execute("SELECT 1 FROM crops WHERE copy = ? AND question = ? AND part = ?",
@@ -115,18 +112,30 @@ def answer_status(store: Store, copy: int, item: Item) -> str:
 
 
 def set_done(store: Store, copy: int, item: Item, done: bool = True) -> None:
-    """Mark an answer finished (or not). Finished, its bubble flags (ambiguous bubble,
-    several answers) are over: the corrector has looked at it; they come back at the next
-    Read if it is marked not finished."""
+    """Mark an answer finished (or not)."""
     with store.db:
         if done:
             store.db.execute("INSERT OR IGNORE INTO answers_done VALUES (?, ?, ?)", (copy, item.question, item.part))
-            store.db.execute("""DELETE FROM flags WHERE copy = ? AND question = ? AND part = ?
-                                AND kind IN ('bubble-ambiguous', 'multiple-answers')""",
-                             (copy, item.question, item.part))
         else:
             store.db.execute("DELETE FROM answers_done WHERE copy = ? AND question = ? AND part = ?",
                              (copy, item.question, item.part))
+
+
+def answer_warning(store: Store, copy: int, item: Item) -> str:
+    """Why the automatic reading of a multiple-choice answer can't be trusted ("" if it can):
+    an unclear bubble, or several answers to a one-answer question. No error is marked
+    automatically on such an answer: the corrector decides (Grading tab)."""
+    rows = store.db.execute("SELECT kind, label, class FROM bubbles WHERE copy = ? AND question = ? AND part = ? "
+                            "ORDER BY label", (copy, item.question, item.part)).fetchall()
+    unclear = [r["label"] for r in rows if r["class"] == "ambiguous"]
+    if unclear:
+        return (f"Unclear bubble{'s' * (len(unclear) > 1)} {', '.join(unclear)}: the automatic reading is not "
+                "reliable. Check the answer and mark the errors by hand.")
+    filled = [r["label"] for r in rows if r["class"] == "filled"]
+    if rows and rows[0]["kind"] == "choice" and len(filled) > 1:
+        return (f"{len(filled)} answers marked ({', '.join(filled)}) where one is asked: no error marked "
+                "automatically. Decide and mark by hand.")
+    return ""
 
 
 def crops_of(store: Store, copy: int, item: Item) -> list:
@@ -306,12 +315,45 @@ def confirm_student(store: Store, copy: int, identifier: str) -> None:
         store.db.execute("""INSERT INTO sheets (copy, identifier, status) VALUES (?, ?, 'confirmed')
                             ON CONFLICT (copy) DO UPDATE SET identifier = excluded.identifier, status = 'confirmed'""",
                          (copy, identifier))
-        store.db.execute(f"UPDATE flags SET resolved = 1 WHERE copy = ? AND kind IN {ID_FLAG_KINDS}", (copy,))
-        # another sheet still proposed for the same student: flag it
-        for r in store.db.execute("SELECT copy FROM sheets WHERE identifier = ? AND copy != ? AND status != 'confirmed'",
-                                  (identifier, copy)).fetchall():
-            store.db.execute("""INSERT INTO flags (copy, page, kind, message) VALUES (?, 1, 'id-duplicate', ?)""",
-                             (r["copy"], f"copy {r['copy']}: {identifier} was confirmed for copy {copy}"))
+
+
+# -- without a class list: students typed in from what they wrote ---------------------
+
+NO_ID = "copy:"   # key of a student typed in without an identifier: copy:<n>, never shown
+
+
+def has_class_list(store: Store) -> bool:
+    """Students come from a class list (they have its row number), not typed in from the sheets."""
+    return store.db.execute("SELECT 1 FROM students WHERE row IS NOT NULL LIMIT 1").fetchone() is not None
+
+
+def shown_identifier(identifier: str | None) -> str:
+    """The identifier as written by the student: empty for one typed in without it."""
+    return "" if not identifier or identifier.startswith(NO_ID) else identifier
+
+
+def confirm_typed_student(store: Store, copy: int, first_name: str, last_name: str, identifier: str) -> str:
+    """No class list: the corrector types the student of a sheet (starting from what the model
+    read). The identifier is optional: without it the student is keyed by the copy. Returns
+    the key; ValueError without a name, or with an identifier confirmed on another sheet."""
+    first_name, last_name, identifier = first_name.strip(), last_name.strip(), identifier.strip()
+    if not (first_name or last_name):
+        raise ValueError("write the student's name")
+    key = identifier or f"{NO_ID}{copy}"
+    other = store.db.execute("SELECT copy FROM sheets WHERE identifier = ? AND copy != ? AND status = 'confirmed'",
+                             (key, copy)).fetchone()
+    if other:
+        raise ValueError(f"{identifier} is already confirmed for copy {other['copy']}")
+    old = sheet(store, copy)
+    with store.db:
+        store.db.execute("INSERT OR REPLACE INTO students VALUES (?, ?, ?, NULL)", (key, first_name, last_name))
+    confirm_student(store, copy, key)
+    if old and old["identifier"] and old["identifier"] != key:   # typed differently before: drop the old one
+        with store.db:
+            store.db.execute("""DELETE FROM students WHERE identifier = ? AND row IS NULL
+                                AND identifier NOT IN (SELECT identifier FROM sheets WHERE identifier IS NOT NULL)""",
+                             (old["identifier"],))
+    return key
 
 
 def unconfirm_student(store: Store, copy: int) -> None:
@@ -319,12 +361,9 @@ def unconfirm_student(store: Store, copy: int) -> None:
         store.db.execute("UPDATE sheets SET status = 'proposed' WHERE copy = ? AND identifier IS NOT NULL", (copy,))
 
 
-def open_flags(store: Store, identification: bool | None = None) -> list:
-    """Open flags; identification=True only identification flags, False all others."""
-    rows = store.db.execute("SELECT * FROM flags WHERE resolved = 0 ORDER BY copy IS NULL, copy, page, id").fetchall()
-    if identification is None:
-        return rows
-    return [r for r in rows if (r["kind"] in ID_FLAG_KINDS) == identification]
+def open_flags(store: Store) -> list:
+    """The open flags (all about pages)."""
+    return store.open_flags()
 
 
 # -- pages not recognised: assigned by hand, or ignored ---------------------------
@@ -343,7 +382,7 @@ def copy_pages(store: Store, copy: int) -> list[int]:
 
 def missing_pages(store: Store) -> list[tuple[int, int]]:
     return [(r["copy"], r["page"]) for r in store.db.execute(
-        "SELECT copy, page FROM flags WHERE kind = 'missing-page' ORDER BY copy, page")]
+        "SELECT copy, page FROM flags WHERE kind = 'missing-page' AND resolved = 0 ORDER BY copy, page")]
 
 
 def suggest_assignment(store: Store, page_id: int, n_pages: int) -> tuple[int, int] | None:

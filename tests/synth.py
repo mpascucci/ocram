@@ -10,7 +10,7 @@ Also runnable, to produce a demo working folder for the correction app:
 
     python tests/synth.py --out ~/Downloads/omr-demo
 
-By default: the exam template (one question of each kind) built with latexmk, 3
+By default: the exam template (one question of each kind) built with Typst, 3
 copies, the first two printed with the student's name, the last one with the name
 written by hand (identified by the local model). --layout uses an exam already
 built instead; --copies and --named change the counts.
@@ -172,24 +172,26 @@ def make_fake_scans(layout: Layout, print_pdf: Path, copies: int, rng: np.random
 
 def make_exam(out: Path, layout_file: str | None) -> tuple[Path, Layout]:
     """The demo exam in the working folder `out`: by default a new exam from the package's
-    template (one question of each kind), built with latexmk; with `layout_file`, that exam
-    as already built (its .tex and proof-reading exam PDF next to the layout file)."""
-    from omr.examfolder import BUILD, HEADING, STYLE, ExamInfo, init_exam
+    template (one question of each kind), built; with `layout_file`, that exam as already
+    built (its .typ, proof-reading exam PDF and items file next to the layout file)."""
+    from omr.examfolder import BUILD, STYLE, STYLE_SOURCE, ExamInfo, init_exam
     if layout_file is None:
         from omr.gui.common import build
-        tex = init_exam(out, "demo_CS101-F26.tex", ExamInfo("CS101", "Introduction to Programming", "Midterm",
-                                                             "Fall", 2026))
+        exam = init_exam(out, "demo_CS101-F26.typ", ExamInfo("CS101", "Introduction to Programming", "Midterm",
+                                                              "Fall", 2026))
         for key in (False, True):
-            build(tex, key)(print, lambda *a: None)
-        return tex, load_layout(out / BUILD / f"{tex.stem}.omr.csv")
-    source = load_layout(layout_file)
-    (out / BUILD / "latex").mkdir(parents=True, exist_ok=True)
-    tex = source.path.with_name(source.path.name.removesuffix(".omr.csv") + ".tex")
-    for f in (tex, source.pdf_path()):
+            build(exam, key)(print, lambda *a: None)
+        return exam, load_layout(out / BUILD / f"{exam.stem}.omr.csv")
+    given = load_layout(layout_file)
+    (out / BUILD).mkdir(parents=True, exist_ok=True)
+    stem = given.path.name.removesuffix(".omr.csv")
+    exam = given.path.with_name(stem + ".typ")
+    for f in (exam, given.pdf_path()):
         shutil.copy2(f, out / f.name)
-    shutil.copy2(source.path, out / BUILD / source.path.name)
-    shutil.copy2(HEADING, out / BUILD / STYLE)
-    return out / tex.name, load_layout(out / BUILD / source.path.name)
+    for f in (given.path, given.path.with_name(stem + ".items.json")):
+        shutil.copy2(f, out / BUILD / f.name)
+    shutil.copy2(STYLE_SOURCE, out / BUILD / STYLE)
+    return out / exam.name, load_layout(out / BUILD / given.path.name)
 
 
 def main() -> None:
@@ -214,16 +216,16 @@ def main() -> None:
     out.mkdir(parents=True, exist_ok=True)
     students = demo_students(args.copies, args.seed)
     save_class_list(out, demo_class_list(students, args.seed), "Email")
-    tex, layout = make_exam(out, args.layout)
+    exam, layout = make_exam(out, args.layout)
     per_copy: list = as_students(students[:named])
     per_copy += [None] * (args.copies - named)
-    print_pdf = out / "export" / f"{tex.stem}_copies_to_print.pdf"
+    print_pdf = out / "export" / f"{exam.stem}_copies_to_print.pdf"
     print_pdf.parent.mkdir(exist_ok=True)
     make_print_pdf(layout, layout.pdf_path(), args.copies, print_pdf, students=per_copy if named else None)
     if named:
         write_copies(out / BUILD / "copies.csv", per_copy)
-    filled = fill_print_pdf(layout, print_pdf, tex, students, args.copies, out, seed=args.seed, named=named)
-    snap = snapshot.make(out, tex, layout, print_pdf, args.copies, named, out / CLASS_LIST)
+    filled = fill_print_pdf(layout, print_pdf, exam, students, args.copies, out, seed=args.seed, named=named)
+    snap = snapshot.make(out, exam, layout, print_pdf, args.copies, named, out / CLASS_LIST)
     rng = np.random.default_rng(args.seed)
     missing = (min(2, args.copies), 2)
     upside = (1, min(3, layout.n_pages))
@@ -232,7 +234,7 @@ def main() -> None:
     order = rng.permutation(len(scans))
     for n, i in enumerate(order):
         write_png(out / "scans" / f"{n + 1:04d}.png", scans[i].image)
-    print(f"{out}:\n  {tex.name}, {tex.stem}.pdf, {tex.stem}_solutions.pdf  the exam; build/: style, layout file\n"
+    print(f"{out}:\n  {exam.name}, {exam.stem}.pdf, {exam.stem}_solutions.pdf  the exam; build/: style, layout file\n"
           f"  {snap.name}  the snapshot (the exam as printed)\n"
           f"  export/     exam.toml, the exam copies PDF ({args.copies} numbered copies, "
           f"{named} with the name printed: build/copies.csv)\n"

@@ -1,0 +1,385 @@
+{
+ "course": "CP1 — Computer Programming 1",
+ "title": "Midterm Exam · Fall 2026",
+ "short": "CP1 Midterm",
+ "exam": "CP1-F26-M",
+ "print": {},
+ "items": [
+  {
+   "question": "1",
+   "part": "",
+   "title": "Variables",
+   "text": "Which of the following is not a valid variable name in Python? Mark one.\n(A) `Price`\n(B) `my_score`\n(C) `2nd_place`\n(D) `_count`",
+   "solutions": [
+    "Correct: C (`2nd_place`)",
+    "A variable name cannot start with a digit."
+   ],
+   "areas": [],
+   "section": "Theory questions"
+  },
+  {
+   "question": "2",
+   "part": "",
+   "title": "Expressions",
+   "text": "An expression is any piece of code that evaluates to a value. A statement is an instruction that Python executes to perform an action; unlike an expression, it does not produce a value. Next to each line, write whether it is an expression or a statement. For expressions, also write the data type.\n- `7/2` \u0001\n\n- `x = 10 - 4` \u0001\n\n- `min([8,3,5])` \u0001\n\n- `if b != 0:` \u0001\n\n- `\"7\"+\"1\"` \u0001\n\n- `b <= 2+6` \u0001\n\n- `3*5` \u0001\n\n- `y = 2 or len(\"abc\") == 3` \u0001",
+   "solutions": [
+    "expression, float",
+    "statement",
+    "expression, int",
+    "statement",
+    "expression, str",
+    "expression, bool",
+    "expression, int",
+    "statement"
+   ],
+   "areas": [
+    "expression, float",
+    "statement",
+    "expression, int",
+    "statement",
+    "expression, str",
+    "expression, bool",
+    "expression, int",
+    "statement"
+   ],
+   "section": "Theory questions"
+  },
+  {
+   "question": "3",
+   "part": "",
+   "title": "Types and casting",
+   "text": "",
+   "solutions": [],
+   "areas": [],
+   "section": "Theory questions"
+  },
+  {
+   "question": "3",
+   "part": "a",
+   "title": "",
+   "text": "Which of the following is not a Python data type? Mark one.\n(A) `int`\n(B) `float`\n(C) `num`\n(D) `str`\n(E) `bool`",
+   "solutions": [
+    "Correct: C (`num`)",
+    "Python has no `num` type: numbers are `int` or `float`."
+   ],
+   "areas": [],
+   "section": "Theory questions"
+  },
+  {
+   "question": "3",
+   "part": "b",
+   "title": "",
+   "text": "Consider the line `age = input(\"How old are you? \")`. What is the data type of `age`, even if the user types `20`?\n\u0001",
+   "solutions": [
+    "`str`: `input()` always returns a string."
+   ],
+   "areas": [
+    "`str`: `input()` always returns a string."
+   ],
+   "section": "Theory questions"
+  },
+  {
+   "question": "3",
+   "part": "c",
+   "title": "",
+   "text": "Explain the meaning of the expression \"type casting\" and give an example in Python.\n\u0001",
+   "solutions": [
+    "Converting a value from one data type to another, e.g. `int(\"20\")` gives the integer `20`; `str(5)` gives the string `\"5\"`."
+   ],
+   "areas": [
+    "Converting a value from one data type to another, e.g. `int(\"20\")` gives the integer `20`; `str(5)` gives the string `\"5\"`."
+   ],
+   "section": "Theory questions"
+  },
+  {
+   "question": "4",
+   "part": "",
+   "title": "Working with lists",
+   "text": "Consider the list `nums = [10, 20, 30, 40]`.",
+   "solutions": [],
+   "areas": [],
+   "section": "Theory questions"
+  },
+  {
+   "question": "4",
+   "part": "a",
+   "title": "",
+   "text": "Write the value of each of the following expressions.\n- `nums[0]` \u0001\n\n- `nums[-1]` \u0001\n\n- `nums[1:3]` \u0001\n\n- `nums + [50, 60]` \u0001\n\n- `len(nums)` \u0001",
+   "solutions": [
+    "10",
+    "40",
+    "[20, 30]",
+    "[10, 20, 30, 40, 50, 60]",
+    "4"
+   ],
+   "areas": [
+    "10",
+    "40",
+    "[20, 30]",
+    "[10, 20, 30, 40, 50, 60]",
+    "4"
+   ],
+   "section": "Theory questions"
+  },
+  {
+   "question": "4",
+   "part": "b",
+   "title": "",
+   "text": "What does \"list slicing\" mean?\n\u0001",
+   "solutions": [
+    "Extracting a part of a list with `list[start:end]`; the element at `end` is not included."
+   ],
+   "areas": [
+    "Extracting a part of a list with `list[start:end]`; the element at `end` is not included."
+   ],
+   "section": "Theory questions"
+  },
+  {
+   "question": "4",
+   "part": "c",
+   "title": "",
+   "text": "What does `nums` contain after running `nums.append(50)`?\n\u0001",
+   "solutions": [
+    "`[10, 20, 30, 40, 50]`"
+   ],
+   "areas": [
+    "`[10, 20, 30, 40, 50]`"
+   ],
+   "section": "Theory questions"
+  },
+  {
+   "question": "4",
+   "part": "d",
+   "title": "",
+   "text": "How is a tuple different from a list?\n\u0001",
+   "solutions": [
+    "A tuple is immutable (it cannot be changed after it is created) and is written with parentheses `( )`."
+   ],
+   "areas": [
+    "A tuple is immutable (it cannot be changed after it is created) and is written with parentheses `( )`."
+   ],
+   "section": "Theory questions"
+  },
+  {
+   "question": "4",
+   "part": "e",
+   "title": "",
+   "text": "Define a list `letters` containing the first 5 lowercase letters of the alphabet as strings.\n\u0001",
+   "solutions": [
+    "`letters = [\"a\", \"b\", \"c\", \"d\", \"e\"]`"
+   ],
+   "areas": [
+    "`letters = [\"a\", \"b\", \"c\", \"d\", \"e\"]`"
+   ],
+   "section": "Theory questions"
+  },
+  {
+   "question": "5",
+   "part": "",
+   "title": "Errors and tracebacks",
+   "text": "A traceback is a report that Python prints when it encounters an error while running a program.",
+   "solutions": [],
+   "areas": [],
+   "section": "Theory questions"
+  },
+  {
+   "question": "5",
+   "part": "a",
+   "title": "",
+   "text": "What information does a traceback contain? Mark all that apply.\n(mark all that apply)\n(A) the file name\n(B) the line number\n(C) the Python version\n(D) the line of code\n(E) today's date\n(F) an apology from Python\n(G) the type of error\n(H) a description of the error",
+   "solutions": [
+    "Correct: A (the file name), B (the line number), D (the line of code), G (the type of error), H (a description of the error)"
+   ],
+   "areas": [],
+   "section": "Theory questions"
+  },
+  {
+   "question": "5",
+   "part": "b",
+   "title": "",
+   "text": "When do you get a `NameError`?\n\u0001",
+   "solutions": [
+    "When you use a name (variable or function) that has not been defined, e.g. because it is misspelled."
+   ],
+   "areas": [
+    "When you use a name (variable or function) that has not been defined, e.g. because it is misspelled."
+   ],
+   "section": "Theory questions"
+  },
+  {
+   "question": "5",
+   "part": "c",
+   "title": "",
+   "text": "What kind of error do you get when running `1 + \"2\"`? Why?\n\u0001",
+   "solutions": [
+    "`TypeError`: Python cannot add an `int` and a `str`."
+   ],
+   "areas": [
+    "`TypeError`: Python cannot add an `int` and a `str`."
+   ],
+   "section": "Theory questions"
+  },
+  {
+   "question": "6",
+   "part": "",
+   "title": "Conditionals",
+   "text": "",
+   "solutions": [],
+   "areas": [],
+   "section": "Theory questions"
+  },
+  {
+   "question": "6",
+   "part": "a",
+   "title": "",
+   "text": "The lines of the following program are in the wrong order. Write the line numbers in the correct order so that the program prints `Hot`, `Mild` or `Cold` depending on the temperature. Use each line exactly once.\n```\nelse:\nprint(\"Cold\")\nif temp > 30:\nprint(\"Mild\")\nelif temp > 15:\nprint(\"Hot\")\n```\n\n\u0001",
+   "solutions": [
+    "3, 6, 5, 4, 1, 2"
+   ],
+   "areas": [
+    "3, 6, 5, 4, 1, 2"
+   ],
+   "section": "Theory questions"
+  },
+  {
+   "question": "6",
+   "part": "b",
+   "title": "",
+   "text": "When is the code in the `else` clause executed?\n\u0001",
+   "solutions": [
+    "When none of the previous `if`/`elif` conditions is true."
+   ],
+   "areas": [
+    "When none of the previous `if`/`elif` conditions is true."
+   ],
+   "section": "Theory questions"
+  },
+  {
+   "question": "6",
+   "part": "c",
+   "title": "",
+   "text": "How many `elif` clauses can an `if` statement have?\n\u0001",
+   "solutions": [
+    "Any number, including none."
+   ],
+   "areas": [
+    "Any number, including none."
+   ],
+   "section": "Theory questions"
+  },
+  {
+   "question": "7",
+   "part": "",
+   "title": "Functions",
+   "text": "Consider the following code:\n```\ndef greet(name, greeting):\nmessage = greeting + \", \" + name + \"!\"\nreturn message\n\nresult = greet(\"Ana\", \"Hello\")\n```",
+   "solutions": [],
+   "areas": [],
+   "section": "Theory questions"
+  },
+  {
+   "question": "7",
+   "part": "a",
+   "title": "",
+   "text": "What is the name of the function, and what are its parameters?\n\u0001",
+   "solutions": [
+    "`greet`; its parameters are `name` and `greeting`."
+   ],
+   "areas": [
+    "`greet`; its parameters are `name` and `greeting`."
+   ],
+   "section": "Theory questions"
+  },
+  {
+   "question": "7",
+   "part": "b",
+   "title": "",
+   "text": "Which line calls the function? What arguments are passed?\n\u0001",
+   "solutions": [
+    "Line 5, `result = greet(\"Ana\", \"Hello\")`; the arguments are `\"Ana\"` and `\"Hello\"`."
+   ],
+   "areas": [
+    "Line 5, `result = greet(\"Ana\", \"Hello\")`; the arguments are `\"Ana\"` and `\"Hello\"`."
+   ],
+   "section": "Theory questions"
+  },
+  {
+   "question": "7",
+   "part": "c",
+   "title": "",
+   "text": "What is the value of `result`?\n\u0001",
+   "solutions": [
+    "`\"Hello, Ana!\"`"
+   ],
+   "areas": [
+    "`\"Hello, Ana!\"`"
+   ],
+   "section": "Theory questions"
+  },
+  {
+   "question": "7",
+   "part": "d",
+   "title": "",
+   "text": "What would `greet(\"Hello\", \"Ana\")` return? Why is it different?\n\u0001",
+   "solutions": [
+    "`\"Ana, Hello!\"`: arguments are assigned to parameters by position, so now `name` is `\"Hello\"` and `greeting` is `\"Ana\"`."
+   ],
+   "areas": [
+    "`\"Ana, Hello!\"`: arguments are assigned to parameters by position, so now `name` is `\"Hello\"` and `greeting` is `\"Ana\"`."
+   ],
+   "section": "Theory questions"
+  },
+  {
+   "question": "7",
+   "part": "e",
+   "title": "",
+   "text": "What does the `return` statement do?\n\u0001",
+   "solutions": [
+    "It ends the function and sends a value back to the caller."
+   ],
+   "areas": [
+    "It ends the function and sends a value back to the caller."
+   ],
+   "section": "Theory questions"
+  },
+  {
+   "question": "8",
+   "part": "",
+   "title": "Fix the code",
+   "text": "The following program should ask for the user's name and age, and welcome them only if they are at least 18. It contains 5 errors. Find them and write the corrected program.\n```\nname = input(\"What is your name? \")\nage = input(\"How old are you? \")\nif age => 18\nprint(\"Welcome, \" + Name)\nelse:\nprint(\"Sorry, you are too young.\")\n```\n\n\u0001",
+   "solutions": [
+    "Line 2: missing `int()`; line 3: `=>` should be `>=`, and missing `:`; line 4: `Name` should be `name`; line 6: missing indentation.",
+    "```\nname = input(\"What is your name? \")\nage = int(input(\"How old are you? \"))\nif age >= 18:\n    print(\"Welcome, \" + name)\nelse:\n    print(\"Sorry, you are too young.\")\n```"
+   ],
+   "areas": [
+    "```\nname = input(\"What is your name? \")\nage = int(input(\"How old are you? \"))\nif age >= 18:\n    print(\"Welcome, \" + name)\nelse:\n    print(\"Sorry, you are too young.\")\n```"
+   ],
+   "section": "Problems"
+  },
+  {
+   "question": "9",
+   "part": "",
+   "title": "Money converter",
+   "text": "- Define a function `convert(amount, rate)` that returns `amount` converted into another currency, given the exchange `rate`.\n\n- Write a program that asks the user for an amount in euros, converts it to dollars using your function with a rate of `1.08`, and prints the result. Example: if the user types `50`, the program prints `50.0 euros = 54.0 dollars`.\n\n\u0001",
+   "solutions": [
+    "```\ndef convert(amount, rate):\n    return amount * rate\n\neuros = float(input(\"Amount in euros: \"))\ndollars = convert(euros, 1.08)\nprint(euros, \"euros =\", dollars, \"dollars\")\n```"
+   ],
+   "areas": [
+    "```\ndef convert(amount, rate):\n    return amount * rate\n\neuros = float(input(\"Amount in euros: \"))\ndollars = convert(euros, 1.08)\nprint(euros, \"euros =\", dollars, \"dollars\")\n```"
+   ],
+   "section": "Problems"
+  },
+  {
+   "question": "10",
+   "part": "",
+   "title": "Password check",
+   "text": "Write a program that asks the user for a username and a password, then prints (check the conditions in this order):\n- `Too short` if the password has fewer than 8 characters;\n\n- `Must be different from the username` if the password is the same as the username;\n\n- `Password accepted` otherwise.\n\n\u0001",
+   "solutions": [
+    "```\nusername = input(\"Username: \")\npassword = input(\"Password: \")\nif len(password) < 8:\n    print(\"Too short\")\nelif password == username:\n    print(\"Must be different from the username\")\nelse:\n    print(\"Password accepted\")\n```"
+   ],
+   "areas": [
+    "```\nusername = input(\"Username: \")\npassword = input(\"Password: \")\nif len(password) < 8:\n    print(\"Too short\")\nelif password == username:\n    print(\"Must be different from the username\")\nelse:\n    print(\"Password accepted\")\n```"
+   ],
+   "section": "Problems"
+  }
+ ]
+}

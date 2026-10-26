@@ -1,9 +1,8 @@
 """Make the exam copies PDF: N copies of the proof-reading exam PDF, each page with its own QR.
 
-The page QR drawn by LaTeX (``<exam>/3``) is covered with white and replaced
-by one that also carries the copy number (``<exam>/17/3``; older exams
-``<exam>|v1|p3`` and ``<exam>|v1|c17|p3``), so that scanned pages can be
-grouped by copy whatever the scan order. The footer ("3 / 7") becomes
+Each page gets a QR code in the square the style leaves empty (the layout file's
+``qr`` box), with the exam, copy and page (``<exam>/17/3``), so that scanned pages
+can be grouped by copy whatever the scan order. The footer ("3 / 7") becomes
 "Copy 17 · page 3/7", for a person (or the local model) to read when the QR
 code doesn't.
 
@@ -25,8 +24,8 @@ from .qrcodes import format_code
 from .roster import Student
 
 PT_PER_MM = 72 / 25.4
-COVER_MARGIN_MM = 1.0  # white margin around the replaced QR
-FOOTER_SIZE = 9        # pt: \footnotesize of the 11pt exam class
+COVER_MARGIN_MM = 1.0  # white margin around the replaced footer
+FOOTER_SIZE = 9.35     # pt: the style's footer, 0.85em of 11pt
 MUTED = (0x6B / 255, 0x72 / 255, 0x80 / 255)   # the style's muted gray
 
 
@@ -36,12 +35,6 @@ def draw_qr(page: pymupdf.Page, text: str, x: float, y: float, size: float) -> N
     matrix = [list(row) for row in qr.matrix]
     module = size / len(matrix) * PT_PER_MM
     x0, y0 = x * PT_PER_MM, y * PT_PER_MM
-
-    cover = pymupdf.Rect(x0, y0, x0 + size * PT_PER_MM, y0 + size * PT_PER_MM)
-    cover += (-COVER_MARGIN_MM * PT_PER_MM, -COVER_MARGIN_MM * PT_PER_MM,
-              COVER_MARGIN_MM * PT_PER_MM, COVER_MARGIN_MM * PT_PER_MM)
-    page.draw_rect(cover, color=None, fill=(1, 1, 1), width=0)
-
     shape = page.new_shape()
     for r, row in enumerate(matrix):
         c = 0
@@ -64,7 +57,7 @@ def footer_text(copy: int, page: int, n_pages: int) -> str:
 
 
 def stamp_footer(page: pymupdf.Page, box, text: str) -> None:
-    """Replace the LaTeX footer ("3 / 7", its box from the layout file) with `text`,
+    """Replace the footer ("3 / 7", its box from the layout file) with `text`,
     centred on it, in the same size and gray: covered with white, like the QR."""
     width = pymupdf.get_text_length(text, fontname="helv", fontsize=FOOTER_SIZE)
     cx, top, bottom = (box.x + box.w / 2) * PT_PER_MM, box.y * PT_PER_MM, (box.y + box.h) * PT_PER_MM

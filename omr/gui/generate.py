@@ -2,7 +2,7 @@
 
 One page, in order: the working folder, initialized when it has no exam source (the exam source
 from the package's template, the style, exam.toml, scans/: omr/examfolder.py);
-the class list; then the proof-reading exam PDF, layout file and solutions PDF (latexmk), and
+the class list; then the proof-reading exam PDF, layout file and solutions PDF (Typst), and
 the exam copies PDF: with a class list, one copy per student with the name and identifier
 printed in the boxes, plus copies without name (copies.csv records who got which
 copy, for the correction app).
@@ -17,11 +17,11 @@ from pathlib import Path
 from nicegui import ui
 
 from . import settings
-from .. import printconfig, snapshot
+from .. import items, printconfig, snapshot
 from .common import (ROSTER_EXT, build, check_folder, class_list_dialog, open_once, open_path, pick_path, run_step,
                      step_status)
 from ..examfolder import (BUILD, EXAM_KINDS, EXPORT, TERMS, ExamInfo, config as exam_config, copies_file,
-                          exam_file, exam_tex, id_label, init_exam, init_problem, layout_file as layout_file_of,
+                          exam_file, exam_source, id_label, init_exam, init_problem, items_file, layout_file as layout_file_of,
                           print_pdf as print_name, roster_path, save_class_list, save_config)
 from ..layout import load_layout
 from ..printing import make_print_pdf, write_copies
@@ -38,12 +38,12 @@ def students_of(roster: str) -> tuple[list, list[str]]:
     return sorted(students, key=lambda s: (s.last_name.lower(), s.first_name.lower())), warnings
 
 
-def made_pdfs(folder: Path, tex: Path | None) -> list[Path]:
+def made_pdfs(folder: Path, source: Path | None) -> list[Path]:
     """The PDFs made with the class list and its label: exam, solutions PDF, exam copies PDF (its default
     name, and the one of the snapshot)."""
-    if tex is None:
+    if source is None:
         return []
-    pdfs = [tex.with_suffix(".pdf"), tex.with_name(tex.stem + "_solutions.pdf"), print_name(tex)]
+    pdfs = [source.with_suffix(".pdf"), source.with_name(source.stem + "_solutions.pdf"), print_name(source)]
     snap = snapshot.current(folder)
     if snap:
         pdfs.append(folder / snapshot.info(snap)["print_pdf"])
@@ -94,23 +94,23 @@ def generate_page() -> None:
     if folder is None:
         return
     config = exam_config(folder)
-    tex = exam_tex(folder)
+    source = exam_source(folder)
 
     # 2. exam source
     with ui.card().classes("w-full"):
-        ui.label("2. Exam source (LaTeX)").classes("text-lg font-bold")
-        sources = sorted(folder.glob("*.tex"))
+        ui.label("2. Exam source (Typst)").classes("text-lg font-bold")
+        sources = sorted(folder.glob("*.typ"))
         if sources:
             with ui.row().classes("items-center gap-4"):
-                ui.select([p.name for p in sources], value=tex.name if tex else None, label="Exam source",
-                          on_change=lambda e: choose_tex(e.value)).classes("w-96")
-                if tex:
-                    ui.button("Open", icon="edit", on_click=lambda: open_path(tex)).props("outline")
+                ui.select([p.name for p in sources], value=source.name if source else None, label="Exam source",
+                          on_change=lambda e: choose_source(e.value)).classes("w-96")
+                if source:
+                    ui.button("Open", icon="edit", on_click=lambda: open_path(source)).props("outline")
             ui.label("Edit the questions in your editor, then build (step 4).").classes("text-sm text-grey-8")
         elif not init_problem(folder):
             ui.label("No exam source in this folder: initialize it with a new exam (the source from the "
-                     "template with example questions, the LaTeX style in latex/, a makefile, a README with "
-                     "the steps, exam.toml and the scans folder). Files already here are kept.").classes(
+                     "template with example questions, the style in build/, a README with the steps, "
+                     "exam.toml and the scans folder). Files already here are kept.").classes(
                 "text-sm text-grey-8")
             today = date.today()
             with ui.row().classes("items-end gap-3"):
@@ -131,7 +131,7 @@ def generate_page() -> None:
                                 number=int(number.value) if number.value else None)
 
             def default_name() -> None:
-                """The file name follows the fields (midterm_CP1-F26.tex)."""
+                """The file name follows the fields (midterm_CP1-F26.typ)."""
                 try:
                     name.set_value(form_info().file_name())
                 except ValueError:
@@ -143,8 +143,8 @@ def generate_page() -> None:
         else:
             ui.label(init_problem(folder)).classes("text-negative")
 
-    def choose_tex(value: str) -> None:
-        save_config(folder, exam_config(folder) | {"tex": value})
+    def choose_source(value: str) -> None:
+        save_config(folder, exam_config(folder) | {"source": value})
         ui.navigate.to("/")
 
     def initialize(file: str, info: Callable[[], ExamInfo]) -> None:
@@ -191,13 +191,13 @@ def generate_page() -> None:
             ui.notify("Scans were already read with this exam: change the class list in the correction app "
                       "(Scan and read).", type="negative", multi_line=True)
             return
-        stale = [p for p in made_pdfs(folder, tex) if p.exists()]
+        stale = [p for p in made_pdfs(folder, source) if p.exists()]
 
         def apply() -> None:
             for p in stale:
                 p.unlink()
-            if tex:
-                copies_file(tex).unlink(missing_ok=True)
+            if source:
+                copies_file(source).unlink(missing_ok=True)
             save_config(folder, {k: v for k, v in exam_config(folder).items() if k != "copies_made"})
             save_class_list(folder, new, label)
             ui.notify(f"Class list saved: {len(new)} students" if new else "No class list")
@@ -227,27 +227,27 @@ def generate_page() -> None:
     buttons: list = []
     with ui.card().classes("w-full"):
         ui.label("4. PDFs").classes("text-lg font-bold")
-        if tex is None:
+        if source is None:
             ui.label("Initialize the folder or choose the exam source first (step 2).").classes("text-negative")
             return
-        ui.label("Proof-reading exam PDF and solutions PDF, next to the source (LaTeX runs in build/, which also keeps the "
-                 "layout file: the positions of boxes, bubbles and answer areas).").classes("text-sm text-grey-8")
+        ui.label("Proof-reading exam PDF and solutions PDF, next to the source; build/ keeps the layout file "
+                 "(the positions of boxes, bubbles and answer areas) and the question texts.").classes("text-sm text-grey-8")
         buttons.append(ui.button("Build proof-reading and solutions PDFs", icon="build",
-                                 on_click=lambda: run_step("Build", build_both(tex), refresh_files)))
+                                 on_click=lambda: run_step("Build", build_both(source), refresh_files)))
         calibration_status()
         ui.separator()
         ui.label("Exam copies PDF: numbered copies, each page with a QR code carrying its copy number"
                  + (", one per student with the name printed, then copies without name." if students else ".")
                  + " Saved in export/. Print this file, not the proof-reading exam PDF.").classes("text-sm text-grey-8")
         with ui.row().classes("items-center gap-4"):
-            out_name = ui.input("File name", value=print_name(tex).name).classes("w-80")
+            out_name = ui.input("File name", value=print_name(source).name).classes("w-80")
             if students:
                 blank = ui.number("Copies without name", value=1, min=0, step=1, format="%d").classes("w-44")
                 ui.label(f"+ {len(students)} with name")
             else:
                 blank = ui.number("Copies", value=30, min=1, step=1, format="%d").classes("w-28")
             buttons.append(ui.button("Make exam copies PDF", icon="print", on_click=lambda: run_step(
-                "Print", print_pdf(tex, print_name(tex).with_name(out_name.value.strip()), students,
+                "Print", print_pdf(source, print_name(source).with_name(out_name.value.strip()), students,
                                    int(blank.value or 0), current_roster), refresh_files)))
         snapshot_status(folder)
 
@@ -259,9 +259,8 @@ def generate_page() -> None:
             ui.label("Files").classes("text-lg font-bold")
             # what the teacher opens; build/ never needs opening
             snap = snapshot.current(folder)
-            outputs = [tex, tex.with_suffix(".pdf"), tex.with_name(tex.stem + "_solutions.pdf"), print_name(tex),
-                       snap or folder / f"{tex.stem}_snapshot_….zip", exam_file(folder),
-                       folder / "makefile", folder / "README.md"]
+            outputs = [source, source.with_suffix(".pdf"), source.with_name(source.stem + "_solutions.pdf"), print_name(source),
+                       snap or folder / f"{source.stem}_snapshot_….zip", exam_file(folder), folder / "README.md"]
             for f in outputs + ([current_roster] if current_roster else []):
                 with ui.row().classes("items-center gap-2"):
                     if f.exists():
@@ -314,24 +313,24 @@ def snapshot_status(folder: Path) -> None:
                  "pages).").classes("text-sm text-orange-9")
 
 
-def build_both(tex: Path):
+def build_both(source: Path):
     def work(log, progress) -> None:
-        build(tex, False)(log, progress)
-        build(tex, True)(log, progress)
+        build(source, False)(log, progress)
+        build(source, True)(log, progress)
     return work
 
 
-def print_pdf(tex: Path, out: Path, students: list, blank: int, roster: Path | None):
+def print_pdf(source: Path, out: Path, students: list, blank: int, roster: Path | None):
     """The exam copies PDF (export/), copies.csv (build/), then the snapshot of the exam as
     printed (export/)."""
-    layout_file = layout_file_of(tex)
+    layout_file = layout_file_of(source)
 
     def work(log, progress) -> None:
-        if out.suffix.lower() != ".pdf" or out.parent != tex.parent / EXPORT:
+        if out.suffix.lower() != ".pdf" or out.parent != source.parent / EXPORT:
             raise RuntimeError("the exam copies PDF name must end in .pdf (no folders)")
         if not layout_file.exists():
             raise RuntimeError(f"{layout_file.name} not found: build the exam first")
-        snapshot.check_replace(tex.parent)
+        snapshot.check_replace(source.parent)
         layout = load_layout(layout_file)
         per_copy = list(students) + [None] * blank if students else None
         copies = len(per_copy) if per_copy else blank
@@ -343,17 +342,15 @@ def print_pdf(tex: Path, out: Path, students: list, blank: int, roster: Path | N
         if embedding == "ghostscript" and printconfig.ghostscript() is None:
             log("Ghostscript not found: pages printed as images instead (calibration: fonts rewritten)")
             embedding = "image"
-        built = layout_file.parent / printconfig.LATEX_FILE
-        wanted = cfg.latex() if cfg else None
-        if (built.read_text(encoding="utf-8") if built.exists() else None) != wanted:
+        if items.read(items_file(source)).get("print") != printconfig.typst_inputs(cfg):
             log("warning: the print calibration changed since the last build: build the exam again first")
         with printconfig.temp_dir() as tmp:
-            source = printconfig.prepared_pdf(layout.pdf_path(), embedding, Path(tmp))
+            pdf = printconfig.prepared_pdf(layout.pdf_path(), embedding, Path(tmp))
             if embedding != "as-built":
                 log(f"fonts: {'rewritten by Ghostscript' if embedding == 'ghostscript' else 'pages as images'}")
-            make_print_pdf(layout, source, copies, out, progress=progress, students=per_copy)
-        copies_csv = tex.parent / BUILD / "copies.csv"
-        for old in {copies_file(tex), copies_csv}:
+            make_print_pdf(layout, pdf, copies, out, progress=progress, students=per_copy)
+        copies_csv = source.parent / BUILD / "copies.csv"
+        for old in {copies_file(source), copies_csv}:
             old.unlink(missing_ok=True)   # an old list would identify the wrong students
         if per_copy:
             copies_csv.parent.mkdir(exist_ok=True)
@@ -364,7 +361,7 @@ def print_pdf(tex: Path, out: Path, students: list, blank: int, roster: Path | N
             "Print this file, not the proof-reading exam PDF.")
         printing = {"calibrated": cfg.date, "printer": cfg.printer, "scanner": cfg.scanner, "font": cfg.font,
                     "embedding": embedding, "bubbles": cfg.thresholds()} if cfg else {}
-        snap = snapshot.make(tex.parent, tex, layout, out, copies, len(students) if per_copy else 0, roster,
+        snap = snapshot.make(source.parent, source, layout, out, copies, len(students) if per_copy else 0, roster,
                              printing)
         log(f"snapshot of the exam as printed: {snap.parent.name}/{snap.name} (grading uses it, not the source)")
     return work

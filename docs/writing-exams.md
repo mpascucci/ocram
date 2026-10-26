@@ -1,82 +1,91 @@
 # Writing an exam
 
-Exams are LaTeX documents using the `exam` class and the omr style (`build/latex/heading_modern.tex` in each working folder, copied from `omr/latex/heading_modern.tex` when the folder is initialized). The style produces two versions from the same source: the **proof-reading exam PDF**, with answer space, identification boxes, corner markers and page QR codes, and the **solutions PDF**, with the solutions in red.
+Exams are [Typst](https://typst.app/docs/) documents using the omr style (`build/omr.typ` in each working folder, copied from `omr/typst/omr.typ` when the folder is initialized). Typst comes with the `omr` package (installed by pip): nothing else to install. The same source gives two PDFs: the **proof-reading exam PDF**, with answer space, identification boxes and corner markers, and the **solutions PDF**, with the solutions in red. The **exam copies PDF**, the one to print, is made from the proof-reading exam PDF: numbered copies, each page with a QR code.
 
-No positions are hard-coded in the Python tools: when the proof-reading exam PDF is built, LaTeX writes the position of every marker, QR code, box, bubble and answer area to a layout file (`build/<exam>.omr.csv`), and the tools read it from there. Question texts and solutions are read from the `.tex` source.
+No positions are hard-coded in the Python tools: when the proof-reading exam PDF is built, the style records the position of every marker, box, bubble and answer area, and the build writes them to a layout file (`build/<exam>.omr.csv`). It writes the text and solutions of every question to `build/<exam>.items.json`, shown while grading.
+
+Any text editor will do. One with a Typst preview (VS Code with the Tinymist extension, for instance) shows the pages as you type.
 
 ## Skeleton
 
 A new working folder starts from a template with one question of each kind (`omr init` or Initialize in the generation app). Its structure:
 
-```latex
-\documentclass[11pt]{exam}
-\providecommand{\showSolutions}{0} % 1 = print the solutions
-\input{latex/heading_modern}
-\renewcommand{\examshort}{CP1 Midterm}   % running header text
-\renewcommand{\coursecode}{CP1}          % course, term and exam codes: capitals and digits only,
-\renewcommand{\examterm}{F26}            % the exam identifier in the page QR codes (CP1-F26-M)
-\renewcommand{\examcode}{M}
+```typst
+#import "build/omr.typ": *
 
-\begin{document}
-\examheader{CP1 – Computer Programming 1}{Midterm · Fall 2026}
+#show: exam.with(
+  course: "CP1 – Computer Programming 1",
+  title: "Midterm · Fall 2026",
+  short: "CP1 Midterm",          // running header text
+  // the exam identifier in the QR codes, CP1-F26-M: capitals and digits only
+  course-code: "CP1",
+  term-code: "F26",
+  exam-code: "M",
+)
 
-\section*{Theory questions}
-\begin{questions}
-\tquestion{Title} \grading{2}{3} Question text...
-...
-\end{questions}
-\end{document}
+= Theory questions
+
+#question("Title", max: 2, weight: 3)[
+  Question text...
+  #answer(lines: 3)[The solution.]
+]
 ```
 
-The identification block of the proof-reading exam PDF has character boxes for the first and last name and a line for the student's identifier, a student ID or an email address, whichever the class list holds. The label before that line is `\idlabel` ("Student ID or email" by default). The generation app sets it when you import the class list (in `build/latex/omr-identifier.tex`), so the source needs nothing; a `\renewcommand{\idlabel}{...}` after `\input` overrides it.
+`= ...` starts a section. Text is written as in Typst: `*bold*`, `_italic_`, `` `code` ``, `$x^2$` for math, `+` for a numbered list and `-` for a bulleted one.
+
+The identification block has character boxes for the first and last name and a line for the student's identifier: a student ID or an email address, whichever the class list holds. The label before that line is set by the generation app when you import the class list ("Student ID" or "Email", as the list holds), so the source needs nothing. Without a class list it is "ID", so that every student writes the same kind of identifier. `id-label: "..."` in `exam.with(...)` overrides it.
 
 ## Questions and grading
 
-- `\tquestion{Title}`: a question with a bold title. Sub-questions use the exam class `parts` / `\part`.
-- `\grading{max}{weight}`: right after `\tquestion{...}` or `\part`. Prints nothing; records the item's maximum points and its weight. `\grading*` marks a bonus item (its weight is not counted in the total). Every item with answer space needs one: the build warns otherwise and reports the total weight. Weights can add up to any number: the final score is normalized to a percentage, and bonus items can push it above 100%.
-- A question with parts has all its answer space and grading inside the parts: no `\grading` after its `\tquestion`, no answer space before or after the parts (the build stops with an error). Introductory text without answer space is fine. If one answer covers several steps, write the steps as a list (`enumerate`), not as parts; put `\leavevmode` after `\grading` when the list starts right after the title.
-- `\bonus`: a BONUS tag, e.g. `\part \bonus What is...`.
+- `#question("Title", max: 4, weight: 10)[...]`: a question with a bold title, its maximum points and its weight. The grading prints nothing. Weights can add up to any number: the final score is normalized to a percentage. `bonus: true` marks a bonus item (a BONUS tag; its weight is not counted in the total, so it can push the score above 100%).
+- `#part(max: 1, weight: 2)[...]`, inside a question: a sub-question, lettered a), b)... A question with parts has no `max` and `weight` of its own and all its answer space inside the parts: the build stops with an error otherwise. Introductory text before the parts is fine. If one answer covers several steps, write the steps as a list (`#enum(numbering: "a)", [...], [...])`), not as parts.
+- Every item with answer space needs `max` and `weight`: the build warns otherwise, and reports the total weight.
+- A graded question, or a part, never splits across pages: if it doesn't fit, it moves to the next page whole, with its answer space. A question with parts may split between parts.
 
-## Answer space: always through a solution macro
+## Answer space
 
-Every answer space goes through a solution macro, so that the proof-reading exam PDF shows blank space and the solutions PDF shows the answer in red. Answer space drawn any other way is not in the layout file, so it is neither read nor cropped.
+Every answer space is one of these, so that the proof-reading exam PDF shows blank space and the solutions PDF shows the answer in red. Answer space drawn any other way is not in the layout file, so it is neither read nor cropped.
 
-| Macro | Proof-reading exam PDF | Solutions PDF |
+| Function | Proof-reading exam PDF | Solutions PDF |
 |---|---|---|
-| `\inlineSolution{ans}` | right-aligned 7 cm blank | the answer in place of the blank |
-| `\multilineSolution[spacing]{nlines}{ans}` | `nlines` ruled answer lines | the answer paragraph |
-| `\begin{codesolution}[lines] ... \end{codesolution}` | `lines` ruled answer lines (default 8) | a code block with a red left rule |
-| `\shortSolution{ans}` | nothing | a short note after the item (after multiple choice) |
+| `#answer(lines: 3)[...]` | ruled lines in a frame | the answer, with a red rule on its left |
+| `#blank[...]` | a blank from just after the text to the end of the line (`width: 5cm`: that long) | the answer in place of the blank |
+| `#note[...]` | nothing | a short note (after multiple choice) |
+| `#question(..., answer-pages: 1)` | full pages of lines after the question | nothing |
 
-`\shortSolution` gives the student no space, so it is only for notes after multiple choice.
+A code answer is an `#answer` whose solution is a code block:
 
-Other answer space: `\answerlines[spacing]{n}`, `\blank[width]`, `\oneLineQuestion{text}` (raw space, no solution), and `\answerpage`, a full page of answer lines for the current question or part (proof-reading exam PDF only).
+````typst
+#answer(lines: 6)[
+  ```python
+  def double(x):
+      return 2 * x
+  ```
+]
+````
+
+`#note` gives the student no space, so it is only for notes after multiple choice. Answer pages belong to a whole question, not to a part.
 
 ## Multiple choice
 
-- `oneparcheckboxes` (on one line) or `checkboxes`, with `\choice` and `\CorrectChoice`: one answer, round bubbles; the correct one is filled in the solutions PDF.
-- `multicheckboxes`: "mark all that apply", square boxes in two columns.
+- `#choices([`int`], [`float`], correct[`num`], [`str`])`: one answer, round bubbles on one line (`inline: false`: one per line); `correct[...]` is the right one, filled in the solutions PDF.
+- `#checkboxes(correct[...], [...], ...)`: "mark all that apply", square boxes in two columns (`columns: 3` to change).
 
 Bubbles are read automatically, with error marks placed on the annotated PDF. A student who changes their mind crosses the old bubble out with a large X (the header explains it).
 
 ## Code and tables
 
-- `\code{...}`: inline highlighted Python. The argument is verbatim (write `_` and `#` as they are). It cannot be used inside another command's argument (e.g. inside `\inlineSolution{}` or `\textbf{}`): use `\texttt{}` there, escaping as needed (`\_`, `\{`).
-- `lstlisting`: Python code blocks shown to students, e.g. `[numbers=left, numberstyle=\color{accent}\sffamily\footnotesize, keepspaces]`.
-- `codesolution` and `lstlisting` contents are verbatim: keep `\begin` and `\end` on their own lines and the code at column 0 (indentation is printed as it is).
-- `datatable{colspec}`: a booktabs table with zebra rows; put `\midrule` after the header row.
-- New Python builtins to highlight: extend `morekeywords=[2]{...}` in the style.
+- `` `print("hi")` ``: inline Python, highlighted. Code blocks in triple backticks are Python by default; ```` ```txt ```` for plain text.
+- `#listing[```python ...```]`: a code block with line numbers.
+- Tables are Typst's: `#table(columns: 2, [*Input*], [*Output*], [`3`], [`9`])`, with zebra rows and rules above and below.
+
+## Page breaks
+
+Usually none are needed, since questions never split. To force one: `#pagebreak()`. The two PDFs paginate differently (the solutions take less room): `#if not solutions { pagebreak() }` breaks in the proof-reading exam PDF only.
 
 ## Building
 
-In the working folder, `make` builds both PDFs (`make exam`, `make solutions`, `make clean`), or use Build in the generation app. Both run latexmk with pdflatex (MiKTeX or TeX Live):
-
-```sh
-latexmk -pdf -auxdir=build -outdir=. <name>.tex                                                              # proof-reading exam PDF + build/<name>.omr.csv
-latexmk -pdf -auxdir=build -outdir=. -jobname=<name>_solutions -usepretex='\def\showSolutions{1}' <name>.tex  # solutions PDF
-```
-
-**Check both PDFs after editing**: the two versions paginate differently. Answer spaces are unbreakable boxes: one that doesn't fit jumps to the next page and leaves its question behind. Add page breaks guarded by version: `\if\showSolutions0\newpage\fi` (proof-reading exam PDF only) or `\if\showSolutions1\newpage\fi` (key only). `\showSolutions` must be a single character, `0` or `1`.
+**Build proof-reading and solutions PDFs** in the generation app, or `omr build` in the working folder. Both PDFs land next to the source; the layout and items files in `build/`. Errors in the source (a misspelled function, a missing bracket) are shown with the line. **Check both PDFs after editing.**
 
 ## Editing after printing
 
@@ -84,6 +93,6 @@ Print from the generation app (Make exam copies PDF): it writes a snapshot of th
 
 ## Changing the style
 
-Edit the working folder's copy (`build/latex/heading_modern.tex`) for one exam, or the package's (`omr/latex/heading_modern.tex`) for new exams. Marker or QR code size and position, box sizes and paper size need no code change: the layout file follows. Exception: the **bubble size** (4 mm), since bubble reading measures ink within 1.3 mm of the centre and in a ring 2.4–3.4 mm around it (`omr/bubbles.py`).
+Edit the working folder's copy (`build/omr.typ`) for one exam, or the package's (`omr/typst/omr.typ`) for new exams. Marker and QR code size and position, box sizes and paper size need no code change: the layout file follows. Exception: the **bubble size** (4 mm), since bubble reading measures ink within 1.3 mm of the centre and in a ring 2.4–3.4 mm around it (`omr/bubbles.py`).
 
-Print settings (font, gray levels, outline thickness) come from the printer calibration, written to `build/latex/omr-print.tex` by Build: don't hard-code them in the style.
+Print settings (font, gray levels, outline thickness) come from the printer calibration and are given to the style at each build: don't hard-code them in the style.

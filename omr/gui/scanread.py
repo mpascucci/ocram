@@ -4,10 +4,10 @@
 2. the working folder;
 3. what the folder holds: the exam as printed (its snapshot, omr/snapshot.py),
    class list, scans, sheets already read;
-4. where the scans are (copied into the scans folder if elsewhere) and the class
-   list: the one the copies were printed with (the snapshot's), or another one
-   imported here (class_list.csv; plan/6-identifier-roster.md);
-5. Read: align and group the pages (part 2), then read bubbles, crop answers and
+4. where the scans are (copied into the scans folder if elsewhere);
+5. the class list: the one the copies were printed with (the snapshot's), or another
+   one imported here (class_list.csv; plan/6-identifier-roster.md);
+6. Read: align and group the pages (part 2), then read bubbles, crop answers and
    identify the students (part 3), with the exam of the snapshot. Copies printed
    with a name (copies.csv) are identified from their copy number.
 
@@ -24,8 +24,9 @@ from . import settings
 from .. import snapshot
 from .common import (ROSTER_EXT, check_folder, class_list_dialog, open_once, open_path, pick_path, run_step,
                      scan_files, step_status)
-from ..examfolder import CLASS_LIST, config as exam_config, copies_file, exam_heading, exam_tex, layout_file, \
+from ..examfolder import CLASS_LIST, config as exam_config, copies_file, exam_source, items_file, layout_file, \
     read_dir, results_db, roster_path, save_config
+from ..items import heading
 from ..layout import load_layout
 from ..printing import read_copies
 from ..read import report_read, run_read
@@ -83,12 +84,12 @@ def exam_info(folder: Path) -> list[tuple[str, str]]:
                                    f"{len(d['items'])} graded items, total weight {d['total_weight']:g}"))
         rows.append(("Copies", f"{d['copies']}" + (f", {d['named_copies']} with a name" if d["named_copies"] else "")))
     else:
-        tex = exam_tex(folder)
-        if tex is None:
-            rows.append(("Exam", "no exam source (.tex) found: create it in the generation app"))
+        source = exam_source(folder)
+        if source is None:
+            rows.append(("Exam", "no exam source (.typ) found: create it in the generation app"))
         else:
-            course, title = exam_heading(tex)
-            rows.append(("Exam", " — ".join(x for x in (course, title) if x) or tex.stem))
+            course, title = heading(items_file(source))
+            rows.append(("Exam", " — ".join(x for x in (course, title) if x) or source.stem))
             rows.append(("As printed", "no snapshot: make the exam copies PDF in the generation app (older folders: "
                                        "read with the layout file of the folder)"))
     roster = read_class_list(folder)
@@ -123,8 +124,8 @@ def exam_info(folder: Path) -> list[tuple[str, str]]:
 def layout_options(folder: Path) -> dict[str, str]:
     """Without a snapshot (older folders): the layout files of the working folder (build/,
     or next to the source), its exam's first."""
-    tex = exam_tex(folder)
-    first = [layout_file(tex)] if tex and layout_file(tex).exists() else []
+    source = exam_source(folder)
+    first = [layout_file(source)] if source and layout_file(source).exists() else []
     found = sorted(folder.glob("*.omr.csv")) + sorted((folder / "build").glob("*.omr.csv"))
     return {str(p): p.relative_to(folder).as_posix() for p in dict.fromkeys(first + found)}
 
@@ -181,12 +182,12 @@ def scan_and_read(layout_path: Path | None, folder: Path, roster: Path | None, i
         finally:
             store.close()
         students = load_roster(roster, warn=log) if roster else None
-        tex = exam_tex(folder)
-        printed = read_copies(path.parent / "copies.csv" if snap else copies_file(tex) if tex else folder / "copies.csv")
-        tex = path.with_name(path.name.removesuffix(".omr.csv") + ".tex")
-        if not tex.exists() and path.parent.name == "build":
-            tex = path.parent.parent / tex.name
-        summary = run_read(layout, w, students, tex=tex, identify_students=identify,
+        source = exam_source(folder)
+        printed = read_copies(path.parent / "copies.csv" if snap else copies_file(source) if source else folder / "copies.csv")
+        source = path.with_name(path.name.removesuffix(".omr.csv") + ".typ")
+        if not source.exists() and path.parent.name == "build":
+            source = path.parent.parent / source.name
+        summary = run_read(layout, w, students, source=source, identify_students=identify,
                            ollama=A.ollama("ident"), fast=s["ident_model"], strong=s["ident_model2"], log=log,
                            progress=progress, printed=printed, texts=texts, thresholds=thresholds)
         report_read(summary, Store(w), log=log)
@@ -194,7 +195,7 @@ def scan_and_read(layout_path: Path | None, folder: Path, roster: Path | None, i
 
 
 def class_list_choice(folder: Path) -> None:
-    """The class list part of card 4: which list Read uses, and importing another one."""
+    """Card 5: which class list Read uses, and importing another one."""
     printed, own = class_lists(folder)
     used = read_class_list(folder)
     try:
@@ -213,8 +214,9 @@ def class_list_choice(folder: Path) -> None:
         ui.label(("Class list: the one the copies were printed with" if used == printed else
                   f"Class list: {used.name}") + f", {len(students_key(used))} students.").classes("text-sm")
     else:
-        ui.label("No class list: the students can't be identified (sheets printed with a name neither).") \
-            .classes("text-sm")
+        ui.label("No class list: the students can't be matched to a list; you type their names in Identification "
+                 "(sheets printed with a name too).") \
+            .classes("text-sm text-negative font-bold")
     with ui.row().classes("items-center gap-2"):
         ui.button("Import another class list", icon="upload_file", on_click=lambda: pick_path(
             str(folder), lambda p: class_list_dialog(Path(p), take, with_label=False), files=ROSTER_EXT)
@@ -314,14 +316,18 @@ def register() -> None:
                     ui.label(what).classes("text-sm text-grey-8")
                     ui.label(value).classes("text-sm")
 
-        # 4. scans and class list
+        # 4. exam scans
         with ui.card().classes("w-full"):
-            ui.label("4. Scans and class list").classes("text-lg font-bold")
+            ui.label("4. Exam scans").classes("text-lg font-bold")
             with ui.row().classes("items-center gap-2 w-full"):
                 scans = ui.input("Scans folder", value=str(folder / "scans")).classes("w-[40rem]")
                 ui.button("Browse", icon="folder_open", on_click=lambda: pick_path(
                     scans.value, lambda p: (scans.set_value(p), take_scans(p)))).props("outline")
                 ui.button("Use", icon="check", on_click=lambda: take_scans(scans.value))
+
+        # 5. class list
+        with ui.card().classes("w-full"):
+            ui.label("5. Class list").classes("text-lg font-bold")
             class_list_choice(folder)
 
         async def take_scans(value: str) -> None:
@@ -342,10 +348,10 @@ def register() -> None:
                                                                             if skipped else ""))
             ui.navigate.to("/scan")
 
-        # 5. read
+        # 6. read
         buttons: list = []
         with ui.card().classes("w-full"):
-            ui.label("5. Read").classes("text-lg font-bold")
+            ui.label("6. Read").classes("text-lg font-bold")
             ui.label("Align and group the new scanned pages, read the bubbles, cut out the answers, and "
                      "identify the students: from the copy number for the copies printed with a name, "
                      "otherwise from their handwriting with the local model (about 10-30 s per sheet on "
@@ -365,9 +371,8 @@ def register() -> None:
                 else:
                     layout = ui.select(layouts, value=next(iter(layouts)), label="Exam layout (no snapshot)"
                                        ).classes("w-80")
+                # without a class list: the model's readings, to type in under Identification
                 identify = ui.switch("Identify students", value=bool(roster))
-                if not roster:
-                    identify.disable()
                 s = A.CTX.settings
                 with ui.row().classes("items-center gap-1"):
                     ui.label(f"Models: {s['ident_model']}" + (f", then {s['ident_model2']}" if s["ident_model2"] else "")
@@ -375,7 +380,7 @@ def register() -> None:
                     ui.link("(Settings)", "/settings").classes("text-sm")
             with ui.row().classes("items-center gap-4"):
                 buttons.append(ui.button("Read", icon="visibility", on_click=lambda: read(
-                    Path(layout.value) if layout else None, roster, identify.value and bool(roster))))
+                    Path(layout.value) if layout else None, roster, identify.value)))
                 ui.link("Then: Overview", "/")
         step_status(buttons)
 

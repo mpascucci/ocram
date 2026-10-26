@@ -176,16 +176,16 @@ def fill_answers(w: Writer, layout: Layout, solutions: dict[tuple[str, str], lis
                 w.box_text(area, "\n".join(typo(t, rng) for t in text.split("\n")))
 
 
-def area_solutions(layout: Layout, tex: Path) -> dict[tuple[str, str], list[str]]:
+def area_solutions(layout: Layout, source: Path) -> dict[tuple[str, str], list[str]]:
     """Text to write in the answer areas of each item: one solution per inline area,
-    or the whole solution (code without its fences)."""
-    items = parse_items(tex)
+    or the whole solution (code without its backticks)."""
+    items = parse_items(source)
     out: dict[tuple[str, str], list[str]] = {}
     for g in layout.grading:
         item = items.get((g.question, g.part))
         if not item or not item.solution or item.solution.startswith("Correct:"):
             continue
-        sol = item.solution.replace("```\n", "").replace("\n```", "").replace("```", "")
+        sol = item.solution.replace("```\n", "").replace("\n```", "").replace("`", "")
         areas = sum(1 for b in layout.boxes if b.kind == "answer-area" and (b.question, b.part) == (g.question, g.part))
         lines = sol.split("\n")
         out[(g.question, g.part)] = lines if areas > 1 and len(lines) == areas else [sol]
@@ -207,13 +207,13 @@ def demo_class_list(students: list[FakeStudent], seed: int = 1) -> list[Student]
     return as_students(shuffled)
 
 
-def fill_print_pdf(layout: Layout, print_pdf: Path, tex: Path, students: list[FakeStudent], copies: int,
+def fill_print_pdf(layout: Layout, print_pdf: Path, source: Path, students: list[FakeStudent], copies: int,
                    out_dir: Path, seed: int = 1, named: int = 0) -> Path:
     """Fill every copy of the exam copies PDF (copies 1..named have the name printed, so their
     students don't write it); write filled.pdf and truth.json (who wrote which copy, and
     their multiple-choice answers)."""
     rng = random.Random(seed)
-    solutions = area_solutions(layout, tex)
+    solutions = area_solutions(layout, source)
     doc = pymupdf.open(print_pdf)
     truth = [fill_copy(doc, layout, c, students[c - 1], solutions, rng, printed=c <= named)
              for c in range(1, copies + 1)]

@@ -1,29 +1,35 @@
 """Rebuild the calibration sheet shipped with the package (plan/5-calibration.md):
-omr/calibration/calibration.pdf and calibration.omr.csv, from calibration.tex.
+omr/calibration/calibration.pdf and calibration.omr.csv, from calibration.typ.
 
     python omr/make_calibration.py
 
-Needs latexmk and Ghostscript. One page, put together from the PDF as pdfTeX writes it:
-- the font samples of the "as built" column stay as pdfTeX embeds them;
+Needs Ghostscript. The samples (fonts, outlines, lines) come from omr/printconfig.py and the
+texts to write from omr/calibrate.py (TRUTH), passed to the sheet as sys.inputs. One page,
+put together from the PDF as Typst writes it:
+- the font samples of the "as built" column stay as Typst embeds them;
 - those of the "rewritten" column come from a Ghostscript copy (fonts embedded again as CFF);
 - every other text (instructions, labels) becomes an image, so that it prints whatever
   the printer does with fonts;
-- markers, QR code, boxes, bubbles, outline and line samples stay vector graphics.
-Run it again when the style (omr/latex/heading_modern.tex) changes.
+- markers, QR code (drawn here into the square the style leaves), boxes, bubbles, outline and
+  line samples stay vector graphics.
+Run it again when the style (omr/typst/omr.typ) or the samples change.
 """
 
-import os
+import json
 import shutil
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 import pymupdf
+import typst
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from omr.build import write_layout  # noqa: E402
+from omr.calibrate import TRUTH  # noqa: E402
 from omr.layout import load_layout  # noqa: E402
-from omr.printconfig import rewrite_fonts  # noqa: E402
+from omr.printconfig import CODE_FONT, FONTS, LINES, OUTLINES, rewrite_fonts  # noqa: E402
+from omr.printing import draw_qr  # noqa: E402
 
 PACKAGE = Path(__file__).resolve().parent
 CAL = PACKAGE / "calibration"
@@ -62,19 +68,26 @@ def text_image(pdf: Path, samples: list[pymupdf.Rect]) -> pymupdf.Pixmap:
     return page.get_pixmap(dpi=TEXT_DPI, alpha=True)
 
 
+def inputs() -> dict[str, str]:
+    """The sheet's sys.inputs: what it samples and what it asks to write."""
+    return {"calibration": json.dumps({"fonts": FONTS, "code-font": CODE_FONT, "outlines": OUTLINES,
+                                       "lines": LINES, "truth": TRUTH})}
+
+
 def main() -> None:
     with tempfile.TemporaryDirectory(prefix="omr-cal-") as tmp:
         tmp = Path(tmp)
-        shutil.copy2(CAL / "calibration.tex", tmp)
-        env = dict(os.environ, TEXINPUTS=os.pathsep.join(["", str(PACKAGE), os.environ.get("TEXINPUTS", "")]))
-        proc = subprocess.run(["latexmk", "-pdf", "-interaction=nonstopmode", "calibration.tex"], cwd=tmp, env=env,
-                              capture_output=True, text=True)
-        if proc.returncode:
-            sys.exit(proc.stdout[-3000:])
         pdf = tmp / "calibration.pdf"
+        source, args = str(CAL / "calibration.typ"), dict(root=str(PACKAGE), sys_inputs=inputs())
+        try:
+            typst.compile(source, output=str(pdf), **args)
+            records = json.loads(typst.query(source, "<omr>", field="value", **args))
+        except typst.TypstError as e:
+            sys.exit(str(e))
         doc = pymupdf.open(pdf)
         if len(doc) != 1:
             sys.exit(f"the sheet has {len(doc)} pages, expected 1: shorten it")
+        write_layout(records, pdf, tmp / "calibration.omr.csv")
         layout = load_layout(tmp / "calibration.omr.csv")
         built, rewritten = cells(layout, False), cells(layout, True)
         rewrite_fonts(pdf, tmp / "gs.pdf")
@@ -85,6 +98,8 @@ def main() -> None:
         for r in rewritten:
             page.show_pdf_page(r, gs, 0, clip=r)
         page.insert_image(page.rect, pixmap=text)
+        qr = layout.qr_box(1)
+        draw_qr(page, qr.label, qr.x, qr.y, qr.w)
         doc.save(CAL / "calibration.pdf", garbage=4, deflate=True)
         shutil.copy2(tmp / "calibration.omr.csv", CAL / "calibration.omr.csv")
     print(f"wrote {CAL / 'calibration.pdf'} and calibration.omr.csv")

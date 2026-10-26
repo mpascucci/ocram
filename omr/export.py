@@ -19,7 +19,8 @@ import cv2
 import pymupdf
 
 from . import grading as g
-from .examfolder import CORRECTION_PDF, exam_folder_of, exam_heading
+from .examfolder import CORRECTION_PDF, exam_folder_of
+from .items import heading
 from .layout import Layout, load_layout
 from .roster import DEFAULT_LABEL
 from .scanio import read_png
@@ -55,7 +56,7 @@ def layout_of(store: Store) -> Layout:
                 store.db.execute("UPDATE meta SET value = ? WHERE key = 'layout'", (str(moved.resolve()),))
             return load_layout(moved)
     raise ValueError(f"the layout file of this read folder is missing: {recorded} (scanned with it). Put "
-                     f"{recorded.name} (with the exam's .tex and PDF) in {folder / 'build'}, or start again "
+                     f"{recorded.name} (with the exam's .typ and PDF) in {folder / 'build'}, or start again "
                      f"with a new read folder")
 
 
@@ -84,12 +85,13 @@ def export_scores(store: Store, path: Path, id_label: str = DEFAULT_LABEL) -> li
         if score.to_grade:
             warnings.append(f"copy {copy}: {score.to_grade} answer(s) not graded yet")
         rows.append([copy, status, st["first_name"] if st else "", st["last_name"] if st else "",
-                     st["identifier"] if st else ""] + [_fmt(score.items[i.key]) for i in items]
+                     g.shown_identifier(st["identifier"]) if st else ""] + [_fmt(score.items[i.key]) for i in items]
                     + [_fmt(score.raw), _fmt(score.total_weight), f"{score.percent:.2f}", score.to_grade])
     rows.sort(key=lambda r: (r[3] == "", r[3].lower(), r[2].lower(), r[0]))
     for st in g.students(store):
         if st["identifier"] not in taken:
-            rows.append(["", "no sheet", st["first_name"], st["last_name"], st["identifier"]] + [""] * (len(items) + 4))
+            rows.append(["", "no sheet", st["first_name"], st["last_name"], g.shown_identifier(st["identifier"])]
+                        + [""] * (len(items) + 4))
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
         w.writerow(["copy", "identification", "first_name", "last_name", id_label]
@@ -222,7 +224,7 @@ def _safe(name: str) -> str:
 
 def scores_name(layout: Layout) -> str:
     """Name of the scores file, from the exam's course and title (the snapshot's exam.json
-    next to the layout file, else \\examheader in the source there): course code, title
+    next to the layout file, else the items file there): course code, title
     and term, e.g. CP1_Midterm_Fall_2026_scores.csv (scores.csv without them). The course
     code is the one of the Initialize form; older exams: the first word of the course."""
     code = ""
@@ -230,7 +232,7 @@ def scores_name(layout: Layout) -> str:
         data = json.loads(layout.path.with_name("exam.json").read_text(encoding="utf-8"))
         course, title, code = data.get("course", ""), data.get("title", ""), data.get("course_code", "")
     except (OSError, ValueError):
-        course, title = exam_heading(layout.path.with_name(layout.path.name.removesuffix(".omr.csv") + ".tex"))
+        course, title = heading(layout.path.with_name(layout.path.name.removesuffix(".omr.csv") + ".items.json"))
     code = code or (course.split()[0] if course else "")
     return f"{_safe(f'{code} {title}')}_scores.csv" if code or title else "scores.csv"
 

@@ -3,9 +3,9 @@
 Its entries are paths of the working folder, so unzipping it there (next to scans/)
 restores the exam:
 
-    <name>.tex, <name>.pdf, <name>_solutions.pdf, the class list, makefile, README.md
+    <name>.typ, <name>.pdf, <name>_solutions.pdf, the class list, README.md
     export/exam.toml, export/<name>_copies_to_print.pdf
-    build/latex/heading_modern.tex, build/<name>.omr.csv, build/copies.csv, build/exam.json
+    build/omr.typ, build/<name>.omr.csv, build/<name>.items.json, build/copies.csv, build/exam.json
     (only in the zip, not in the folder), and the rest of build/ (not build/read/)
                                   written by Make exam copies PDF (generation app): a new zip,
                                   never changed afterwards
@@ -29,9 +29,9 @@ from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
-from .examfolder import (BUILD, CORRECTION_PDF, EXPORT, READ, config, exam_file, exam_heading, info_dir_old,
+from .examfolder import (BUILD, CORRECTION_PDF, EXPORT, READ, config, exam_file, info_dir_old, items_file,
                          read_dir, results_db, save_config)
-from .items import ItemText, parse_items
+from .items import ItemText, heading, parse_items
 from .layout import Layout
 
 EXAM_JSON = f"{BUILD}/exam.json"
@@ -96,17 +96,17 @@ def check_replace(folder: Path) -> None:
                            f"build/read/ and the snapshot away.")
 
 
-def _generation_files(folder: Path, tex: Path, print_pdf: Path, roster: Path | None) -> list[Path]:
+def _generation_files(folder: Path, source: Path, print_pdf: Path, roster: Path | None) -> list[Path]:
     """What Make exam copies PDF puts in the snapshot: the root files, export/ (exam.toml, the
     exam copies PDF), and build/ except build/read/."""
-    root = [tex, tex.with_suffix(".pdf"), tex.with_name(tex.stem + "_solutions.pdf"), roster,
-            folder / "makefile", folder / "README.md"]
+    root = [source, source.with_suffix(".pdf"), source.with_name(source.stem + "_solutions.pdf"), roster,
+            folder / "README.md"]
     build = folder / BUILD
     built = [p for p in sorted(build.rglob("*")) if p.is_file() and (build / READ) not in p.parents]
     return [p for p in root + [exam_file(folder), print_pdf] + built if p and p.exists()]
 
 
-def make(folder: Path, tex: Path, layout: Layout, print_pdf: Path, copies: int, named: int,
+def make(folder: Path, source: Path, layout: Layout, print_pdf: Path, copies: int, named: int,
          roster: Path | None, printing: dict | None = None) -> Path:
     """Write a new snapshot (replacing the previous one), with the time in exam.toml
     (copies_made) and build/exam.json in the zip only; returns its path. `printing`: the print
@@ -114,22 +114,22 @@ def make(folder: Path, tex: Path, layout: Layout, print_pdf: Path, copies: int, 
     check_replace(folder)
     created = datetime.now()
     save_config(folder, config(folder) | {"copies_made": created.isoformat(timespec="seconds")})
-    course, title = exam_heading(tex)
-    texts = parse_items(tex)
+    course, title = heading(items_file(source))
+    texts = parse_items(source)
     items = [asdict(texts.get((g.question, g.part)) or ItemText(g.question, g.part))
              | {"max": g.max, "weight": g.weight, "bonus": g.bonus} for g in layout.grading]
-    files = _generation_files(folder, tex, print_pdf, roster)
+    files = _generation_files(folder, source, print_pdf, roster)
     names = [p.relative_to(folder).as_posix() for p in files if p != folder / EXAM_JSON]
     data = {"created": created.isoformat(timespec="seconds"), "course": course, "title": title,
             "course_code": config(folder).get("course_code", ""),
-            "exam": layout.exam, "version": layout.version, "source": tex.name,
-            "layout": layout.path.relative_to(folder).as_posix(), "pdf": tex.with_suffix(".pdf").name,
+            "exam": layout.exam, "version": layout.version, "source": source.name,
+            "layout": layout.path.relative_to(folder).as_posix(), "pdf": source.with_suffix(".pdf").name,
             "pages": layout.n_pages, "total_weight": sum(g.weight for g in layout.grading if not g.bonus),
             "print_pdf": print_pdf.relative_to(folder).as_posix(), "copies": copies, "named_copies": named,
             "roster": roster.name if roster and roster.exists() else "",
             "copies_csv": f"{BUILD}/copies.csv" if (folder / BUILD / "copies.csv").exists() else "",
             "files": names + [EXAM_JSON], "items": items, "print": printing or {}}
-    out = folder / f"{tex.stem}_snapshot_{created:%Y%m%d-%H%M%S}.zip"
+    out = folder / f"{source.stem}_snapshot_{created:%Y%m%d-%H%M%S}.zip"
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for p in files:
             if p != folder / EXAM_JSON:
@@ -203,7 +203,7 @@ def restore_results(folder: Path) -> bool:
 
 
 def extract(path: Path, folder: Path) -> Path:
-    """Unpack the exam as printed (source, PDFs, layout file, copies.csv, class list,
+    """Unpack the exam as printed (source, PDFs, layout and items files, copies.csv, class list,
     exam.json) into build/read/exam/, replacing what was there; returns its layout file."""
     dest = read_dir(folder) / EXTRACTED
     dest.mkdir(parents=True, exist_ok=True)
@@ -215,8 +215,9 @@ def extract(path: Path, folder: Path) -> Path:
         if _old_format(z):
             z.extractall(dest)
             return dest / data["layout"]
-        wanted = [data["source"], data["pdf"], data["layout"], data.get("copies_csv"), data.get("roster"),
-                  EXAM_JSON, data["source"].removesuffix(".tex") + "_solutions.pdf"]
+        stem = data["source"].removesuffix(".typ")
+        wanted = [data["source"], data["pdf"], data["layout"], f"{BUILD}/{stem}.items.json", data.get("copies_csv"),
+                  data.get("roster"), EXAM_JSON, stem + "_solutions.pdf"]
         for name in filter(None, wanted):
             if name in z.namelist():
                 (dest / Path(name).name).write_bytes(z.read(name))

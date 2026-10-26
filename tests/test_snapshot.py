@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from omr import snapshot
-from omr.examfolder import config, save_config
+from omr.examfolder import STYLE_SOURCE, config, save_config
 from omr.export import scores_name
 from omr.items import parse_items
 from omr.layout import load_layout
@@ -21,21 +21,22 @@ STEM = "midterm_CP1-Fall2026"
 def exam_folder(tmp_path: Path) -> Path:
     """A working folder as the generation app leaves it after a build (layout file in build/)."""
     folder = tmp_path / "exam"
-    (folder / "build" / "latex").mkdir(parents=True)
-    for f in (f"{STEM}.tex", f"{STEM}.pdf"):
+    (folder / "build").mkdir(parents=True)
+    for f in (f"{STEM}.typ", f"{STEM}.pdf"):
         shutil.copy(DATA / f, folder)
-    shutil.copy(DATA / f"{STEM}.omr.csv", folder / "build")
-    shutil.copy(Path(__file__).parent.parent / "omr" / "latex" / "heading_modern.tex", folder / "build" / "latex")
-    (folder / "makefile").write_text("all:\n", encoding="utf-8")
-    save_config(folder, {"tex": STEM + ".tex"})
+    for f in (f"{STEM}.omr.csv", f"{STEM}.items.json"):
+        shutil.copy(DATA / f, folder / "build")
+    shutil.copy(STYLE_SOURCE, folder / "build")
+    (folder / "README.md").write_text("notes\n", encoding="utf-8")
+    save_config(folder, {"source": STEM + ".typ"})
     return folder
 
 
 def make(folder: Path) -> Path:
-    tex = folder / f"{STEM}.tex"
+    source = folder / f"{STEM}.typ"
     out = folder / "export" / f"{STEM}_copies_to_print.pdf"
     out.write_bytes(b"%PDF print")
-    return snapshot.make(folder, tex, load_layout(folder / "build" / f"{STEM}.omr.csv"), out, 3, 0, None)
+    return snapshot.make(folder, source, load_layout(folder / "build" / f"{STEM}.omr.csv"), out, 3, 0, None)
 
 
 def test_make_and_extract(tmp_path):
@@ -44,17 +45,18 @@ def test_make_and_extract(tmp_path):
     assert snap.parent == folder and snap.name.startswith(f"{STEM}_snapshot_")
     with zipfile.ZipFile(snap) as z:
         # paths of the working folder: unzipped there, it restores the exam
-        assert set(z.namelist()) == {f"{STEM}.tex", f"{STEM}.pdf", "makefile", "export/exam.toml",
-                                     f"export/{STEM}_copies_to_print.pdf", "build/latex/heading_modern.tex",
-                                     f"build/{STEM}.omr.csv", "build/exam.json"}
+        assert set(z.namelist()) == {f"{STEM}.typ", f"{STEM}.pdf", "README.md", "export/exam.toml",
+                                     f"export/{STEM}_copies_to_print.pdf", "build/omr.typ",
+                                     f"build/{STEM}.omr.csv", f"build/{STEM}.items.json", "build/exam.json"}
     data = snapshot.info(snap)
     assert not (folder / "build" / "exam.json").exists()   # only in the zip
     assert data["course"] == "CP1 — Computer Programming 1" and data["title"] == "Midterm Exam · Fall 2026"
     assert data["pages"] == 7 and data["copies"] == 3 and len(data["items"]) == 24 and data["created"]
-    texts = parse_items(folder / f"{STEM}.tex")
+    texts = parse_items(folder / f"{STEM}.typ")
     assert snapshot.item_texts(data) == {k: texts[k] for k in snapshot.item_texts(data)}
     layout = load_layout(snapshot.extract(snap, folder))
     assert layout.path.parent == folder / "build" / "read" / "exam" and layout.n_pages == 7
+    assert parse_items(layout.path.with_name(f"{STEM}.typ")) == texts   # the items file unpacked too
     assert layout.pdf_path().exists() and scores_name(layout) == "CP1_Midterm_Exam_Fall_2026_scores.csv"
     # a new snapshot replaces it while no scans were read
     assert snapshot.read_with(folder) is None
@@ -72,14 +74,14 @@ def test_refused_after_read(tmp_path, read_run):
 
 
 def test_read_with_snapshot(tmp_path, read_run):
-    """Read in the GUI uses the snapshot: edits of the source after printing don't matter."""
+    """Read in the GUI uses the snapshot: edits and builds after printing don't matter."""
     import omr.gui.app as A
     from omr.gui.scanread import scan_and_read
     _, work, *_ = read_run
     folder = exam_folder(tmp_path)
     snap = make(folder)
-    tex = folder / f"{STEM}.tex"
-    tex.write_text(tex.read_text(encoding="utf-8").replace("Midterm Exam", "Edited Exam"), encoding="utf-8")
+    built = folder / "build" / f"{STEM}.items.json"   # as if edited and built again
+    built.write_text(built.read_text(encoding="utf-8").replace("list", "Edited"), encoding="utf-8")
     shutil.copytree(work.parent / "scans", folder / "scans")
     A.CTX.settings = dict(A.CTX.settings)
     scan_and_read(None, folder, None, False)(lambda _: None, lambda *_: None)
@@ -91,7 +93,7 @@ def test_read_with_snapshot(tmp_path, read_run):
         assert Path(meta["layout"]).parent == (folder / "build" / "read" / "exam").resolve()
         assert len(store.copies()) == 3
         texts = [r[0] for r in store.db.execute("SELECT text FROM items WHERE text != ''")]
-        assert texts and not any("Edited Exam" in t for t in texts)
+        assert texts and not any("Edited" in t for t in texts) and any("list" in t for t in texts)
     finally:
         store.close()
     with pytest.raises(RuntimeError, match="already read"):
@@ -107,9 +109,9 @@ def test_print_step(tmp_path):
     roster = folder / "class_list.csv"
     students = [Student("Ana", "Lopez", "ana.lopez26@example.edu", 2)]
     write_roster(students, roster)
-    tex = folder / f"{STEM}.tex"
+    source = folder / f"{STEM}.typ"
     out = folder / "export" / f"{STEM}_copies_to_print.pdf"
-    print_pdf(tex, out, students, 1, roster)(lambda _: None, lambda *_: None)
+    print_pdf(source, out, students, 1, roster)(lambda _: None, lambda *_: None)
     assert out.exists() and (folder / "build" / "copies.csv").exists() and not (folder / "copies.csv").exists()
     snap = snapshot.current(folder)
     with zipfile.ZipFile(snap) as z:

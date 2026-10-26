@@ -3,7 +3,7 @@ calibration sheet, propose print settings (omr/printconfig.py), and benchmark th
 identification models on the two handwriting samples.
 
 The sheet (omr/calibration/) is prebuilt, one page: the handwriting, the bubbles to
-mark, the outline samples, and the font samples in two columns: as pdfTeX embeds them,
+mark, the outline samples, and the font samples in two columns: as Typst embeds them,
 and rewritten by Ghostscript (labels gs-...). Its other text is an image.
 """
 
@@ -30,7 +30,7 @@ from .scanio import read_images
 SHEET_DIR = Path(__file__).resolve().parent / "calibration"
 SHEET_PDF = SHEET_DIR / "calibration.pdf"
 SHEET_LAYOUT = SHEET_DIR / "calibration.omr.csv"
-# what the sheet asks to write (also printed in calibration.tex)
+# what the sheet asks to write (passed to calibration.typ by omr/make_calibration.py)
 TRUTH = {"first_name": "MARY ANNE", "last_name": "O'CONNOR", "identifier": "S26104578",
          "cursive": "This software is going to make grading your exams child's play!"}
 
@@ -82,6 +82,12 @@ def aligned_pages(scan: Path, layout: Layout, warnings: list[str]) -> dict[int, 
             continue
         img = warp(gray, a, layout)
         code = parse_code(read_qr(img, layout) or "")
+        if code is None and not pages and layout.n_pages == 1:
+            # the corner markers found it: the sheet, but its QR code didn't read, as an exam
+            # page would then not be recognised
+            warnings.append("the QR code at the bottom right did not read: exam pages like this would not be "
+                            "recognised. Print darker (toner) and scan at 300 dpi in grayscale, then calibrate again")
+            code = parse_code(f"{layout.exam}/1")
         if code is None or code.exam != layout.exam or code.page in pages:
             continue
         pages[code.page] = img
@@ -172,11 +178,12 @@ def _lightest_visible(values: list[float], target: float) -> int:
 
 
 def choose_font(cal: Calibration, gs_available: bool) -> tuple[str, str]:
-    """(font set, embedding): the first font set of the sheet (Libertinus, TeX Gyre, Latin
-    Modern) that printed as built; else the first that printed rewritten by Ghostscript;
-    else the pages as images. A set counts with the code font in the same column."""
+    """(font, embedding): the first font of the sheet (printconfig.FONTS: Libertinus, New
+    Computer Modern) that printed as built; else the first that printed rewritten by
+    Ghostscript; else the pages as images. A font counts with the code font in the same
+    column, regular and bold."""
     def ok(name: str, column: int) -> bool:
-        samples = [f"{name}-{s}" for s in ("serif", "serif-bold", "sans", "sans-bold")] + ["code", "code-bold"]
+        samples = [name, f"{name}-bold", "code", "code-bold"]
         return all(cal.font_ok(column, s) for s in samples)
     for name in FONTS:
         if ok(name, 1):
@@ -234,12 +241,12 @@ def propose(cal: Calibration, gs_available: bool) -> PrintConfig:
                        empty_max=t["empty_max"], cross_outside=t["cross_outside"], warnings=list(cal.warnings))
 
 
-FONT_NAMES = {"libertinus": "Libertinus", "texgyre": "TeX Gyre", "latinmodern": "Latin Modern", "code": "code"}
+FONT_NAMES = {"libertinus": "Libertinus", "newcm": "New Computer Modern", "code": "code"}
 EMBEDDING_NAMES = {"as-built": "as built", "ghostscript": "rewritten by Ghostscript", "image": "pages printed as images"}
 
 
 def _fonts_line(cal: Calibration, column: int) -> str:
-    """Which font sets of a column printed, by name; the failed samples of each."""
+    """Which fonts of a column printed, by name; the failed samples of each."""
     bad: dict[str, list[str]] = {}
     for (c, sample), v in cal.fonts.items():
         if c == column and v < FONT_MATCH:

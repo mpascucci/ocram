@@ -1,6 +1,6 @@
 # omr: paper exams, graded on your computer
 
-Write exams in LaTeX, print numbered copies, scan the stack of completed exams, and grade them on screen. Multiple choice is read automatically, handwritten answers are graded question by question, and students are identified from their handwriting by a local vision model. **Nothing leaves your computer.**
+Write exams in Typst, print numbered copies, scan the stack of completed exams, and grade them on screen. Multiple choice is read automatically, handwritten answers are graded question by question, and students are identified from their handwriting by a local vision model. **Nothing leaves your computer.**
 
 <p align="center">
   <img src="docs/images/generation-app.png" width="32%" alt="The generation app">
@@ -16,7 +16,7 @@ Paper exams are still the norm for many courses, but grading them is slow, and t
 
 - **Open, handwritten answers** are graded on screen, one question at a time across all copies, with marks and comments that end up on each student's annotated PDF. Written code works too.
 - **Local AI only**: student identification, handwriting transcription and comment suggestions run on your computer with [Ollama](https://ollama.com). No student data goes to an online service, which matters under GDPR or FERPA.
-- **LaTeX exams**: the solutions PDF comes from the same source, and the layout positions are written by LaTeX itself, so any question layout can be read.
+- **Typst exams**: a light markup language with math and code highlighting, compiled by the Python package itself (no TeX distribution to install). The solutions PDF comes from the same source, and the layout positions are recorded by the style itself, so any question layout can be read.
 
 Related tools: [Auto Multiple Choice](https://www.auto-multiple-choice.net/) (LaTeX, mature, focused on multiple choice), [R/exams](https://www.r-exams.org/) (exams generated in R, with scanning), Gradescope (grading by question, commercial, in the cloud).
 
@@ -32,7 +32,7 @@ Related tools: [Auto Multiple Choice](https://www.auto-multiple-choice.net/) (La
 
 ## Quick start
 
-Requirements: Python 3.11+, LaTeX with `latexmk` ([TeX Live](https://tug.org/texlive/) or [MiKTeX](https://miktex.org/)), and, to identify students and transcribe answers, [Ollama](https://ollama.com) with a vision model.
+Requirements: Python 3.11+ (Typst, which builds the exams, is installed with the package), and, to identify students and transcribe answers, [Ollama](https://ollama.com) with a vision model. Ghostscript is optional (for printers that can't handle the embedded fonts: the calibration tells).
 
 ```sh
 git clone <repository URL> omr && cd omr
@@ -57,7 +57,7 @@ Run the tests with `pip install ".[test]"` and `pytest`; they don't need Ollama.
 
 ## How it works
 
-1. **Generate**: `omr generate-gui` initializes a working folder for the exam; you write the questions with the [exam macros](docs/writing-exams.md), build, and make the exam copies PDF.
+1. **Generate**: `omr generate-gui` initializes a working folder for the exam; you write the questions with the [exam functions](docs/writing-exams.md), build, and make the exam copies PDF.
 2. **Print** the exam copies PDF (not the proof-reading exam PDF: only the exam copies PDF numbers the copies).
 3. **Scan** the completed exams into the folder's `scans/`.
 4. **Correct**: `omr correct-gui` reads the scans, then you confirm identifications, check flags, grade by question and export.
@@ -67,7 +67,7 @@ Details: [Workflow](docs/workflow.md).
 ## Documentation
 
 - [Workflow](docs/workflow.md): the working folder and each step, from calibration to export.
-- [Writing an exam](docs/writing-exams.md): the LaTeX macros, grading, answer space, building.
+- [Writing an exam](docs/writing-exams.md): the Typst functions, grading, answer space, building.
 - [Design notes](plan/optical_reading.md): how the layout, image processing, reading and apps were designed, and the decisions taken.
 
 ## Privacy

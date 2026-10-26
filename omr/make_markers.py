@@ -1,6 +1,6 @@
-"""Print the ArUco corner-marker bit patterns used in omr/latex/heading_modern.tex.
+"""Print the ArUco corner-marker bit patterns used in omr/typst/omr.typ (`marker-bits`).
 
-The markers are drawn by LaTeX from these patterns; this script is only
+The markers are drawn by Typst from these patterns; this script is only
 needed to regenerate them (e.g. to change dictionary or IDs).
 
     python omr/make_markers.py
@@ -23,5 +23,7 @@ def bits(marker_id: int) -> str:
 
 
 if __name__ == "__main__":
+    print("#let marker-bits = (")
     for corner, marker_id in CORNER_IDS.items():
-        print(rf"\expandafter\def\csname omr@marker@{corner}\endcsname{{{bits(marker_id)}}} % ID {marker_id}")
+        print(f'  "{bits(marker_id)}",   // ID {marker_id}, {corner}')
+    print(")")

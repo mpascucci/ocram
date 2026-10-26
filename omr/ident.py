@@ -25,7 +25,6 @@ from .store import Store
 
 FIELDS = ["first_name", "last_name", "identifier"]
 ID_KINDS = ("firstname", "lastname", "identifier")
-ID_FLAGS = ("id-unclear", "id-duplicate", "id-failed", "id-no-page")
 
 MISMATCH = 0.35     # best distance above this: the reading matches nobody, read again
 CLEAR_MAX = 0.25    # proposal is clear if its distance is at most this...
@@ -140,13 +139,29 @@ def _matches(ranked: list[Candidate]) -> bool:
     return bool(ranked) and ranked[0].distance <= MISMATCH
 
 
+def _last_reading(store: Store, copy: int) -> dict | None:
+    """Without a class list: the latest valid reading with something in it (the strong
+    model's when it ran)."""
+    for r in store.db.execute("SELECT * FROM id_readings WHERE copy = ? AND ok = 1 ORDER BY id DESC", (copy,)):
+        reading = {f: r[f] or "" for f in FIELDS} | {"id": r["id"]}
+        if any(reading[f] for f in FIELDS):
+            return reading
+    return None
+
+
+def _done(store: Store, copy: int, students: list[Student]) -> bool:
+    """Read well enough: matched to a student of the class list; without one, read at all."""
+    return _matches(_best(store, copy, students)[1]) if students else _last_reading(store, copy) is not None
+
+
 def identify(store: Store, layout: Layout, students: list[Student], transcribe: Transcriber,
              read_image: Callable[[object], np.ndarray],
              fast: str, strong: str, low_dpi: int, full_dpi: int = REF_DPI,
              unload: Callable[[str], None] = lambda model: None,
              log: Callable[[str], None] = print,
              progress: Callable[[str, int, int], None] | None = None) -> IdSummary:
-    """Run the two passes, then write proposals, candidates and flags.
+    """Run the two passes, then write proposals, candidates and flags. Without a class list
+    (`students` empty) the proposal is what the model read, to be typed in the GUI.
     `progress(phase, done, total)` is called after each sheet (GUI progress bar)."""
     summary = IdSummary()
     images = store.page_images()
@@ -180,10 +195,10 @@ def identify(store: Store, layout: Layout, students: list[Student], transcribe: 
 
     # pass 1: fast model, low resolution, then full resolution if needed
     for n, copy in enumerate(with_page1, 1):
-        if _matches(_best(store, copy, students)[1]):
+        if _done(store, copy, students):
             continue
         attempt(copy, fast, low_dpi)
-        if not _matches(_best(store, copy, students)[1]):
+        if not _done(store, copy, students):
             attempt(copy, fast, full_dpi)
         if n % 10 == 0:
             log(f"  identification, pass 1 ({fast}): {n}/{len(with_page1)} sheets")
@@ -191,7 +206,7 @@ def identify(store: Store, layout: Layout, students: list[Student], transcribe: 
             progress("identification, pass 1", n, len(with_page1))
 
     # pass 2: strong model, loaded once, on the sheets that still match nobody
-    failed = [c for c in with_page1 if not _matches(_best(store, c, students)[1])]
+    failed = [c for c in with_page1 if not _done(store, c, students)]
     if failed and strong and strong != fast:
         log(f"  identification, pass 2 ({strong}): {len(failed)} sheets")
         unload(fast)
@@ -201,22 +216,27 @@ def identify(store: Store, layout: Layout, students: list[Student], transcribe: 
                 progress("identification, pass 2", n, len(failed))
         unload(strong)
 
-    # proposals
-    flags: list[dict] = []
+    # proposals, each sheet with a note when it needs a look (shown in the Identification tab)
     with store.db:
         for copy in copies:
             store.db.execute("DELETE FROM candidates WHERE copy = ?", (copy,))
             if copy not in with_page1:
-                store.db.execute("INSERT OR REPLACE INTO sheets (copy, status) VALUES (?, 'unidentified')", (copy,))
-                flags.append(dict(kind="id-no-page", copy=copy, page=1,
-                                  message=f"copy {copy}: page 1 missing, the student can't be identified"))
+                store.db.execute("INSERT OR REPLACE INTO sheets (copy, status, note) VALUES (?, 'unidentified', ?)",
+                                 (copy, "page 1 missing: no name to read"))
                 continue
-            reading, ranked = _best(store, copy, students)
+            if students:
+                reading, ranked = _best(store, copy, students)
+            else:   # no class list: the reading itself, to be typed in
+                reading, ranked = _last_reading(store, copy), []
+                if reading:
+                    store.db.execute("INSERT OR REPLACE INTO sheets (copy, status, reading_id) VALUES (?, 'proposed', ?)",
+                                     (copy, reading["id"]))
+                    summary.unclear += 1
+                    continue
             if not ranked:
                 summary.failed += 1
-                store.db.execute("INSERT OR REPLACE INTO sheets (copy, status) VALUES (?, 'unidentified')", (copy,))
-                flags.append(dict(kind="id-failed", copy=copy, page=1,
-                                  message=f"copy {copy}: the identification block couldn't be read"))
+                store.db.execute("INSERT OR REPLACE INTO sheets (copy, status, note) VALUES (?, 'unidentified', ?)",
+                                 (copy, "the name couldn't be read"))
                 continue
             store.db.executemany(
                 "INSERT INTO candidates VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -225,33 +245,38 @@ def identify(store: Store, layout: Layout, students: list[Student], transcribe: 
             best = ranked[0]
             margin = ranked[1].distance - best.distance if len(ranked) > 1 else 1.0
             clear = best.distance <= CLEAR_MAX and margin >= CLEAR_MARGIN
+            note = None if clear else (
+                f"unclear match: best {best.student.name} ({best.distance:.2f})"
+                + (f", then {ranked[1].student.name} ({ranked[1].distance:.2f})" if len(ranked) > 1 else ""))
             store.db.execute(
-                """INSERT OR REPLACE INTO sheets (copy, identifier, status, distance, margin, clear, reading_id)
-                   VALUES (?, ?, 'proposed', ?, ?, ?, ?)""",
+                """INSERT OR REPLACE INTO sheets (copy, identifier, status, distance, margin, clear, reading_id, note)
+                   VALUES (?, ?, 'proposed', ?, ?, ?, ?, ?)""",
                 (copy, best.student.identifier, round(best.distance, 4), round(margin, 4), int(clear),
-                 reading["id"]))
-            if clear:
-                summary.clear += 1
-            else:
-                summary.unclear += 1
-                flags.append(dict(kind="id-unclear", copy=copy, page=1, message=(
-                    f"copy {copy}: read {reading['first_name']!r} {reading['last_name']!r} "
-                    f"{reading['identifier']!r}; best match {best.student.name} ({best.distance:.2f})"
-                    + (f", then {ranked[1].student.name} ({ranked[1].distance:.2f})" if len(ranked) > 1 else ""))))
+                 reading["id"], note))
+            summary.clear += clear
+            summary.unclear += not clear
 
-    # the same student proposed or confirmed for two sheets
-    taken: dict[str, list[int]] = {}
-    for r in store.db.execute("SELECT copy, identifier FROM sheets WHERE identifier IS NOT NULL"):
-        taken.setdefault(r["identifier"], []).append(r["copy"])
-    for identifier, cs in taken.items():
-        if len(cs) > 1:
-            for c in cs:
-                flags.append(dict(kind="id-duplicate", copy=c, page=1,
-                                  message=f"copy {c}: {identifier} is also proposed for copies "
-                                          f"{', '.join(str(x) for x in cs if x != c)}"))
-    store.replace_flags(ID_FLAGS, flags)
+    taken = {r["identifier"] for r in store.db.execute("SELECT identifier FROM sheets WHERE identifier IS NOT NULL")}
     summary.absent = [s for s in students if s.identifier not in taken]
     return summary
+
+
+def same_student(store: Store) -> dict[int, list[int]]:
+    """Sheets proposed or confirmed for the same student: copy -> the other copies."""
+    by_student: dict[str, list[int]] = {}
+    for r in store.db.execute("SELECT copy, identifier FROM sheets WHERE identifier IS NOT NULL ORDER BY copy"):
+        by_student.setdefault(r["identifier"], []).append(r["copy"])
+    return {c: [x for x in cs if x != c] for cs in by_student.values() if len(cs) > 1 for c in cs}
+
+
+def sheet_note(store: Store, sheet) -> str:
+    """Why a sheet not yet confirmed needs a look ("" if it doesn't)."""
+    if sheet is None or sheet["status"] == "confirmed":
+        return ""
+    others = same_student(store).get(sheet["copy"])
+    if others:
+        return f"same student as copy {', '.join(map(str, others))}"
+    return sheet["note"] or ""
 
 
 ID_COLUMNS = ["copy", "check", "status", "first_name", "last_name", "identifier", "distance",
@@ -266,9 +291,6 @@ def export_identification(store: Store, path) -> int:
     number of rows needing a check."""
     students = {r["identifier"]: r for r in store.db.execute("SELECT * FROM students")}
     images = store.page_images()
-    open_flags: dict[int, list[str]] = {}
-    for f in store.db.execute(f"SELECT copy, kind FROM flags WHERE resolved = 0 AND kind IN {ID_FLAGS}"):
-        open_flags.setdefault(f["copy"], []).append(f["kind"].removeprefix("id-"))
     to_check = 0
     taken = set()
     with open(path, "w", newline="", encoding="utf-8-sig") as f:  # BOM: Excel shows accents right
@@ -280,7 +302,7 @@ def export_identification(store: Store, path) -> int:
                 if s["reading_id"] else None
             second = store.db.execute("SELECT * FROM candidates WHERE copy = ? AND rank = 2", (s["copy"],)).fetchone()
             second_st = students.get(second["identifier"]) if second else None
-            check = ", ".join(open_flags.get(s["copy"], []))
+            check = sheet_note(store, s)
             to_check += bool(check)
             taken.add(s["identifier"])
             image = images.get((s["copy"], 1))

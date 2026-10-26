@@ -74,35 +74,29 @@ class Mark:
     kind: str = "X"
 
 
-def auto_marks(bubbles: list[Bubble]) -> tuple[list[Mark], list[dict]]:
-    """Error marks for each multiple-choice item of one sheet, and flags for the
-    items that can't be marked automatically."""
+def auto_marks(bubbles: list[Bubble]) -> list[Mark]:
+    """Error marks for each multiple-choice item of one sheet. None on an item with an unclear
+    bubble, or several answers to a one-answer question: the Grading tab warns about those
+    (omr/grading.py, answer_warning)."""
     by_item: dict[tuple[str, str], list[Bubble]] = {}
     for b in bubbles:
         by_item.setdefault(b.item, []).append(b)
     marks: list[Mark] = []
-    flags: list[dict] = []
     for (q, p), group in by_item.items():
-        label = f"Q{q}{p}"
         mark = lambda b: Mark(q, p, b.box.page, *b.box.center())
         if any(b.cls == "ambiguous" for b in group):
-            amb = ", ".join(b.box.label for b in group if b.cls == "ambiguous")
-            flags.append(dict(kind="bubble-ambiguous", question=q, part=p, page=group[0].box.page,
-                              message=f"{label}: unclear bubble(s) {amb}"))
             continue
         filled = [b for b in group if b.cls == "filled"]
         if group[0].box.kind == "choice":
             if len(filled) > 1:
-                flags.append(dict(kind="multiple-answers", question=q, part=p, page=group[0].box.page,
-                                  message=f"{label}: {len(filled)} answers marked "
-                                          f"({', '.join(b.box.label for b in filled)})"))
+                continue
             elif filled and not filled[0].box.correct:
                 marks.append(mark(filled[0]))
             elif not filled:
                 marks += [mark(b) for b in group if b.box.correct]
         else:  # mark all that apply: every wrong choice is one error
             marks += [mark(b) for b in group if (b.cls == "filled") != b.box.correct]
-    return marks, flags
+    return marks
 
 
 def read_sheet(pages: dict[int, np.ndarray], blanks: dict[int, np.ndarray], layout: Layout,
