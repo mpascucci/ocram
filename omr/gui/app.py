@@ -28,7 +28,7 @@ from ..ident import id_crop, sheet_note
 from ..layout import Layout
 from ..ollama import Ollama, OllamaError, OllamaTimeout
 from ..scanio import read_png, write_png
-from ..store import Store
+from ..store import WARNINGS, Store
 from . import settings
 from .common import STEP, open_once, open_path
 from .settings import DISPLAY, QUALITY
@@ -564,8 +564,7 @@ def assign_dialog(page_id: int, done) -> None:
                                             on_click=lambda: read_again()).props("flat dense")
         else:
             ui.label("The page has no corner markers, so it can't be aligned and read: it can only be ignored. "
-                     "If it is a page of the exam, scan it again.").classes("text-sm")
-            ui.image(media(CTX.work / row["image"])).classes("w-96 border")
+                     "If it is a page of the exam, scan it again (open the scan file to see it).").classes("text-sm")
 
         async def read_again() -> None:
             """The model reads the footer again; what it finds goes into Copy and Page."""
@@ -652,8 +651,9 @@ def assign_dialog(page_id: int, done) -> None:
 FLAG_INFO = {
     "unrecognised": ("Unrecognised page", "a scanned page that couldn't be matched to a copy and page"),
     "duplicate": ("Duplicate page", "a page of a copy scanned more than once: keep one scan"),
-    "missing-page": ("Missing page", "a page of a copy with no scan"),
-    "scan-problem": ("Scan problem", "the page could only be straightened approximately: answers may be cut off"),
+    "missing-page": ("Missing page", "a page of a copy with no scan: find it and scan it"),
+    "scan-problem": ("Scan problem", "the page could only be straightened approximately: answers may be cut off; "
+                                     "scan it again (the better scan is used)"),
 }
 
 
@@ -662,8 +662,9 @@ def flags_page() -> None:
     header("Flags")
     if not need_work():
         return
-    ui.label("Problems with the scanned pages. A flag stays open until its cause is gone or you resolve it; "
-             "resolved flags stay listed, in green, and can be changed.").classes("text-grey-7")
+    ui.label("Problems with the scanned pages. A flag to resolve stays open until its cause is gone or you resolve "
+             "it; resolved flags stay listed, in green, and can be changed. Warnings go away only with a new scan "
+             "of the page.").classes("text-grey-7")
     n_pages = CTX.layout.n_pages
 
     def changed(message: str, dialog) -> None:
@@ -674,38 +675,55 @@ def flags_page() -> None:
         dialog.close()
         flag_list.refresh()
 
-    def view(flag) -> None:
+    def open_scan(flag) -> None:
+        """The page opened in the system's viewer."""
         row = db().db.execute("SELECT image FROM pages WHERE id = ?", (flag["page_id"],)).fetchone()
-        if not row or not row["image"]:
+        if not row or not row["image"] or not (CTX.work / row["image"]).exists():
             ui.notify("No image of this page")
             return
-        with ui.dialog() as dialog, ui.card().classes("max-w-5xl"):
-            ui.label(flag["message"])
-            ui.image(media(CTX.work / row["image"])).classes("w-[900px]")
-            ui.button("Close", on_click=dialog.close)
-        open_once(dialog)
+        open_path(CTX.work / row["image"])
 
     def resolve_duplicate(flag) -> None:
-        """Which scan of the page to keep: each opened in the system's viewer."""
+        """Which scan of the page to keep: the one kept, or else the one suggested, selected;
+        each opened in the system's viewer."""
         store = db()
         scans = store.db.execute(
             """SELECT p.*, f.path FROM pages p JOIN scan_files f ON f.id = p.file_id WHERE p.copy = ? AND p.page = ?
                AND (p.ignored_by IS NULL OR p.ignored_by = 'user') ORDER BY f.path, p.idx""",
             (flag["copy"], flag["page"])).fetchall()
+        kept = [r["id"] for r in scans if r["status"] != "ignored"]
+        suggested = store.best_scan(flag["copy"], flag["page"])
+        chosen = {"id": kept[0] if len(kept) == 1 else suggested or scans[0]["id"]}
+
+        def choose(r) -> None:
+            chosen["id"] = r["id"]
+            scan_rows.refresh()
+
         with ui.dialog() as dialog, ui.card().classes("min-w-[36rem]"):
             ui.label(f"Copy {flag['copy']} page {flag['page']} was scanned {len(scans)} times: keep one scan, "
                      "the others are left out.").classes("font-bold")
-            for r in scans:
-                with ui.row().classes("items-center gap-3 w-full no-wrap"):
-                    kept = r["status"] != "ignored"
-                    ui.icon("check_circle" if kept else "radio_button_unchecked",
-                            color="positive" if kept else "grey")
-                    ui.label(f"{Path(r['path']).name} page {r['idx'] + 1}"
-                             + (f" ({r['scan_problem']})" if r["scan_problem"] else "")).classes("grow")
-                    ui.button("Open", icon="open_in_new",
-                              on_click=lambda r=r: open_path(CTX.work / r["image"])).props("flat dense")
-                    ui.button("Keep this one", on_click=lambda r=r: keep(r, dialog)).props("outline dense")
-            ui.button("Cancel", on_click=dialog.close).props("flat")
+            ui.label("The suggested scan is selected (no scan problem, best aligned): open the scans to compare, "
+                     "then confirm.").classes("text-sm text-grey-8")
+
+            @ui.refreshable
+            def scan_rows() -> None:
+                for r in scans:
+                    with ui.row().classes("items-center gap-3 w-full no-wrap"):
+                        on = r["id"] == chosen["id"]
+                        ui.button(icon="radio_button_checked" if on else "radio_button_unchecked",
+                                  on_click=lambda r=r: choose(r)).props(
+                            f"flat round dense color={'primary' if on else 'grey'}")
+                        ui.label(f"{Path(r['path']).name} page {r['idx'] + 1}"
+                                 + (f" ({r['scan_problem']})" if r["scan_problem"] else "")
+                                 + (" (suggested)" if r["id"] == suggested else "")).classes("grow")
+                        ui.button("Open", icon="open_in_new",
+                                  on_click=lambda r=r: open_path(CTX.work / r["image"])).props("flat dense")
+
+            scan_rows()
+            with ui.row().classes("w-full justify-end gap-2"):
+                ui.button("Cancel", on_click=dialog.close).props("flat")
+                ui.button("Confirm", icon="check", on_click=lambda: keep(
+                    next(r for r in scans if r["id"] == chosen["id"]), dialog)).props("color=primary")
         open_once(dialog)
 
     def keep(r, dialog) -> None:
@@ -715,68 +733,59 @@ def flags_page() -> None:
         changed(f"Copy {r['copy']} page {r['page']}: kept {Path(r['path']).name} page {r['idx'] + 1}. "
                 + read_note(r["copy"], r["page"]), dialog)
 
-    def resolve_missing(flag) -> None:
-        with ui.dialog() as dialog, ui.card().classes("max-w-xl"):
-            ui.label(f"Copy {flag['copy']} has no scan of page {flag['page']}.").classes("font-bold")
-            ui.label("Find the page, scan it again and put the new file in the scans folder, next to the others "
-                     "(don't remove the old scan files), then run Read in Scan and read. This flag goes away "
-                     "once the page is read.")
-            ui.button("Close", on_click=dialog.close).props("flat")
-        open_once(dialog)
-
-    def resolve_scan(flag) -> None:
-        row = db().db.execute("SELECT accepted, scan_problem FROM pages WHERE id = ?", (flag["page_id"],)).fetchone()
-        with ui.dialog() as dialog, ui.card().classes("max-w-xl"):
-            ui.label(f"Copy {flag['copy']} page {flag['page']}: {row['scan_problem']}.").classes("font-bold")
-            ui.label("The answers may be cut out slightly off. Scan this page again and put the new file in the "
-                     "scans folder, next to the others (don't remove the old scan file), then run Read: the "
-                     "better scan is used automatically. Or check it with View and use it anyway.")
-            with ui.row().classes("w-full justify-end gap-2"):
-                ui.button("Close", on_click=dialog.close).props("flat")
-                if row["accepted"]:
-                    ui.button("Don't use it as it is", on_click=lambda: (
-                        db().accept_page(flag["page_id"], False),
-                        changed("The scan problem is open again.", dialog))).props("outline")
-                else:
-                    ui.button("Use this page anyway", icon="check", on_click=lambda: (
-                        db().accept_page(flag["page_id"]),
-                        changed("Page used as it is.", dialog))).props("color=positive")
-        open_once(dialog)
-
     def resolve(flag) -> None:
         if flag["kind"] == "unrecognised":
             assign_dialog(flag["page_id"], flag_list.refresh)
-        elif flag["kind"] == "duplicate":
-            resolve_duplicate(flag)
-        elif flag["kind"] == "missing-page":
-            resolve_missing(flag)
         else:
-            resolve_scan(flag)
+            resolve_duplicate(flag)
+
+    def flag_card(f) -> None:
+        """A flag: a red cross while open, an orange sign for a warning, a green tick once resolved."""
+        name, explanation = FLAG_INFO.get(f["kind"], (f["kind"], ""))
+        warning = f["kind"] in WARNINGS
+        with ui.card().classes("w-full max-w-5xl"):
+            with ui.row().classes("items-center w-full no-wrap gap-3"):
+                if f["resolved"]:
+                    ui.icon("check_circle", color="positive", size="sm")
+                elif warning:
+                    ui.icon("error", color="orange", size="sm")
+                else:
+                    ui.icon("cancel", color="negative", size="sm")
+                with ui.column().classes("grow gap-0"):
+                    ui.label(f"{name}: {explanation}").classes("font-bold" if not f["resolved"] else "")
+                    ui.label(f["message"]).classes("text-sm text-grey-8")
+                if f["page_id"] and f["kind"] in ("unrecognised", "scan-problem"):
+                    ui.button("Open", icon="open_in_new", on_click=lambda: open_scan(f)).props("flat dense")
+                if not warning:
+                    ui.button("Resolve", icon="build", on_click=lambda: resolve(f)).props("flat dense")
 
     @ui.refreshable
     def flag_list() -> None:
         flags = db().flags()
-        if not any(not f["resolved"] for f in flags):
+        to_resolve = [f for f in flags if f["kind"] not in WARNINGS]
+        warnings = [f for f in flags if f["kind"] in WARNINGS]
+        ui.label("To resolve").classes("text-lg font-bold mt-2")
+        if not any(not f["resolved"] for f in to_resolve):
             ui.label("No open flags.").classes("text-positive")
-        for f in flags:
-            name, explanation = FLAG_INFO.get(f["kind"], (f["kind"], ""))
-            with ui.card().classes("w-full max-w-5xl"):
-                with ui.row().classes("items-center w-full no-wrap gap-3"):
-                    if f["resolved"]:
-                        ui.icon("check_circle", color="positive", size="sm")
-                    else:
-                        ui.icon("error", color="orange", size="sm")
-                    with ui.column().classes("grow gap-0"):
-                        ui.label(f"{name}: {explanation}").classes("font-bold" if not f["resolved"] else "")
-                        ui.label(f["message"]).classes("text-sm text-grey-8")
-                    if f["page_id"] and f["kind"] in ("unrecognised", "scan-problem"):
-                        ui.button("View", icon="image", on_click=lambda f=f: view(f)).props("flat dense")
-                    ui.button("Resolve", icon="build", on_click=lambda f=f: resolve(f)).props("flat dense")
+        for f in to_resolve:
+            flag_card(f)
+        ui.label("Warnings").classes("text-lg font-bold mt-4")
+        if warnings:
+            ui.label("To clear one, scan the page again and put the new file in the scans folder, next to the "
+                     "others (don't remove the old scan files), then run Read in Scan and read.").classes(
+                "text-sm text-grey-7")
+        else:
+            ui.label("No warnings.").classes("text-positive")
+        for f in warnings:
+            flag_card(f)
 
     flag_list()
 
 
 # -- grading ---------------------------------------------------------------------
+
+ROW_MAX_MM = 100   # Grading, one row per answer area (blanks): images longer than this scaled down
+
 
 @dataclass
 class View:
@@ -1037,6 +1046,8 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         rows = row_mode(it, views)
         buttons: list = []
         px_per_mm = DISPLAY[CTX.settings["display"]]
+        # one row per area: the images in a column of one width, the longer ones scaled down to fit
+        column_mm = min(max(v.w for v in views), ROW_MAX_MM) if rows else None
         for view in views:
             def on_click(e: events.MouseEventArguments, view=view) -> None:
                 x, y = view.to_page(e.image_x, e.image_y)
@@ -1054,10 +1065,13 @@ def grade_page(item: str = "", copy: int = 0) -> None:
             with ui.row().classes("w-full no-wrap gap-4 items-start" + (" border-b pb-1" if rows else "")):
                 if rows:
                     ui.markdown(prompt or "_(no text)_").classes("w-64 shrink-0 text-sm")
-                ui.interactive_image(media(view.image), content=svg_overlay(view, marks, comments),
-                                     on_mouse=on_click, events=["click"], cross="red", sanitize=False
-                                     ).classes("border cursor-crosshair min-w-0").style(
-                                         f"width: {view.w * px_per_mm:.0f}px; max-width: 100%")
+                with ui.element("div").classes("shrink-0" if rows else "min-w-0").style(
+                        f"width: {column_mm * px_per_mm:.0f}px" if rows else "max-width: 100%"):
+                    ui.interactive_image(media(view.image), content=svg_overlay(view, marks, comments),
+                                         on_mouse=on_click, events=["click"], cross="red", sanitize=False
+                                         ).classes("border cursor-crosshair").style(
+                                             f"width: {min(view.w, column_mm or view.w) * px_per_mm:.0f}px; "
+                                             "max-width: 100%")
                 if view.n:
                     if rows:
                         ui.markdown(solution or "_no solution_").classes("w-48 shrink-0 text-sm text-red-9")
@@ -1261,10 +1275,8 @@ async def generate_comment(copy: int, it: g.Item, view: View) -> tuple[str, str]
         # one blank of a list: the model sees that line and its own solution
         prompt, solution = it.areas[view.n - 1]
         target = replace(it, text=f"{it.text}\n\nThis answer is for: {prompt}", solution=solution)
-    marks = [m for m in g.marks_of(db(), copy, it) if m["page"] == view.page
-             and view.x <= m["x"] <= view.x + view.w and view.y <= m["y"] <= view.y + view.h]
     model = CTX.settings["comment_model"]
-    sug, _ = await run.io_bound(suggest_comment, ollama("comment"), model, target, answer_text, marks)
+    sug, _ = await run.io_bound(suggest_comment, ollama("comment"), model, target, answer_text)
     g.set_draft(db(), copy, it, view.n, sug, suggestion=(model, sug))
     return sug, answer_text
 
@@ -1444,7 +1456,7 @@ def settings_page() -> None:
             ui.label(f"{problem}. The model lists are empty until Ollama runs.").classes("text-orange-9")
     groups = (
         ("Answer transcription", "Reads the handwriting of written answers (Grading, Overview).", "transcribe"),
-        ("Comment suggestions", "Writes a comment from the transcription, the solution and the marks "
+        ("Comment suggestions", "Writes a comment from the transcription and the solution "
                                 "(text only, no image).", "comment"),
         ("Student identification", "Reads the name boxes of page 1 (Read, in Scan and read). The second "
                                    "model reads again the sheets the first can't match to the class list.",

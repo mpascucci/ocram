@@ -185,6 +185,10 @@ def cmd_pages(args: argparse.Namespace) -> None:
         print(f"open flags: {len(flags)}")
         for fl in flags:
             print(f"  [{fl['kind']}] {fl['message']}")
+        warnings = store.warnings()
+        print(f"warnings: {len(warnings)}")
+        for fl in warnings:
+            print(f"  [{fl['kind']}] {fl['message']}")
     finally:
         store.close()
 

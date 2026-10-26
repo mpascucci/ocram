@@ -362,7 +362,7 @@ def unconfirm_student(store: Store, copy: int) -> None:
 
 
 def open_flags(store: Store) -> list:
-    """The open flags (all about pages)."""
+    """The open flags to resolve (all about pages; warnings left out)."""
     return store.open_flags()
 
 

@@ -115,7 +115,7 @@ def scanned(layout, tmp_path_factory):
 def page_rows(work):
     store = Store(work)
     try:
-        return store.pages(), store.open_flags()
+        return store.pages(), store.open_flags() + store.warnings()
     finally:
         store.close()
 
@@ -260,8 +260,15 @@ def test_duplicate_and_unaligned_pages_ignored(own, layout):
     (unaligned,) = flags_of(work, "unrecognised")
     store = Store(work)
     try:
-        (other,) = store.db.execute("SELECT id FROM pages WHERE copy = ? AND page = ? AND id != ?",
+        (other,) = store.db.execute("SELECT id, image FROM pages WHERE copy = ? AND page = ? AND id != ?",
                                     (dup["copy"], dup["page"], dup["page_id"])).fetchall()
+        with store.db:   # the other scan better aligned: suggested, and read until one is kept
+            store.db.execute("UPDATE pages SET warp_error_mm = 0.1 WHERE id = ?", (other["id"],))
+            store.db.execute("UPDATE pages SET warp_error_mm = 0.5 WHERE id = ?", (dup["page_id"],))
+        store.recompute_page_flags()
+        assert store.best_scan(*next(iter(DUPLICATE))) == other["id"]
+        assert [f["page_id"] for f in store.open_flags() if f["kind"] == "duplicate"] == [other["id"]]
+        assert store.page_images()[next(iter(DUPLICATE))] == work / other["image"]
         store.keep_page(dup["page_id"])
         store.ignore_page(unaligned["page_id"])
         store.recompute_page_flags()
@@ -293,7 +300,7 @@ def without_bottom_markers(layout, print_pdf: Path, copy: int, page: int) -> np.
 
 
 def test_scan_problem(own, layout):
-    """A page aligned approximately: a scan problem, until accepted ("use this page anyway");
+    """A page aligned approximately: a scan problem, a warning (not a flag to resolve);
     scanned again well, the good scan is kept automatically, with no duplicate flag."""
     work, folder = own
     (c, p), = MISSING
@@ -304,12 +311,10 @@ def test_scan_problem(own, layout):
     assert not flags_of(work, "missing-page")
     store = Store(work)
     try:
-        store.accept_page(flag["page_id"])
-        store.recompute_page_flags()
-        assert [f["kind"] for f in store.flags() if f["resolved"]] == ["scan-problem"]
+        assert not [f for f in store.open_flags() if (f["copy"], f["page"]) == (c, p)]
+        assert [f["kind"] for f in store.warnings() if (f["copy"], f["page"]) == (c, p)] == ["scan-problem"]
     finally:
         store.close()
-    assert not flags_of(work, "scan-problem")
     # a page already scanned well, photographed again badly: the good scan stays, silently
     write_png(folder / "photo2.png", without_bottom_markers(layout, work.parent / "print.pdf", 1, 5))
     run_scan(layout, work, [folder], log=lambda _: None, drop_missing=True)

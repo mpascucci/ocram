@@ -7,7 +7,7 @@ comments only fill the comment text box, for the corrector to edit or discard.
 import cv2
 import numpy as np
 
-from .grading import MARK_VALUES, ZERO, Item
+from .grading import Item
 from .ollama import Ollama
 from .prompts import PROMPTS
 from .read import TRANSCRIBE_PROMPT, TRANSCRIBE_PROMPT_VERSION
@@ -25,20 +25,10 @@ def transcribe(ollama: Ollama, model: str, image: np.ndarray, scale: float = 1.0
     return text.strip(), seconds, TRANSCRIBE_PROMPT_VERSION
 
 
-def describe_marks(marks: list) -> str:
-    if any(m["kind"] == ZERO for m in marks):
-        return "no points for this answer"
-    full = sum(1 for m in marks if m["kind"] == "X")
-    half = sum(1 for m in marks if m["kind"] == "~")
-    if not full and not half:
-        return "no errors"
-    parts = [f"{full} error{'s' * (full != 1)}" if full else "", f"{half} minor error{'s' * (half != 1)}" if half else ""]
-    total = sum(MARK_VALUES.get(m["kind"], 0) for m in marks)
-    return " and ".join(p for p in parts if p) + f" ({total:g} points lost)"
-
-
-def suggest_comment(ollama: Ollama, model: str, item: Item, answer: str, marks: list) -> tuple[str, float]:
+def suggest_comment(ollama: Ollama, model: str, item: Item, answer: str) -> tuple[str, float]:
+    """A comment judged from the question, the solution and the answer only (not the
+    corrector's marks)."""
     prompt = SUGGEST_PROMPT.format(question=item.text or item.label, solution=item.solution or "(not available)",
-                                   answer=answer or "(empty)", marks=describe_marks(marks))
+                                   answer=answer or "(empty)")
     text, seconds = ollama.chat(model, prompt)
     return text.strip().strip('"'), seconds

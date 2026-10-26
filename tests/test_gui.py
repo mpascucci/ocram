@@ -372,9 +372,9 @@ def test_assign_unrecognised_page(work):
         await user.open("/flags")
         await user.should_see("Unrecognised page: a scanned page that couldn't be matched")
         await user.should_see("QR code not readable")
-        # the Resolve button of that flag (the missing page it leaves is flagged too)
-        order = [f["kind"] for f in query(work, "SELECT kind FROM flags "
-                                                "ORDER BY resolved, copy IS NULL, copy, page, kind")]
+        # the Resolve button of that flag (the missing page it leaves is a warning, without one)
+        order = [f["kind"] for f in query(work, "SELECT kind FROM flags WHERE kind NOT IN ('missing-page', "
+                                                "'scan-problem') ORDER BY resolved, copy IS NULL, copy, page, kind")]
         buttons = sorted((b for b in user.find(kind=ui.button).elements if b.props.get("label") == "Resolve"),
                          key=lambda b: b.id)
         UserInteraction(user, {buttons[order.index("unrecognised")]}, None).click()
@@ -394,8 +394,8 @@ def test_assign_unrecognised_page(work):
 
 
 def test_resolve_duplicate_and_scan_problem(work, tmp_path):
-    """Flags tab: a duplicate resolved by keeping one scan, a scan problem by using the page
-    anyway; both stay listed, resolved."""
+    """Flags tab: a duplicate resolved by confirming the scan suggested (it stays listed,
+    resolved); a scan problem is a warning, with no Resolve."""
     own = tmp_path / "build" / "read"
     shutil.copytree(work, own)
     s = Store(own)
@@ -407,9 +407,9 @@ def test_resolve_duplicate_and_scan_problem(work, tmp_path):
     s.close()
 
     def press(user, label, kind):
-        """The button of the flag of this kind (flags in the order of the list)."""
-        order = [f["kind"] for f in query(own, "SELECT kind FROM flags "
-                                               "ORDER BY resolved, copy IS NULL, copy, page, kind")]
+        """The button of the flag of this kind (flags to resolve, in the order of the list)."""
+        order = [f["kind"] for f in query(own, "SELECT kind FROM flags WHERE kind NOT IN ('missing-page', "
+                                               "'scan-problem') ORDER BY resolved, copy IS NULL, copy, page, kind")]
         buttons = sorted((b for b in user.find(kind=ui.button).elements if b.props.get("label") == label),
                          key=lambda b: b.id)
         UserInteraction(user, {buttons[order.index(kind)]}, None).click()
@@ -418,22 +418,20 @@ def test_resolve_duplicate_and_scan_problem(work, tmp_path):
         await user.open("/flags")
         await user.should_see("Scan problem: the page could only be straightened approximately")
         await user.should_see("Duplicate page: a page of a copy scanned more than once")
-        press(user, "Resolve", "scan-problem")
-        await user.should_see("Use this page anyway")
-        user.find(kind=ui.button, content="Use this page anyway").click()
-        await user.should_see("Page used as it is.")
-        await user.open("/flags")
+        await user.should_see("Warnings")
+        assert len([b for b in user.find(kind=ui.button).elements if b.props.get("label") == "Resolve"]) == \
+            len(query(own, "SELECT * FROM flags WHERE kind NOT IN ('missing-page', 'scan-problem')"))
         press(user, "Resolve", "duplicate")
         await user.should_see("Copy 2 page 2 was scanned 2 times")
-        keep = sorted((b for b in user.find(kind=ui.button).elements if b.props.get("label") == "Keep this one"),
-                      key=lambda b: b.id)
-        UserInteraction(user, {keep[0]}, None).click()
+        await user.should_see("(suggested)")
+        user.find(kind=ui.button, content="Confirm").click()
         await user.should_see("Copy 2 read again.")
 
     run_gui(own, scenario)
-    resolved = {f["kind"] for f in query(own, "SELECT kind FROM flags WHERE resolved = 1")}
-    assert {"scan-problem", "duplicate"} <= resolved   # (other tests may have resolved others)
-    assert not query(own, "SELECT * FROM flags WHERE resolved = 0 AND kind IN ('scan-problem', 'duplicate')")
+    (dup,) = query(own, "SELECT * FROM flags WHERE kind = 'duplicate'")
+    assert dup["resolved"] and "kept" in dup["message"]
+    (warning,) = query(own, "SELECT * FROM flags WHERE kind = 'scan-problem'")
+    assert not warning["resolved"]
 
 
 def test_grading_reads_a_scanned_page_on_demand(work, tmp_path):

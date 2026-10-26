@@ -3,7 +3,12 @@
  "title": "Midterm Exam · Fall 2026",
  "short": "CP1 Midterm",
  "exam": "CP1-F26-M",
- "print": {},
+ "print": {
+  "font": "Libertinus Serif",
+  "box-gray": "#9CA3AF",
+  "rule-gray": "#4B5563",
+  "outline": "0.8"
+ },
  "items": [
   {
    "question": "1",

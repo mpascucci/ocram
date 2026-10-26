@@ -213,3 +213,8 @@ def report(summary: Summary, store: Store, n_pages: int, log: Callable[[str], No
             log(f"  [{f['kind']}] {f['message']}")
     else:
         log("no open flags")
+    warnings = store.warnings()
+    if warnings:
+        log(f"warnings ({len(warnings)}):")
+        for f in warnings:
+            log(f"  [{f['kind']}] {f['message']}")

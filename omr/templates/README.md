@@ -39,7 +39,7 @@ On the copier: PDF, 300 dpi, grayscale (not black and white), actual size (no "f
 In `omr correct-gui`, tab **Scan and read**: choose this folder (and the scans folder, if not done yet), then **Read** (aligns the pages, reads the multiple choice, cuts out the answers, identifies the students; named copies from their copy number, the others from their handwriting with the local model, Ollama, matched to the class list the copies were printed with, or to another one imported there). Then:
 
 - **Identification**: confirm the student of each sheet;
-- **Flags**, about the scanned pages only: unrecognised page (say which copy and page it is, or ignore it), duplicate page (keep one scan), missing page (scan it again into `scans/`), scan problem (scan the page again, or use it anyway). **Resolve** on each; resolved flags stay listed in green and can be changed;
+- **Flags**, about the scanned pages only: flags to resolve, unrecognised page (say which copy and page it is, or ignore it) and duplicate page (confirm the scan to keep, the best one suggested), with **Resolve**; resolved flags stay listed in green and can be changed. Warnings, missing page and scan problem, have no Resolve: scan the page again into `scans/` (the better scan is used automatically);
 - **Grading**: question by question, X (1 error) / ~ (½ error) marks and comments on each answer;
 - **Overview**: progress, item max and weight;
 - **Results**: scores, then **Export**: the scores (`export/<course>_<title>_scores.csv`) and one annotated PDF per student in `export/correction-pdf/`.

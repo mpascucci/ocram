@@ -32,7 +32,6 @@ Give the copy number and the page number (3 in the example, not 7)."""
 #   {question}  question text (for one blank of a list: also "This answer is for: <its line>")
 #   {solution}  reference solution from the solutions PDF
 #   {answer}    transcription of the student's handwriting
-#   {marks}     the marks already placed, e.g. "1 error and 1 minor error (1.5 points lost)"
 # Write {{ and }} for literal braces.
 version = "1"
 text = """You help a teacher write feedback on a student's exam answer.
@@ -45,8 +44,6 @@ Reference solution:
 
 Student's answer (transcribed from handwriting; may contain transcription errors):
 {answer}
-
-The teacher marked: {marks}.
 
 Write one comment for the student, in English: neutral and concise (one or two short
 sentences), impersonal (not "you").

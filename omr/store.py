@@ -42,7 +42,6 @@ CREATE TABLE IF NOT EXISTS pages (
     ink           REAL,
     problem       TEXT,             -- why the page was not recognised (copy NULL)
     scan_problem  TEXT,             -- aligned only approximately: few corner markers, or an alignment error
-    accepted      INTEGER,          -- 1: its scan problem accepted by the user ("use this page anyway")
     ignored_by    TEXT,             -- status 'ignored': 'user', or 'auto' (a better scan of the page kept)
     assigned      TEXT,             -- 'manual': copy and page chosen by the user
     footer        TEXT,             -- "copy/page" read by the model on the footer of a page not
@@ -189,9 +188,11 @@ CREATE TABLE IF NOT EXISTS answers_done (  -- answers the corrector has finished
 """
 
 # The flags, all about pages, recomputed from the whole pages table (after a scan run, and
-# after the user files, keeps, ignores or accepts a page): open while their cause lasts,
-# resolved (kept, shown in green) once the user dealt with it
+# after the user files, keeps or ignores a page). Flags to resolve: open while their cause
+# lasts, resolved (kept, shown in green) once the user dealt with it. Warnings: never
+# resolved by hand, gone only with a new scan of the page
 PAGE_FLAGS = ("unrecognised", "duplicate", "missing-page", "scan-problem")
+WARNINGS = ("missing-page", "scan-problem")
 # flags of earlier versions: the scan problem is now a column of the page (pages.scan_problem);
 # identification and multiple-choice problems are no longer flags
 OLD_FLAGS = ("few-markers", "alignment", "bubble-ambiguous", "multiple-answers",
@@ -200,6 +201,9 @@ OLD_FLAGS = ("few-markers", "alignment", "bubble-ambiguous", "multiple-answers",
 OLD_UNRECOGNISED = ("no-markers", "qr-unreadable", "qr-unknown", "wrong-exam", "wrong-page", "no-copy")
 # a page not ignored by the user
 USED = "status != 'ignored'"
+# of several scans of a page, the best first: aligned, without a scan problem, the smallest
+# alignment error
+BEST_SCAN = "aligned DESC, scan_problem IS NOT NULL, warp_error_mm IS NULL, warp_error_mm, id"
 
 
 class Store:
@@ -220,8 +224,8 @@ class Store:
                                         ("items", "title", "TEXT"), ("items", "areas", "TEXT"),
                                         ("items", "section", "TEXT"), ("pages", "problem", "TEXT"),
                                         ("pages", "assigned", "TEXT"), ("pages", "footer", "TEXT"),
-                                        ("pages", "scan_problem", "TEXT"), ("pages", "accepted", "INTEGER"),
-                                        ("pages", "ignored_by", "TEXT"), ("sheets", "note", "TEXT")):
+                                        ("pages", "scan_problem", "TEXT"), ("pages", "ignored_by", "TEXT"),
+                                        ("sheets", "note", "TEXT")):
             if column not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
                 if (table, column) == ("pages", "problem"):
@@ -341,9 +345,10 @@ class Store:
         """The flags, open and resolved, from all the pages (first keeping the good scan of a
         page scanned again after a scan problem):
         - unrecognised: a page without copy and page; resolved once filed by hand or ignored;
-        - duplicate: one per (copy, page) with several scans in use; resolved once one is kept;
-        - missing-page: a page of a copy with no scan (resolved only by scanning it);
-        - scan-problem: a page in use aligned only approximately; resolved once accepted."""
+        - duplicate: one per (copy, page) with several scans in use, on the scan suggested
+          (BEST_SCAN); resolved once one is kept;
+        - missing-page (a warning): a page of a copy with no scan;
+        - scan-problem (a warning): a page in use aligned only approximately."""
         if n_pages is None:
             n_pages = int(self.db.execute("SELECT value FROM meta WHERE key = 'n_pages'").fetchone()[0])
         self.keep_good_scans()
@@ -359,15 +364,16 @@ class Store:
                 what = "ignored" if ignored else f"filed as copy {r['copy']} page {r['page']}"
                 new.append((r["id"], r["copy"], r["page"], "unrecognised", f"{name(r)}: {what}", 1))
             if r["scan_problem"] and r["copy"] is not None and not ignored:
-                new.append((r["id"], r["copy"], r["page"], "scan-problem", f"{name(r)}: {r['scan_problem']}",
-                            int(bool(r["accepted"]))))
+                new.append((r["id"], r["copy"], r["page"], "scan-problem", f"{name(r)}: {r['scan_problem']}", 0))
             if r["copy"] is not None and r["ignored_by"] != "auto":
                 groups.setdefault((r["copy"], r["page"]), []).append(r)
         for (copy, page), rows in sorted(groups.items()):
             used = [r for r in rows if r["status"] != "ignored"]
             scans = ", ".join(name(r) for r in rows)
             if len(used) > 1:
-                new.append((used[0]["id"], copy, page, "duplicate", f"copy {copy} page {page}: {scans}", 0))
+                best = next(r for r in used if r["id"] == self.best_scan(copy, page))
+                new.append((best["id"], copy, page, "duplicate",
+                            f"copy {copy} page {page}: {scans}; suggested {name(best)}", 0))
             elif used and len(rows) > 1:
                 new.append((used[0]["id"], copy, page, "duplicate",
                             f"copy {copy} page {page}: {scans}; kept {name(used[0])}", 1))
@@ -449,10 +455,11 @@ class Store:
         if row["status"] == "ignored":
             self.ignore_page(page_id, False)
 
-    def accept_page(self, page_id: int, accepted: bool = True) -> None:
-        """Use a page with a scan problem anyway (or no longer)."""
-        with self.db:
-            self.db.execute("UPDATE pages SET accepted = ? WHERE id = ?", (int(accepted) or None, page_id))
+    def best_scan(self, copy: int, page: int) -> int | None:
+        """Of the scans in use of (copy, page), the one suggested (BEST_SCAN): its page id."""
+        row = self.db.execute(f"SELECT id FROM pages WHERE copy = ? AND page = ? AND {USED} ORDER BY {BEST_SCAN}",
+                              (copy, page)).fetchone()
+        return row["id"] if row else None
 
     def drop_files_except(self, shas: set[str]) -> int:
         """Forget the scan files not among `shas` (deleted from the scans folder, or replaced
@@ -473,10 +480,10 @@ class Store:
     # -- part 3 ---------------------------------------------------------------
     def page_images(self) -> dict[tuple[int, int], Path]:
         """Aligned image of each (copy, page), ignored pages left out; for a page scanned
-        twice, the first one."""
+        twice (a duplicate not resolved yet), the scan suggested."""
         found: dict[tuple[int, int], Path] = {}
         for r in self.db.execute(f"""SELECT copy, page, image FROM pages
-                                     WHERE copy IS NOT NULL AND aligned = 1 AND {USED} ORDER BY id"""):
+                                     WHERE copy IS NOT NULL AND aligned = 1 AND {USED} ORDER BY {BEST_SCAN}"""):
             found.setdefault((r["copy"], r["page"]), self.work / r["image"])
         return found
 
@@ -485,11 +492,15 @@ class Store:
             f"SELECT DISTINCT copy FROM pages WHERE copy IS NOT NULL AND {USED} ORDER BY copy")]
 
     def flags(self) -> list[sqlite3.Row]:
-        """All the flags, open first."""
+        """All the flags and warnings, open first."""
         return self.db.execute(
             """SELECT fl.*, f.path AS file, p.idx FROM flags fl
                LEFT JOIN pages p ON p.id = fl.page_id LEFT JOIN scan_files f ON f.id = p.file_id
                ORDER BY fl.resolved, fl.copy IS NULL, fl.copy, fl.page, fl.kind""").fetchall()
 
     def open_flags(self) -> list[sqlite3.Row]:
-        return [f for f in self.flags() if not f["resolved"]]
+        """The flags to resolve still open (warnings left out)."""
+        return [f for f in self.flags() if not f["resolved"] and f["kind"] not in WARNINGS]
+
+    def warnings(self) -> list[sqlite3.Row]:
+        return [f for f in self.flags() if f["kind"] in WARNINGS]
