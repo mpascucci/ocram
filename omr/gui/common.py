@@ -1,7 +1,7 @@
 """Pieces shared by the two GUI apps (exam generation, exam correction): folder and
 file choosers, checking a working folder (its contents: omr/examfolder.py),
 running a long step in the background with a progress bar, opening files in the
-system's applications, LaTeX builds.
+system's applications, building the exam (Typst).
 """
 
 import os
@@ -12,8 +12,8 @@ from pathlib import Path
 
 from nicegui import background_tasks, run, ui
 
-from .. import printconfig
-from ..examfolder import BUILD, PACKAGE_DIR
+from ..build import BuildError, build as build_exam
+from ..examfolder import BUILD, layout_file
 from ..roster import Student, columns_of, guess_columns, propose_label, read_table, sheet_names, students_from
 from ..scan import check_data_location
 from ..scanio import list_inputs
@@ -282,7 +282,7 @@ def step_status(buttons: list) -> None:
             return
         state = "running" if STEP["running"] else "failed" if STEP["error"] else "done"
         title.set_text(f"{STEP['name']}: {state}" + (f" – {STEP['phase']}" if STEP["phase"] else ""))
-        # unknown length (LaTeX): an indeterminate bar while running
+        # unknown length (the build): an indeterminate bar while running
         if STEP["running"] and not STEP["total"]:
             bar.props(add="indeterminate")
         else:
@@ -300,45 +300,19 @@ def step_status(buttons: list) -> None:
     ui.timer(0.5, tick)
 
 
-# -- LaTeX ------------------------------------------------------------------------------
+# -- build ------------------------------------------------------------------------------
 
-def build(tex: Path, key: bool) -> Callable:
-    """Compile the student version (PDF + layout file) or the answer key with latexmk, in
-    build/ (auxiliary files and layout file stay there), then move the PDF next to the
-    source. The style is build/latex/heading_modern.tex; in an older folder, latex/ next
-    to the source; without either, the package's."""
+def build(source: Path, solutions: bool) -> Callable:
+    """Build the proof-reading exam PDF (with the layout and items files in build/) or the
+    solutions PDF, next to the source (omr/build.py)."""
     def work(log, progress) -> None:
-        folder = tex.parent
-        out = folder / BUILD
-        out.mkdir(exist_ok=True)
-        job = tex.stem + ("_solutions" if key else "")
-        if not key and printconfig.write_latex(out, printconfig.load()):
-            log(f"print calibration: {printconfig.LATEX_FILE} in {BUILD}/ (font, outlines)")
-        cmd = ["latexmk", "-pdf", "-interaction=nonstopmode"]
-        if key:
-            cmd += [f"-jobname={job}", r"-usepretex=\def\showSolutions{1}"]
-        source = f"../{tex.name}"
-        log(" ".join(cmd + [source]) + f"   (in {out})")
-        # "": the default path, starting with build/ (the current folder); then the exam
-        # folder (an older folder's latex/, figures), then the package's style
-        paths = ["", str(folder), str(PACKAGE_DIR), os.environ.get("TEXINPUTS", "")]
-        env = dict(os.environ, TEXINPUTS=os.pathsep.join(paths))
-        try:
-            proc = subprocess.Popen(cmd + [source], cwd=out, env=env, stdout=subprocess.PIPE,
-                                    stderr=subprocess.STDOUT, text=True, errors="replace")
-        except FileNotFoundError:
-            raise RuntimeError("latexmk not found: install a TeX distribution (MiKTeX, TeX Live)")
         progress("compiling", 0, 0)
-        for line in proc.stdout:
-            line = line.rstrip()
-            # the useful lines only: errors, the omr package (missing \grading, total weight), output
-            if line.startswith("!") or "omr" in line or "Output written" in line or "Latexmk: Errors" in line:
-                log(line)
-        if proc.wait():
-            raise RuntimeError(f"latexmk failed (exit {proc.returncode}): see the lines above, "
-                               f"or {job}.log in {out}")
-        clean = ["latexmk", "-c"] + ([f"-jobname={job}"] if key else []) + [source]
-        subprocess.run(clean, cwd=out, env=env, capture_output=True)
-        os.replace(out / f"{job}.pdf", folder / f"{job}.pdf")
-        log(f"built {job}.pdf" + ("" if key else f" and {BUILD}/{tex.stem}.omr.csv"))
+        try:
+            built = build_exam(source, solutions)
+        except BuildError as e:
+            raise RuntimeError(f"Typst: {e}") from None
+        for warning in built.warnings:
+            log(f"warning: {warning}")
+        log(f"built {built.pdf.name}" + ("" if solutions else
+            f" and {BUILD}/{layout_file(source).name}; total weight of the graded items: {built.total_weight:g}"))
     return work

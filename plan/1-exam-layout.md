@@ -4,7 +4,7 @@ Status: **implemented** (2026-10-22) in `latex/heading_modern.tex`; both exams u
 
 All changes go into `latex/heading_modern.tex`, so every exam gets them with at most small edits to the exam files.
 
-**Output of this part:** the student PDF, plus a side file `<exam>.omr.csv` with the position of every box, bubble and answer area, and the grading parameters of each question. Parts 2 and 3 read both.
+**Output of this part:** the proof-reading exam PDF, plus a side file `<exam>.omr.csv` with the position of every box, bubble and answer area, and the grading parameters of each question. Parts 2 and 3 read both.
 
 ## 1.1 Student identification: handwritten, in character boxes
 
@@ -92,7 +92,7 @@ Why this way:
 
 - The layout file is produced by the same `make` that produces the PDF, so it can't drift apart from the sheet.
 - Any new question type that uses the macros is covered for free.
-- **Positions must come from the student build**, because the solution version has a different layout. The student build still knows which choice is correct (`\CorrectChoice` is in the source), so it writes the answer key too. The makefile keeps the `.omr.csv` next to the PDF (it would otherwise be removed with the aux files).
+- **Positions must come from the build of the proof-reading exam PDF**, because the solutions PDF has a different layout. The student build still knows which choice is correct (`\CorrectChoice` is in the source), so it writes the correct choices into the layout file too. The makefile keeps the `.omr.csv` next to the PDF (it would otherwise be removed with the aux files).
 
 ## 1.6 Bubble style and corrections
 
@@ -105,9 +105,9 @@ Why this way:
 
 Problems currently "answered on a separate sheet" get **answer pages inside the exam**: a new macro (e.g. `\answerpage`) produces a ruled page with markers and page QR, registered in the layout file as the answer area of the current question. No loose sheets: these pages are scanned and grouped like any other.
 
-## 1.8 Code answers need space in the student version
+## 1.8 Code answers need space in the proof-reading exam PDF
 
-Today `codesolution` is **omitted entirely** from the student PDF, and the space for writing the code comes from the page layout or from separate sheets. With optical reading, every answer must land in a registered answer area, so:
+Today `codesolution` is **omitted entirely** from the proof-reading exam PDF, and the space for writing the code comes from the page layout or from separate sheets. With optical reading, every answer must land in a registered answer area, so:
 
 - `codesolution` gets an optional size, e.g. `\begin{codesolution}[12]` = 12 lines. In the student build it draws a ruled (or lightly gridded) answer box of that height and registers it as an `answer-area`; in the solution build it prints the code as today.
 - Questions whose answer is long use `\answerpage` (§1.7) instead.
@@ -119,7 +119,7 @@ An item can contain several answer areas (e.g. a part with three `\inlineSolutio
 
 ## Checks
 
-- Both builds still compile; the solution version looks the same as before apart from the new header elements (the identification boxes can be left empty in the key).
+- Both builds still compile; the solutions PDF looks the same as before apart from the new header elements (the identification boxes can be left empty in it).
 - The `.omr.csv` boxes, drawn back onto the rendered PDF by a small script, land exactly on the boxes, bubbles and answer areas.
 - `\grading` prints nothing in either PDF.
 
@@ -135,10 +135,10 @@ An item can contain several answer areas (e.g. a part with three `\inlineSolutio
 
 ## As built
 
-- **CSV columns:** as proposed, plus a `bonus` column. Extra row kinds: `page` (paper size, once per page), `marker` (label = ArUco ID: 0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left; x/y/w/h of the whole marker), `qr` (label = encoded text), `footer` (since 2026-10-25: the box of "3 / 7", which the print PDF covers with "Copy 17 · page 3/7"). `grading` rows have no page or position. `question` is empty for the identification boxes, `part` is empty for answer space outside `parts` (e.g. an `enumerate` before `\begin{parts}`, which is then a separate item of the question).
+- **CSV columns:** as proposed, plus a `bonus` column. Extra row kinds: `page` (paper size, once per page), `marker` (label = ArUco ID: 0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left; x/y/w/h of the whole marker), `qr` (label = encoded text), `footer` (since 2026-10-25: the box of "3 / 7", which the exam copies PDF covers with "Copy 17 · page 3/7"). `grading` rows have no page or position. `question` is empty for the identification boxes, `part` is empty for answer space outside `parts` (e.g. an `enumerate` before `\begin{parts}`, which is then a separate item of the question).
 - **Markers:** DICT_4X4_50, 10 mm, 10 mm from the paper edges, drawn with rules from bit patterns produced by `omr/make_markers.py`. **QR:** 14 mm (11 mm before 2026-10-25), bottom right next to the marker, text `\examid/<page>` (before 2026-10-25: `\examid|v\examversion|p<page>`, still read); `\examid` is built from `\coursecode`, `\examterm`, `\examcode` (e.g. `CP1-F26-M`: capitals, digits, `-` and `/` keep the QR in alphanumeric mode, 21×21 modules, 0.67 mm each); older sources set `\examid` themselves. A page filled with answer lines ends at 259 mm, the QR starts at 273 mm. Checked on rendered pages: all markers detected (centres within 0.1 mm of the CSV), all QR codes decoded.
-- **Identification:** a full-width tinted instruction line ("Write in CAPITAL LETTERS: one letter per box, starting from the left") before the name fields; first and last name side by side in 20 boxes of 3.9 × 6 mm (labels above). The email is **not** in boxes (decision 2026-10-22, since it is read by the local vision model in part 3): `EMAIL` + a 105 mm line + `@` + the pre-printed domain (`\emaildomain`, default `example.edu`), and below it "Not a example.edu address? Cross out … and write your domain here: @ ____". Layout rows: `email-user` and `email-domain` (lines, with 8 mm of writing room above), `email-domain-printed` (box of the printed domain, to detect a cross-out). The header still costs about 2.4 cm more than before, so the student versions are longer (no separate sheets). **Changed 2026-10-25:** no pre-printed domain (it differs from one user of the software to another, and the model reads a whole handwritten address well): `EMAIL` + one line taking the rest of the width, row `email`; `\emaildomain`, `email-user`, `email-domain` and `email-domain-printed` are gone (older layouts are no longer read: no real exam had been run).
-- **Answer key:** keeps the old NAME/DATE line and has no markers or QR, so its pagination is unchanged.
+- **Identification:** a full-width tinted instruction line ("Write in CAPITAL LETTERS: one letter per box, starting from the left") before the name fields; first and last name side by side in 20 boxes of 3.9 × 6 mm (labels above). The email is **not** in boxes (decision 2026-10-22, since it is read by the local vision model in part 3): `EMAIL` + a 105 mm line + `@` + the pre-printed domain (`\emaildomain`, default `example.edu`), and below it "Not a example.edu address? Cross out … and write your domain here: @ ____". Layout rows: `email-user` and `email-domain` (lines, with 8 mm of writing room above), `email-domain-printed` (box of the printed domain, to detect a cross-out). The header still costs about 2.4 cm more than before, so the proof-reading exam PDFs are longer (no separate sheets). **Changed 2026-10-25:** no pre-printed domain (it differs from one user of the software to another, and the model reads a whole handwritten address well): `EMAIL` + one line taking the rest of the width, row `email`; `\emaildomain`, `email-user`, `email-domain` and `email-domain-printed` are gone (older layouts are no longer read: no real exam had been run).
+- **Solutions PDF:** keeps the old NAME/DATE line and has no markers or QR, so its pagination is unchanged.
 - **Bubbles:** 4 mm circles (squares for `multicheckboxes`), grey 0.4 pt outline, drawn with `pict2e`. The instruction line about bubbles is printed only if the exam uses multiple choice (read from the previous run's aux file).
 - **Answer areas:** `\answerlines` (and so `\multilineSolution`) is now one unbreakable box covering the writing room above each line, registered as one area. A thin gray frame is drawn on its edges (2026-10-23), so that students keep their writing inside the crop; it is drawn over the box, so positions are unchanged. Inline blanks register 6 mm above and 1.5 mm below the line.
 - **Code answers (§1.8):** ruled lines like the other answers, default 8. **Bonus:** `\grading*{max}{weight}`, weight left out of the total.

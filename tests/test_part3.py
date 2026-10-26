@@ -10,6 +10,7 @@ import numpy as np
 import pymupdf
 import pytest
 
+from omr import grading as g
 from omr.ident import distance, rank
 from omr.items import parse_items
 from omr.layout import load_layout
@@ -26,7 +27,7 @@ from synth import mark_bubbles, render, scan_page, write_identity
 # test exam: a programming midterm (CP1) with its build outputs
 DATA = Path(__file__).with_name("data")
 LAYOUT = DATA / "midterm_CP1-Fall2026.omr.csv"
-TEX = DATA / "midterm_CP1-Fall2026.tex"
+SOURCE = DATA / "midterm_CP1-Fall2026.typ"
 FAST, STRONG = "qwen3.5:4b", "qwen3.5:9b"
 
 ROSTER = [("Ana", "Lopez", "ana.lopez26@example.edu"),
@@ -149,10 +150,10 @@ def test_matching_is_deterministic_and_tolerant():
 
 def test_items_cover_every_graded_item():
     layout = load_layout(LAYOUT)
-    items = parse_items(TEX)
+    items = parse_items(SOURCE)
     for g in layout.grading:
         assert (g.question, g.part) in items
-    assert items[("3", "a")].solution.startswith("Correct: C (num)")
+    assert items[("3", "a")].solution.startswith("Correct: C (`num`)")
     assert "def convert(amount, rate):" in items[("9", "")].solution
     assert "- Define a function" in items[("9", "")].text     # a list: one answer for both steps
 
@@ -194,7 +195,7 @@ def read_run(tmp_path_factory):
     students = [Student(f, l, e, i) for i, (f, l, e) in enumerate(ROSTER)]
     model, ollama = FakeModel(), FakeOllama()
     ollama.unload = model.unloaded.append
-    summary = run_read(layout, work, students, tex=TEX, transcribe="10", ollama=ollama,
+    summary = run_read(layout, work, students, source=SOURCE, transcribe="10", ollama=ollama,
                        ident_transcriber=model, log=lambda _: None)
     return layout, work, students, model, ollama, summary
 
@@ -217,10 +218,17 @@ def test_bubbles_and_automatic_marks(read_run):
                 assert c == ("filled" if key[1:] in filled else "empty"), key
     marks = sorted((r["copy"], r["question"], r["part"]) for r in query(work, "SELECT * FROM marks"))
     # copy 1 all right; copy 2: Q3a wrong (1), Q5a D,G,H missing (3); copy 3: Q1 two answers
-    # (flag, no mark), Q3a and Q5a left empty: X on C, and on the 5 correct choices
+    # (a warning in Grading, no mark), Q3a and Q5a left empty: X on C, and on the 5 correct choices
     assert marks == [(2, "3", "a")] + [(2, "5", "a")] * 3 + [(3, "3", "a")] + [(3, "5", "a")] * 5
-    flags = query(work, "SELECT * FROM flags WHERE resolved = 0 AND kind = 'multiple-answers'")
-    assert [(f["copy"], f["question"]) for f in flags] == [(3, "1")]
+    store = Store(work)
+    try:
+        q1 = next(i for i in g.items(store) if i.key == "1")
+        assert g.answer_warning(store, 3, q1).startswith("2 answers marked (B, C)")
+        assert g.answer_warning(store, 1, q1) == "" and g.answer_warning(store, 2, q1) == ""   # crossed out: clear
+    finally:
+        store.close()
+    assert not query(work, "SELECT * FROM flags WHERE kind NOT IN ('unrecognised', 'duplicate', 'missing-page', "
+                           "'scan-problem')")
 
 
 def test_identification_two_passes(read_run):
@@ -290,7 +298,7 @@ def test_rerun_keeps_manual_work_and_calls_no_model(read_run):
         store.db.execute("UPDATE items SET max = 9, edited = 1 WHERE question = '2'")
     store.close()
     model = FakeModel()
-    summary = run_read(layout, work, students, tex=TEX, transcribe="10", ollama=ollama,
+    summary = run_read(layout, work, students, source=SOURCE, transcribe="10", ollama=ollama,
                        ident_transcriber=model, log=lambda _: None)
     assert model.calls == [] and ollama.calls == 3 and summary.crops_new == 0
     marks = query(work, "SELECT kind, source FROM marks WHERE copy = 2 AND question = '3'")
@@ -323,3 +331,43 @@ def test_personalized_copies(read_run, tmp_path):
         assert apply_printed(store, {1: students[0].identifier}, students) == 0   # already confirmed: kept
     finally:
         store.close()
+
+
+def test_identification_without_class_list(read_run, tmp_path):
+    """No class list: Read proposes what the model read; the corrector types the student in,
+    the ID optional (then the sheet is keyed by its copy, and the ID cell stays empty)."""
+    import csv
+    from omr.export import export_scores
+    layout, work, *_ = read_run
+    shutil.copytree(work, tmp_path / "work")
+    store = Store(tmp_path / "work")
+    with store.db:
+        for table in ("students", "sheets", "candidates", "id_readings"):
+            store.db.execute(f"DELETE FROM {table}")
+    store.close()
+    model = FakeModel()
+    run_read(layout, tmp_path / "work", None, source=SOURCE, ollama=FakeOllama(), ident_transcriber=model,
+             fast=FAST, strong=STRONG, log=lambda _: None)
+    # read once each: copy 2 needs the full resolution, copy 3's partial reading is enough
+    assert sorted(model.calls) == [(1, FAST, 150), (2, FAST, 150), (2, FAST, 300), (3, FAST, 150)]
+    store = Store(tmp_path / "work")
+    try:
+        assert not g.has_class_list(store) and not query(tmp_path / "work", "SELECT * FROM candidates")
+        sheets = {r["copy"]: r for r in query(tmp_path / "work", "SELECT * FROM sheets")}
+        assert all(s["status"] == "proposed" and s["identifier"] is None and s["reading_id"] for s in sheets.values())
+        assert g.confirm_typed_student(store, 1, "Ana", "Lopez", "S261") == "S261"
+        assert g.confirm_typed_student(store, 3, "Chiara", "De Santis", "") == "copy:3"   # no ID written
+        with pytest.raises(ValueError, match="already confirmed for copy 1"):
+            g.confirm_typed_student(store, 2, "Bob", "Marino", "S261")
+        with pytest.raises(ValueError, match="name"):
+            g.confirm_typed_student(store, 2, " ", "", "S262")
+        g.confirm_typed_student(store, 1, "Ana", "Lopez", "S260")       # typed again: the old one goes
+        assert not g.student(store, "S261") and g.student(store, "S260")["first_name"] == "Ana"
+        assert not g.has_class_list(store)
+        export_scores(store, tmp_path / "scores.csv", "ID")
+    finally:
+        store.close()
+    with open(tmp_path / "scores.csv", encoding="utf-8-sig") as f:
+        rows = {r["copy"]: r for r in csv.DictReader(f)}
+    assert (rows["1"]["ID"], rows["3"]["ID"], rows["3"]["last_name"]) == ("S260", "", "De Santis")
+    assert rows["2"]["identification"] == "proposed" and not any(r["identification"] == "no sheet" for r in rows.values())

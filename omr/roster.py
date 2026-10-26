@@ -24,7 +24,7 @@ VARIANTS = {
                    "matriculationnumber", "emailaddress", "email", "mail", "emailaddr"],
 }
 HEADER_SEARCH_ROWS = 10
-DEFAULT_LABEL = "Student ID or email"
+DEFAULT_LABEL = "ID"   # without a class list: one kind of identifier for every student
 
 
 @dataclass(frozen=True)

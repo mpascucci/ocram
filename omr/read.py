@@ -16,10 +16,10 @@ from pathlib import Path
 
 from .bubbles import auto_marks, read_sheet
 from .crops import answer_crops, cut
-from .examfolder import results_db
 from .footer import PROMPT as FOOTER_PROMPT, SCHEMA as FOOTER_SCHEMA, has_footer, read_footers, unread
 from .ident import PROMPT as IDENT_PROMPT, SCHEMA as IDENT_SCHEMA, IdSummary, Transcriber, \
     export_identification, identify
+from .examfolder import items_file, results_db
 from .items import parse_items
 from .layout import Layout
 from .ollama import Ollama, OllamaError
@@ -29,7 +29,6 @@ from .roster import Student, normalize_identifier
 from .scanio import read_png, write_png
 from .store import Store
 
-BUBBLE_FLAGS = ("bubble-ambiguous", "multiple-answers")
 TRANSCRIBE_PROMPT_VERSION = PROMPTS["transcription"]["version"]
 TRANSCRIBE_PROMPT = PROMPTS["transcription"]["text"]
 
@@ -50,17 +49,18 @@ class ReadSummary:
     notes: list[str] = field(default_factory=list)
 
 
-def load_items(store: Store, layout: Layout, tex: Path | None, log: Callable[[str], None],
+def load_items(store: Store, layout: Layout, source: Path | None, log: Callable[[str], None],
                texts: dict | None = None) -> int:
     """Items of the layout, with their texts: `texts` (from a snapshot's exam.json) or
-    parsed from the source `tex`."""
+    from the items file of the source `source`."""
     if texts is not None:
         pass
-    elif tex and tex.exists():
-        texts = parse_items(tex)
+    elif source and items_file(source).exists():
+        texts = parse_items(source)
     else:
         texts = {}
-        log(f"warning: {tex} not found: no question texts and solutions")
+        log(f"warning: {source and items_file(source)} not found: no question texts and solutions "
+            f"(build the exam)")
     with store.db:
         for g in layout.grading:
             t = texts.get((g.question, g.part))
@@ -106,14 +106,14 @@ def save_roster(store: Store, students: list[Student]) -> None:
 
 
 def read_bubbles(store: Store, layout: Layout, ref: Reference, summary: ReadSummary,
-                 progress: Callable[[str, int, int], None] | None = None, thresholds: dict | None = None) -> None:
+                 progress: Callable[[str, int, int], None] | None = None, thresholds: dict | None = None,
+                 copies: list[int] | None = None) -> None:
     images = store.page_images()
     bubble_pages = sorted({b.page for b in layout.boxes if b.kind in ("choice", "multichoice")})
     if not bubble_pages:
         return
     blanks = {p: ref.page(p) for p in bubble_pages}
-    flags: list[dict] = []
-    copies = store.copies()
+    copies = store.copies() if copies is None else copies
     for k, copy in enumerate(copies, 1):
         if progress:
             progress("bubbles", k - 1, len(copies))
@@ -121,7 +121,7 @@ def read_bubbles(store: Store, layout: Layout, ref: Reference, summary: ReadSumm
         if not pages:
             continue
         bubbles = read_sheet(pages, blanks, layout, thresholds)
-        marks, item_flags = auto_marks(bubbles)
+        marks = auto_marks(bubbles)
         manual = {(r["question"], r["part"]) for r in store.db.execute(
             "SELECT DISTINCT question, part FROM marks WHERE copy = ? AND source = 'manual'", (copy,))}
         with store.db:
@@ -138,26 +138,20 @@ def read_bubbles(store: Store, layout: Layout, ref: Reference, summary: ReadSumm
                 "INSERT INTO marks (copy, question, part, page, x, y, kind, source) VALUES (?, ?, ?, ?, ?, ?, ?, 'auto')",
                 [(copy, m.question, m.part, m.page, round(m.x, 2), round(m.y, 2), m.kind)
                  for m in marks if (m.question, m.part) in items])
-        # an answer the corrector marked done has been looked at: its flags are over
-        done = {(r["question"], r["part"]) for r in store.db.execute(
-            "SELECT question, part FROM answers_done WHERE copy = ?", (copy,))}
-        flags += [dict(f, copy=copy, message=f"copy {copy} {f['message']}") for f in item_flags
-                  if (f["question"], f["part"]) not in done]
         summary.bubbles += len(bubbles)
         summary.auto_marks += sum(1 for m in marks if (m.question, m.part) in items)
     if progress:
         progress("bubbles", len(copies), len(copies))
-    store.replace_flags(BUBBLE_FLAGS, flags)
 
 
 def make_crops(store: Store, layout: Layout, summary: ReadSummary,
-               progress: Callable[[str, int, int], None] | None = None) -> None:
+               progress: Callable[[str, int, int], None] | None = None, copies: list[int] | None = None) -> None:
     images = store.page_images()
     crops = answer_crops(layout)
     # a crop is done if its rectangle is the current one (the margins can change between versions)
     done = {(r["copy"], r["question"], r["part"], r["n"]): (r["x"], r["y"], r["w"], r["h"])
             for r in store.db.execute("SELECT * FROM crops")}
-    copies = store.copies()
+    copies = store.copies() if copies is None else copies
     for k, copy in enumerate(copies, 1):
         if progress:
             progress("answer crops", k - 1, len(copies))
@@ -179,6 +173,14 @@ def make_crops(store: Store, layout: Layout, summary: ReadSummary,
         summary.crops_new += len(rows)
     if progress:
         progress("answer crops", len(copies), len(copies))
+
+
+def read_copy(store: Store, layout: Layout, copy: int, thresholds: dict | None = None) -> None:
+    """Read one copy at once (bubbles, answer crops), after one of its pages was filed, kept or
+    taken back in Flags; the identification of page 1 waits for the next Read (the model)."""
+    summary = ReadSummary()
+    read_bubbles(store, layout, Reference(layout), summary, thresholds=thresholds, copies=[copy])
+    make_crops(store, layout, summary, copies=[copy])
 
 
 def parse_item_list(spec: str, layout: Layout) -> set[tuple[str, str]]:
@@ -220,7 +222,7 @@ def transcribe_answers(store: Store, items: set[tuple[str, str]], ollama: Ollama
             log(f"  {n}/{len(rows)} answers transcribed")
 
 
-def run_read(layout: Layout, work: Path, students: list[Student] | None, *, tex: Path | None = None,
+def run_read(layout: Layout, work: Path, students: list[Student] | None, *, source: Path | None = None,
              identify_students: bool = True, transcribe: str = "none",
              ollama: Ollama | None = None, fast: str = "qwen3.5:4b", strong: str = "qwen3.5:9b",
              id_dpi: int = 150, ident_transcriber: Transcriber | None = None,
@@ -229,7 +231,7 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, tex:
              progress: Callable[[str, int, int], None] | None = None,
              printed: dict[int, str] | None = None, texts: dict | None = None,
              thresholds: dict | None = None) -> ReadSummary:
-    """`texts` (item texts of a snapshot) replaces parsing `tex`;
+    """`texts` (item texts of a snapshot) replaces parsing `source`;
     `ident_transcriber` and `footer_reader` replace the model calls of the identification
     and of the footers of the pages not recognised (tests);
     `progress(phase, done, total)` feeds the GUI progress bar; `printed` ({copy: identifier},
@@ -243,7 +245,7 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, tex:
         store.bind_exam(layout)
         summary = ReadSummary(sheets=len(store.copies()))
         ref = Reference(layout)
-        summary.items = load_items(store, layout, tex, log, texts)
+        summary.items = load_items(store, layout, source, log, texts)
         if students:
             save_roster(store, students)
             if printed:
@@ -255,7 +257,7 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, tex:
 
         to_transcribe = parse_item_list(transcribe, layout)
         footers = has_footer(layout) and bool(unread(store))
-        if (identify_students and students) or to_transcribe or footers:
+        if identify_students or to_transcribe or footers:
             ollama = ollama or Ollama()
             try:
                 available = ollama.models()
@@ -270,10 +272,10 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, tex:
                 summary.footers = read_footers(
                     store, layout, footer_reader or (
                         lambda image: ollama.chat_image(fast, FOOTER_PROMPT, image, FOOTER_SCHEMA)[0]), log)
-            if identify_students and students:
-                log("  identification...")
+            if identify_students:
+                log("  identification..." + ("" if students else " (no class list: the readings, to type in)"))
                 summary.ident = identify(
-                    store, layout, students,
+                    store, layout, students or [],
                     transcribe=ident_transcriber or (
                         lambda copy, image, model: ollama.chat_image(model, IDENT_PROMPT, image, IDENT_SCHEMA)),
                     read_image=read_png, fast=fast, strong=strong,
@@ -282,8 +284,6 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, tex:
                 summary.id_to_check = export_identification(store, summary.id_csv)
             if to_transcribe:
                 transcribe_answers(store, to_transcribe, ollama, fast, summary, log)
-        elif identify_students and not students:
-            summary.notes.append("no roster given: identification skipped (--roster)")
         return summary
     finally:
         store.close()

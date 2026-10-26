@@ -30,7 +30,7 @@ Give the copy number and the page number (3 in the example, not 7)."""
 # "Auto-generate" in the grading screen: a comment on one answer. Placeholders,
 # filled in by omr/assist.py:
 #   {question}  question text (for one blank of a list: also "This answer is for: <its line>")
-#   {solution}  reference solution from the answer key
+#   {solution}  reference solution from the solutions PDF
 #   {answer}    transcription of the student's handwriting
 #   {marks}     the marks already placed, e.g. "1 error and 1 minor error (1.5 points lost)"
 # Write {{ and }} for literal braces.

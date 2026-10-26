@@ -1,26 +1,26 @@
 """An exam's working folder: everything for one exam, outside OneDrive and outside
 any shared project (plan/student-data.md).
 
-    <name>.tex                             the exam source
-    <name>.pdf, <name>_solutions.pdf       student version and answer key (built in build/, moved here)
-    <class list>.csv/.xlsx                 a copy of the class list
-    makefile, README.md                    building it; the steps from writing to grading
+    <name>.typ                             the exam source (Typst)
+    <name>.pdf, <name>_solutions.pdf       proof-reading exam PDF and solutions PDF (omr/build.py)
+    class_list.csv                         the class list (optional)
+    README.md                              the steps from writing to grading
     scans/                                 copier files
     <name>_snapshot_<time>.zip             the whole exam except scans/, unzipped here it restores it
-                                           (omr/snapshot.py): written by Make print PDF, completed by
+                                           (omr/snapshot.py): written by Make exam copies PDF, completed by
                                            each Export; archive it with scans/
     export/                                exam.toml (which source and class list; when the copies
-                                           were last made), the copies to print (<name>_to_print.pdf),
+                                           were last made), the copies to print (<name>_copies_to_print.pdf),
                                            later the scores and the annotated PDFs (correction-pdf/)
-    build/                                 never needs opening: latex/heading_modern.tex (the style),
-                                           <name>.omr.csv (layout file), LaTeX auxiliary files,
-                                           copies.csv (who got which named copy), exam.json (summary of
+    build/                                 never needs opening: omr.typ (the style),
+                                           <name>.omr.csv (layout file), <name>.items.json (question
+                                           texts and solutions), copies.csv (who got which named copy), exam.json (summary of
                                            the exam as printed), read/ (the results store, page images and
                                            crops read from the scans; exam/: the exam as printed, unpacked
                                            from the snapshot)
 
 init_exam() makes a new one (in a folder without an exam source) from the package's templates and style, so the folder
-compiles on its own (make) and keeps its own copy of the style. Older folders (style in latex/, layout file and
+keeps its own copy of the style. Older folders (layout file and
 copies.csv next to the source, exam.toml at the root, processing/ or work/, the snapshot in export/,
 export/exam_info/) still work: their files are found where they are, or moved where they now belong.
 """
@@ -35,17 +35,16 @@ from pathlib import Path
 from .roster import DEFAULT_LABEL, FILE_NAME as CLASS_LIST, Student, write_roster
 
 PACKAGE_DIR = Path(__file__).resolve().parent
-HEADING = PACKAGE_DIR / "latex" / "heading_modern.tex"
+STYLE_SOURCE = PACKAGE_DIR / "typst" / "omr.typ"
 TEMPLATES = PACKAGE_DIR / "templates"
-TEMPLATE = TEMPLATES / "exam-template.tex"
+TEMPLATE = TEMPLATES / "exam-template.typ"
 EXAM_FILE = "exam.toml"
 BUILD = "build"
 EXPORT = "export"
 READ = "read"         # in build/: what the correction reads from the scans
 CORRECTION_PDF = "correction-pdf"   # in export/: one annotated PDF per student
-STYLE = "latex/heading_modern.tex"   # in build/ (older folders: next to the source)
-IDENTIFIER_TEX = "latex/omr-identifier.tex"   # in build/: \idlabel, written with the class list
-INIT_FILES = ("makefile", "README.md", f"{BUILD}/{STYLE}")   # written by init_exam, never overwritten
+STYLE = "omr.typ"   # in build/: the source imports "build/omr.typ"
+INIT_FILES = ("README.md", f"{BUILD}/{STYLE}")   # written by init_exam, never overwritten
 
 
 def init_problem(folder: Path) -> str:
@@ -53,8 +52,8 @@ def init_problem(folder: Path) -> str:
     there, or a file it would overwrite."""
     if not folder.exists():
         return ""
-    if any(folder.glob("*.tex")):
-        return f"{folder} already has an exam source (.tex)"
+    if any(folder.glob("*.typ")):
+        return f"{folder} already has an exam source (.typ)"
     existing = [name for name in INIT_FILES if (folder / name).exists()]
     if existing:
         return f"{folder} already has {', '.join(existing)}: move them away to initialize it"
@@ -117,8 +116,8 @@ class ExamInfo:
         return f"{self.course_code}-{self.term_code}-{self.exam_code}"
 
     def file_name(self) -> str:
-        """Default name of the source: quiz-2_CP1-F26.tex"""
-        return f"{re.sub(r'[^a-z0-9]+', '-', self.title.lower())}_{self.course_code}-{self.term_code}.tex"
+        """Default name of the source: quiz-2_CP1-F26.typ"""
+        return f"{re.sub(r'[^a-z0-9]+', '-', self.title.lower())}_{self.course_code}-{self.term_code}.typ"
 
     def config(self) -> dict:
         """The fields written to exam.toml."""
@@ -128,29 +127,28 @@ class ExamInfo:
 
 def init_exam(folder: Path, name: str, info: ExamInfo) -> Path:
     """Initialize a folder without an exam source: the source from the template, the style,
-    a makefile, a README with the steps, exam.toml (the source and `info`) and scans/. Files
-    already there (a class list, scans) are kept. Returns the source."""
-    if not name.endswith(".tex") or Path(name).name != name:
-        raise ValueError(f"{name!r}: the file name must end in .tex (no folders)")
+    a README with the steps, exam.toml (the source and `info`) and scans/. Files already
+    there (a class list, scans) are kept. Returns the source."""
+    if not name.endswith(".typ") or Path(name).name != name:
+        raise ValueError(f"{name!r}: the file name must end in .typ (no folders)")
     problem = init_problem(folder)
     if problem:
         raise ValueError(problem)
     folder.mkdir(parents=True, exist_ok=True)
-    tex = folder / name
+    source = folder / name
     values = {"@COURSE@": info.course_title, "@TITLE@": info.title, "@TERM@": info.term_name,
               "@SHORT@": f"{info.course_code} {info.title}", "@CODE@": info.course_code,
-              "@TERMCODE@": info.term_code, "@EXAMCODE@": info.exam_code, "@TEX@": name, "@STEM@": tex.stem}
-    for template, out in ((TEMPLATE, tex), (TEMPLATES / "makefile", folder / "makefile"),
-                          (TEMPLATES / "README.md", folder / "README.md")):
+              "@TERMCODE@": info.term_code, "@EXAMCODE@": info.exam_code, "@SOURCE@": name, "@STEM@": source.stem}
+    for template, out in ((TEMPLATE, source), (TEMPLATES / "README.md", folder / "README.md")):
         text = template.read_text(encoding="utf-8")
         for key, value in values.items():
             text = text.replace(key, value)
         out.write_text(text, encoding="utf-8")
-    (folder / BUILD / "latex").mkdir(parents=True, exist_ok=True)
-    shutil.copy2(HEADING, folder / BUILD / STYLE)
+    (folder / BUILD).mkdir(exist_ok=True)
+    shutil.copy2(STYLE_SOURCE, folder / BUILD / STYLE)
     (folder / "scans").mkdir(exist_ok=True)
-    save_config(folder, config(folder) | {"tex": name} | info.config())   # keeps a class list already chosen
-    return tex
+    save_config(folder, config(folder) | {"source": name} | info.config())   # keeps a class list already chosen
+    return source
 
 
 def info_dir_old(folder: Path) -> Path:
@@ -173,7 +171,7 @@ def exam_file(folder: Path) -> Path:
 
 
 def config(folder: Path) -> dict:
-    """exam.toml of a working folder: tex (file name), roster (file name), id_label (the label
+    """exam.toml of a working folder: source (file name), roster (file name), id_label (the label
     printed before the identifier line), copies_made, and from the
     Initialize form course_code, course_title, exam, exam_code, term, term_code (older folders
     don't have them)."""
@@ -193,27 +191,13 @@ def save_config(folder: Path, values: dict) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def exam_tex(folder: Path) -> Path | None:
-    """The exam source of a working folder: the one in exam.toml, else the only .tex."""
-    name = config(folder).get("tex")
+def exam_source(folder: Path) -> Path | None:
+    """The exam source of a working folder: the one in exam.toml, else the only .typ."""
+    name = config(folder).get("source")
     if name and (folder / name).exists():
         return folder / name
-    sources = sorted(folder.glob("*.tex"))
+    sources = sorted(folder.glob("*.typ"))
     return sources[0] if len(sources) == 1 else None
-
-
-def exam_heading(tex: Path) -> tuple[str, str]:
-    """The two arguments of \\examheader in an exam source: course and title (e.g.
-    "CP1 — Computer Programming 1", "Midterm Exam · Fall 2026"); empty if not found."""
-    try:
-        text = tex.read_text(encoding="utf-8")
-    except OSError:
-        return "", ""
-    for line in text.splitlines():
-        m = re.match(r"\s*\\examheader\{([^{}]*)\}\{([^{}]*)\}", line)
-        if m:
-            return m.group(1).strip(), m.group(2).strip()
-    return "", ""
 
 
 def read_dir(folder: Path) -> Path:
@@ -247,24 +231,30 @@ def exam_folder_of(read: Path) -> Path:
     return read.parent.parent if read.parent.name == BUILD else read.parent
 
 
-def _built(tex: Path, name: str) -> Path:
-    """A file made by the build or the print, in build/ (older folders: next to the source)."""
-    new, old = tex.parent / BUILD / name, tex.parent / name
-    return old if old.exists() and not new.exists() else new
+def _built(source: Path, name: str) -> Path:
+    """A file made by the build or the print, in build/ (in an unpacked snapshot, build/read/exam/:
+    next to the source)."""
+    new, flat = source.parent / BUILD / name, source.parent / name
+    return flat if flat.exists() and not new.exists() else new
 
 
-def layout_file(tex: Path) -> Path:
-    return _built(tex, tex.stem + ".omr.csv")
+def layout_file(source: Path) -> Path:
+    return _built(source, source.stem + ".omr.csv")
 
 
-def copies_file(tex: Path) -> Path:
+def items_file(source: Path) -> Path:
+    """The question texts and solutions recorded by the build (omr/items.py)."""
+    return _built(source, source.stem + ".items.json")
+
+
+def copies_file(source: Path) -> Path:
     """copies.csv: who got which copy printed with a name."""
-    return _built(tex, "copies.csv")
+    return _built(source, "copies.csv")
 
 
-def print_pdf(tex: Path) -> Path:
-    """Default path of the print PDF of an exam: export/<name>_to_print.pdf."""
-    return tex.parent / EXPORT / (tex.stem + "_to_print.pdf")
+def print_pdf(source: Path) -> Path:
+    """Default path of the exam copies PDF of an exam: export/<name>_copies_to_print.pdf."""
+    return source.parent / EXPORT / (source.stem + "_copies_to_print.pdf")
 
 
 def roster_path(folder: Path) -> Path | None:
@@ -278,24 +268,14 @@ def id_label(folder: Path) -> str:
     return config(folder).get("id_label") or DEFAULT_LABEL
 
 
-def _latex_text(text: str) -> str:
-    special = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_",
-               "{": r"\{", "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
-    return "".join(special.get(c, c) for c in text)
-
-
 def save_class_list(folder: Path, students: list[Student] | None, label: str = DEFAULT_LABEL) -> None:
     """The class list of a working folder (plan/6-identifier-roster.md): class_list.csv, and the
-    label printed before the identifier line, in exam.toml and build/latex/omr-identifier.tex
-    (read by the style at the next build). None: no class list, the default label."""
+    label printed before the identifier line in exam.toml (given to the style at the next build).
+    None: no class list, the default label."""
     label = label.strip() or DEFAULT_LABEL
-    tex_file = folder / BUILD / IDENTIFIER_TEX
     if students:
         write_roster(students, folder / CLASS_LIST)
-        tex_file.parent.mkdir(parents=True, exist_ok=True)
-        tex_file.write_text(f"\\renewcommand{{\\idlabel}}{{{_latex_text(label)}}}\n", encoding="utf-8")
     else:
         (folder / CLASS_LIST).unlink(missing_ok=True)
-        tex_file.unlink(missing_ok=True)
     values = config(folder) | {"roster": CLASS_LIST if students else "", "id_label": label if students else ""}
     save_config(folder, values)

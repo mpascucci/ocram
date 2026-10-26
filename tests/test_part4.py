@@ -7,6 +7,7 @@ import pymupdf
 import pytest
 
 from omr import grading as g
+from omr.ident import sheet_note
 from omr.store import Store
 from test_part3 import ROSTER, read_run  # noqa: F401  (module fixture: scan + read)
 
@@ -32,7 +33,7 @@ def test_items_and_untouched_scores(store):
     assert s.status["1"] == "auto" and s.status["2"] == "todo" and s.to_grade > 0
     assert s.percent == pytest.approx(100)
     s3 = g.sheet_score(store, 3, items)
-    assert s3.status["1"] == "started"          # two answers marked: flag still open
+    assert s3.status["1"] == "started"          # two answers marked: a warning, to grade by hand
     assert s3.status["3a"] == "auto"            # left empty: X on the correct answer
 
 
@@ -115,12 +116,10 @@ def test_exports(store, tmp_path):
 def test_confirm_student(store):
     assert g.sheet(store, 2)["status"] == "proposed"
     g.confirm_student(store, 2, ROSTER[1][2])
-    assert g.sheet(store, 2)["status"] == "confirmed"
-    assert not [f for f in g.open_flags(store, identification=True) if f["copy"] == 2]
-    # choosing a student already proposed for another sheet flags that sheet
+    assert g.sheet(store, 2)["status"] == "confirmed" and sheet_note(store, g.sheet(store, 2)) == ""
+    # choosing a student already proposed for another sheet: that sheet's note says so
     g.confirm_student(store, 1, ROSTER[2][2])
-    dup = [f for f in g.open_flags(store, identification=True) if f["kind"] == "id-duplicate"]
-    assert [f["copy"] for f in dup] == [3]
+    assert sheet_note(store, g.sheet(store, 3)) == "same student as copy 1"
     g.confirm_student(store, 1, ROSTER[0][2])
     g.unconfirm_student(store, 1)
     assert g.sheet(store, 1)["status"] == "proposed"

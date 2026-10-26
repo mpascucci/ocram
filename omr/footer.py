@@ -1,4 +1,4 @@
-"""The footer of the print PDF ("Copy 17 · page 3/7", omr/printing.py) read by the local
+"""The footer of the exam copies PDF ("Copy 17 · page 3/7", omr/printing.py) read by the local
 model, for the pages whose QR code can't be read: a suggestion in the Assign dialog."""
 
 import json

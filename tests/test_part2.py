@@ -53,14 +53,14 @@ def test_qr_codes_round_trip():
 
 
 def test_layout(layout):
-    assert (layout.exam, layout.version, layout.n_pages) == ("CP1-F26-midterm", "1", 7)
+    assert (layout.exam, layout.version, layout.n_pages) == ("CP1-F26-M", "1", 7)
     assert (layout.width, layout.height) == (210, 297)
     assert sorted(layout.markers()) == [0, 1, 2, 3]
     assert layout.pdf_path().exists()
     assert len(layout.boxes_on(1, "firstname")) == 20
 
 
-# -- print PDF -----------------------------------------------------------------
+# -- exam copies PDF -----------------------------------------------------------------
 
 def test_print_pdf_has_one_numbered_qr_per_page(layout, tmp_path):
     out = tmp_path / "print.pdf"
@@ -72,7 +72,7 @@ def test_print_pdf_has_one_numbered_qr_per_page(layout, tmp_path):
         img = render(doc, i)
         assert read_qr(img, layout) == format_code(layout.exam, layout.version, page, copy, legacy=layout.legacy_qr)
         ok, texts, _, _ = cv2.QRCodeDetector().detectAndDecodeMulti(img)
-        assert not ok or len([t for t in texts if t]) <= 1  # the LaTeX QR is covered
+        assert not ok or len([t for t in texts if t]) <= 1  # one QR code per page
 
 
 # -- scanning ------------------------------------------------------------------
@@ -174,8 +174,8 @@ def test_missing_and_duplicate_pages_are_flagged(scanned):
     _, flags = page_rows(work)
     missing = {(f["copy"], f["page"]) for f in flags if f["kind"] == "missing-page"}
     assert missing == MISSING
-    duplicates = [f for f in flags if f["kind"] == "duplicate"]
-    assert {(f["copy"], f["page"]) for f in duplicates} == DUPLICATE and len(duplicates) == 2
+    duplicates = [f for f in flags if f["kind"] == "duplicate"]   # one per page, whatever the number of scans
+    assert {(f["copy"], f["page"]) for f in duplicates} == DUPLICATE and len(duplicates) == 1
     assert {f["kind"] for f in flags} == {"missing-page", "duplicate", "unrecognised"}
 
 
@@ -253,26 +253,77 @@ def test_unreadable_qr_assigned_by_hand(own, layout):
 
 
 def test_duplicate_and_unaligned_pages_ignored(own, layout):
+    """One scan of a duplicate kept, an unrecognised page ignored: both flags resolved, still
+    listed; taken back, the duplicate is open again."""
     work, _ = own
-    dup = flags_of(work, "duplicate")
+    (dup,) = flags_of(work, "duplicate")
     (unaligned,) = flags_of(work, "unrecognised")
     store = Store(work)
     try:
-        store.ignore_page(dup[1]["page_id"])
+        (other,) = store.db.execute("SELECT id FROM pages WHERE copy = ? AND page = ? AND id != ?",
+                                    (dup["copy"], dup["page"], dup["page_id"])).fetchall()
+        store.keep_page(dup["page_id"])
         store.ignore_page(unaligned["page_id"])
         store.recompute_page_flags()
         assert store.page_images()[next(iter(DUPLICATE))] == work / store.db.execute(
-            "SELECT image FROM pages WHERE id = ?", (dup[0]["page_id"],)).fetchone()["image"]
+            "SELECT image FROM pages WHERE id = ?", (dup["page_id"],)).fetchone()["image"]
+        resolved = {(f["kind"], f["message"].split(";")[-1].strip()) for f in store.flags() if f["resolved"]}
+        assert ("unrecognised", "ignored") in {(k, m.rsplit(": ", 1)[-1]) for k, m in resolved}
+        assert any(k == "duplicate" and m.startswith("kept") for k, m in resolved)
     finally:
         store.close()
     assert not flags_of(work, "duplicate") and not flags_of(work, "unrecognised")
     store = Store(work)
     try:
-        store.ignore_page(dup[1]["page_id"], False)   # taken back
+        store.ignore_page(other["id"], False)   # taken back
         store.recompute_page_flags()
     finally:
         store.close()
-    assert len(flags_of(work, "duplicate")) == 2
+    assert len(flags_of(work, "duplicate")) == 1
+
+
+def without_bottom_markers(layout, print_pdf: Path, copy: int, page: int) -> np.ndarray:
+    """A page whose two bottom corner markers are lost (a phone photo cut short): found with
+    two markers only, it is aligned approximately."""
+    img = render(pymupdf.open(print_pdf), (copy - 1) * layout.n_pages + page - 1)
+    for m in (layout.markers(page)[2], layout.markers(page)[3]):
+        img[round((m.y - 1) * PX_PER_MM):round((m.y + m.h + 1) * PX_PER_MM),
+            round((m.x - 1) * PX_PER_MM):round((m.x + m.w + 1) * PX_PER_MM)] = 255
+    return img
+
+
+def test_scan_problem(own, layout):
+    """A page aligned approximately: a scan problem, until accepted ("use this page anyway");
+    scanned again well, the good scan is kept automatically, with no duplicate flag."""
+    work, folder = own
+    (c, p), = MISSING
+    write_png(folder / "photo.png", without_bottom_markers(layout, work.parent / "print.pdf", c, p))
+    run_scan(layout, work, [folder], log=lambda _: None, drop_missing=True)
+    (flag,) = flags_of(work, "scan-problem")
+    assert (flag["copy"], flag["page"]) == (c, p) and "only corner markers 0, 1 found" in flag["message"]
+    assert not flags_of(work, "missing-page")
+    store = Store(work)
+    try:
+        store.accept_page(flag["page_id"])
+        store.recompute_page_flags()
+        assert [f["kind"] for f in store.flags() if f["resolved"]] == ["scan-problem"]
+    finally:
+        store.close()
+    assert not flags_of(work, "scan-problem")
+    # a page already scanned well, photographed again badly: the good scan stays, silently
+    write_png(folder / "photo2.png", without_bottom_markers(layout, work.parent / "print.pdf", 1, 5))
+    run_scan(layout, work, [folder], log=lambda _: None, drop_missing=True)
+    assert not [f for f in flags_of(work, "duplicate") if (f["copy"], f["page"]) == (1, 5)]
+    assert not [f for f in flags_of(work, "scan-problem") if (f["copy"], f["page"]) == (1, 5)]
+    store = Store(work)
+    try:
+        scans = store.db.execute("SELECT status, ignored_by, scan_problem FROM pages WHERE copy = 1 AND page = 5"
+                                 ).fetchall()
+        assert sorted((r["status"], r["ignored_by"], bool(r["scan_problem"])) for r in scans) == \
+            [("ignored", "auto", True), ("ok", None, False)]
+        assert not [f for f in store.flags() if (f["copy"], f["page"]) == (1, 5)]   # not even resolved
+    finally:
+        store.close()
 
 
 def test_rescan_retries_unrecognised_pages(own, layout):

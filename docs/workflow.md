@@ -8,34 +8,34 @@ Each exam has its own **working folder**, anywhere on your computer, outside clo
 
 ```
 my-exam/
-├── midterm_CP1-F26.tex                 the exam source (you edit this)
-├── midterm_CP1-F26.pdf                 student version
-├── midterm_CP1-F26_solutions.pdf       answer key
+├── midterm_CP1-F26.typ                 the exam source (you edit this)
+├── midterm_CP1-F26.pdf                 proof-reading exam PDF
+├── midterm_CP1-F26_solutions.pdf       solutions PDF
 ├── class_list.csv                      class list (optional): first name, last name, identifier
-├── makefile, README.md                 `make` builds both PDFs
+├── README.md                           the steps, from writing to grading
 ├── midterm_CP1-F26_snapshot_<time>.zip the exam as printed (everything but the scans)
 ├── scans/                              the scanned copies
-├── export/                             exam.toml, the print PDF, scores, annotated PDFs
-└── build/                              LaTeX files, the layout file, the results store, page images
+├── export/                             exam.toml, the exam copies PDF, scores, annotated PDFs
+└── build/                              the style, the layout file, the question texts, the results store, page images
 ```
 
 Archive an exam by keeping the snapshot zip and `scans/`: unzipped in the folder, the snapshot restores everything else.
 
 ## 0. Calibrate (once per printer and scanner)
 
-Correction app → Settings → Printer and scanner calibration: download the one-page test sheet, print it, fill it in as it asks, scan it and read it. It finds the fonts your printer handles, the outline darkness that survives scanning and the bubble thresholds for your pen and scanner, and benchmarks the local identification models on your handwriting. The settings are saved for your user (`%APPDATA%\omr\print.toml` on Windows, `~/.config/omr/print.toml` elsewhere) and used by Build, Make print PDF and Read.
+Correction app → Settings → Printer and scanner calibration: download the one-page test sheet, print it, fill it in as it asks, scan it and read it. It finds the fonts your printer handles, whether its QR code reads back, the outline darkness that survives scanning and the bubble thresholds for your pen and scanner, and benchmarks the local identification models on your handwriting. The settings are saved for your user (`%APPDATA%\omr\print.toml` on Windows, `~/.config/omr/print.toml` elsewhere) and used by Build, Make exam copies PDF and Read.
 
 ## 1. Generate
 
 `omr generate-gui` (the orange app):
 
-1. Choose a folder with no exam source (empty, or with just the class list) and **Initialize** it: course code and title, exam, term. This writes the exam source from the template (one example question of each kind), the folder's own copy of the LaTeX style, a `makefile` and a `README.md`.
-2. Write the questions (see [Writing an exam](writing-exams.md)), import the class list (a CSV or Excel export: choose its first name, last name and identifier columns, a student ID or an email address, and the label printed on the sheet), and **Build** the student version and the answer key.
-3. **Make print PDF**: numbered copies, optionally one per student with the name and identifier already printed, plus copies without a name. Each page gets a QR code with the exam, copy and page numbers. This also writes the snapshot of the exam as printed: grading uses it, so later edits to the source do no harm.
+1. Choose a folder with no exam source (empty, or with just the class list) and **Initialize** it: course code and title, exam, term. This writes the exam source from the template (one example question of each kind, in Typst), the folder's own copy of the style in `build/` and a `README.md`.
+2. Write the questions (see [Writing an exam](writing-exams.md)), import the class list (a CSV or Excel export: choose its first name, last name and identifier columns, a student ID or an email address, and the label printed on the sheet), and **Build** the proof-reading exam PDF and the solutions PDF (or `omr build` in the folder).
+3. **Make exam copies PDF**: numbered copies, optionally one per student with the name and identifier already printed, plus copies without a name. Each page gets a QR code with the exam, copy and page numbers (the proof-reading exam PDF has only an empty square there). This also writes the snapshot of the exam as printed: grading uses it, so later edits to the source do no harm.
 
 ## 2. Print
 
-Print `export/<exam>_to_print.pdf`, **not the student PDF**: only the print PDF carries the copy numbers that group scanned pages.
+Print `export/<exam>_copies_to_print.pdf`, **not the proof-reading exam PDF**: only the exam copies PDF carries the copy numbers that group scanned pages.
 
 ## 3. Scan
 
@@ -46,8 +46,8 @@ Scan the completed exams on the copier, 300 dpi grayscale PDF, in any order and 
 `omr correct-gui` (the blue app):
 
 1. **Scan and read**: pages are straightened and grouped by copy, multiple choice is read and marked, answers are cropped, and students are identified, from the copy number for copies printed with a name, otherwise from their handwriting with the local vision model (matched to the class list the copies were printed with; another one can be imported there, e.g. for a late enrolment).
-2. **Identification**: confirm or correct the proposed students.
-3. **Flags**: pages that weren't recognised (assign them to a copy and page, or ignore them), unclear bubbles, unclear identifications. When a page's QR code can't be read, the model reads its printed footer ("Copy 17 · page 3/7") and suggests where it belongs.
+2. **Identification**: confirm or correct the proposed students. Without a class list (a last resort), you type each student's name, starting from what the model read; the ID is optional then, and stays empty in the scores if the student wrote none.
+3. **Flags**, about the scanned pages: an **unrecognised page** (say which copy and page it is, or ignore it; when its QR code can't be read, the model reads its printed footer, "Copy 17 · page 3/7", and suggests where it belongs), a **duplicate page** (keep one scan), a **missing page** (scan it again and add the file to `scans/`, keeping the old one), a **scan problem** (a page straightened only approximately: scan it again, and the better scan is used automatically, or use it anyway). Resolved flags stay listed, in green. Unclear identifications are shown on the sheets in Identification, and unclear multiple-choice readings as a warning on the answer in Grading.
 4. **Grade**, question by question: X marks (1 point) and ~ marks (0.5), comments, with transcriptions of the handwriting and suggested comments from the local model.
 5. **Results**: export the scores (CSV) and one annotated PDF per student to `export/`; each export also adds the results to the snapshot.
 

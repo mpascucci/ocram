@@ -41,6 +41,9 @@ CREATE TABLE IF NOT EXISTS pages (
     transform     TEXT,             -- JSON 3x3, scan pixels -> reference pixels
     ink           REAL,
     problem       TEXT,             -- why the page was not recognised (copy NULL)
+    scan_problem  TEXT,             -- aligned only approximately: few corner markers, or an alignment error
+    accepted      INTEGER,          -- 1: its scan problem accepted by the user ("use this page anyway")
+    ignored_by    TEXT,             -- status 'ignored': 'user', or 'auto' (a better scan of the page kept)
     assigned      TEXT,             -- 'manual': copy and page chosen by the user
     footer        TEXT,             -- "copy/page" read by the model on the footer of a page not
                                     -- recognised ("" nothing usable): omr/footer.py
@@ -71,7 +74,7 @@ CREATE TABLE IF NOT EXISTS items (
     max      REAL NOT NULL,
     weight   REAL NOT NULL,
     bonus    INTEGER NOT NULL,
-    text     TEXT,                       -- question text (from the .tex source)
+    text     TEXT,                       -- question text (from the items file)
     solution TEXT,
     edited   INTEGER NOT NULL DEFAULT 0, -- max/weight changed in the GUI: keep on re-runs
     PRIMARY KEY (question, part)
@@ -185,9 +188,14 @@ CREATE TABLE IF NOT EXISTS answers_done (  -- answers the corrector has finished
 );
 """
 
-# Flags recomputed from the whole pages table (after a scan run, and after the user
-# assigns or ignores a page): they last as long as their cause
-PAGE_FLAGS = ("unrecognised", "missing-page", "duplicate")
+# The flags, all about pages, recomputed from the whole pages table (after a scan run, and
+# after the user files, keeps, ignores or accepts a page): open while their cause lasts,
+# resolved (kept, shown in green) once the user dealt with it
+PAGE_FLAGS = ("unrecognised", "duplicate", "missing-page", "scan-problem")
+# flags of earlier versions: the scan problem is now a column of the page (pages.scan_problem);
+# identification and multiple-choice problems are no longer flags
+OLD_FLAGS = ("few-markers", "alignment", "bubble-ambiguous", "multiple-answers",
+             "id-unclear", "id-duplicate", "id-failed", "id-no-page")
 # flags of earlier versions, now the reason of an "unrecognised" flag
 OLD_UNRECOGNISED = ("no-markers", "qr-unreadable", "qr-unknown", "wrong-exam", "wrong-page", "no-copy")
 # a page not ignored by the user
@@ -211,11 +219,15 @@ class Store:
                                         ("items", "comment_mode", "TEXT NOT NULL DEFAULT 'inline'"),
                                         ("items", "title", "TEXT"), ("items", "areas", "TEXT"),
                                         ("items", "section", "TEXT"), ("pages", "problem", "TEXT"),
-                                        ("pages", "assigned", "TEXT"), ("pages", "footer", "TEXT")):
+                                        ("pages", "assigned", "TEXT"), ("pages", "footer", "TEXT"),
+                                        ("pages", "scan_problem", "TEXT"), ("pages", "accepted", "INTEGER"),
+                                        ("pages", "ignored_by", "TEXT"), ("sheets", "note", "TEXT")):
             if column not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
                 if (table, column) == ("pages", "problem"):
                     self._migrate_unrecognised()
+                if (table, column) == ("pages", "scan_problem"):
+                    self._migrate_scan_problems()
         self.db.commit()
 
     def _migrate_unrecognised(self) -> None:
@@ -227,6 +239,15 @@ class Store:
             reason = r["message"].split(": ", 1)[-1]
             self.db.execute("UPDATE pages SET problem = ? WHERE id = ? AND copy IS NULL", (reason, r["page_id"]))
         self.db.execute(f"DELETE FROM flags WHERE kind IN ({kinds})", OLD_UNRECOGNISED)
+
+    def _migrate_scan_problems(self) -> None:
+        """A store of an earlier version: its few-markers and alignment flags become the pages'
+        scan problems; the other flags that are no longer flags go."""
+        for r in self.db.execute("SELECT page_id, message FROM flags WHERE kind IN ('few-markers', 'alignment')"
+                                 ).fetchall():
+            self.db.execute("UPDATE pages SET scan_problem = ? WHERE id = ?",
+                            (r["message"].split(": ", 1)[-1], r["page_id"]))
+        self.db.execute(f"DELETE FROM flags WHERE kind IN ({','.join('?' * len(OLD_FLAGS))})", OLD_FLAGS)
 
     def close(self) -> None:
         self.db.close()
@@ -281,21 +302,17 @@ class Store:
     # -- pages ----------------------------------------------------------------
     def add_page(self, file_id: int, idx: int, status: str, *, copy=None, page=None, qr_text=None,
                  image=None, aligned=False, markers=None, method=None, warp_error_mm=None,
-                 rotation_deg=None, transform=None, ink=None, problem=None,
-                 flags: list[tuple[str, str]] = ()) -> int:
+                 rotation_deg=None, transform=None, ink=None, problem=None, scan_problem=None) -> int:
         with self.db:
             cur = self.db.execute(
                 """INSERT INTO pages (file_id, idx, status, copy, page, qr_text, image, aligned, markers,
-                       method, warp_error_mm, rotation_deg, transform, ink, problem)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                       method, warp_error_mm, rotation_deg, transform, ink, problem, scan_problem)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (file_id, idx, status, copy, page, qr_text, image, int(aligned),
                  ",".join(map(str, markers)) if markers is not None else None, method,
                  warp_error_mm, rotation_deg,
-                 json.dumps(transform.tolist()) if transform is not None else None, ink, problem))
-            page_id = cur.lastrowid
-            self.db.executemany("INSERT INTO flags (page_id, copy, page, kind, message) VALUES (?, ?, ?, ?, ?)",
-                                [(page_id, copy, page, kind, msg) for kind, msg in flags])
-        return page_id
+                 json.dumps(transform.tolist()) if transform is not None else None, ink, problem, scan_problem))
+        return cur.lastrowid
 
     def image_taken(self, image: str) -> bool:
         return self.db.execute("SELECT 1 FROM pages WHERE image = ?", (image,)).fetchone() is not None
@@ -306,35 +323,63 @@ class Store:
                ORDER BY p.copy IS NULL, p.copy, p.page, f.path, p.idx""").fetchall()
 
     # -- copies and flags -----------------------------------------------------
+    def keep_good_scans(self) -> None:
+        """A page scanned more than once, some scans with a scan problem and some without:
+        the good ones are kept, the others ignored (by 'auto': no flag)."""
+        groups: dict[tuple[int, int], list] = {}
+        for r in self.db.execute(f"SELECT * FROM pages WHERE copy IS NOT NULL AND {USED} ORDER BY id"):
+            groups.setdefault((r["copy"], r["page"]), []).append(r)
+        for (copy, page), rows in groups.items():
+            bad = [r for r in rows if r["scan_problem"]]
+            if bad and len(bad) < len(rows):
+                self.invalidate(copy, page)   # read again, from the good scan
+                with self.db:
+                    self.db.executemany("UPDATE pages SET status = 'ignored', ignored_by = 'auto' WHERE id = ?",
+                                        [(r["id"],) for r in bad])
+
     def recompute_page_flags(self, n_pages: int | None = None) -> None:
-        """Unrecognised, missing and duplicated pages, from all the pages not ignored."""
+        """The flags, open and resolved, from all the pages (first keeping the good scan of a
+        page scanned again after a scan problem):
+        - unrecognised: a page without copy and page; resolved once filed by hand or ignored;
+        - duplicate: one per (copy, page) with several scans in use; resolved once one is kept;
+        - missing-page: a page of a copy with no scan (resolved only by scanning it);
+        - scan-problem: a page in use aligned only approximately; resolved once accepted."""
         if n_pages is None:
             n_pages = int(self.db.execute("SELECT value FROM meta WHERE key = 'n_pages'").fetchone()[0])
-        kinds = ",".join("?" * len(PAGE_FLAGS))
+        self.keep_good_scans()
+        name = lambda r: f"{Path(r['path']).name} page {r['idx'] + 1}"
+        new: list[tuple] = []   # (page_id, copy, page, kind, message, resolved)
+        groups: dict[tuple[int, int], list] = {}
+        for r in self.db.execute("""SELECT p.*, f.path FROM pages p JOIN scan_files f ON f.id = p.file_id
+                                    WHERE p.status != 'blank' ORDER BY f.path, p.idx"""):
+            ignored = r["status"] == "ignored"
+            if r["copy"] is None and not ignored:
+                new.append((r["id"], None, None, "unrecognised", f"{name(r)}: {r['problem'] or 'reason unknown'}", 0))
+            elif r["assigned"] == "manual" or (ignored and r["ignored_by"] == "user" and r["copy"] is None):
+                what = "ignored" if ignored else f"filed as copy {r['copy']} page {r['page']}"
+                new.append((r["id"], r["copy"], r["page"], "unrecognised", f"{name(r)}: {what}", 1))
+            if r["scan_problem"] and r["copy"] is not None and not ignored:
+                new.append((r["id"], r["copy"], r["page"], "scan-problem", f"{name(r)}: {r['scan_problem']}",
+                            int(bool(r["accepted"]))))
+            if r["copy"] is not None and r["ignored_by"] != "auto":
+                groups.setdefault((r["copy"], r["page"]), []).append(r)
+        for (copy, page), rows in sorted(groups.items()):
+            used = [r for r in rows if r["status"] != "ignored"]
+            scans = ", ".join(name(r) for r in rows)
+            if len(used) > 1:
+                new.append((used[0]["id"], copy, page, "duplicate", f"copy {copy} page {page}: {scans}", 0))
+            elif used and len(rows) > 1:
+                new.append((used[0]["id"], copy, page, "duplicate",
+                            f"copy {copy} page {page}: {scans}; kept {name(used[0])}", 1))
+        found = {key for key, rows in groups.items() if any(r["status"] != "ignored" for r in rows)}
+        for copy in sorted({c for c, _ in found}):
+            for page in range(1, n_pages + 1):
+                if (copy, page) not in found:
+                    new.append((None, copy, page, "missing-page", f"copy {copy} page {page}", 0))
         with self.db:
-            self.db.execute(f"DELETE FROM flags WHERE kind IN ({kinds})", PAGE_FLAGS)
-            new: list[tuple] = []
-            for r in self.db.execute(f"""SELECT p.id, p.idx, p.problem, f.path FROM pages p
-                                         JOIN scan_files f ON f.id = p.file_id
-                                         WHERE p.copy IS NULL AND p.status NOT IN ('blank', 'ignored')
-                                         ORDER BY f.path, p.idx"""):
-                new.append((r["id"], None, None, "unrecognised", f"{Path(r['path']).name} page {r['idx'] + 1}: "
-                            f"not recognised ({r['problem'] or 'reason unknown'})"))
-            read = self.db.execute(f"SELECT id, copy, page FROM pages WHERE copy IS NOT NULL AND {USED}").fetchall()
-            by_key: dict[tuple[int, int], list[int]] = {}
-            for r in read:
-                by_key.setdefault((r["copy"], r["page"]), []).append(r["id"])
-            for (copy, page), ids in by_key.items():
-                if len(ids) > 1:
-                    for i in ids:
-                        new.append((i, copy, page, "duplicate",
-                                    f"copy {copy} page {page} was scanned {len(ids)} times: keep one, "
-                                    "ignore the others"))
-            for copy in sorted({c for c, _ in by_key}):
-                for page in range(1, n_pages + 1):
-                    if (copy, page) not in by_key:
-                        new.append((None, copy, page, "missing-page", f"copy {copy} has no page {page}"))
-            self.db.executemany("INSERT INTO flags (page_id, copy, page, kind, message) VALUES (?, ?, ?, ?, ?)", new)
+            self.db.execute(f"DELETE FROM flags WHERE kind IN ({','.join('?' * len(PAGE_FLAGS))})", PAGE_FLAGS)
+            self.db.executemany("INSERT INTO flags (page_id, copy, page, kind, message, resolved) "
+                                "VALUES (?, ?, ?, ?, ?, ?)", new)
 
     # -- pages the user assigns or ignores, scan files gone ---------------------
     def invalidate(self, copy: int | None, page: int | None) -> None:
@@ -374,27 +419,40 @@ class Store:
         if row["image"] and row["image"] != image and (self.work / row["image"]).exists():
             (self.work / image).parent.mkdir(parents=True, exist_ok=True)
             (self.work / row["image"]).replace(self.work / image)
-        others = self.db.execute("SELECT 1 FROM flags WHERE page_id = ? AND kind NOT IN "
-                                 f"({','.join('?' * len(PAGE_FLAGS))})", (page_id, *PAGE_FLAGS)).fetchone()
         self.invalidate(row["copy"], row["page"])
         with self.db:
             self.db.execute("""UPDATE pages SET copy = ?, page = ?, image = ?, problem = NULL, assigned = ?,
                                    qr_text = COALESCE(?, qr_text), status = ? WHERE id = ?""",
-                            (copy, page, image, assigned, qr_text, "flagged" if others else "ok", page_id))
-            self.db.execute("UPDATE flags SET copy = ?, page = ? WHERE page_id = ?", (copy, page, page_id))
+                            (copy, page, image, assigned, qr_text, "flagged" if row["scan_problem"] else "ok",
+                             page_id))
         self.invalidate(copy, page)
 
     def ignore_page(self, page_id: int, ignore: bool = True) -> None:
-        """Leave a page out of everything (or take it back): its own flags go with it."""
+        """Leave a page out of everything, by the user's choice (or take it back)."""
         row = self.db.execute("SELECT * FROM pages WHERE id = ?", (page_id,)).fetchone()
         self.invalidate(row["copy"], row["page"])
         with self.db:
             if ignore:
-                self.db.execute("UPDATE pages SET status = 'ignored' WHERE id = ?", (page_id,))
-                self.db.execute("DELETE FROM flags WHERE page_id = ?", (page_id,))
+                self.db.execute("UPDATE pages SET status = 'ignored', ignored_by = 'user' WHERE id = ?", (page_id,))
             else:
-                self.db.execute("UPDATE pages SET status = ? WHERE id = ?",
-                                ("ok" if row["copy"] is not None else "flagged", page_id))
+                ok = row["copy"] is not None and not row["scan_problem"]
+                self.db.execute("UPDATE pages SET status = ?, ignored_by = NULL WHERE id = ?",
+                                ("ok" if ok else "flagged", page_id))
+
+    def keep_page(self, page_id: int) -> None:
+        """Of the scans of a page, keep this one: the others are ignored."""
+        row = self.db.execute("SELECT * FROM pages WHERE id = ?", (page_id,)).fetchone()
+        for other in self.db.execute("SELECT id, status FROM pages WHERE copy = ? AND page = ? AND id != ?",
+                                     (row["copy"], row["page"], page_id)).fetchall():
+            if other["status"] != "ignored":
+                self.ignore_page(other["id"])
+        if row["status"] == "ignored":
+            self.ignore_page(page_id, False)
+
+    def accept_page(self, page_id: int, accepted: bool = True) -> None:
+        """Use a page with a scan problem anyway (or no longer)."""
+        with self.db:
+            self.db.execute("UPDATE pages SET accepted = ? WHERE id = ?", (int(accepted) or None, page_id))
 
     def drop_files_except(self, shas: set[str]) -> int:
         """Forget the scan files not among `shas` (deleted from the scans folder, or replaced
@@ -412,26 +470,6 @@ class Store:
                 self.db.execute("DELETE FROM scan_files WHERE id = ?", (f["id"],))
         return len(gone)
 
-    def replace_flags(self, kinds: tuple[str, ...], new: list[dict], copies: set[int] | None = None) -> None:
-        """Replace the open flags of these kinds (for these copies, or all) with `new`
-        (dicts with kind, message and optionally copy, page, question, part, page_id).
-        A flag the user already resolved is not raised again."""
-        marks = ",".join("?" * len(kinds))
-        where = f"resolved = {{}} AND kind IN ({marks})"
-        args: list = list(kinds)
-        if copies is not None:
-            where += f" AND copy IN ({','.join('?' * len(copies))})"
-            args += sorted(copies)
-        key = lambda f: (f.get("kind"), f.get("copy"), f.get("page"), f.get("question"), f.get("part"))
-        with self.db:
-            self.db.execute(f"DELETE FROM flags WHERE {where.format(0)}", args)
-            resolved = {key(dict(r)) for r in self.db.execute(
-                f"SELECT kind, copy, page, question, part FROM flags WHERE {where.format(1)}", args)}
-            self.db.executemany(
-                "INSERT INTO flags (page_id, copy, page, question, part, kind, message) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                [(f.get("page_id"), f.get("copy"), f.get("page"), f.get("question"), f.get("part"),
-                  f["kind"], f["message"]) for f in new if key(f) not in resolved])
-
     # -- part 3 ---------------------------------------------------------------
     def page_images(self) -> dict[tuple[int, int], Path]:
         """Aligned image of each (copy, page), ignored pages left out; for a page scanned
@@ -446,8 +484,12 @@ class Store:
         return [r[0] for r in self.db.execute(
             f"SELECT DISTINCT copy FROM pages WHERE copy IS NOT NULL AND {USED} ORDER BY copy")]
 
-    def open_flags(self) -> list[sqlite3.Row]:
+    def flags(self) -> list[sqlite3.Row]:
+        """All the flags, open first."""
         return self.db.execute(
             """SELECT fl.*, f.path AS file, p.idx FROM flags fl
                LEFT JOIN pages p ON p.id = fl.page_id LEFT JOIN scan_files f ON f.id = p.file_id
-               WHERE fl.resolved = 0 ORDER BY fl.copy IS NULL, fl.copy, fl.page, fl.kind""").fetchall()
+               ORDER BY fl.resolved, fl.copy IS NULL, fl.copy, fl.page, fl.kind""").fetchall()
+
+    def open_flags(self) -> list[sqlite3.Row]:
+        return [f for f in self.flags() if not f["resolved"]]

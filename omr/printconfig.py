@@ -2,9 +2,9 @@
 in print.toml next to the GUI settings (%APPDATA%\\omr on Windows, ~/.config/omr
 elsewhere; with OMR_CONFIG set, next to that file).
 
-What they change: the exam font and how fonts are embedded in the print PDF, the
-outline colours and thickness (through build/latex/omr-print.tex, read by the
-style), and the bubble reading thresholds (recorded in the snapshot's exam.json).
+What they change: the exam font and how fonts are embedded in the exam copies PDF, the
+outline colours and thickness (sys.inputs of the style at each build, omr/build.py),
+and the bubble reading thresholds (recorded in the snapshot's exam.json).
 """
 
 import os
@@ -19,11 +19,12 @@ import pymupdf
 
 from .bubbles import CROSS_OUTSIDE, EMPTY_MAX, FILLED_MIN
 
-# font sets: the LaTeX that loads them (serif text, sans headings)
-FONTS = {"libertinus": r"\usepackage{libertinus}",
-         "texgyre": r"\usepackage{tgpagella}\usepackage{tgheros}",
-         "latinmodern": r"\usepackage{lmodern}"}
-# how fonts reach the printer: as pdfTeX embeds them, rewritten by Ghostscript, or
+# the text fonts of the calibration sheet, in order of preference: their Typst families,
+# both bundled with Typst (so exams never depend on the fonts of the computer); the code
+# font is Typst's DejaVu Sans Mono
+FONTS = {"libertinus": "Libertinus Serif", "newcm": "New Computer Modern"}
+CODE_FONT = "DejaVu Sans Mono"
+# how fonts reach the printer: as Typst embeds them, rewritten by Ghostscript, or
 # every page as an image
 EMBEDDINGS = ("as-built", "ghostscript", "image")
 IMAGE_DPI = 400
@@ -32,7 +33,6 @@ IMAGE_DPI = 400
 OUTLINES = [("9CA3AF", "0.4pt"), ("9CA3AF", "0.8pt"), ("6B7280", "0.6pt"), ("4B5563", "0.6pt"),
             ("1F2937", "0.6pt")]
 LINES = ["D1D5DB", "9CA3AF", "6B7280", "4B5563"]
-LATEX_FILE = "latex/omr-print.tex"   # in build/
 
 
 @dataclass
@@ -54,14 +54,11 @@ class PrintConfig:
     def thresholds(self) -> dict:
         return {"filled_min": self.filled_min, "empty_max": self.empty_max, "cross_outside": self.cross_outside}
 
-    def latex(self) -> str:
+    def typst(self) -> dict[str, str]:
+        """The style's sys.inputs for these settings: font, outline colours and thickness."""
         colour, width = OUTLINES[self.outline]
-        return ("% Print settings from the calibration (omr calibrate), written by the generation app:\n"
-                "% font, outline colours and thickness. Delete this file to use the style's defaults.\n"
-                f"\\providecommand{{\\omrfont}}{{{FONTS[self.font]}}}\n"
-                f"\\providecommand{{\\omrboxgray}}{{{colour}}}\n"
-                f"\\providecommand{{\\omrrulegray}}{{{LINES[self.line]}}}\n"
-                f"\\providecommand{{\\omroutline}}{{{width}}}\n")
+        return {"font": FONTS[self.font], "box-gray": f"#{colour}", "rule-gray": f"#{LINES[self.line]}",
+                "outline": width.removesuffix("pt")}
 
     def summary(self) -> str:
         colour, width = OUTLINES[self.outline]
@@ -124,19 +121,12 @@ def save(cfg: PrintConfig) -> Path:
     return p
 
 
-def write_latex(build: Path, cfg: PrintConfig | None) -> Path | None:
-    """build/latex/omr-print.tex from the calibration; removed without one (the style's
-    defaults then apply)."""
-    out = build / LATEX_FILE
-    if cfg is None:
-        out.unlink(missing_ok=True)
-        return None
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(cfg.latex(), encoding="utf-8")
-    return out
+def typst_inputs(cfg: PrintConfig | None) -> dict[str, str]:
+    """sys.inputs of the style from the calibration; none without one (the style's defaults)."""
+    return cfg.typst() if cfg else {}
 
 
-# -- embedding in the print PDF ---------------------------------------------------------
+# -- embedding in the exam copies PDF ---------------------------------------------------------
 
 def ghostscript() -> str | None:
     for name in ("gs", "gswin64c", "gswin32c"):
@@ -168,7 +158,7 @@ def rasterize(pdf: Path, out: Path, dpi: int = IMAGE_DPI) -> None:
 
 
 def prepared_pdf(pdf: Path, embedding: str, tmp: Path) -> Path:
-    """The student PDF as it should go into the print PDF, for this embedding."""
+    """The proof-reading exam PDF as it should go into the exam copies PDF, for this embedding."""
     if embedding == "as-built":
         return pdf
     out = tmp / f"{pdf.stem}-{embedding}.pdf"

@@ -2,6 +2,8 @@
 
 **Status: proposal (2026-10-26), to discuss again before implementing.** A big change: the whole build moves from LaTeX to Typst.
 
+**Decided 2026-10-26 (supersedes the proposal below where they differ):** LaTeX is dropped completely. The source is Typst only for now (`<name>.typ` with the omr macros, built directly). Markdown is postponed: later, a converter Markdown → Typst working on source files only; the Markdown conventions below are a sketch for then. So open questions 1–3 are settled or postponed (math is Typst's syntax; no Markdown parser now). Macros in Typst style (named arguments, grading as options of `#question`/`#part`), not copies of the LaTeX macros; nothing convoluted to imitate LaTeX. No LaTeX import tool (proposal 3 dropped): the test exam, the template and the user's midterms are converted by hand once. The look is native Typst, refined iteratively, not a copy of the LaTeX sheet; the order of work is in `no_git/BRANCH_TYPST.md`.
+
 ## Why
 
 Not all faculty know or want to learn LaTeX (`no_git/TO_DO.md`, Markdown sources). A Markdown source converted to LaTeX would still need LaTeX installed (TeX Live 9.7 GB on the Mac; MiKTeX or TinyTeX smaller, but they download packages during the first build, which can fail behind a proxy). Typst does what LaTeX does for omr and installs with pip.
@@ -13,7 +15,7 @@ Not all faculty know or want to learn LaTeX (`no_git/TO_DO.md`, Markdown sources
 - **Positions for the layout file:** an element records its page and position (`here().position()`, in mm) in a `metadata` with a label; `typst.query(file, "<omr>", field="value")` returns them as JSON. They matched the boxes drawn in the PDF exactly.
 - An unbreakable block (`block(breakable: false)`) that doesn't fit moves to the next page whole, like the answer spaces now.
 - Math, code highlighting (Python), tables, bold/italic: built in.
-- The answer key from the same source: `sys.inputs` (`typst.compile(..., sys_inputs={"solutions": "1"})`).
+- The solutions PDF from the same source: `sys.inputs` (`typst.compile(..., sys_inputs={"solutions": "1"})`).
 - Fonts embedded as CID/TrueType (not Type 1 as pdfTeX does): the printer problems the calibration found may be different.
 
 ## Alternatives considered
@@ -95,7 +97,7 @@ def double(x):
 | `( )` / `(x)` | single-answer choices (`\choice` / `\CorrectChoice`) |
 | `[ ]` / `[x]` | mark all that apply (`multicheckboxes`) |
 | `[[...]]` | inline blank (`\inlineSolution`) |
-| `::: answer lines=N` | ruled lines, the solution in the key (`\multilineSolution`) |
+| `::: answer lines=N` | ruled lines, the solution in the solutions PDF (`\multilineSolution`) |
 | ```` ```python answer lines=N ```` | `codesolution` |
 | ```` ```python ```` | code shown to students (`lstlisting`) |
 | `> Note:` | `\shortSolution` |
@@ -104,10 +106,10 @@ def double(x):
 
 ## What changes
 
-- **Style:** `omr/latex/heading_modern.tex` (522 lines) rewritten as a Typst module: header, identification boxes and `\idlabel`, bubbles, answer areas and frames, ArUco markers, footer, the student/key versions, the `metadata` records of every position, the grading rows. The page QR code of the student PDF stamped by Python after compiling, as the print PDF already does (Typst has no built-in QR code).
+- **Style:** `omr/latex/heading_modern.tex` (522 lines) rewritten as a Typst module: header, identification boxes and `\idlabel`, bubbles, answer areas and frames, ArUco markers, footer, the student/key versions, the `metadata` records of every position, the grading rows. The page QR code of the proof-reading exam PDF stamped by Python after compiling, as the exam copies PDF already does (Typst has no built-in QR code).
 - **Converter:** Markdown → Typst (a Markdown parser, e.g. `markdown-it-py`, pure Python, or our own for the conventions above).
 - **Layout file:** written by Python from `typst.query` (same `.omr.csv` columns), not by the style.
-- **Build:** `typst.compile` in-process (student PDF, answer key); the generation app's Build, `gui/common.build`, the makefile and the latexmk instructions go.
+- **Build:** `typst.compile` in-process (proof-reading exam PDF, solutions PDF); the generation app's Build, `gui/common.build`, the makefile and the latexmk instructions go.
 - **Items:** question texts and solutions read from the Markdown (`items.py` parses the `.tex` today): simpler.
 - **Print settings / calibration:** `printconfig` writes Typst settings instead of `omr-print.tex`; the calibration sheet rebuilt in Typst; the font tests (built for pdfTeX's Type 1 embedding) checked again on the real printer.
 - **Template, test exam, tests, docs:** the template in Markdown; the test exam converted (with the LaTeX import); `docs/writing-exams.md` rewritten for Markdown; CLAUDE.md.

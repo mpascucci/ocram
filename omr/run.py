@@ -8,6 +8,10 @@ def init() -> None:
     main(command="init")
 
 
+def build() -> None:
+    main(command="build")
+
+
 def generate_gui() -> None:
     main(command="generate-gui")
 

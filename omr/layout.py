@@ -67,7 +67,7 @@ class Layout:
         return self.boxes_on(page, "qr")[0]
 
     def pdf_path(self) -> Path:
-        """The student PDF built together with this layout file: next to it, or in the exam
+        """The proof-reading exam PDF built together with this layout file: next to it, or in the exam
         folder when the layout file is in its build/ (the PDF is moved there after the build)."""
         pdf = self.path.with_name(self.path.name.removesuffix(".omr.csv") + ".pdf")
         if not pdf.exists() and self.path.parent.name == "build":

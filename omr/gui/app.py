@@ -22,8 +22,9 @@ from ..assist import suggest_comment, transcribe
 from .. import snapshot
 from ..examfolder import CORRECTION_PDF, EXPORT, exam_folder_of, id_label, read_dir, results_db
 from ..export import export_all, layout_of
+from ..read import read_copy
 from ..footer import PROMPT as FOOTER_PROMPT, SCHEMA as FOOTER_SCHEMA, footer_crop, has_footer, parse, save_footer
-from ..ident import id_crop
+from ..ident import id_crop, sheet_note
 from ..layout import Layout
 from ..ollama import Ollama, OllamaError, OllamaTimeout
 from ..scanio import read_png, write_png
@@ -265,7 +266,7 @@ def overview_page() -> None:
     # a compact table: inputs as small as text, every cell filling its row so the borders line up
     ui.add_css(""".compact .q-field--dense .q-field__control, .compact .q-field--dense .q-field__marginal,
                   .compact .q-field--dense .q-field__native { height: 24px; min-height: 24px; padding: 0; }""")
-    # divider rows: LaTeX sections (orange), questions with parts (blue, then one row
+    # divider rows: sections (orange), questions with parts (blue, then one row
     # per part); a question without parts is one row, with its title before its text.
     # Graded rows alternate white and light gray.
     with_parts = {i.question for i in items if i.part}
@@ -359,23 +360,27 @@ def ident_page() -> None:
         return
     store = db()
     students = g.students(store)
-    if not students:
-        ui.label("No class list read yet: choose one in Scan and read and run Read.").classes("text-negative")
-        return
-    flagged = {f["copy"] for f in g.open_flags(store, identification=True)}
+    # without a class list: each student typed in, from what the model read (or from the scan)
+    listed = g.has_class_list(store)
 
     def confirm_clear() -> None:
         n = 0
-        for s in db().db.execute("SELECT * FROM sheets WHERE status = 'proposed' AND clear = 1").fetchall():
-            if s["copy"] not in flagged:
+        store = db()
+        for s in store.db.execute("SELECT * FROM sheets WHERE status = 'proposed' AND clear = 1").fetchall():
+            if not sheet_note(store, s):   # not proposed for another sheet too
                 g.confirm_student(db(), s["copy"], s["identifier"])
                 n += 1
         ui.notify(f"{n} clear proposals confirmed")
         sheet_list.refresh()
 
     with ui.row().classes("items-center gap-4"):
-        ui.label("Check each name against the proposed student, then confirm. Sheets needing attention come first.")
-        ui.button("Confirm all clear proposals", icon="done_all", on_click=confirm_clear).props("outline")
+        if listed:
+            ui.label("Check each name against the proposed student, then confirm. Sheets needing attention come "
+                     "first.")
+            ui.button("Confirm all clear proposals", icon="done_all", on_click=confirm_clear).props("outline")
+        else:
+            ui.label("No class list: type each student's name as written, starting from what the model read (the "
+                     "ID only if the student wrote one), then confirm.").classes("text-orange-9")
         show_confirmed = ui.switch("Show confirmed", value=False, on_change=lambda: sheet_list.refresh())
 
     options = {s["identifier"]: f"{s['last_name']}, {s['first_name']}  ({s['identifier']})" for s in students}
@@ -383,9 +388,9 @@ def ident_page() -> None:
     @ui.refreshable
     def sheet_list() -> None:
         store = db()
-        flagged = {f["copy"]: f["message"] for f in g.open_flags(store, identification=True)}
-        copies = store.copies()
-        copies.sort(key=lambda c: (c not in flagged, c))
+        # why a sheet needs a look (unreadable, unclear match, same student as another sheet): first
+        notes = {c: sheet_note(store, g.sheet(store, c)) for c in store.copies()}
+        copies = sorted(notes, key=lambda c: (not notes[c], c))
         # students already confirmed on a sheet are not offered for the others
         taken = {r["identifier"]: r["copy"] for r in store.db.execute(
             "SELECT copy, identifier FROM sheets WHERE status = 'confirmed' AND identifier IS NOT NULL")}
@@ -405,13 +410,16 @@ def ident_page() -> None:
                         with ui.row().classes("items-center gap-2"):
                             ui.label(f"Copy {copy}").classes("text-lg font-bold")
                             ui.badge(status, color=ID_COLOR.get(status, "grey"))
-                        if copy in flagged:
-                            ui.label(flagged[copy]).classes("text-sm text-orange-9")
+                        if notes[copy]:
+                            ui.label(notes[copy]).classes("text-sm text-orange-9")
                         reading = store.db.execute("SELECT * FROM id_readings WHERE id = ?",
                                                    (s["reading_id"],)).fetchone() if s and s["reading_id"] else None
                         if reading:
                             ui.label(f"Read: {reading['first_name']} {reading['last_name']} · {reading['identifier']}"
                                      ).classes("text-sm text-grey-8")
+                        if not listed:
+                            typed_student(store, copy, s, reading, status)
+                            continue
                         cands = g.candidates(store, copy)
                         free = lambda identifier: taken.get(identifier, copy) == copy
                         cand_opts = {c["identifier"]: f"{c['last_name']}, {c['first_name']}  (distance {c['distance']:.2f})"
@@ -428,6 +436,44 @@ def ident_page() -> None:
                                       confirm(copy, select.value)).props("color=positive")
                             if status == "confirmed":
                                 ui.button("Undo", on_click=lambda copy=copy: undo(copy)).props("flat")
+
+    def typed_student(store, copy: int, s, reading, status: str) -> None:
+        """Without a class list: first name, last name and ID to type, filled with the confirmed
+        student or what the model read; the other readings as suggestions."""
+        who = g.student(store, s["identifier"]) if s and s["identifier"] else None
+        # suggestions while typing: what the model read on any sheet, and the students typed in
+        names = {f: sorted({r[f] for r in store.db.execute(f"SELECT {f} FROM id_readings WHERE ok = 1 "
+                                                             f"UNION SELECT {f} FROM students") if r[f]
+                            and not r[f].startswith(g.NO_ID)})
+                 for f in ("first_name", "last_name", "identifier")}
+        start = ({"first_name": who["first_name"], "last_name": who["last_name"],
+                  "identifier": g.shown_identifier(who["identifier"])} if who else
+                 {f: reading[f] or "" for f in ("first_name", "last_name", "identifier")} if reading else {})
+        fields = {f: ui.input(label, value=start.get(f, ""), autocomplete=names[f]).classes("w-[28rem]")
+                  for f, label in (("first_name", "First name"), ("last_name", "Last name"),
+                                   ("identifier", "ID (optional)"))}
+        others = store.db.execute("""SELECT DISTINCT first_name, last_name, identifier FROM id_readings
+                                     WHERE copy = ? AND ok = 1 ORDER BY id DESC""", (copy,)).fetchall()
+        for r in others:
+            values = {f: r[f] or "" for f in fields}
+            if any(values.values()) and values != {f: fields[f].value for f in fields}:
+                ui.button(f"Use: {values['first_name']} {values['last_name']} · {values['identifier']}",
+                          on_click=lambda values=values: [fields[f].set_value(v) for f, v in values.items()]) \
+                    .props("flat dense no-caps").classes("text-sm")
+        with ui.row():
+            ui.button("Confirm", icon="check", on_click=lambda: confirm_typed(
+                copy, *(fields[f].value or "" for f in ("first_name", "last_name", "identifier")))) \
+                .props("color=positive")
+            if status == "confirmed":
+                ui.button("Undo", on_click=lambda: undo(copy)).props("flat")
+
+    def confirm_typed(copy: int, first_name: str, last_name: str, identifier: str) -> None:
+        try:
+            g.confirm_typed_student(db(), copy, first_name, last_name, identifier)
+        except ValueError as e:
+            ui.notify(str(e), type="warning")
+            return
+        sheet_list.refresh()
 
     def confirm(copy: int, identifier: str | None) -> None:
         if not identifier:
@@ -470,6 +516,22 @@ def footer_note(reading: str | None) -> str:
         return "The model found no copy and page on the footer."
     copy, page = reading.split("/")
     return f"The model read on the footer: copy {copy}, page {page} (suggested below)."
+
+
+def read_now(copy: int | None) -> None:
+    """Read a copy at once (bubbles, answer crops) after one of its pages changed in Flags, with
+    the bubble thresholds of the print calibration recorded in the snapshot, as Read does."""
+    if copy is None:
+        return
+    snap = snapshot.current(exam_folder_of(CTX.work))
+    thresholds = snapshot.info(snap).get("print", {}).get("bubbles") if snap else None
+    read_copy(db(), CTX.layout, copy, thresholds)
+
+
+def read_note(copy: int, page: int) -> str:
+    """What the confirmation says about reading a page just filed under (copy, page)."""
+    return f"Copy {copy} read again." + (" Its student is identified at the next Read (Scan and read)."
+                                         if page == 1 else "")
 
 
 def assign_dialog(page_id: int, done) -> None:
@@ -572,8 +634,12 @@ def assign_dialog(page_id: int, done) -> None:
                 s.set_page(page_id, int(copy.value), int(page.value), assigned="manual")
                 what = f"filed as copy {int(copy.value)} page {page.value}"
             s.recompute_page_flags(n_pages)
+            if not ignore.value:   # used at once: no Read needed
+                read_now(int(copy.value))
+                what += ". " + read_note(int(copy.value), int(page.value))
+            # before closing: the closed dialog is deleted, and the notification needs its context
+            ui.notify(f"Page {what}", type="positive", multi_line=True)
             dialog.close()
-            ui.notify(f"Page {what}. Run Read again (Scan and read) to read it.", type="positive", multi_line=True)
             done()
 
         with ui.row().classes("w-full justify-end gap-2"):
@@ -582,73 +648,132 @@ def assign_dialog(page_id: int, done) -> None:
     open_once(dialog)
 
 
+# name and one-line explanation of each kind of flag (omr/store.py, recompute_page_flags)
+FLAG_INFO = {
+    "unrecognised": ("Unrecognised page", "a scanned page that couldn't be matched to a copy and page"),
+    "duplicate": ("Duplicate page", "a page of a copy scanned more than once: keep one scan"),
+    "missing-page": ("Missing page", "a page of a copy with no scan"),
+    "scan-problem": ("Scan problem", "the page could only be straightened approximately: answers may be cut off"),
+}
+
+
 @ui.page("/flags")
 def flags_page() -> None:
     header("Flags")
     if not need_work():
         return
-    ui.label("Problems found while scanning and reading (identification problems are on the Identification page). "
-             "A flag lasts until its cause is gone: a page not recognised or scanned twice, until you file it "
-             "under its copy or ignore it; an ambiguous answer, until you mark it done in Grading.") \
-        .classes("text-grey-7")
+    ui.label("Problems with the scanned pages. A flag stays open until its cause is gone or you resolve it; "
+             "resolved flags stay listed, in green, and can be changed.").classes("text-grey-7")
+    n_pages = CTX.layout.n_pages
 
-    def show_page(flag) -> None:
-        store = db()
-        path = None
-        if flag["page_id"]:
-            row = store.db.execute("SELECT image FROM pages WHERE id = ?", (flag["page_id"],)).fetchone()
-            path = CTX.work / row["image"] if row and row["image"] else None
-        elif flag["copy"] and flag["page"]:
-            path = g.page_image(store, flag["copy"], flag["page"])
-        if not path:
-            ui.notify("No image for this flag")
+    def changed(message: str, dialog) -> None:
+        """After a change in a dialog: flags recomputed, the message shown (before closing: the
+        closed dialog is deleted, and the notification needs its context), the list redrawn."""
+        db().recompute_page_flags(n_pages)
+        ui.notify(message, type="positive", multi_line=True)
+        dialog.close()
+        flag_list.refresh()
+
+    def view(flag) -> None:
+        row = db().db.execute("SELECT image FROM pages WHERE id = ?", (flag["page_id"],)).fetchone()
+        if not row or not row["image"]:
+            ui.notify("No image of this page")
             return
         with ui.dialog() as dialog, ui.card().classes("max-w-5xl"):
             ui.label(flag["message"])
-            ui.image(media(path)).classes("w-[900px]")
+            ui.image(media(CTX.work / row["image"])).classes("w-[900px]")
             ui.button("Close", on_click=dialog.close)
         open_once(dialog)
 
-    def refresh() -> None:
-        flag_list.refresh()
-        ignored_list.refresh()
+    def resolve_duplicate(flag) -> None:
+        """Which scan of the page to keep: each opened in the system's viewer."""
+        store = db()
+        scans = store.db.execute(
+            """SELECT p.*, f.path FROM pages p JOIN scan_files f ON f.id = p.file_id WHERE p.copy = ? AND p.page = ?
+               AND (p.ignored_by IS NULL OR p.ignored_by = 'user') ORDER BY f.path, p.idx""",
+            (flag["copy"], flag["page"])).fetchall()
+        with ui.dialog() as dialog, ui.card().classes("min-w-[36rem]"):
+            ui.label(f"Copy {flag['copy']} page {flag['page']} was scanned {len(scans)} times: keep one scan, "
+                     "the others are left out.").classes("font-bold")
+            for r in scans:
+                with ui.row().classes("items-center gap-3 w-full no-wrap"):
+                    kept = r["status"] != "ignored"
+                    ui.icon("check_circle" if kept else "radio_button_unchecked",
+                            color="positive" if kept else "grey")
+                    ui.label(f"{Path(r['path']).name} page {r['idx'] + 1}"
+                             + (f" ({r['scan_problem']})" if r["scan_problem"] else "")).classes("grow")
+                    ui.button("Open", icon="open_in_new",
+                              on_click=lambda r=r: open_path(CTX.work / r["image"])).props("flat dense")
+                    ui.button("Keep this one", on_click=lambda r=r: keep(r, dialog)).props("outline dense")
+            ui.button("Cancel", on_click=dialog.close).props("flat")
+        open_once(dialog)
+
+    def keep(r, dialog) -> None:
+        db().keep_page(r["id"])
+        db().recompute_page_flags(n_pages)
+        read_now(r["copy"])
+        changed(f"Copy {r['copy']} page {r['page']}: kept {Path(r['path']).name} page {r['idx'] + 1}. "
+                + read_note(r["copy"], r["page"]), dialog)
+
+    def resolve_missing(flag) -> None:
+        with ui.dialog() as dialog, ui.card().classes("max-w-xl"):
+            ui.label(f"Copy {flag['copy']} has no scan of page {flag['page']}.").classes("font-bold")
+            ui.label("Find the page, scan it again and put the new file in the scans folder, next to the others "
+                     "(don't remove the old scan files), then run Read in Scan and read. This flag goes away "
+                     "once the page is read.")
+            ui.button("Close", on_click=dialog.close).props("flat")
+        open_once(dialog)
+
+    def resolve_scan(flag) -> None:
+        row = db().db.execute("SELECT accepted, scan_problem FROM pages WHERE id = ?", (flag["page_id"],)).fetchone()
+        with ui.dialog() as dialog, ui.card().classes("max-w-xl"):
+            ui.label(f"Copy {flag['copy']} page {flag['page']}: {row['scan_problem']}.").classes("font-bold")
+            ui.label("The answers may be cut out slightly off. Scan this page again and put the new file in the "
+                     "scans folder, next to the others (don't remove the old scan file), then run Read: the "
+                     "better scan is used automatically. Or check it with View and use it anyway.")
+            with ui.row().classes("w-full justify-end gap-2"):
+                ui.button("Close", on_click=dialog.close).props("flat")
+                if row["accepted"]:
+                    ui.button("Don't use it as it is", on_click=lambda: (
+                        db().accept_page(flag["page_id"], False),
+                        changed("The scan problem is open again.", dialog))).props("outline")
+                else:
+                    ui.button("Use this page anyway", icon="check", on_click=lambda: (
+                        db().accept_page(flag["page_id"]),
+                        changed("Page used as it is.", dialog))).props("color=positive")
+        open_once(dialog)
+
+    def resolve(flag) -> None:
+        if flag["kind"] == "unrecognised":
+            assign_dialog(flag["page_id"], flag_list.refresh)
+        elif flag["kind"] == "duplicate":
+            resolve_duplicate(flag)
+        elif flag["kind"] == "missing-page":
+            resolve_missing(flag)
+        else:
+            resolve_scan(flag)
 
     @ui.refreshable
     def flag_list() -> None:
-        flags = g.open_flags(db(), identification=False)
-        if not flags:
+        flags = db().flags()
+        if not any(not f["resolved"] for f in flags):
             ui.label("No open flags.").classes("text-positive")
         for f in flags:
+            name, explanation = FLAG_INFO.get(f["kind"], (f["kind"], ""))
             with ui.card().classes("w-full max-w-5xl"):
-                with ui.row().classes("items-center w-full no-wrap"):
-                    ui.badge(f["kind"], color="orange")
-                    ui.label(f["message"]).classes("grow")
-                    ui.button("Page", icon="image", on_click=lambda f=f: show_page(f)).props("flat dense")
-                    if f["page_id"]:
-                        ui.button("Assign", icon="assignment_ind",
-                                  on_click=lambda f=f: assign_dialog(f["page_id"], refresh)).props("flat dense")
-                    if f["question"]:
-                        key = f"{f['question']}{f['part'] or ''}"
-                        ui.button(f"Grade Q{key}", on_click=lambda key=key, c=f["copy"]: ui.navigate.to(
-                            f"/grade?item={key}&copy={c}")).props("flat dense")
-
-    @ui.refreshable
-    def ignored_list() -> None:
-        rows = db().db.execute("""SELECT p.id, p.idx, p.copy, p.page, f.path FROM pages p
-                                  JOIN scan_files f ON f.id = p.file_id WHERE p.status = 'ignored'
-                                  ORDER BY f.path, p.idx""").fetchall()
-        if not rows:
-            return
-        ui.label("Ignored pages").classes("text-lg font-bold mt-4")
-        for r in rows:
-            with ui.row().classes("items-center gap-2"):
-                ui.label(f"{Path(r['path']).name} page {r['idx'] + 1}"
-                         + (f" (copy {r['copy']} page {r['page']})" if r["copy"] else "")).classes("text-sm")
-                ui.button("Assign", icon="assignment_ind",
-                          on_click=lambda r=r: assign_dialog(r["id"], refresh)).props("flat dense")
+                with ui.row().classes("items-center w-full no-wrap gap-3"):
+                    if f["resolved"]:
+                        ui.icon("check_circle", color="positive", size="sm")
+                    else:
+                        ui.icon("error", color="orange", size="sm")
+                    with ui.column().classes("grow gap-0"):
+                        ui.label(f"{name}: {explanation}").classes("font-bold" if not f["resolved"] else "")
+                        ui.label(f["message"]).classes("text-sm text-grey-8")
+                    if f["page_id"] and f["kind"] in ("unrecognised", "scan-problem"):
+                        ui.button("View", icon="image", on_click=lambda f=f: view(f)).props("flat dense")
+                    ui.button("Resolve", icon="build", on_click=lambda f=f: resolve(f)).props("flat dense")
 
     flag_list()
-    ignored_list()
 
 
 # -- grading ---------------------------------------------------------------------
@@ -669,6 +794,18 @@ class View:
 
     def to_px(self, x: float, y: float) -> tuple[float, float]:
         return (x - self.x) * PX_PER_MM, (y - self.y) * PX_PER_MM
+
+
+def item_pages(item: g.Item) -> list[int]:
+    """The pages with the item's answer space."""
+    return sorted({b.page for b in CTX.layout.boxes if (b.question, b.part) == (item.question, item.part)
+                   and b.kind in ("answer-area", "choice", "multichoice")})
+
+
+def scanned(store, copy: int, item: g.Item) -> bool:
+    """A page with the item's answer is scanned for this copy (read or not)."""
+    images = store.page_images()
+    return any((copy, p) in images for p in item_pages(item))
 
 
 def views_of(copy: int, item: g.Item) -> list[View]:
@@ -745,9 +882,9 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         out = []
         for c in store.copies():
             st = g.answer_status(store, c, state["item"])
-            if st == "absent":
-                continue
-            if state["only_todo"] and st not in ("todo", "started"):
+            # every copy is shown, even with the page missing from the scan (nothing to grade there)
+            to_grade = st in ("todo", "started") or (st == "absent" and scanned(store, c, state["item"]))
+            if state["only_todo"] and not to_grade:
                 continue
             out.append(c)
         return out
@@ -846,7 +983,17 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         copy = state["copy"]
         if copy is None:
             ui.label("No answers to show for this item." + (" All graded." if state["only_todo"] else ""))
+        if copy is None:
             return
+        if not scanned(store, copy, it):   # nothing to grade
+            with ui.row().classes("items-center gap-3 w-full"):
+                ui.button(icon="arrow_back", on_click=lambda: go(-1)).props("flat dense")
+                ui.label(f"Copy {copy}   ({cs.index(copy) + 1} / {len(cs)})").classes("text-lg font-bold")
+                ui.button(icon="arrow_forward", on_click=lambda: go(1)).props("flat dense")
+            ui.label("The answer should be on a page that is missing from the scan.").classes("text-negative")
+            return
+        if not views_of(copy, it):   # scanned but not read yet (e.g. filed in Flags): read it now
+            read_now(copy)
         score = g.sheet_score(store, copy, [it])
         status = score.status[it.key]
         marks = g.marks_of(store, copy, it)
@@ -863,13 +1010,29 @@ def grade_page(item: str = "", copy: int = 0) -> None:
             ui.badge(status, color=STATUS_COLOR.get(status, "grey"))
             ui.label(f"errors {score.errors[it.key]:g} / {it.max:g}  →  {score.items[it.key]:.2f} / {it.weight:g} pts"
                      ).classes("text-lg text-red-9")
-            pages = sorted({v.page for v in views})
+            pages = sorted({v.page for v in views}) or item_pages(it)
             for page in pages:
                 ui.button("Open page" if len(pages) == 1 else f"Open page {page}",
                           icon="open_in_new", on_click=lambda page=page: open_page(copy, page)) \
                     .props("flat dense").tooltip("The whole page as scanned, in your PDF viewer")
             ui.switch("Done", value=status == "done", on_change=lambda e: set_done(e.value)) \
                 .props("color=positive").tooltip("This answer is graded (Enter or d)")
+        if not views:
+            ui.label("The answer couldn't be cut out of the scan: open the page to grade it.") \
+                .classes("text-negative")
+        # multiple choice read unclearly: no automatic marks, the corrector decides
+        warning = g.answer_warning(store, copy, it)
+        if warning:
+            with ui.row().classes("items-center gap-2"):
+                ui.icon("warning", color="negative")
+                ui.label(warning).classes("text-negative font-bold")
+        unclear = [c for c in cs if c != copy and g.answer_warning(store, c, it)]
+        if unclear:
+            with ui.row().classes("items-center gap-1"):
+                ui.label("Also to check:").classes("text-sm text-negative")
+                for c in unclear:
+                    ui.button(f"copy {c}", on_click=lambda c=c: (state.update(copy=c), answer.refresh())) \
+                        .props("flat dense no-caps color=negative")
 
         rows = row_mode(it, views)
         buttons: list = []
@@ -1187,7 +1350,7 @@ def results_page() -> None:
     copies = store.copies()
     scores = {c: g.sheet_score(store, c, items) for c in copies}
     sheets = {c: g.sheet(store, c) for c in copies}
-    out = exam_folder_of(CTX.work) / EXPORT   # with exam.toml and the print PDF
+    out = exam_folder_of(CTX.work) / EXPORT   # with exam.toml and the exam copies PDF
 
     async def do_export() -> None:
         n = ui.notification("Exporting...", spinner=True, timeout=None)

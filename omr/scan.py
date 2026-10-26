@@ -51,7 +51,7 @@ class Summary:
     copies: dict[int, set[int]] = field(default_factory=dict)
 
 
-def process_image(store: Store, layout: Layout, file_id: int, idx: int, gray, source: str) -> str:
+def process_image(store: Store, layout: Layout, file_id: int, idx: int, gray) -> str:
     """Align, identify and record one scanned image; returns its status."""
     work = store.work
     alignment = align(gray, layout)
@@ -68,11 +68,12 @@ def process_image(store: Store, layout: Layout, file_id: int, idx: int, gray, so
         return "flagged"
 
     aligned = warp(gray, alignment, layout)
-    flags: list[tuple[str, str]] = []
+    scan_problem = None
     if alignment.method != "homography":
-        flags.append(("few-markers", f"{source}: only markers {alignment.markers} found; alignment is approximate"))
-    if alignment.error_mm > MAX_WARP_ERROR_MM:
-        flags.append(("alignment", f"{source}: alignment error {alignment.error_mm:.2f} mm"))
+        scan_problem = (f"only corner markers {', '.join(map(str, alignment.markers))} found: aligned "
+                        "approximately")
+    elif alignment.error_mm > MAX_WARP_ERROR_MM:
+        scan_problem = f"the corner markers don't line up ({alignment.error_mm:.1f} mm): paper not flat?"
 
     text = read_qr(aligned, layout)
     copy, page, problem = check_code(text, layout)
@@ -83,11 +84,11 @@ def process_image(store: Store, layout: Layout, file_id: int, idx: int, gray, so
     else:
         image = f"pages/unread/f{file_id:03d}-{idx:03d}.png"
     write_png(work / image, aligned)
-    status = "flagged" if flags or problem else "ok"
+    status = "flagged" if scan_problem or problem else "ok"
     store.add_page(file_id, idx, status, copy=copy, page=page, qr_text=text, image=image, aligned=True,
                    markers=alignment.markers, method=alignment.method,
                    warp_error_mm=round(alignment.error_mm, 3), rotation_deg=round(alignment.rotation_deg, 2),
-                   transform=alignment.transform, problem=problem, flags=flags)
+                   transform=alignment.transform, problem=problem, scan_problem=scan_problem)
     return status
 
 
@@ -104,7 +105,7 @@ def check_code(text: str | None, layout: Layout) -> tuple[int | None, int | None
     if not 1 <= code.page <= layout.n_pages:
         return None, None, f"page {code.page} doesn't exist in this exam"
     if code.copy is None:
-        return None, None, "no copy number in the QR code: printed from the student PDF instead of the print PDF?"
+        return None, None, "no copy number in the QR code: printed from the proof-reading exam PDF instead of the exam copies PDF?"
     return code.copy, code.page, None
 
 
@@ -153,9 +154,7 @@ def run_scan(layout: Layout, work: Path, inputs: list[Path], dpi: int = 300,
             n = 0
             for idx, gray in enumerate(read_images(path, dpi)):
                 n += 1
-                source = path.name if idx == 0 and path.suffix.lower() not in (".pdf", ".tif", ".tiff") \
-                    else f"{path.name} #{idx + 1}"
-                status = process_image(store, layout, file_id, idx, gray, source)
+                status = process_image(store, layout, file_id, idx, gray)
                 summary.images += 1
                 summary.blank += status == "blank"
                 summary.flagged += status == "flagged"

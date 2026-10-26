@@ -2,9 +2,10 @@
 omr-<command> ..., e.g. omr-correct-gui: omr/run.py)
 
     init          make a new exam in a working folder without one (default: the current folder)
-    generate-gui  exam generation app in the browser: exam source, class list, PDFs, print PDF
+    build         build the proof-reading exam PDF and the solutions PDF of a working folder
+    generate-gui  exam generation app in the browser: exam source, class list, PDFs, exam copies PDF
     correct-gui   exam correction app in the browser: scan and read, review, grade, export
-    print         make the print PDF with N numbered copies
+    print         make the exam copies PDF with N numbered copies
     scan          align and identify scanned pages (part 2)
     read          read bubbles, crop answers, identify students (part 3)
     pages         export the page table and list open flags
@@ -65,10 +66,11 @@ def cmd_read(args: argparse.Namespace) -> None:
     if args.roster:
         check_data_location(Path(args.roster), "roster", args.allow_synced, warn)
         students = load_roster(args.roster, warn=warn)
-    tex = Path(args.tex) if args.tex else layout.path.with_name(layout.path.name.removesuffix(".omr.csv") + ".tex")
+    source = Path(args.source) if args.source else layout.path.with_name(
+        layout.path.name.removesuffix(".omr.csv") + ".typ")
     print(f"{layout.exam} v{layout.version}; work folder {work}"
           + (f"; roster {len(students)} students" if students else ""))
-    summary = run_read(layout, work, students, tex=tex, identify_students=not args.no_ident,
+    summary = run_read(layout, work, students, source=source, identify_students=not args.no_ident,
                        transcribe=args.transcribe, ollama=Ollama(args.ollama_url),
                        fast=args.fast, strong=args.strong, id_dpi=args.id_dpi,
                        printed=read_copies(Path(args.copies)) if args.copies else None)
@@ -87,9 +89,27 @@ def cmd_init(args: argparse.Namespace) -> None:
                         year=args.year, number=args.number)
     except ValueError as e:
         sys.exit(f"omr init: {e}")
-    tex = init_exam(folder, args.name or info.file_name(), info)
-    print(f"{tex}: write the questions, then build with make in {folder.resolve()} "
+    source = init_exam(folder, args.name or info.file_name(), info)
+    print(f"{source}: write the questions, then build with omr build {folder} "
           f"(or omr generate-gui); the steps are in {folder / 'README.md'}")
+
+
+def cmd_build(args: argparse.Namespace) -> None:
+    from .build import BuildError, build
+    from .examfolder import exam_source, layout_file
+    folder = Path(args.folder)
+    source = exam_source(folder)
+    if source is None:
+        sys.exit(f"omr build: no exam source (.typ) in {folder.resolve()}")
+    try:
+        for solutions in (False, True):
+            built = build(source, solutions)
+            for warning in built.warnings:
+                print(f"warning: {warning}", file=sys.stderr)
+            print(f"built {built.pdf}" + ("" if solutions else f" and {layout_file(source)}; total weight of "
+                                          f"the graded items: {built.total_weight:g}"))
+    except BuildError as e:
+        sys.exit(f"omr build: {e}")
 
 
 def cmd_generate(args: argparse.Namespace) -> None:
@@ -179,12 +199,12 @@ def main(argv: list[str] | None = None, command: str | None = None) -> None:
         # its own name in the help of omr-<command>
         return sub.add_parser(name, prog=f"omr-{name}" if name == command else None, **kwargs)
 
-    p = add("print", help="make the print PDF with N numbered copies")
+    p = add("print", help="make the exam copies PDF with N numbered copies")
     p.add_argument("--layout", required=True, help="<exam>.omr.csv from the student build")
-    p.add_argument("--pdf", help="student PDF (default: next to the layout file)")
+    p.add_argument("--pdf", help="proof-reading exam PDF (default: next to the layout file)")
     p.add_argument("--copies", type=int, required=True)
     p.add_argument("--first-copy", type=int, default=1, help="number of the first copy (default 1)")
-    p.add_argument("--out", required=True, help="print PDF to write")
+    p.add_argument("--out", required=True, help="exam copies PDF to write")
     p.set_defaults(func=cmd_print)
 
     p = add("scan", help="align and identify scanned pages")
@@ -199,9 +219,9 @@ def main(argv: list[str] | None = None, command: str | None = None) -> None:
     p.add_argument("--layout", required=True, help="<exam>.omr.csv from the student build")
     p.add_argument("--work", required=True, help="work folder used by scan")
     p.add_argument("--roster", help="class list written by the apps (class_list.csv: First name, Last name, Identifier)")
-    p.add_argument("--tex", help="exam source, for question texts and solutions (default: next to the layout)")
+    p.add_argument("--source", help="exam source, for question texts and solutions (default: next to the layout)")
     p.add_argument("--no-ident", action="store_true", help="skip student identification")
-    p.add_argument("--copies", help="copies.csv of a print PDF with names: those sheets are identified "
+    p.add_argument("--copies", help="copies.csv of an exam copies PDF with names: those sheets are identified "
                    "from their copy number")
     p.add_argument("--transcribe", default="none",
                    help="transcribe open answers: none (default), all, or items such as 3b,7")
@@ -214,7 +234,7 @@ def main(argv: list[str] | None = None, command: str | None = None) -> None:
 
     p = add("init", help="make a new exam in a working folder without one")
     p.add_argument("folder", nargs="?", default=".",
-                   help="the working folder (default: the current one; created if missing; no .tex in it)")
+                   help="the working folder (default: the current one; created if missing; no .typ in it)")
     p.add_argument("--code", required=True, help="course code, capitals and digits, e.g. CP1")
     p.add_argument("--course", required=True, help="course title, e.g. 'Computer Programming 1'")
     p.add_argument("--exam", default="Midterm", choices=list(EXAM_KINDS), help="kind of exam (default Midterm)")
@@ -222,9 +242,13 @@ def main(argv: list[str] | None = None, command: str | None = None) -> None:
     p.add_argument("--term", required=True, choices=list(TERMS), help="term: Fall, Spring or Summer")
     p.add_argument("--year", type=int, required=True, help="year of the term, e.g. 2026")
     p.add_argument("--name", help="file name of the exam source (default from the fields, e.g. "
-                                  "midterm_CP1-F26.tex)")
+                                  "midterm_CP1-F26.typ)")
     p.add_argument("--allow-synced", action="store_true", help="don't warn about OneDrive folders")
     p.set_defaults(func=cmd_init)
+
+    p = add("build", help="build the proof-reading exam PDF and the solutions PDF")
+    p.add_argument("folder", nargs="?", default=".", help="the working folder (default: the current one)")
+    p.set_defaults(func=cmd_build)
 
     p = add("generate-gui", help="open the exam generation app in the browser")
     p.add_argument("--port", type=int, default=8081)

@@ -41,8 +41,8 @@ The scan is aligned like an exam page (markers, QR), then:
 
 How they are applied:
 
-- **Build** (generation app): writes `build/latex/omr-print.tex` (font, colours, thickness), which `heading_modern.tex` loads when present. Older working folders with an older style ignore it.
-- **Make print PDF:** fonts rewritten by Ghostscript, or pages rasterized, if the calibration says so; the settings used are recorded in `build/exam.json` (so in the snapshot).
+- **Build** (generation app, `omr build`): gives the font, colours and thickness to the style as Typst `sys.inputs` (`printconfig.typst_inputs`; until the Typst branch, `build/latex/omr-print.tex`), and records them in the items file, so that Make exam copies PDF warns when the calibration changed since the build.
+- **Make exam copies PDF:** fonts rewritten by Ghostscript, or pages rasterized, if the calibration says so; the settings used are recorded in `build/exam.json` (so in the snapshot).
 - **Read:** bubble thresholds from the snapshot's `exam.json`, else the defaults.
 
 ## Benchmark
@@ -60,5 +60,12 @@ For each identification model of Settings: the identification prompt on the iden
 - **Outlines:** contrast of the printed outline in the scan (paper minus the darkest pixels around it); the lightest sample at 90% of the default's on-screen contrast is chosen. On a clean synthetic scan the default 0.4pt outline loses about 40% to blur, so the same grey at 0.8pt is proposed.
 - **Bubbles:** `filled_min` = 0.6 × the lightest filled circle (0.15–0.5), `empty_max` just above the empty ones, `cross_outside` halfway between the crossed circles and the others; defaults kept, with a warning, when the marks don't separate.
 - **Scale:** checked only for PDF scans of a standard paper size (phone scan apps crop the page).
-- **Applied:** `gui/common.build` writes `build/latex/omr-print.tex`; Make print PDF rewrites fonts (`printconfig.rewrite_fonts`, Ghostscript) or rasterizes the pages at 400 dpi, warns if the calibration changed since the build, and records the settings in `exam.json` (`print`); Read in the correction app passes `print.bubbles` to `bubbles.classify`. `omr read` on the command line keeps the default thresholds.
+- **Applied:** `gui/common.build` writes `build/latex/omr-print.tex`; Make exam copies PDF rewrites fonts (`printconfig.rewrite_fonts`, Ghostscript) or rasterizes the pages at 400 dpi, warns if the calibration changed since the build, and records the settings in `exam.json` (`print`); Read in the correction app passes `print.bubbles` to `bubbles.classify`. `omr read` on the command line keeps the default thresholds.
 - **Benchmark:** the identification prompt on the identification block (error over first name, last name and email user name together) and the transcription prompt on the cursive sample; error = edit distance / length, ignoring case and spacing.
+
+## Typst (2026-10-26, branch `typst`)
+
+- **Sheet:** `omr/calibration/calibration.typ`, made of the exam style's pieces; `omr/make_calibration.py` compiles it with the samples and texts as `sys.inputs` (`printconfig.FONTS`, `CODE_FONT`, `OUTLINES`, `LINES`, `calibrate.TRUTH`: one source, no copy to keep in sync), writes the layout file with `omr.build.write_layout`, and draws the QR code into the square the style leaves empty. Text other than the samples is still an image.
+- **Fonts:** only those bundled with Typst, so exams never depend on the computer's fonts: Libertinus Serif and New Computer Modern (regular and bold), and DejaVu Sans Mono for code; samples `<font>`, `<font>-bold`, `code`, `code-bold`, and `gs-` for the rewritten column (12). Typst embeds CFF (CID) and TrueType fonts, not Type 1 as pdfTeX did (the likely cause of the empty boxes of the first real print); Ghostscript keeps those formats and writes the font objects again, so the rewritten column may print like the other one. A saved calibration with an older font (`texgyre`, `latinmodern`) loads as Libertinus: calibrate again.
+- **QR code:** when it doesn't read, the sheet is still found by its corner markers (one page), with a warning: exam pages printed and scanned like this would not be recognised, so print darker or scan better.
+

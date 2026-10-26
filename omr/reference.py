@@ -1,4 +1,4 @@
-"""The blank sheet: pages of the student PDF rendered like an aligned scan.
+"""The blank sheet: pages of the proof-reading exam PDF rendered like an aligned scan.
 
 Ink is measured as darkness in the scan *minus* darkness in the blank sheet at
 the same spot, so printed outlines, labels and code backgrounds don't count.

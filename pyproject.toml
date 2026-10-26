@@ -8,14 +8,15 @@ version = "0.1.0"
 description = "Exams with offline optical reading: generate, print, scan, read and grade, all locally"
 requires-python = ">=3.11"
 dependencies = [
-    "pymupdf>=1.24",        # PDF rendering, scan images, stamping, annotated PDFs
+    "pymupdf>=1.24,<2",     # PDF rendering, scan images, stamping, annotated PDFs (2.0 requires onnxruntime,
+                            # which has telemetry: omr works offline only)
     "opencv-python>=4.7",   # ArUco markers, page alignment, QR reading
     "numpy>=1.26",
-    "segno>=1.6",           # QR codes with the copy number, stamped onto the print PDF
+    "segno>=1.6",           # QR codes with the copy number, stamped onto the exam copies PDF
     "openpyxl>=3.1",        # Excel class lists
     "nicegui>=3.6",         # the two apps (local web apps on 127.0.0.1)
+    "typst==0.15.0",        # builds the exams (pinned: Typst is 0.x and may break between versions)
 ]
-# LaTeX (latexmk with pdflatex, e.g. MiKTeX or TeX Live) is needed to build exams;
 # Ollama with a vision model, to identify students and transcribe answers.
 
 [project.optional-dependencies]
@@ -25,6 +26,7 @@ test = ["pytest>=8"]
 omr = "omr.__main__:main"
 # one command per step (omr/run.py): omr-correct-gui is omr correct-gui
 omr-init = "omr.run:init"
+omr-build = "omr.run:build"
 omr-generate-gui = "omr.run:generate_gui"
 omr-correct-gui = "omr.run:correct_gui"
 omr-print = "omr.run:print_copies"
@@ -37,5 +39,5 @@ omr-calibrate = "omr.run:calibrate"
 include = ["omr*"]
 
 [tool.setuptools.package-data]
-# the LaTeX style and exam template copied into new working folders, the model prompts, the calibration sheet
-omr = ["latex/*.tex", "templates/*", "prompts.toml", "calibration/*"]
+# the Typst style and exam template copied into new working folders, the model prompts, the calibration sheet
+omr = ["typst/*.typ", "templates/*", "prompts.toml", "calibration/*"]
