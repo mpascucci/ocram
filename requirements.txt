@@ -5,7 +5,8 @@
 # The local vision model is reached through Ollama's HTTP API with the standard
 # library, so it needs no package.
 
-pymupdf>=1.24          # PDF rendering, scan images, stamping, annotated PDFs
+pymupdf>=1.24,<2       # PDF rendering, scan images, stamping, annotated PDFs (2.0 requires onnxruntime,
+                       # which has telemetry: omr works offline only)
 opencv-python>=4.7     # ArUco markers, page alignment, QR reading
 numpy>=1.26
 segno>=1.6             # QR codes with the copy number, stamped onto the exam copies PDF

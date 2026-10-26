@@ -8,7 +8,8 @@ version = "0.1.0"
 description = "Exams with offline optical reading: generate, print, scan, read and grade, all locally"
 requires-python = ">=3.11"
 dependencies = [
-    "pymupdf>=1.24",        # PDF rendering, scan images, stamping, annotated PDFs
+    "pymupdf>=1.24,<2",     # PDF rendering, scan images, stamping, annotated PDFs (2.0 requires onnxruntime,
+                            # which has telemetry: omr works offline only)
     "opencv-python>=4.7",   # ArUco markers, page alignment, QR reading
     "numpy>=1.26",
     "segno>=1.6",           # QR codes with the copy number, stamped onto the exam copies PDF
