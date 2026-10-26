@@ -2,7 +2,7 @@
 # Change a prompt's version when you change its text (it is stored with what the model wrote).
 
 [transcription]
-# Handwriting of one answer area (image), in the grading screen and `omr read --transcribe`.
+# Handwriting of one answer area (image), in the grading screen.
 version = "1"
 text = """Transcribe the handwritten answer in this image exactly as written by the student:
 keep their spelling and mistakes, and keep line breaks and the indentation of code.
@@ -27,7 +27,7 @@ text = """This image is the bottom of a printed exam page. It shows a printed li
 Give the copy number and the page number (3 in the example, not 7)."""
 
 [comment]
-# "Auto-generate" in the grading screen: a comment on one answer. Placeholders,
+# "Comment" in the grading screen: a comment on one answer. Placeholders,
 # filled in by omr/assist.py:
 #   {question}  question text (for one blank of a list: also "This answer is for: <its line>")
 #   {solution}  reference solution from the solutions PDF
@@ -51,4 +51,4 @@ sentences), impersonal (not "you").
 Follow these rules:
 - If the student's answer is wrong, explaining the main error rather than giving the whole solution;
 - If the student's answer is right but it does not fully answer the question, explain what is missing "The answer is incomplete because...";
-- Instead, if the student's answer is complete abd correct, only say first "Correct.". """
+- Instead, if the student's answer is complete abd correct, only say "Correct.". """

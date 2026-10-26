@@ -15,5 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import omr.gui.app as gui_app  # noqa: E402
 
 gui_app = importlib.reload(gui_app)
+if os.environ.get("OMR_GUI_TEST_FAKE_MODEL"):   # fixed answers instead of the local model
+    gui_app.transcribe = lambda *a, **k: ("x = input()", 0.1, "test")
+    gui_app.suggest_comment = lambda ollama, model, item, answer: (f"Comment on: {answer}", 0.1)
 gui_app.setup(Path(os.environ["OMR_GUI_TEST_WORK"]))
 ui.run(reload=False, show=False)

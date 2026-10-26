@@ -45,7 +45,7 @@ def layout_of(store: Store) -> Layout:
     build/ and the working folder itself; the one found is recorded."""
     row = store.db.execute("SELECT value FROM meta WHERE key = 'layout'").fetchone()
     if not row:
-        raise ValueError(f"no layout file recorded in {store.work}: run Read (or omr scan) again")
+        raise ValueError(f"no layout file recorded in {store.work}: run Read again")
     recorded = Path(row[0])
     if recorded.exists():
         return load_layout(recorded)

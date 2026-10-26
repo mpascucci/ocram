@@ -148,7 +148,7 @@ def import_scans(source: Path, folder: Path) -> tuple[int, int]:
 
 
 def scan_and_read(layout_path: Path | None, folder: Path, roster: Path | None, identify: bool):
-    """Part 2 (only the new scan files) then part 3, as `omr scan` and `omr read` do, with
+    """Part 2 (only the new scan files) then part 3 (`scan.run_scan`, `read.run_read`), with
     the exam of the snapshot (`layout_path` None) or, without one, that layout file;
     identification with the models of the settings."""
     s = A.CTX.settings

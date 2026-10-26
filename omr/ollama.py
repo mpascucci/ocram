@@ -27,9 +27,11 @@ class OllamaTimeout(OllamaError):
 
 
 class Ollama:
-    def __init__(self, url: str = DEFAULT_URL, timeout: float = 600, num_predict: int | None = None):
+    def __init__(self, url: str = DEFAULT_URL, timeout: float = 600, num_predict: int | None = None,
+                 temperature: float = 0):
         """`timeout`: longest wait for one answer, seconds; `num_predict`: longest
-        answer, tokens (None: the model's own limit)."""
+        answer, tokens (None: the model's own limit); `temperature`: 0 for the most likely
+        answer, more for answers that change from one request to the next."""
         host = urlparse(url).hostname
         if host not in LOCAL_HOSTS:
             raise ValueError(f"Ollama address {url} is not local; only {', '.join(sorted(LOCAL_HOSTS))} "
@@ -37,9 +39,10 @@ class Ollama:
         self.url = url.rstrip("/")
         self.timeout = timeout
         self.num_predict = num_predict
+        self.temperature = temperature
 
     def _options(self) -> dict:
-        options = {"temperature": 0}
+        options = {"temperature": self.temperature}
         if self.num_predict:
             options["num_predict"] = self.num_predict
         return options

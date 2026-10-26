@@ -53,7 +53,7 @@ Each part reads only the outputs of the previous ones, so they can be built and 
 
 ## Future features
 
-- **Easier workflow than the current commands** (the CLI steps). Done for the GUI: the two apps drive the whole process around a working folder (new exam → print → add scans → review → grade → export). Still open: a CLI built around the working folder (`omr scan`, `omr read` run inside it, with the snapshot and no repeated paths).
+- **Easier workflow than the current commands** (the CLI steps). Done for the GUI: the two apps drive the whole process around a working folder (new exam → print → add scans → review → grade → export). The step commands (`omr print`, `scan`, `read`, `pages`, `calibrate`) were removed on 2026-10-26: they skipped the snapshot and the calibration; the command line keeps `init`, `build` and the two apps.
 
 - **Write exams in Markdown instead of LaTeX.** Exams would be written in Markdown with a few conventions for questions, parts, points, multiple choice, solutions and answer space, and converted to the current LaTeX (using the `heading_modern.tex` macros) before the usual build. Everything in parts 1–4 keeps working unchanged, since the markers, boxes, positions and `\grading` all come from the LaTeX macros. Possible routes: pandoc with a Lua filter, or a small Python converter. Not planned yet; to be designed after the optical reading works.
 

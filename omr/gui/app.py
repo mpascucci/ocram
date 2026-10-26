@@ -119,10 +119,11 @@ def media(path: Path | str) -> str:
 
 def ollama(use: str = "") -> Ollama:
     """Client of the local model; for a `use` ("transcribe", "comment", "ident"), with
-    the timeout and max answer length of its settings."""
+    the timeout and max answer length of its settings (comments: also their variety)."""
     if use:
         return Ollama(CTX.ollama_url, timeout=float(CTX.settings[f"{use}_timeout"]),
-                      num_predict=CTX.settings[f"{use}_tokens"])
+                      num_predict=CTX.settings[f"{use}_tokens"],
+                      temperature=CTX.settings["comment_variety"] if use == "comment" else 0)
     return Ollama(CTX.ollama_url)
 
 
@@ -881,7 +882,7 @@ def grade_page(item: str = "", copy: int = 0) -> None:
     store = db()
     items = g.items(store)
     if not items:
-        ui.label("No items: run `omr read` first.").classes("text-negative")
+        ui.label("No items: run Read (Scan and read) first.").classes("text-negative")
         return
     state = {"item": next((i for i in items if i.key == item), items[0]), "copy": copy or None,
              "tool": "X", "only_todo": False, "names": False}
@@ -1077,7 +1078,7 @@ def grade_page(item: str = "", copy: int = 0) -> None:
                         ui.markdown(solution or "_no solution_").classes("w-48 shrink-0 text-sm text-red-9")
                     with ui.column().classes("w-72 shrink-0 gap-1"):
                         ui.label("Transcription (model, may be wrong: editable)").classes("text-xs text-grey-7")
-                        # corrected by hand: Auto-generate then comments on the corrected text
+                        # corrected by hand: Comment then comments on the corrected text
                         tbox = ui.textarea(value=g.transcription(store, copy, it, view.n) or "",
                                            on_change=lambda e, view=view: g.edit_transcription(
                                                db(), copy, it, view.n, e.value or "")
@@ -1091,7 +1092,7 @@ def grade_page(item: str = "", copy: int = 0) -> None:
                                           on_change=lambda e, view=view: g.set_draft(db(), copy, it, view.n,
                                                                                     e.value or "")
                                           ).classes("w-full text-sm").props("outlined dense autogrow")
-                        gen = ui.button("Auto-generate", icon="auto_awesome").props("flat dense")
+                        gen = ui.button("Comment", icon="auto_awesome").props("flat dense")
                         buttons.append(gen)
                     gen.on_click(lambda view=view, box=box, tbox=tbox, gen=gen:
                                  auto_generate(copy, it, view, box, tbox, gen))
@@ -1154,13 +1155,16 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         open_once(dialog)
 
     async def auto_generate(copy: int, it: g.Item, view: View, box, tbox, button) -> None:
-        """Comment from the local model, written into the comment box (transcribes first if needed)."""
+        """Comment from the local model, written into the comment box: on the text of the
+        transcription box, or, if that is empty, on a transcription made now."""
         job = claim_model("comment", f"{it.label}, copy {copy}", 1)
         if not job:
             return
         button.props("loading")
         try:
-            sug, answer_text = await generate_comment(copy, it, view)
+            text = (tbox.value or "").strip()
+            sug, answer_text = await generate_comment(
+                copy, it, view, text or await transcription_of(copy, it, view, again=True))
             tbox.set_value(answer_text)
             box.set_value(sug)
             job["done"] = 1
@@ -1266,10 +1270,12 @@ async def transcription_of(copy: int, it: g.Item, view: View, again: bool = Fals
     return t
 
 
-async def generate_comment(copy: int, it: g.Item, view: View) -> tuple[str, str]:
+async def generate_comment(copy: int, it: g.Item, view: View, answer_text: str | None = None) -> tuple[str, str]:
     """Comment from the local model for one answer area, saved in its comment box:
-    (comment, transcription it was based on)."""
-    answer_text = await transcription_of(copy, it, view)
+    (comment, transcription it was based on). On `answer_text` if given, else on the saved
+    transcription (made now if missing)."""
+    if answer_text is None:
+        answer_text = await transcription_of(copy, it, view)
     target = it
     if row_mode(it, views_of(copy, it)):
         # one blank of a list: the model sees that line and its own solution
@@ -1474,6 +1480,14 @@ def settings_page() -> None:
                 if use == "transcribe":
                     # original, 1/2, 1/3: the answer images are shrunk before they are sent to the model
                     settings_select("quality", "Image size for the model").classes("w-48")
+                if use == "comment":
+                    # the model's temperature: 0 the same comment at each click, up to 1 more varied
+                    with ui.column().classes("gap-0 w-56"):
+                        ui.label("Variety").classes("text-xs text-grey-7")
+                        ui.slider(min=0, max=1, step=0.1, value=CTX.settings["comment_variety"],
+                                  on_change=lambda e: save("comment_variety", round(float(e.value), 1))
+                                  ).props("label")
+                        ui.label("0 = none · 0.7 = some · 1 = more").classes("text-xs text-grey-7")
                 number(f"{use}_timeout", "Timeout", "s", 1, 3600)
                 number(f"{use}_tokens", "Max answer length", "tokens", 16, 32768)
     ui.label(f"Saved in {settings.path()}").classes("text-xs text-grey-7")

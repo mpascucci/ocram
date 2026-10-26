@@ -1,4 +1,4 @@
-"""Compare what `omr read` found in a demo folder with the demo's truth.json.
+"""Compare what Read found in a demo folder with the demo's truth.json.
 
     python tests/check_demo.py <demo folder>
 
@@ -43,7 +43,7 @@ def main(folder: Path) -> None:
             read = f"{r['first_name']!r} {r['last_name']!r} {r['identifier']!r}" if r["ok"] else f"invalid: {r['raw'][:60]!r}"
             print(f"        {r['model']} @ {r['dpi']} dpi, {r['seconds']:.0f} s: {read}")
     if not sheets:
-        print("  no identification results: run omr read with --roster (and Ollama running)")
+        print("  no identification results: run Read in the correction app (with Ollama running)")
     else:
         print(f"  {right}/{len(truth)} copies identified correctly")
 

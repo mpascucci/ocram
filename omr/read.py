@@ -1,4 +1,4 @@
-"""Part 3: optical reading of the aligned pages produced by part 2 (`omr scan`).
+"""Part 3: optical reading of the aligned pages produced by part 2 (`scan.run_scan`).
 
 Steps, all safe to re-run (manual decisions are kept):
     items      max, weight, question text and solution of each graded item
@@ -239,7 +239,7 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, sour
     (bubble reading, from the print calibration recorded in the snapshot) replace the
     defaults."""
     if not results_db(work).exists():
-        raise ValueError(f"no results store in {work}: run `omr scan` first")
+        raise ValueError(f"no results store in {work}: scan the pages first")
     store = Store(work)
     try:
         store.bind_exam(layout)
@@ -314,6 +314,6 @@ def report_read(summary: ReadSummary, store: Store, log: Callable[[str], None] =
         log(f"note: {note}")
     try:
         flags = store.open_flags()
-        log(f"open flags: {len(flags)}" + (" (python -m omr pages lists them)" if flags else ""))
+        log(f"open flags: {len(flags)}" + (" (Flags tab)" if flags else ""))
     finally:
         store.close()

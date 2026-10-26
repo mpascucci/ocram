@@ -44,3 +44,9 @@ def test_dropped_connection_is_not_a_timeout():
 def test_only_local_addresses():
     with pytest.raises(ValueError):
         Ollama("http://example.com:11434")
+
+
+def test_temperature():
+    """0 unless asked (comments: the variety of the settings)."""
+    assert Ollama()._options()["temperature"] == 0
+    assert Ollama(temperature=0.5, num_predict=200)._options() == {"temperature": 0.5, "num_predict": 200}

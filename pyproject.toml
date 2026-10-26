@@ -29,11 +29,6 @@ omr-init = "omr.run:init"
 omr-build = "omr.run:build"
 omr-generate-gui = "omr.run:generate_gui"
 omr-correct-gui = "omr.run:correct_gui"
-omr-print = "omr.run:print_copies"
-omr-scan = "omr.run:scan"
-omr-read = "omr.run:read"
-omr-pages = "omr.run:pages"
-omr-calibrate = "omr.run:calibrate"
 
 [tool.setuptools.packages.find]
 include = ["omr*"]

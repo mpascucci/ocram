@@ -8,7 +8,7 @@ code doesn't.
 
 With a class list, copies can be personalized: the student's name and identifier are
 printed in the identification boxes, and copies.csv (next to the exam copies PDF)
-records which copy went to whom, so that `omr read` identifies those sheets
+records which copy went to whom, so that Read identifies those sheets
 from the copy number alone.
 """
 

@@ -18,6 +18,8 @@ QUALITY = {"original": 1.0, "1/2": 1 / 2, "1/3": 1 / 3}
 DEFAULTS = {"display": "normal", "quality": "original",
             "transcribe_model": "qwen3.5:4b", "transcribe_timeout": 120, "transcribe_tokens": 1024,
             "comment_model": "qwen2.5-coder:3b", "comment_timeout": 10, "comment_tokens": 200,
+            "comment_variety": 0.7,   # the model's temperature, 0-1: 0 the same comment at each click
+                                      # (transcription and identification stay at 0)
             "ident_model": "qwen3.5:2b", "ident_model2": "qwen3.5:4b",   # second model: "" for none
             "ident_timeout": 120, "ident_tokens": 200,
             "exam_dir": "",    # exam data folder (scans, roster, work), chosen in Scan and read
@@ -26,6 +28,7 @@ DEFAULTS = {"display": "normal", "quality": "original",
 CHOICES = {"display": DISPLAY, "quality": QUALITY}
 BOOLS = {k for k, v in DEFAULTS.items() if isinstance(v, bool)}
 NUMBERS = {k for k, v in DEFAULTS.items() if isinstance(v, int)} - BOOLS
+FRACTIONS = {k for k, v in DEFAULTS.items() if isinstance(v, float)}   # from 0 to 1
 
 
 def path() -> Path:
@@ -48,6 +51,9 @@ def load() -> dict:
         elif key in NUMBERS:
             if isinstance(value, int) and not isinstance(value, bool) and value > 0:
                 settings[key] = value
+        elif key in FRACTIONS:
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1:
+                settings[key] = float(value)
         elif key in DEFAULTS and isinstance(value, str):
             settings[key] = value
     for key, options in CHOICES.items():
@@ -62,5 +68,5 @@ def save(settings: dict) -> None:
     lines = ["# omr grading GUI settings (written by the GUI)"]
     # literal strings ('...'): Windows paths keep their backslashes
     lines += [f"{key} = {str(settings[key]).lower()}" if key in BOOLS else
-              f"{key} = {settings[key]}" if key in NUMBERS else f"{key} = '{settings[key]}'" for key in DEFAULTS]
+              f"{key} = {settings[key]}" if key in NUMBERS | FRACTIONS else f"{key} = '{settings[key]}'" for key in DEFAULTS]
     p.write_text("\n".join(lines) + "\n", encoding="utf-8")

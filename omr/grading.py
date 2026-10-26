@@ -161,7 +161,7 @@ def add_mark(store: Store, copy: int, item: Item, page: int, x: float, y: float,
 
 def delete_mark(store: Store, mark_id: int) -> None:
     """Delete a mark. Deleting an automatic mark turns the item's remaining automatic
-    marks into manual ones, so that re-running `omr read` won't bring it back."""
+    marks into manual ones, so that running Read again won't bring it back."""
     row = store.db.execute("SELECT * FROM marks WHERE id = ?", (mark_id,)).fetchone()
     if not row:
         return

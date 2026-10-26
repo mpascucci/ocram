@@ -18,23 +18,3 @@ def generate_gui() -> None:
 
 def correct_gui() -> None:
     main(command="correct-gui")
-
-
-def print_copies() -> None:
-    main(command="print")
-
-
-def scan() -> None:
-    main(command="scan")
-
-
-def read() -> None:
-    main(command="read")
-
-
-def pages() -> None:
-    main(command="pages")
-
-
-def calibrate() -> None:
-    main(command="calibrate")

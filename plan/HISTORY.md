@@ -22,3 +22,6 @@
 2026-10-26 19:04 — #blank: fixed length, half the text width, at the right end of the line (the blanks of a list line up, same images in Grading); text too long wraps, its last word kept with the blank; test exam rebuilt
 2026-10-26 19:24 — #blank back to the end of the line (fixed length undone); Grading, one row per blank: images in a column of one width, those longer than 100 mm scaled down to fit
 2026-10-26 19:32 — Comment suggestions: the corrector's marks no longer given to the model (describe_marks removed; prompt adjusted by the user)
+2026-10-26 19:49 — Grading: Auto-generate renamed Comment; the comment is on the text of the transcription box (empty: transcribed first, into the box); GUI test with fake model answers (tests/gui_main.py)
+2026-10-26 19:53 — Step commands removed (omr print, scan, read, pages, calibrate and their omr-<command> scripts): the apps do these steps with the snapshot and the calibration; the command line keeps init, build and the two apps
+2026-10-26 20:12 — Comment suggestions: Variety slider in Settings (the model's temperature, 0-1, default 0.7: another comment at each click); transcription and identification stay at temperature 0

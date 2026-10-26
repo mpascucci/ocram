@@ -95,10 +95,15 @@ def test_settings(work):
                           key=lambda e: e.id)
         assert [t.value for t in timeouts] == [120, 10, 120]
         timeouts[1].set_value(25)                    # comment timeout
+        (variety,) = user.find(ui.slider).elements   # comment variety: the model's temperature
+        assert variety.value == 0.7
+        variety.set_value(0.4)
     run_gui(work, scenario)
     saved = settings.load()
     assert saved["comment_timeout"] == 25 and saved["comment_model"] == "qwen2.5-coder:3b"
+    assert saved["comment_variety"] == 0.4
     saved["comment_timeout"] = settings.DEFAULTS["comment_timeout"]
+    saved["comment_variety"] = settings.DEFAULTS["comment_variety"]
     settings.save(saved)
 
 
@@ -280,6 +285,43 @@ def test_comment_and_erase(work):
     rows = query(work, "SELECT * FROM comments WHERE copy = 1 AND question = '10'")
     assert [r["text"] for r in rows] == ["Missing the length check."]
     assert rows[0]["mode"] == "inline" and rows[0]["source"] == "manual"
+
+
+def test_comment_button_fills_the_transcription(work, tmp_path, monkeypatch):
+    """Comment: with the transcription box empty, the model transcribes the answer, then
+    comments; both boxes filled. With text in the box, the comment is on that text, with no
+    new transcription (fixed answers of tests/gui_main.py)."""
+    own = tmp_path / "build" / "read"
+    shutil.copytree(work, own)
+    s = Store(own)
+    with s.db:
+        s.db.execute("DELETE FROM transcriptions WHERE copy = 1 AND question = '10'")
+    s.close()
+    monkeypatch.setenv("OMR_GUI_TEST_FAKE_MODEL", "1")
+
+    async def scenario(user):
+        await user.open("/grade?item=10&copy=1")
+        await user.should_see("Copy 1")
+        async def comment(expected: str) -> list[str]:
+            # the answer's button, not the one "For all students" above it
+            button = max((b for b in user.find(kind=ui.button).elements if b.props.get("label") == "Comment"),
+                         key=lambda b: b.id)
+            UserInteraction(user, {button}, None).click()
+            for _ in range(20):   # the model runs in the background
+                values = [t.value for t in user.find(ui.textarea).elements]
+                if expected in values:
+                    return values
+                await asyncio.sleep(0.1)
+            raise AssertionError(f"{expected!r} not in {values}")
+
+        values = await comment("Comment on: x = input()")
+        assert "x = input()" in values             # the transcription made, in its box
+        await asyncio.sleep(1)                     # the answer redrawn once the job ends
+        tbox = [t for t in user.find(ui.textarea).elements if t.value == "x = input()"][0]
+        tbox.set_value("name = input()")           # corrected by the corrector
+        values = await comment("Comment on: name = input()")
+        assert "name = input()" in values          # not transcribed again
+    run_gui(own, scenario)
 
 
 def test_overview_edits_flags_and_export(work):

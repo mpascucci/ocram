@@ -11,9 +11,9 @@ from omr.__main__ import main
 
 def test_single_command_help(capsys):
     with pytest.raises(SystemExit) as e:
-        main(["--help"], command="scan")
+        main(["--help"], command="build")
     assert e.value.code == 0
-    assert capsys.readouterr().out.startswith("usage: omr-scan ")
+    assert capsys.readouterr().out.startswith("usage: omr-build ")
 
 
 def test_entry_points_exist():
@@ -22,5 +22,4 @@ def test_entry_points_exist():
         module, func = target.split(":")
         if module == "omr.run":
             assert callable(getattr(run, func)), name
-    assert {"omr-correct-gui", "omr-generate-gui", "omr-init", "omr-print", "omr-scan", "omr-read",
-            "omr-pages"} <= set(scripts)
+    assert set(scripts) == {"omr", "omr-init", "omr-build", "omr-generate-gui", "omr-correct-gui"}
