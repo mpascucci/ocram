@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS flags (
 # Part 3 (optical reading). A sheet is one printed copy, identified by its number.
 SCHEMA_READ = """
 CREATE TABLE IF NOT EXISTS students (
-    email      TEXT PRIMARY KEY,
+    identifier TEXT PRIMARY KEY,         -- student ID or email, as in the class list
     first_name TEXT NOT NULL,
     last_name  TEXT NOT NULL,
     row        INTEGER
@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS items (
 );
 CREATE TABLE IF NOT EXISTS sheets (
     copy     INTEGER PRIMARY KEY,
-    email    TEXT,                       -- proposed or confirmed student
+    identifier TEXT,                     -- proposed or confirmed student
     status   TEXT NOT NULL,              -- unidentified | proposed | confirmed
     distance REAL,                       -- of the proposed student (0 = perfect)
     margin   REAL,                       -- distance gap to the second candidate
@@ -88,9 +88,9 @@ CREATE TABLE IF NOT EXISTS sheets (
 CREATE TABLE IF NOT EXISTS candidates (
     copy     INTEGER NOT NULL,
     rank     INTEGER NOT NULL,
-    email    TEXT NOT NULL,
+    identifier TEXT NOT NULL,
     distance REAL NOT NULL,
-    d_first  REAL, d_last REAL, d_email REAL,
+    d_first  REAL, d_last REAL, d_identifier REAL,
     PRIMARY KEY (copy, rank)
 );
 CREATE TABLE IF NOT EXISTS id_readings (
@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS id_readings (
     model        TEXT NOT NULL,
     dpi          INTEGER NOT NULL,
     ok           INTEGER NOT NULL,       -- valid answer from the model
-    first_name   TEXT, last_name TEXT, email TEXT,
+    first_name   TEXT, last_name TEXT, identifier TEXT,
     raw          TEXT,                   -- model answer as received
     seconds      REAL,
     time         TEXT,

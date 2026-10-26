@@ -63,6 +63,12 @@
 \newcommand{\examid}{\ifx\coursecode\@empty\jobname\else\coursecode-\examterm-\examcode\fi}
 \newcommand{\examversion}{1}   % no longer in the QR code (older sources may set it)
 
+% Label of the student identifier line (a student ID or an email address, whichever
+% the class list holds): latex/omr-identifier.tex, written by the generation app
+% with the class list, redefines it; a \renewcommand in the source wins over both
+\newcommand{\idlabel}{Student ID or email}
+\InputIfFileExists{latex/omr-identifier.tex}{}{}
+
 % Length expression -> mm, rounded (expandable, so usable inside \write)
 \def\omr@mm#1{\fpeval{round((#1)/2.845275591,2)}}
 \def\omr@X{(\the\pdflastxpos sp)}
@@ -243,7 +249,7 @@
   \omr@lograw{#1}{}{\the\dimexpr#2\relax}{8mm}{1.5mm}{,,,}%
   \textcolor{boxgray}{\rule[-0.5pt]{#2}{0.5pt}}}
 
-\newsavebox{\omr@emailbox}
+\newsavebox{\omr@idlabelbox}
 
 % Multiple choice used anywhere in the document? \omr@hasbubbles is read back
 % from the aux file of the previous run, for the instructions in the header.
@@ -269,7 +275,7 @@
 % Answer key: plain name and date lines (no boxes, same layout as before)
 \newcommand{\omr@plainheader}{\vspace{0.6em}\namedatelines\vspace{1.2em}}
 % Student version: character boxes for first and last name, a line for the
-% whole email address (read by the local vision model, matched to the roster)
+% identifier (read by the local vision model, matched to the class list)
 \newcommand{\omr@idheader}{%
   \vspace{0.1em}
   \begin{tcolorbox}[enhanced, colback=accent!10, colframe=accent!10, arc=2pt,
@@ -281,10 +287,10 @@
   {\sffamily\small\color{muted}\setlength{\parskip}{0pt}%
    \noindent\makebox[\linewidth][l]{FIRST NAME\hspace{\fill}\makebox[\omr@namewidth][l]{LAST NAME}}\par\vspace{0.8mm}
    \noindent\omr@idboxes{firstname}{20}\hfill\omr@idboxes{lastname}{20}\par\vspace{1.5mm}
-   % the whole address, handwritten: the line takes the rest of the text width
-   \sbox{\omr@emailbox}{EMAIL\enspace}%
-   \noindent\rule{0pt}{8mm}\usebox{\omr@emailbox}%
-     \omr@writeline{email}{\dimexpr\linewidth-\wd\omr@emailbox-1pt\relax}\par
+   % the identifier, handwritten: the line takes the rest of the text width
+   \sbox{\omr@idlabelbox}{\MakeUppercase{\idlabel}\enspace}%
+   \noindent\rule{0pt}{8mm}\usebox{\omr@idlabelbox}%
+     \omr@writeline{identifier}{\dimexpr\linewidth-\wd\omr@idlabelbox-1pt\relax}\par
    \ifomr@hasbubbles\vspace{1.2mm}\noindent{\footnotesize Multiple choice: fill the circle
      completely. To change an answer, cross out the old circle with a large X extending
      beyond it.}\par\fi}

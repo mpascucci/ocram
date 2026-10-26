@@ -7,7 +7,7 @@ grouped by copy whatever the scan order. The footer ("3 / 7") becomes
 "Copy 17 · page 3/7", for a person (or the local model) to read when the QR
 code doesn't.
 
-With a class list, copies can be personalized: the student's name and email are
+With a class list, copies can be personalized: the student's name and identifier are
 printed in the identification boxes, and copies.csv (next to the print PDF)
 records which copy went to whom, so that `omr read` identifies those sheets
 from the copy number alone.
@@ -78,7 +78,7 @@ def stamp_footer(page: pymupdf.Page, box, text: str) -> None:
 
 
 def fill_identity(page: pymupdf.Page, layout: Layout, student: Student) -> None:
-    """Print the student's name in the character boxes and the email on its line."""
+    """Print the student's name in the character boxes and the identifier on its line."""
     ink = (0.05, 0.1, 0.35)
     for kind, text in (("firstname", student.first_name), ("lastname", student.last_name)):
         boxes = sorted(layout.boxes_on(1, kind), key=lambda b: b.x)
@@ -88,10 +88,10 @@ def fill_identity(page: pymupdf.Page, layout: Layout, student: Student) -> None:
             # one letter centred in its box, baseline a quarter of the box above its bottom
             page.insert_text(((box.x + box.w / 2) * PT_PER_MM - width / 2, (box.y + box.h * 0.75) * PT_PER_MM),
                              ch, fontsize=size, fontname="helv", color=ink)
-    line = layout.boxes_on(1, "email")
+    line = layout.boxes_on(1, "identifier")
     if line:
         b = line[0]
-        page.insert_text(((b.x + 2) * PT_PER_MM, (b.y + b.h - 2.5) * PT_PER_MM), student.email, fontsize=11,
+        page.insert_text(((b.x + 2) * PT_PER_MM, (b.y + b.h - 2.5) * PT_PER_MM), student.identifier, fontsize=11,
                          fontname="helv", color=ink)
 
 
@@ -99,17 +99,17 @@ def write_copies(path: Path, students: list[Student | None], first_copy: int = 1
     """copies.csv: copy number -> student (empty for the copies printed without a name)."""
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
-        w.writerow(["copy", "first_name", "last_name", "email"])
+        w.writerow(["copy", "first_name", "last_name", "identifier"])
         for i, st in enumerate(students):
-            w.writerow([first_copy + i] + ([st.first_name, st.last_name, st.email] if st else ["", "", ""]))
+            w.writerow([first_copy + i] + ([st.first_name, st.last_name, st.identifier] if st else ["", "", ""]))
 
 
 def read_copies(path: Path) -> dict[int, str]:
-    """copies.csv -> {copy: email} for the personalized copies."""
+    """copies.csv -> {copy: identifier} for the personalized copies."""
     if not path.exists():
         return {}
     with open(path, newline="", encoding="utf-8") as f:
-        return {int(r["copy"]): r["email"].strip().lower() for r in csv.DictReader(f) if r["email"].strip()}
+        return {int(r["copy"]): r["identifier"].strip() for r in csv.DictReader(f) if r["identifier"].strip()}
 
 
 def make_print_pdf(layout: Layout, student_pdf: Path, copies: int, out: Path,

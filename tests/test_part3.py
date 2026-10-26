@@ -16,7 +16,8 @@ from omr.layout import load_layout
 from omr.ollama import Ollama
 from omr.printing import make_print_pdf, read_copies, write_copies
 from omr.read import apply_printed, parse_item_list, run_read
-from omr.roster import Student, load_roster
+from omr.roster import (DEFAULT_LABEL, Student, guess_columns, load_roster, propose_label, read_table,
+                        sheet_names, students_from, write_roster)
 from omr.scan import run_scan
 from omr.scanio import read_png, write_png
 from omr.store import Store
@@ -34,7 +35,7 @@ ROSTER = [("Ana", "Lopez", "ana.lopez26@example.edu"),
           ("Dario", "Rossi", "dario.rossi26@example.edu"),
           ("Elena", "Bianchi", "elena.bianchi26@example.edu")]
 
-# copy -> (first, last, email) written on the sheet
+# copy -> (first, last, identifier) written on the sheet
 WRITTEN = {1: ("ANA", "LOPEZ", "ANA.LOPEZ26@EXAMPLE.EDU"),
            2: ("BOB", "MARINO", "BOB.MARINO26@EXAMPLE.EDU"),
            3: ("CHIARA", "DE SANTIS", "CHIARA.DESANTIS26@EXAMPLE.EDU")}
@@ -45,8 +46,8 @@ FILLED = {1: {("1", "", "C"), ("3", "a", "C")} | {("5", "a", l) for l in "ABDGH"
 CROSSED = {2: {("1", "", "A")}}
 
 
-def fake_reading(first="", last="", email=""):
-    return json.dumps({"first_name": first, "last_name": last, "email": email})
+def fake_reading(first="", last="", identifier=""):
+    return json.dumps({"first_name": first, "last_name": last, "identifier": identifier})
 
 
 class FakeModel:
@@ -60,14 +61,14 @@ class FakeModel:
     def __call__(self, copy, image, model):
         dpi = 300 if image.shape[1] > 1500 else 150
         self.calls.append((copy, model, dpi))
-        first, last, email = WRITTEN[copy]
+        first, last, identifier = WRITTEN[copy]
         if copy == 2 and dpi == 150:
             return "not json at all", 1.0
         if copy == 2:
             return fake_reading("BOB", "MARINQ", "BOB.MARIN026@EXAMPLE.EDU"), 1.0  # small misreadings
         if copy == 3 and model == FAST:
             return fake_reading("CH1", "", ""), 1.0                    # matches nobody
-        return fake_reading(first, last, email), 1.0
+        return fake_reading(first, last, identifier), 1.0
 
 
 class FakeOllama:
@@ -87,42 +88,61 @@ class FakeOllama:
 
 # -- roster, matching, items ---------------------------------------------------------
 
-def test_roster_csv_and_column_warnings(tmp_path):
+def test_class_list_import(tmp_path):
+    """The dialog's steps: header and columns guessed, students checked, class_list.csv written."""
     p = tmp_path / "r.csv"
-    p.write_text("Class list CP1\nFirst Name;Surname;Email\nAna;Lopez;Ana.Lopez26@example.edu\n"
-                 ";;\nBob;Marino;bob.marino26@example.edu\nBob;Marino;bob.marino26@example.edu\n",
-                 encoding="utf-8")
+    p.write_text("Class list CP1\nFirst Name;Surname;Email;Student ID\nAna;Lopez;Ana.Lopez26@example.edu;S261\n"
+                 ";;;\nBob;Marino;bob.marino26@example.edu;S262\nBob;Marino;bob@other.org; s262\n"
+                 "Carla;;c@example.edu;S263\n", encoding="utf-8")
+    rows = read_table(p)
+    header, columns = guess_columns(rows)
+    assert header == 1 and columns == {"first_name": 0, "last_name": 1, "identifier": 3}  # the ID, not the email
     warnings = []
-    students = load_roster(p, warn=warnings.append)
-    assert [s.email for s in students] == ["ana.lopez26@example.edu", "bob.marino26@example.edu"]
-    assert any("'Last name' not found; using 'Surname'" in w for w in warnings)
-    assert any("'Email address' not found; using 'Email'" in w for w in warnings)
-    assert not any("First name" in w for w in warnings)      # same name up to case
-    assert any("already on row" in w for w in warnings)
+    students = students_from(rows, header, columns, warnings.append)
+    assert [s.identifier for s in students] == ["S261", "S262"]
+    assert any("already on row" in w for w in warnings)              # S262 again, up to case and spaces
+    assert any("row 7 skipped: missing" in w for w in warnings)
+    assert propose_label([r[3] for r in rows[2:]]) == "Student ID"
+    write_roster(students, tmp_path / "class_list.csv")
+    key = lambda ss: [(s.first_name, s.last_name, s.identifier) for s in ss]
+    assert key(load_roster(tmp_path / "class_list.csv")) == key(students)
+    with pytest.raises(ValueError, match="import it again"):         # only class lists written by the apps
+        load_roster(p)
 
 
-def test_roster_xlsx_and_missing_columns(tmp_path):
+def test_class_list_xlsx_email_only(tmp_path):
     import openpyxl
     wb = openpyxl.Workbook()
-    wb.active.append(["First name", "Last name", "Email address", "ID"])
-    wb.active.append(["Élena", "Bianchi", "elena.bianchi26@example.edu", 7])
+    wb.active.title = "Notes"
+    ws = wb.create_sheet("Students")
+    ws.append(["First name", "Last name", "Email address"])
+    ws.append(["Élena", "Bianchi", "elena.bianchi26@example.edu"])
     wb.save(tmp_path / "r.xlsx")
-    (s,) = load_roster(tmp_path / "r.xlsx", warn=lambda w: pytest.fail(w))
-    assert (s.first_name, s.email) == ("Élena", "elena.bianchi26@example.edu")
-    (tmp_path / "bad.csv").write_text("Name,Mail address\nAna Lopez,a@b.c\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="not found"):
-        load_roster(tmp_path / "bad.csv")
+    assert sheet_names(tmp_path / "r.xlsx") == ["Notes", "Students"]
+    rows = read_table(tmp_path / "r.xlsx", "Students")
+    header, columns = guess_columns(rows)
+    assert (header, columns["identifier"]) == (0, 2)                  # no ID column: the email
+    (s,) = students_from(rows, header, columns, lambda w: pytest.fail(w))
+    assert (s.first_name, s.identifier) == ("Élena", "elena.bianchi26@example.edu")
+    assert propose_label(["elena.bianchi26@example.edu"]) == "Email" and propose_label([]) == DEFAULT_LABEL
+    assert guess_columns([["Name", "Mail address"], ["Ana Lopez", "a@b.c"]])[1] == {}
 
 
 def test_matching_is_deterministic_and_tolerant():
     students = [Student(f, l, e, i) for i, (f, l, e) in enumerate(ROSTER)]
-    ranked = rank({"first_name": "CHIARA", "last_name": "DESANTIS", "email": ""}, students)
+    ranked = rank({"first_name": "CHIARA", "last_name": "DESANTIS", "identifier": ""}, students)
     assert ranked[0].student.last_name == "De Santis" and ranked[0].distance == 0
-    ranked = rank({"first_name": "BOB", "last_name": "MARINQ", "email": "BOB.MARIN026@EXAMPLE.EDU"}, students)
+    ranked = rank({"first_name": "BOB", "last_name": "MARINQ", "identifier": "BOB.MARIN026@EXAMPLE.EDU"}, students)
     assert ranked[0].student.first_name == "Bob" and ranked[0].distance < 0.15
     # the domain doesn't count
-    other = rank({"first_name": "BOB", "last_name": "MARINQ", "email": "BOB.MARIN026@OTHER.ORG"}, students)
+    other = rank({"first_name": "BOB", "last_name": "MARINQ", "identifier": "BOB.MARIN026@OTHER.ORG"}, students)
     assert other[0].student.first_name == "Bob" and other[0].distance == ranked[0].distance
+    # student IDs: compared whole, ignoring case and spaces; an email read against an ID class list
+    ids = [Student("Ana", "Lopez", "S26104578", 2), Student("Bob", "Marino", "S26104577", 3)]
+    ranked = rank({"identifier": "s 2610 4578"}, ids)
+    assert ranked[0].student.first_name == "Ana" and ranked[0].distance == 0 and ranked[1].distance > 0
+    ranked = rank({"first_name": "BOB", "last_name": "MARINO", "identifier": "bob.marino26@example.edu"}, ids)
+    assert ranked[0].student.first_name == "Bob"
     assert rank({"first_name": "BOB"}, students) == rank({"first_name": "BOB"}, students)
     assert distance("", "") == 0 and distance("ABC", "") == 1
 
@@ -212,7 +232,7 @@ def test_identification_two_passes(read_run):
                            (3, STRONG, 300)]
     assert model.unloaded[0] == FAST
     sheets = {r["copy"]: r for r in query(work, "SELECT * FROM sheets")}
-    assert {c: s["email"] for c, s in sheets.items()} == {1: ROSTER[0][2], 2: ROSTER[1][2], 3: ROSTER[2][2]}
+    assert {c: s["identifier"] for c, s in sheets.items()} == {1: ROSTER[0][2], 2: ROSTER[1][2], 3: ROSTER[2][2]}
     assert all(s["status"] == "proposed" for s in sheets.values())
     assert sheets[1]["clear"] and sheets[1]["distance"] == 0
     assert {s.first_name for s in summary.ident.absent} == {"Dario", "Elena"}
@@ -223,7 +243,7 @@ def test_identification_two_passes(read_run):
     with open(summary.id_csv, encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
     assert [r["copy"] for r in rows] == ["1", "2", "3", "", ""]
-    assert rows[1]["email"] == ROSTER[1][2] and rows[1]["read_last_name"] == "MARINQ"
+    assert rows[1]["identifier"] == ROSTER[1][2] and rows[1]["read_last_name"] == "MARINQ"
     assert rows[2]["model"] == STRONG and rows[2]["dpi"] == "300"
     assert [r["check"] for r in rows[3:]] == ["no sheet", "no sheet"]
     assert Path(rows[0]["page_image"]).exists()
@@ -286,11 +306,11 @@ def test_personalized_copies(read_run, tmp_path):
     make_print_pdf(layout, layout.pdf_path(), 2, tmp_path / "print.pdf", students=per_copy)
     doc = pymupdf.open(tmp_path / "print.pdf")
     words = doc[0].get_text()
-    assert students[1].email in words and "M" in words          # Marino's copy
-    assert students[1].email not in doc[layout.n_pages].get_text()   # the copy without name
+    assert students[1].identifier in words and "M" in words          # Marino's copy
+    assert students[1].identifier not in doc[layout.n_pages].get_text()   # the copy without name
     write_copies(tmp_path / "copies.csv", per_copy)
     printed = read_copies(tmp_path / "copies.csv")
-    assert printed == {1: students[1].email}
+    assert printed == {1: students[1].identifier}
     # on a copy of the work folder: copy 1 becomes that student's, confirmed; confirmed sheets are kept
     shutil.copytree(work, tmp_path / "work")
     store = Store(tmp_path / "work")
@@ -298,8 +318,8 @@ def test_personalized_copies(read_run, tmp_path):
         store.db.execute("UPDATE sheets SET status = 'proposed' WHERE copy = 1")
         store.db.commit()
         assert apply_printed(store, printed, students) == 1
-        row = store.db.execute("SELECT email, status FROM sheets WHERE copy = 1").fetchone()
-        assert (row["email"], row["status"]) == (students[1].email, "confirmed")
-        assert apply_printed(store, {1: students[0].email}, students) == 0   # already confirmed: kept
+        row = store.db.execute("SELECT identifier, status FROM sheets WHERE copy = 1").fetchone()
+        assert (row["identifier"], row["status"]) == (students[1].identifier, "confirmed")
+        assert apply_printed(store, {1: students[0].identifier}, students) == 0   # already confirmed: kept
     finally:
         store.close()

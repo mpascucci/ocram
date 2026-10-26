@@ -102,23 +102,23 @@ def test_print_step(tmp_path):
     """Make print PDF in the generation app: the copies in export/, copies.csv in build/,
     the snapshot with the class list, the time in exam.toml."""
     from omr.gui.generate import print_pdf
-    from omr.roster import Student
+    from omr.roster import Student, write_roster
     folder = exam_folder(tmp_path)
-    roster = folder / "roster.csv"
-    roster.write_text("First name,Last name,Email address\nAna,Lopez,ana.lopez26@example.edu\n", encoding="utf-8")
+    roster = folder / "class_list.csv"
+    students = [Student("Ana", "Lopez", "ana.lopez26@example.edu", 2)]
+    write_roster(students, roster)
     tex = folder / f"{STEM}.tex"
     out = folder / "export" / f"{STEM}_to_print.pdf"
-    students = [Student("Ana", "Lopez", "ana.lopez26@example.edu", 0)]
     print_pdf(tex, out, students, 1, roster)(lambda _: None, lambda *_: None)
     assert out.exists() and (folder / "build" / "copies.csv").exists() and not (folder / "copies.csv").exists()
     snap = snapshot.current(folder)
     with zipfile.ZipFile(snap) as z:
-        assert {"roster.csv", "build/copies.csv", f"export/{out.name}"} <= set(z.namelist())
+        assert {"class_list.csv", "build/copies.csv", f"export/{out.name}"} <= set(z.namelist())
     data = snapshot.info(snap)
     assert data["copies"] == 2 and data["named_copies"] == 1 and data["print_pdf"] == f"export/{out.name}"
     assert config(folder)["copies_made"] == data["created"]
     roster.unlink()                                  # gone from the exam folder: the snapshot's copy
-    assert snapshot.roster(folder).read_text(encoding="utf-8").startswith("First name")
+    assert snapshot.roster(folder).read_text(encoding="utf-8-sig").startswith("First name")
 
 
 def test_export_completes_the_snapshot(tmp_path, read_run):

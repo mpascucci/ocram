@@ -33,7 +33,7 @@ or **Build exam and answer key** in the generation app (`omr generate-gui`). Che
 
 In `omr generate-gui` (this folder is its working folder):
 
-- **Class list** (optional): a CSV or Excel file with First name, Last name, Email address; a copy is kept in this folder. Each student then gets a copy with name and email printed.
+- **Class list** (optional): **Import class list** reads a CSV or Excel export of the class; in its dialog, choose the first name, last name and identifier columns (a student ID or an email address: students write it on the exam) and the label printed before the identifier line. Only those three columns are kept, in `class_list.csv`; the label goes into `build/latex/omr-identifier.tex`. Each student then gets a copy with name and identifier printed. Changing the class list deletes the PDFs made with the old one (build and make the print PDF again).
 - **Make print PDF**: `export/@STEM@_to_print.pdf`, numbered copies (with a class list: one per student, plus copies without name). It also writes `@STEM@_snapshot_<date-time>.zip`, the whole exam as printed (the source, PDFs, class list, `export/`, `build/` with the style, layout file, and `exam.json`, which exists only in the zip); grading uses it, so editing the source afterwards does no harm; once the scans have been read, new copies are refused. `export/exam.toml` records when the copies were made (`copies_made`).
 
 Print `export/@STEM@_to_print.pdf`, not `@STEM@.pdf`: only the print PDF carries the copy numbers.
@@ -44,7 +44,7 @@ On the copier: PDF, 300 dpi, grayscale (not black and white), actual size (no "f
 
 ## 5. Correct
 
-In `omr correct-gui`, tab **Scan and read**: choose this folder (and the scans folder and class list, if not done yet), then **Read** (aligns the pages, reads the multiple choice, cuts out the answers, identifies the students; named copies from their copy number, the others from their handwriting with the local model, Ollama). Then:
+In `omr correct-gui`, tab **Scan and read**: choose this folder (and the scans folder, if not done yet), then **Read** (aligns the pages, reads the multiple choice, cuts out the answers, identifies the students; named copies from their copy number, the others from their handwriting with the local model, Ollama, matched to the class list the copies were printed with, or to another one imported there). Then:
 
 - **Identification**: confirm the student of each sheet;
 - **Flags**: pages not recognised or scanned twice (**Assign**: say which copy and page, or ignore the page), missing pages, doubtful bubbles (they clear when the answer is marked done in Grading); a flag stays until its cause is gone;

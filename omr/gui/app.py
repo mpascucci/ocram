@@ -20,7 +20,7 @@ from .. import grading as g
 from ..align import PX_PER_MM, crop_mm
 from ..assist import suggest_comment, transcribe
 from .. import snapshot
-from ..examfolder import CORRECTION_PDF, EXPORT, exam_folder_of, read_dir, results_db
+from ..examfolder import CORRECTION_PDF, EXPORT, exam_folder_of, id_label, read_dir, results_db
 from ..export import export_all, layout_of
 from ..footer import PROMPT as FOOTER_PROMPT, SCHEMA as FOOTER_SCHEMA, footer_crop, has_footer, parse, save_footer
 from ..ident import id_crop
@@ -368,7 +368,7 @@ def ident_page() -> None:
         n = 0
         for s in db().db.execute("SELECT * FROM sheets WHERE status = 'proposed' AND clear = 1").fetchall():
             if s["copy"] not in flagged:
-                g.confirm_student(db(), s["copy"], s["email"])
+                g.confirm_student(db(), s["copy"], s["identifier"])
                 n += 1
         ui.notify(f"{n} clear proposals confirmed")
         sheet_list.refresh()
@@ -378,7 +378,7 @@ def ident_page() -> None:
         ui.button("Confirm all clear proposals", icon="done_all", on_click=confirm_clear).props("outline")
         show_confirmed = ui.switch("Show confirmed", value=False, on_change=lambda: sheet_list.refresh())
 
-    options = {s["email"]: f"{s['last_name']}, {s['first_name']}  ({s['email']})" for s in students}
+    options = {s["identifier"]: f"{s['last_name']}, {s['first_name']}  ({s['identifier']})" for s in students}
 
     @ui.refreshable
     def sheet_list() -> None:
@@ -387,8 +387,8 @@ def ident_page() -> None:
         copies = store.copies()
         copies.sort(key=lambda c: (c not in flagged, c))
         # students already confirmed on a sheet are not offered for the others
-        taken = {r["email"]: r["copy"] for r in store.db.execute(
-            "SELECT copy, email FROM sheets WHERE status = 'confirmed' AND email IS NOT NULL")}
+        taken = {r["identifier"]: r["copy"] for r in store.db.execute(
+            "SELECT copy, identifier FROM sheets WHERE status = 'confirmed' AND identifier IS NOT NULL")}
         for copy in copies:
             s = g.sheet(store, copy)
             status = s["status"] if s else "unidentified"
@@ -410,13 +410,13 @@ def ident_page() -> None:
                         reading = store.db.execute("SELECT * FROM id_readings WHERE id = ?",
                                                    (s["reading_id"],)).fetchone() if s and s["reading_id"] else None
                         if reading:
-                            ui.label(f"Read: {reading['first_name']} {reading['last_name']} · {reading['email']}"
+                            ui.label(f"Read: {reading['first_name']} {reading['last_name']} · {reading['identifier']}"
                                      ).classes("text-sm text-grey-8")
                         cands = g.candidates(store, copy)
-                        free = lambda email: taken.get(email, copy) == copy
-                        cand_opts = {c["email"]: f"{c['last_name']}, {c['first_name']}  (distance {c['distance']:.2f})"
-                                     for c in cands if free(c["email"])}
-                        current = s["email"] if s and s["email"] else None
+                        free = lambda identifier: taken.get(identifier, copy) == copy
+                        cand_opts = {c["identifier"]: f"{c['last_name']}, {c['first_name']}  (distance {c['distance']:.2f})"
+                                     for c in cands if free(c["identifier"])}
+                        current = s["identifier"] if s and s["identifier"] else None
                         if current and current not in cand_opts and current not in options:
                             current = None
                         select = ui.select({**cand_opts, **{k: v for k, v in options.items()
@@ -429,11 +429,11 @@ def ident_page() -> None:
                             if status == "confirmed":
                                 ui.button("Undo", on_click=lambda copy=copy: undo(copy)).props("flat")
 
-    def confirm(copy: int, email: str | None) -> None:
-        if not email:
+    def confirm(copy: int, identifier: str | None) -> None:
+        if not identifier:
             ui.notify("Choose a student first")
             return
-        g.confirm_student(db(), copy, email)
+        g.confirm_student(db(), copy, identifier)
         sheet_list.refresh()
 
     def undo(copy: int) -> None:
@@ -852,7 +852,7 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         marks = g.marks_of(store, copy, it)
         comments = g.comments_of(store, copy, it)
         sh = g.sheet(store, copy)
-        st = g.student(store, sh["email"]) if sh and state["names"] else None
+        st = g.student(store, sh["identifier"]) if sh and state["names"] else None
         views = views_of(copy, it)
         with ui.row().classes("items-center gap-3 w-full"):
             ui.button(icon="arrow_back", on_click=lambda: go(-1)).props("flat dense")
@@ -1194,7 +1194,7 @@ def results_page() -> None:
         folder = exam_folder_of(CTX.work)
 
         def work():
-            summary = export_all(Store(CTX.work), out, CTX.layout)
+            summary = export_all(Store(CTX.work), out, CTX.layout, id_label(folder))
             # the results also go into the snapshot, next to the exam as printed (never changed)
             snap = snapshot.add_results(folder, CTX.work, summary.scores, summary.pdfs) \
                 if snapshot.current(folder) else None
@@ -1231,7 +1231,7 @@ def results_page() -> None:
     rows = []
     for c in copies:
         s = sheets[c]
-        st = g.student(store, s["email"]) if s else None
+        st = g.student(store, s["identifier"]) if s else None
         rows.append({"copy": c, "student": f"{st['last_name']}, {st['first_name']}" if st else "",
                      "identification": s["status"] if s else "unidentified",
                      "score": f"{scores[c].percent:.1f}%", "to_grade": scores[c].to_grade})

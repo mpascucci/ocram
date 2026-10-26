@@ -5,7 +5,8 @@
 3. what the folder holds: the exam as printed (its snapshot, omr/snapshot.py),
    class list, scans, sheets already read;
 4. where the scans are (copied into the scans folder if elsewhere) and the class
-   list (copied into the working folder);
+   list: the one the copies were printed with (the snapshot's), or another one
+   imported here (class_list.csv; plan/6-identifier-roster.md);
 5. Read: align and group the pages (part 2), then read bubbles, crop answers and
    identify the students (part 3), with the exam of the snapshot. Copies printed
    with a name (copies.csv) are identified from their copy number.
@@ -21,14 +22,14 @@ from nicegui import run, ui
 from . import app as A
 from . import settings
 from .. import snapshot
-from .common import ROSTER_EXT, check_folder, open_path, pick_path, run_step, scan_files, step_status
-from ..examfolder import config as exam_config, copies_file, exam_heading, exam_tex, layout_file, read_dir, \
-    results_db, \
-    roster_path, save_config
+from .common import (ROSTER_EXT, check_folder, class_list_dialog, open_once, open_path, pick_path, run_step,
+                     scan_files, step_status)
+from ..examfolder import CLASS_LIST, config as exam_config, copies_file, exam_heading, exam_tex, layout_file, \
+    read_dir, results_db, roster_path, save_config
 from ..layout import load_layout
 from ..printing import read_copies
 from ..read import report_read, run_read
-from ..roster import load_roster
+from ..roster import load_roster, write_roster
 from ..scan import check_data_location, report, run_scan
 from ..scanio import count_images
 from ..store import Store
@@ -48,6 +49,26 @@ SCAN_ADVICE = [
 def exam_dir() -> Path | None:
     d = A.CTX.settings.get("exam_dir")
     return Path(d) if d and Path(d).is_dir() else None
+
+
+def class_lists(folder: Path) -> tuple[Path | None, Path | None]:
+    """The class list the copies were printed with (the snapshot's) and the folder's."""
+    printed = snapshot.roster(folder) if snapshot.current(folder) else None
+    own = roster_path(folder)
+    return printed, own if own and own.exists() else None
+
+
+def read_class_list(folder: Path) -> Path | None:
+    """The class list Read matches against: the one the copies were printed with, unless
+    another one was chosen here (exam.toml read_class_list = 'folder')."""
+    printed, own = class_lists(folder)
+    if own and (printed is None or exam_config(folder).get("read_class_list") == "folder"):
+        return own
+    return printed
+
+
+def students_key(path: Path) -> list[tuple[str, str, str]]:
+    return sorted((s.first_name, s.last_name, s.identifier) for s in load_roster(path, warn=lambda _: None))
 
 
 def exam_info(folder: Path) -> list[tuple[str, str]]:
@@ -70,14 +91,15 @@ def exam_info(folder: Path) -> list[tuple[str, str]]:
             rows.append(("Exam", " — ".join(x for x in (course, title) if x) or tex.stem))
             rows.append(("As printed", "no snapshot: make the print PDF in the generation app (older folders: "
                                        "read with the layout file of the folder)"))
-    roster = roster_path(folder)
-    if roster and roster.exists():
+    roster = read_class_list(folder)
+    if roster:
+        which = "as printed" if roster.parent != folder else roster.name
         try:
-            rows.append(("Class list", f"{roster.name}: {len(load_roster(roster, warn=lambda _: None))} students"))
-        except Exception as e:   # a malformed spreadsheet: shown, not fatal
-            rows.append(("Class list", f"{roster.name}: cannot be read ({e})"))
+            rows.append(("Class list", f"{which}: {len(students_key(roster))} students"))
+        except Exception as e:   # shown, not fatal
+            rows.append(("Class list", f"{which}: cannot be read ({e})"))
     else:
-        rows.append(("Class list", "none chosen"))
+        rows.append(("Class list", "none"))
     files = scan_files(folder / "scans")
     pages = sum(count_images(f) for f in files)
     rows.append(("Scans", f"{len(files)} files, {pages} pages" if files else "none yet"))
@@ -171,6 +193,61 @@ def scan_and_read(layout_path: Path | None, folder: Path, roster: Path | None, i
     return work
 
 
+def class_list_choice(folder: Path) -> None:
+    """The class list part of card 4: which list Read uses, and importing another one."""
+    printed, own = class_lists(folder)
+    used = read_class_list(folder)
+    try:
+        differ = bool(printed and own) and students_key(printed) != students_key(own)
+    except (OSError, ValueError) as e:
+        ui.label(f"Class list: cannot be read ({e})").classes("text-negative")
+        differ = False
+    if differ:
+        ui.label("The class list in the working folder differs from the one the copies were printed with. "
+                 "Read uses:").classes("text-sm text-orange-9")
+        ui.radio({"printed": f"the class list the copies were printed with ({len(students_key(printed))} students)",
+                  "folder": f"{own.name} in the working folder ({len(students_key(own))} students)"},
+                 value="folder" if used == own else "printed",
+                 on_change=lambda e: choose(e.value)).props("dense")
+    elif used:
+        ui.label(("Class list: the one the copies were printed with" if used == printed else
+                  f"Class list: {used.name}") + f", {len(students_key(used))} students.").classes("text-sm")
+    else:
+        ui.label("No class list: the students can't be identified (sheets printed with a name neither).") \
+            .classes("text-sm")
+    with ui.row().classes("items-center gap-2"):
+        ui.button("Import another class list", icon="upload_file", on_click=lambda: pick_path(
+            str(folder), lambda p: class_list_dialog(Path(p), take, with_label=False), files=ROSTER_EXT)
+                  ).props("outline")
+        ui.label("For a late enrolment or a corrected name: Read then uses it instead.").classes(
+            "text-sm text-grey-8")
+
+    def choose(value: str) -> None:
+        save_config(folder, exam_config(folder) | {"read_class_list": value})
+        ui.navigate.to("/scan")
+
+    def take(students: list, _label: str) -> None:
+        def apply() -> None:
+            write_roster(students, folder / CLASS_LIST)
+            save_config(folder, exam_config(folder) | {"roster": CLASS_LIST, "read_class_list": "folder"})
+            ui.notify(f"Class list saved: {len(students)} students")
+            ui.navigate.to("/scan")
+
+        if not own:
+            apply()
+            return
+        with ui.dialog() as dialog, ui.card().classes("w-[36rem]"):
+            ui.label("Replace the class list?").classes("text-lg font-bold")
+            ui.label(f"{own.name} in the working folder is replaced, and Read uses the new list. The copies "
+                     "printed with a name keep the names printed on them.").classes("text-sm")
+            with ui.row().classes("w-full"):
+                ui.space()
+                ui.button("Cancel", on_click=dialog.close).props("flat")
+                ui.button("Replace", icon="check", on_click=lambda: (apply(), dialog.close())
+                          ).props("color=negative")
+        open_once(dialog)
+
+
 def register() -> None:
     @ui.page("/scan")
     async def scan_page() -> None:
@@ -245,15 +322,7 @@ def register() -> None:
                 ui.button("Browse", icon="folder_open", on_click=lambda: pick_path(
                     scans.value, lambda p: (scans.set_value(p), take_scans(p)))).props("outline")
                 ui.button("Use", icon="check", on_click=lambda: take_scans(scans.value))
-            with ui.row().classes("items-center gap-2 w-full"):
-                chosen = roster_path(folder)
-                roster_in = ui.input("Class list file", value=str(chosen) if chosen else "").classes("w-[40rem]")
-                ui.button("Browse", icon="folder_open", on_click=lambda: pick_path(
-                    roster_in.value or str(folder), lambda p: (roster_in.set_value(p), take_roster(p)),
-                    files=ROSTER_EXT)).props("outline")
-                ui.button("Use", icon="check", on_click=lambda: take_roster(roster_in.value))
-            ui.label("A class list chosen here is copied into the working folder (the one of the generation "
-                     "app is already there).").classes("text-sm text-grey-8")
+            class_list_choice(folder)
 
         async def take_scans(value: str) -> None:
             source = Path(value).expanduser()
@@ -273,26 +342,6 @@ def register() -> None:
                                                                             if skipped else ""))
             ui.navigate.to("/scan")
 
-        def take_roster(value: str) -> None:
-            value = value.strip()
-            name = ""
-            if value:
-                source = Path(value).expanduser()
-                if not source.is_file():
-                    ui.notify(f"Not a file: {source}", type="negative")
-                    return
-                try:
-                    load_roster(source, warn=lambda _: None)
-                except (OSError, ValueError) as e:
-                    ui.notify(str(e), type="negative", multi_line=True)
-                    return
-                name = source.name
-                if source.resolve() != (folder / name).resolve():
-                    shutil.copy2(source, folder / name)
-                    ui.notify(f"Copied {name} into the working folder")
-            save_config(folder, exam_config(folder) | {"roster": name})
-            ui.navigate.to("/scan")
-
         # 5. read
         buttons: list = []
         with ui.card().classes("w-full"):
@@ -308,11 +357,7 @@ def register() -> None:
                 ui.label("No exam to read with: make the print PDF in the generation app (omr generate-gui).") \
                     .classes("text-negative")
                 return
-            roster = roster_path(folder)
-            if not (roster and roster.exists()) and snap:
-                # the class list of the exam folder is gone: the snapshot's copy
-                roster = snapshot.roster(folder)
-            roster = roster if roster and roster.exists() else None
+            roster = read_class_list(folder)
             with ui.row().classes("items-center gap-4"):
                 if snap:
                     ui.label(f"Exam as printed: {snap.name}").classes("text-sm")

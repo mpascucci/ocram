@@ -11,10 +11,10 @@ Output only the transcription, nothing else."""
 
 [identification]
 # The identification block of page 1 (image). The answer is JSON with the fields
-# first_name, last_name, email (a schema imposed by omr/ident.py).
+# first_name, last_name, identifier (a schema imposed by omr/ident.py).
 text = """This image is the identification section of a handwritten exam sheet. It contains:
 - FIRST NAME and LAST NAME, handwritten in capital letters, one letter per box;
-- EMAIL: a whole email address, handwritten on a line.
+- the student identifier, a student ID or an email address, handwritten on a line after its label.
 Transcribe exactly what is handwritten, character by character. Do not guess, complete or correct
 anything. Use an empty string for a field where nothing is written. Ignore all printed text."""
 

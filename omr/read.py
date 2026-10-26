@@ -25,7 +25,7 @@ from .layout import Layout
 from .ollama import Ollama, OllamaError
 from .prompts import PROMPTS
 from .reference import Reference
-from .roster import Student
+from .roster import Student, normalize_identifier
 from .scanio import read_png, write_png
 from .store import Store
 
@@ -81,19 +81,19 @@ def load_items(store: Store, layout: Layout, tex: Path | None, log: Callable[[st
 def apply_printed(store: Store, printed: dict[int, str], students: list[Student]) -> int:
     """Copies printed with a student's name (copies.csv): confirmed from the copy number,
     so identification skips them. A decision already taken in the GUI is kept."""
-    emails = {s.email for s in students}
+    by_key = {normalize_identifier(s.identifier): s.identifier for s in students}
     n = 0
     with store.db:
         for copy in store.copies():
-            email = printed.get(copy)
-            if not email or email not in emails:
+            identifier = by_key.get(normalize_identifier(printed.get(copy, "")))
+            if not identifier:
                 continue
             row = store.db.execute("SELECT status FROM sheets WHERE copy = ?", (copy,)).fetchone()
             if row and row["status"] == "confirmed":
                 continue
-            store.db.execute("""INSERT INTO sheets (copy, email, status, clear) VALUES (?, ?, 'confirmed', 1)
-                                ON CONFLICT (copy) DO UPDATE SET email = excluded.email, status = 'confirmed'""",
-                             (copy, email))
+            store.db.execute("""INSERT INTO sheets (copy, identifier, status, clear) VALUES (?, ?, 'confirmed', 1)
+                                ON CONFLICT (copy) DO UPDATE SET identifier = excluded.identifier, status = 'confirmed'""",
+                             (copy, identifier))
             n += 1
     return n
 
@@ -102,7 +102,7 @@ def save_roster(store: Store, students: list[Student]) -> None:
     with store.db:
         store.db.execute("DELETE FROM students")
         store.db.executemany("INSERT INTO students VALUES (?, ?, ?, ?)",
-                             [(s.email, s.first_name, s.last_name, s.row) for s in students])
+                             [(s.identifier, s.first_name, s.last_name, s.row) for s in students])
 
 
 def read_bubbles(store: Store, layout: Layout, ref: Reference, summary: ReadSummary,
@@ -232,7 +232,7 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, tex:
     """`texts` (item texts of a snapshot) replaces parsing `tex`;
     `ident_transcriber` and `footer_reader` replace the model calls of the identification
     and of the footers of the pages not recognised (tests);
-    `progress(phase, done, total)` feeds the GUI progress bar; `printed` ({copy: email},
+    `progress(phase, done, total)` feeds the GUI progress bar; `printed` ({copy: identifier},
     from copies.csv) identifies the personalized copies without the model; `thresholds`
     (bubble reading, from the print calibration recorded in the snapshot) replace the
     defaults."""

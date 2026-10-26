@@ -25,11 +25,14 @@ copies.csv next to the source, exam.toml at the root, processing/ or work/, the 
 export/exam_info/) still work: their files are found where they are, or moved where they now belong.
 """
 
+import json
 import re
 import shutil
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+
+from .roster import DEFAULT_LABEL, FILE_NAME as CLASS_LIST, Student, write_roster
 
 PACKAGE_DIR = Path(__file__).resolve().parent
 HEADING = PACKAGE_DIR / "latex" / "heading_modern.tex"
@@ -41,6 +44,7 @@ EXPORT = "export"
 READ = "read"         # in build/: what the correction reads from the scans
 CORRECTION_PDF = "correction-pdf"   # in export/: one annotated PDF per student
 STYLE = "latex/heading_modern.tex"   # in build/ (older folders: next to the source)
+IDENTIFIER_TEX = "latex/omr-identifier.tex"   # in build/: \idlabel, written with the class list
 INIT_FILES = ("makefile", "README.md", f"{BUILD}/{STYLE}")   # written by init_exam, never overwritten
 
 
@@ -169,7 +173,8 @@ def exam_file(folder: Path) -> Path:
 
 
 def config(folder: Path) -> dict:
-    """exam.toml of a working folder: tex (file name), roster (path), copies_made, and from the
+    """exam.toml of a working folder: tex (file name), roster (file name), id_label (the label
+    printed before the identifier line), copies_made, and from the
     Initialize form course_code, course_title, exam, exam_code, term, term_code (older folders
     don't have them)."""
     try:
@@ -181,7 +186,8 @@ def config(folder: Path) -> dict:
 def save_config(folder: Path, values: dict) -> None:
     lines = ["# exam of this working folder (written by omr)"]
     # literal strings ('...'): Windows paths keep their backslashes
-    lines += [f"{k} = '{v}'" for k, v in values.items() if v]
+    lines += [f"{k} = '{v}'" if "'" not in str(v) else f"{k} = {json.dumps(str(v))}"
+              for k, v in values.items() if v]
     path = exam_file(folder)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -265,3 +271,31 @@ def roster_path(folder: Path) -> Path | None:
     """The class list in exam.toml (a file name in the folder, or an older absolute path)."""
     value = config(folder).get("roster")
     return (folder / value) if value else None
+
+
+def id_label(folder: Path) -> str:
+    """The label printed before the identifier line (chosen with the class list)."""
+    return config(folder).get("id_label") or DEFAULT_LABEL
+
+
+def _latex_text(text: str) -> str:
+    special = {"\\": r"\textbackslash{}", "&": r"\&", "%": r"\%", "$": r"\$", "#": r"\#", "_": r"\_",
+               "{": r"\{", "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
+    return "".join(special.get(c, c) for c in text)
+
+
+def save_class_list(folder: Path, students: list[Student] | None, label: str = DEFAULT_LABEL) -> None:
+    """The class list of a working folder (plan/6-identifier-roster.md): class_list.csv, and the
+    label printed before the identifier line, in exam.toml and build/latex/omr-identifier.tex
+    (read by the style at the next build). None: no class list, the default label."""
+    label = label.strip() or DEFAULT_LABEL
+    tex_file = folder / BUILD / IDENTIFIER_TEX
+    if students:
+        write_roster(students, folder / CLASS_LIST)
+        tex_file.parent.mkdir(parents=True, exist_ok=True)
+        tex_file.write_text(f"\\renewcommand{{\\idlabel}}{{{_latex_text(label)}}}\n", encoding="utf-8")
+    else:
+        (folder / CLASS_LIST).unlink(missing_ok=True)
+        tex_file.unlink(missing_ok=True)
+    values = config(folder) | {"roster": CLASS_LIST if students else "", "id_label": label if students else ""}
+    save_config(folder, values)

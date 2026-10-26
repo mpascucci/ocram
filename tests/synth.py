@@ -31,13 +31,12 @@ import pymupdf
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from omr.align import PX_PER_MM, REF_DPI, ref_size  # noqa: E402
-from omr.examfolder import save_config  # noqa: E402
 from omr.layout import Layout, load_layout  # noqa: E402
 from omr.printing import make_print_pdf  # noqa: E402
 from omr.scanio import write_png  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from handwriting import demo_students, fill_print_pdf, write_demo_roster  # noqa: E402
+from handwriting import as_students, demo_class_list, demo_students, fill_print_pdf  # noqa: E402
 
 
 @dataclass(eq=False)
@@ -72,23 +71,23 @@ def fill_in(img: np.ndarray, layout: Layout, page: int, rng: np.random.Generator
             cx, cy = (round(v * PX_PER_MM) for v in (b.x + 0.6, b.y + b.h - 1))
             cv2.putText(img, chr(65 + rng.integers(0, 26)), (cx, cy), cv2.FONT_HERSHEY_SIMPLEX,
                         1.4, 30, 3)
-        elif b.kind in ("email", "answer-area"):
+        elif b.kind in ("identifier", "answer-area"):
             scribble(img, b.x, b.y, b.w, b.h, rng)
         elif b.kind in ("choice", "multichoice") and rng.random() < 0.4:
             cx, cy = (round(v * PX_PER_MM) for v in b.center())
             cv2.circle(img, (cx, cy), round(1.6 * PX_PER_MM), 25, -1)
 
 
-def write_identity(img: np.ndarray, layout: Layout, first: str, last: str, email: str) -> None:
-    """Capital letters in the name boxes and the email address on its line (page 1)."""
+def write_identity(img: np.ndarray, layout: Layout, first: str, last: str, identifier: str) -> None:
+    """Capital letters in the name boxes and the identifier on its line (page 1)."""
     for kind, text in (("firstname", first), ("lastname", last)):
         boxes = sorted(layout.boxes_on(1, kind), key=lambda b: int(b.label))
         for b, ch in zip(boxes, text.upper()):
             if ch != " ":
                 cv2.putText(img, ch, (round((b.x + 0.6) * PX_PER_MM), round((b.y + b.h - 1) * PX_PER_MM)),
                             cv2.FONT_HERSHEY_SIMPLEX, 1.4, 30, 3)
-    (line,) = layout.boxes_on(1, "email")
-    cv2.putText(img, email.upper(), (round((line.x + 2) * PX_PER_MM), round((line.y + line.h - 2) * PX_PER_MM)),
+    (line,) = layout.boxes_on(1, "identifier")
+    cv2.putText(img, identifier.upper(), (round((line.x + 2) * PX_PER_MM), round((line.y + line.h - 2) * PX_PER_MM)),
                 cv2.FONT_HERSHEY_SIMPLEX, 1.6, 30, 3)
 
 
@@ -203,20 +202,20 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=1)
     args = parser.parse_args()
     from omr import snapshot
-    from omr.examfolder import BUILD
+    from omr.examfolder import BUILD, CLASS_LIST, save_class_list
     from omr.printing import write_copies
-    from omr.roster import Student
     named = args.copies - 1 if args.named is None else min(args.named, args.copies)
     out = Path(args.out)
     if out.exists() and any(out.iterdir()):
         sys.exit(f"{out} is not empty: choose a new folder for the demo")
-    # a working folder as the generation app leaves it: source and PDFs at the root, the
-    # style and the layout file in build/, the print PDF in export/, the snapshot
-    tex, layout = make_exam(out, args.layout)
+    # a working folder as the generation app leaves it: the class list (identifiers: email
+    # addresses), source and PDFs at the root, the style and the layout file in build/, the
+    # print PDF in export/, the snapshot
+    out.mkdir(parents=True, exist_ok=True)
     students = demo_students(args.copies, args.seed)
-    roster = out / "roster.csv"
-    write_demo_roster(students, roster, args.seed)
-    per_copy = [Student(s.first_name, s.last_name, s.email, i + 2) for i, s in enumerate(students[:named])]
+    save_class_list(out, demo_class_list(students, args.seed), "Email")
+    tex, layout = make_exam(out, args.layout)
+    per_copy: list = as_students(students[:named])
     per_copy += [None] * (args.copies - named)
     print_pdf = out / "export" / f"{tex.stem}_to_print.pdf"
     print_pdf.parent.mkdir(exist_ok=True)
@@ -224,8 +223,7 @@ def main() -> None:
     if named:
         write_copies(out / BUILD / "copies.csv", per_copy)
     filled = fill_print_pdf(layout, print_pdf, tex, students, args.copies, out, seed=args.seed, named=named)
-    save_config(out, {"tex": tex.name, "roster": roster.name})
-    snap = snapshot.make(out, tex, layout, print_pdf, args.copies, named, roster)
+    snap = snapshot.make(out, tex, layout, print_pdf, args.copies, named, out / CLASS_LIST)
     rng = np.random.default_rng(args.seed)
     missing = (min(2, args.copies), 2)
     upside = (1, min(3, layout.n_pages))
@@ -242,7 +240,7 @@ def main() -> None:
           f"{args.copies - named} with the name written by hand)\n"
           f"  scans/      {len(scans)} fake scans (copy {missing[0]} page {missing[1]} missing, copy {upside[0]} "
           f"page {upside[1]} upside down, 1 blank, 1 page of extra writing)\n"
-          f"  roster.csv  {len(students)} students (2 without a sheet; one with a email outside the university domain)\n"
+          f"  {CLASS_LIST}  {len(students)} students (2 without a sheet; one with an email outside the university domain)\n"
           f"  truth.json  who wrote which copy, and their multiple-choice answers")
 
 

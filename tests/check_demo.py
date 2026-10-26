@@ -29,18 +29,18 @@ def main(folder: Path) -> None:
     right = 0
     for copy, t in sorted(truth.items()) if sheets else []:
         s = sheets.get(copy)
-        proposed = s["email"] if s else None
-        ok = proposed == t["email"]
+        proposed = s["identifier"] if s else None
+        ok = proposed == t["identifier"]
         right += ok
         status = "OK   " if ok else ("NONE " if not proposed else "WRONG")
         detail = f"distance {s['distance']:.2f}, {'clear' if s['clear'] else 'UNCLEAR'}" if s and s["distance"] is not None else ""
-        print(f"  {status} copy {copy}: written by {t['email']}")
+        print(f"  {status} copy {copy}: written by {t['identifier']}")
         if not ok:
             print(f"        proposed: {proposed}")
         if detail:
             print(f"        {detail}")
         for r in readings.get(copy, []):
-            read = f"{r['first_name']!r} {r['last_name']!r} {r['email']!r}" if r["ok"] else f"invalid: {r['raw'][:60]!r}"
+            read = f"{r['first_name']!r} {r['last_name']!r} {r['identifier']!r}" if r["ok"] else f"invalid: {r['raw'][:60]!r}"
             print(f"        {r['model']} @ {r['dpi']} dpi, {r['seconds']:.0f} s: {read}")
     if not sheets:
         print("  no identification results: run omr read with --roster (and Ollama running)")

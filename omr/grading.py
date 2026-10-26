@@ -286,8 +286,8 @@ def sheet(store: Store, copy: int):
     return store.db.execute("SELECT * FROM sheets WHERE copy = ?", (copy,)).fetchone()
 
 
-def student(store: Store, email: str | None):
-    return store.db.execute("SELECT * FROM students WHERE email = ?", (email,)).fetchone() if email else None
+def student(store: Store, identifier: str | None):
+    return store.db.execute("SELECT * FROM students WHERE identifier = ?", (identifier,)).fetchone() if identifier else None
 
 
 def students(store: Store) -> list:
@@ -296,27 +296,27 @@ def students(store: Store) -> list:
 
 def candidates(store: Store, copy: int) -> list:
     return store.db.execute("""SELECT c.*, s.first_name, s.last_name FROM candidates c
-                               LEFT JOIN students s ON s.email = c.email WHERE copy = ? ORDER BY rank""",
+                               LEFT JOIN students s ON s.identifier = c.identifier WHERE copy = ? ORDER BY rank""",
                             (copy,)).fetchall()
 
 
-def confirm_student(store: Store, copy: int, email: str) -> None:
+def confirm_student(store: Store, copy: int, identifier: str) -> None:
     """The corrector confirms (or chooses) the student of a sheet."""
     with store.db:
-        store.db.execute("""INSERT INTO sheets (copy, email, status) VALUES (?, ?, 'confirmed')
-                            ON CONFLICT (copy) DO UPDATE SET email = excluded.email, status = 'confirmed'""",
-                         (copy, email))
+        store.db.execute("""INSERT INTO sheets (copy, identifier, status) VALUES (?, ?, 'confirmed')
+                            ON CONFLICT (copy) DO UPDATE SET identifier = excluded.identifier, status = 'confirmed'""",
+                         (copy, identifier))
         store.db.execute(f"UPDATE flags SET resolved = 1 WHERE copy = ? AND kind IN {ID_FLAG_KINDS}", (copy,))
         # another sheet still proposed for the same student: flag it
-        for r in store.db.execute("SELECT copy FROM sheets WHERE email = ? AND copy != ? AND status != 'confirmed'",
-                                  (email, copy)).fetchall():
+        for r in store.db.execute("SELECT copy FROM sheets WHERE identifier = ? AND copy != ? AND status != 'confirmed'",
+                                  (identifier, copy)).fetchall():
             store.db.execute("""INSERT INTO flags (copy, page, kind, message) VALUES (?, 1, 'id-duplicate', ?)""",
-                             (r["copy"], f"copy {r['copy']}: {email} was confirmed for copy {copy}"))
+                             (r["copy"], f"copy {r['copy']}: {identifier} was confirmed for copy {copy}"))
 
 
 def unconfirm_student(store: Store, copy: int) -> None:
     with store.db:
-        store.db.execute("UPDATE sheets SET status = 'proposed' WHERE copy = ? AND email IS NOT NULL", (copy,))
+        store.db.execute("UPDATE sheets SET status = 'proposed' WHERE copy = ? AND identifier IS NOT NULL", (copy,))
 
 
 def open_flags(store: Store, identification: bool | None = None) -> list:
@@ -373,8 +373,8 @@ def copy_summary(store: Store, copy: int, n_pages: int) -> str:
     """Who a copy belongs to, and which of its pages were found: for choosing a copy."""
     pages = copy_pages(store, copy)
     s = sheet(store, copy)
-    who = student(store, s["email"]) if s else None
-    name = f"{who['first_name']} {who['last_name']}" if who else (s["email"] if s and s["email"] else "")
+    who = student(store, s["identifier"]) if s else None
+    name = f"{who['first_name']} {who['last_name']}" if who else (s["identifier"] if s and s["identifier"] else "")
     status = {"confirmed": "confirmed", "proposed": "proposed by the model"}.get(s["status"], "") if s else ""
     whose = f"{name} ({status})" if name else "student not identified yet"
     if not pages:

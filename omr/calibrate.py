@@ -31,7 +31,7 @@ SHEET_DIR = Path(__file__).resolve().parent / "calibration"
 SHEET_PDF = SHEET_DIR / "calibration.pdf"
 SHEET_LAYOUT = SHEET_DIR / "calibration.omr.csv"
 # what the sheet asks to write (also printed in calibration.tex)
-TRUTH = {"first_name": "MARY ANNE", "last_name": "O'CONNOR", "email": "MARYANNE.OCONNOR26@GMAIL.COM",
+TRUTH = {"first_name": "MARY ANNE", "last_name": "O'CONNOR", "identifier": "S26104578",
          "cursive": "This software is going to make grading your exams child's play!"}
 
 FONT_MATCH = 0.6      # correlation with the PDF rendering above this: the sample printed correctly
@@ -306,14 +306,14 @@ def benchmark(cal: Calibration, models: list[str], ollama: Ollama, id_dpi: int =
     layout = sheet_layout()
     page1 = cal.pages[1]
     rows: list[dict] = []
-    truth_id = " | ".join([TRUTH["first_name"], TRUTH["last_name"], TRUTH["email"]])
+    truth_id = " | ".join([TRUTH["first_name"], TRUTH["last_name"], TRUTH["identifier"]])
     for model in models:
         log(f"{model}: identification block...")
         start = time.time()
         try:
             raw, seconds = ollama.chat_image(model, IDENT_PROMPT, id_crop(page1, layout, id_dpi), IDENT_SCHEMA)
             reading = parse_reading(raw) or {}
-            text = " | ".join([reading.get("first_name", ""), reading.get("last_name", ""), reading.get("email", "")])
+            text = " | ".join([reading.get("first_name", ""), reading.get("last_name", ""), reading.get("identifier", "")])
             rows.append({"model": model, "task": "capitals", "error": round(char_error(text, truth_id), 3),
                          "seconds": round(seconds, 1), "text": text})
         except Exception as e:  # a model that fails is reported, the others still run

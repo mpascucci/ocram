@@ -6,7 +6,6 @@ are rendered and "scanned" by synth.py. Answers are the reference solutions from
 the exam source with small mistakes, so transcriptions can be compared.
 """
 
-import csv
 import json
 import random
 from dataclasses import dataclass
@@ -16,6 +15,7 @@ import pymupdf
 
 from omr.items import parse_items
 from omr.layout import Box, Layout
+from omr.roster import Student
 
 PT = 72 / 25.4  # points per mm
 PEN = [(0.08, 0.12, 0.45), (0.05, 0.05, 0.08), (0.15, 0.15, 0.2)]  # blue, black, grey-black
@@ -47,12 +47,9 @@ def fake_roster(n: int, rng: random.Random) -> list[FakeStudent]:
     return students
 
 
-def write_roster(students: list[FakeStudent], path: Path) -> None:
-    with open(path, "w", newline="", encoding="utf-8") as f:
-        w = csv.writer(f)
-        w.writerow(["First name", "Last name", "Email address"])
-        for s in students:
-            w.writerow([s.first_name, s.last_name, s.email])
+def as_students(students: list[FakeStudent]) -> list[Student]:
+    """The class list as the apps keep it (identifier: the email address)."""
+    return [Student(s.first_name, s.last_name, s.email, i + 2) for i, s in enumerate(students)]
 
 
 def _font_paths() -> list[Path]:
@@ -123,7 +120,7 @@ def fill_copy(doc: pymupdf.Document, layout: Layout, copy: int, student: FakeStu
     """Write one student's sheet; returns what was written (for checking results).
     `printed`: the name is already printed on the copy, so the student doesn't write it."""
     w = Writer(doc, (copy - 1) * layout.n_pages, layout.n_pages, rng)
-    truth: dict = {"copy": copy, "email": student.email, "font": w.font.name, "printed": printed, "answers": {}}
+    truth: dict = {"copy": copy, "identifier": student.email, "font": w.font.name, "printed": printed, "answers": {}}
     if not printed:
         write_name(w, layout, student, rng)
     fill_answers(w, layout, solutions, rng, truth)
@@ -131,13 +128,13 @@ def fill_copy(doc: pymupdf.Document, layout: Layout, copy: int, student: FakeStu
 
 
 def write_name(w: Writer, layout: Layout, student: FakeStudent, rng: random.Random) -> None:
-    """Identification: one capital per box, email on its line."""
+    """Identification: one capital per box, the email address on the identifier line."""
     for kind, name in (("firstname", student.first_name), ("lastname", student.last_name)):
         boxes = sorted(layout.boxes_on(1, kind), key=lambda b: int(b.label))
         for box, ch in zip(boxes, name.upper()):
             if ch != " ":
                 w.text(1, box.x + 0.7, box.y + box.h - 1.3, ch, 13)
-    (line,) = layout.boxes_on(1, "email")
+    (line,) = layout.boxes_on(1, "identifier")
     email = student.email.upper() if rng.random() < 0.6 else student.email
     w.text(1, line.x + 3, line.y + line.h - 2.5, email, 13)
 
@@ -203,11 +200,11 @@ def demo_students(copies: int, seed: int = 1, extra_students: int = 2) -> list[F
     return fake_roster(copies + extra_students, random.Random(seed))
 
 
-def write_demo_roster(students: list[FakeStudent], path: Path, seed: int = 1) -> None:
-    """roster.csv, in an order unrelated to the copies."""
+def demo_class_list(students: list[FakeStudent], seed: int = 1) -> list[Student]:
+    """The class list, in an order unrelated to the copies."""
     shuffled = students[:]
     random.Random(seed).shuffle(shuffled)
-    write_roster(shuffled, path)
+    return as_students(shuffled)
 
 
 def fill_print_pdf(layout: Layout, print_pdf: Path, tex: Path, students: list[FakeStudent], copies: int,

@@ -29,6 +29,6 @@ export/
 *.sqlite
 
 # notes kept out of the repository
-no_git/
+no_git
 CLAUDE.md
 

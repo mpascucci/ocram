@@ -1,0 +1,1 @@
+2026-10-26 09:01 — Student identifier (student ID or email) instead of the email, and class list import dialog (class_list.csv, printed label \idlabel, PDFs deleted when the class list changes, the correction app reads with the printed class list) — plan/6-identifier-roster.md

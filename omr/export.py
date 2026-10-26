@@ -21,6 +21,7 @@ import pymupdf
 from . import grading as g
 from .examfolder import CORRECTION_PDF, exam_folder_of, exam_heading
 from .layout import Layout, load_layout
+from .roster import DEFAULT_LABEL
 from .scanio import read_png
 from .store import Store
 
@@ -64,8 +65,9 @@ def _fmt(x: float) -> str:
 
 # -- scores.csv ----------------------------------------------------------------
 
-def export_scores(store: Store, path: Path) -> list[str]:
+def export_scores(store: Store, path: Path, id_label: str = DEFAULT_LABEL) -> list[str]:
     """One row per sheet (sorted by student name), then roster students with no sheet.
+    The identifier column is headed with the label printed on the sheet.
     Returns warnings (unconfirmed identifications, answers still to grade)."""
     items = g.items(store)
     warnings = []
@@ -73,8 +75,8 @@ def export_scores(store: Store, path: Path) -> list[str]:
     taken = set()
     for copy in store.copies():
         sh = g.sheet(store, copy)
-        st = g.student(store, sh["email"]) if sh else None
-        taken.add(sh["email"] if sh else None)
+        st = g.student(store, sh["identifier"]) if sh else None
+        taken.add(sh["identifier"] if sh else None)
         score = g.sheet_score(store, copy, items)
         status = sh["status"] if sh else "unidentified"
         if status != "confirmed":
@@ -82,15 +84,15 @@ def export_scores(store: Store, path: Path) -> list[str]:
         if score.to_grade:
             warnings.append(f"copy {copy}: {score.to_grade} answer(s) not graded yet")
         rows.append([copy, status, st["first_name"] if st else "", st["last_name"] if st else "",
-                     st["email"] if st else ""] + [_fmt(score.items[i.key]) for i in items]
+                     st["identifier"] if st else ""] + [_fmt(score.items[i.key]) for i in items]
                     + [_fmt(score.raw), _fmt(score.total_weight), f"{score.percent:.2f}", score.to_grade])
     rows.sort(key=lambda r: (r[3] == "", r[3].lower(), r[2].lower(), r[0]))
     for st in g.students(store):
-        if st["email"] not in taken:
-            rows.append(["", "no sheet", st["first_name"], st["last_name"], st["email"]] + [""] * (len(items) + 4))
+        if st["identifier"] not in taken:
+            rows.append(["", "no sheet", st["first_name"], st["last_name"], st["identifier"]] + [""] * (len(items) + 4))
     with open(path, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
-        w.writerow(["copy", "identification", "first_name", "last_name", "email"]
+        w.writerow(["copy", "identification", "first_name", "last_name", id_label]
                    + [f"Q{i.key}" + (" (bonus)" if i.bonus else "") for i in items]
                    + ["points", "total_weight", "percent", "to_grade"])
         w.writerows(rows)
@@ -187,7 +189,7 @@ def annotated_pdf(store: Store, layout: Layout, copy: int, out: Path, items: lis
 def _feedback_sheet(doc, layout: Layout, store: Store, copy: int, score: g.SheetScore,
                     numbered: list[tuple[int, g.Item, str]], items: list[g.Item]) -> None:
     sh = g.sheet(store, copy)
-    st = g.student(store, sh["email"]) if sh else None
+    st = g.student(store, sh["identifier"]) if sh else None
     page = doc.new_page(width=layout.width * PT, height=layout.height * PT)
     y = 25.0
     title = f"Feedback  {st['first_name']} {st['last_name']}" if st else f"Feedback  copy {copy}"
@@ -233,16 +235,17 @@ def scores_name(layout: Layout) -> str:
     return f"{_safe(f'{code} {title}')}_scores.csv" if code or title else "scores.csv"
 
 
-def export_all(store: Store, out_dir: Path, layout: Layout | None = None) -> ExportSummary:
+def export_all(store: Store, out_dir: Path, layout: Layout | None = None,
+               id_label: str = DEFAULT_LABEL) -> ExportSummary:
     layout = layout or layout_of(store)
     out_dir.mkdir(parents=True, exist_ok=True)
     summary = ExportSummary(scores=out_dir / scores_name(layout))
-    summary.warnings = export_scores(store, summary.scores)
+    summary.warnings = export_scores(store, summary.scores, id_label)
     items = g.items(store)
     (out_dir / CORRECTION_PDF).mkdir(exist_ok=True)
     for copy in store.copies():
         sh = g.sheet(store, copy)
-        st = g.student(store, sh["email"]) if sh else None
+        st = g.student(store, sh["identifier"]) if sh else None
         name = f"{_safe(st['last_name'])}_{_safe(st['first_name'])}_c{copy:03d}" if st else f"copy{copy:03d}"
         path = out_dir / CORRECTION_PDF / f"{name}.pdf"
         annotated_pdf(store, layout, copy, path, items)

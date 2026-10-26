@@ -19,7 +19,7 @@ import pymupdf
 MM = 72 / 25.4  # PDF points per mm
 COLORS = {
     "firstname": (0, 0.3, 1), "lastname": (0, 0.3, 1),
-    "email": (0, 0.3, 1),
+    "identifier": (0, 0.3, 1),
     "choice": (0, 0.6, 0), "multichoice": (0, 0.6, 0),
     "answer-area": (0.9, 0, 0),
     "marker": (1, 0.5, 0), "qr": (1, 0.5, 0),

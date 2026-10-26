@@ -198,7 +198,7 @@ def main(argv: list[str] | None = None, command: str | None = None) -> None:
     p = add("read", help="read bubbles, crop answers, identify students (after scan)")
     p.add_argument("--layout", required=True, help="<exam>.omr.csv from the student build")
     p.add_argument("--work", required=True, help="work folder used by scan")
-    p.add_argument("--roster", help="class list, CSV or Excel (First name, Last name, Email address)")
+    p.add_argument("--roster", help="class list written by the apps (class_list.csv: First name, Last name, Identifier)")
     p.add_argument("--tex", help="exam source, for question texts and solutions (default: next to the layout)")
     p.add_argument("--no-ident", action="store_true", help="skip student identification")
     p.add_argument("--copies", help="copies.csv of a print PDF with names: those sheets are identified "

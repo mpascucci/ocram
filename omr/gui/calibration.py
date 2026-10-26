@@ -122,7 +122,7 @@ def card() -> None:
         ui.button("Download calibration sheet", icon="download",
                   on_click=lambda: ui.download(calibrate.SHEET_PDF, "omr-calibration.pdf")).props("outline")
 
-        ui.label("2. Fill it in with the pen students will use: the name and email in capitals, the sentence "
+        ui.label("2. Fill it in with the pen students will use: the name and student ID in capitals, the sentence "
                  "in normal handwriting, the circles as it asks. Then scan it as you will scan exams "
                  "(300 dpi, grayscale).").classes("font-medium")
 

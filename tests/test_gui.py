@@ -164,13 +164,13 @@ def test_confirm_clear_proposals(work):
         s = Store(work)
         g.unconfirm_student(s, 1)
         s.close()
-        taken = {r["email"] for r in query(work, "SELECT email FROM sheets WHERE status = 'confirmed'")}
+        taken = {r["identifier"] for r in query(work, "SELECT identifier FROM sheets WHERE status = 'confirmed'")}
         assert taken
         await user.open("/ident")
         (select,) = user.find(ui.select).elements
         assert not taken & set(select.options), select.options
         s = Store(work)
-        g.confirm_student(s, 1, query(work, "SELECT email FROM sheets WHERE copy = 1")[0]["email"])
+        g.confirm_student(s, 1, query(work, "SELECT identifier FROM sheets WHERE copy = 1")[0]["identifier"])
         s.close()
     run_gui(work, scenario)
     rows = query(work, "SELECT copy, status, clear FROM sheets")
@@ -352,3 +352,150 @@ def test_assign_unrecognised_page(work):
     (page,) = query(work, "SELECT * FROM pages WHERE id = ?", row["id"])
     assert (page["copy"], page["page"], page["assigned"]) == (2, 2, "manual")
     assert not query(work, "SELECT * FROM flags WHERE kind IN ('unrecognised', 'missing-page')")
+
+
+def test_import_class_list(tmp_path):
+    """Generation app: Import class list opens the dialog (columns guessed, the ID preferred, the
+    label proposed), Save asks to confirm because PDFs exist, then deletes them and writes
+    class_list.csv and the label; a second import replaces it."""
+    from omr.examfolder import BUILD, IDENTIFIER_TEX, ExamInfo, config, init_exam
+    from omr.roster import load_roster
+    tex = init_exam(tmp_path, "quiz.tex", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+    pdfs = [tmp_path / "quiz.pdf", tmp_path / "quiz_solutions.pdf", tmp_path / "export" / "quiz_to_print.pdf"]
+    for p in pdfs:
+        p.write_bytes(b"%PDF")
+    (tmp_path / "build" / "copies.csv").write_text("copy,first_name,last_name,identifier\n")
+    export = tmp_path.parent / f"{tmp_path.name}-registrar.csv"   # the original export, elsewhere
+    export.write_text("Course CS101\nSurname;First Name;E-mail;Student ID\n"
+                      "Lopez;Ana;ana@example.edu;S261\nMarino;Bob;bob@example.edu;S262\n", encoding="utf-8")
+
+    def field(user, kind, label):
+        return next(e for e in user.find(kind=kind).elements if e.props.get("label") == label)
+
+    def press(user, label):
+        """Click the newest button with this label (a dialog's, not the page's)."""
+        button = max((b for b in user.find(kind=ui.button).elements if b.props.get("label") == label),
+                     key=lambda b: b.id)
+        UserInteraction(user, {button}, None).click()
+
+    def pick(user, name):
+        """Choose a file in the browse dialog."""
+        items = [i for i in user.find(kind=ui.item).elements
+                 if any(getattr(c, "text", "") == name for c in i.descendants())]
+        assert items, f"{name} not in the browse dialog"
+        UserInteraction(user, set(items), None).click()
+
+    async def scenario(user: UserInteraction):
+        await user.open("/")
+        await user.should_see("No class list")
+        press(user, "Import class list")
+        press(user, "Up")
+        await user.should_see(export.name)
+        pick(user, export.name)
+        await user.should_see("2 students")
+        assert field(user, ui.number, "Header row").value == 2
+        assert field(user, ui.select, "Identifier").value == 3         # Student ID, not E-mail
+        assert field(user, ui.input, "Label printed on the sheet").value == "Student ID"
+        press(user, "Save")
+        await user.should_see("Use this class list?")
+        await user.should_see("export/quiz_to_print.pdf")
+        press(user, "Use")
+        await user.should_see("Label on the sheet: Student ID")
+
+    run_gui(tmp_path, scenario, GENERATE_MAIN)
+    assert not any(p.exists() for p in pdfs) and not (tmp_path / "build" / "copies.csv").exists()
+    assert [s.identifier for s in load_roster(tmp_path / "class_list.csv")] == ["S261", "S262"]
+    assert (tmp_path / BUILD / IDENTIFIER_TEX).read_text() == "\\renewcommand{\\idlabel}{Student ID}\n"
+    assert config(tmp_path)["id_label"] == "Student ID" and config(tmp_path)["roster"] == "class_list.csv"
+    assert not list(tmp_path.glob("*registrar*"))                 # the original is not copied
+
+    async def replace(user: UserInteraction):
+        await user.open("/")
+        press(user, "Import class list")
+        press(user, "Up")
+        await user.should_see(export.name)
+        pick(user, export.name)
+        await user.should_see("2 students")
+        field(user, ui.select, "Identifier").value = 2                # the email instead
+        assert field(user, ui.input, "Label printed on the sheet").value == "Email"
+        press(user, "Save")
+        await user.should_see("Replace the class list?")              # no PDF left, still confirmed
+        press(user, "Replace")
+        await user.should_see("Label on the sheet: Email")
+
+    run_gui(tmp_path, replace, GENERATE_MAIN)
+    assert load_roster(tmp_path / "class_list.csv")[0].identifier == "ana@example.edu"
+    assert config(tmp_path)["id_label"] == "Email"
+    tex.with_suffix(".pdf").write_bytes(b"%PDF")
+
+    async def remove(user: UserInteraction):
+        await user.open("/")
+        press(user, "No class list")
+        await user.should_see("Replace the class list?")
+        press(user, "Replace")
+        await user.should_see('the sheet asks for the "Student ID or email"')
+
+    run_gui(tmp_path, remove, GENERATE_MAIN)
+    assert not (tmp_path / "class_list.csv").exists() and not (tmp_path / BUILD / IDENTIFIER_TEX).exists()
+    assert not tex.with_suffix(".pdf").exists() and "id_label" not in config(tmp_path)
+
+
+def test_class_list_for_read(tmp_path):
+    """Correction app: Read uses the class list the copies were printed with (the snapshot's),
+    unless another one in the folder was chosen."""
+    from omr import snapshot
+    from omr.examfolder import config, save_config
+    from omr.gui.scanread import class_lists, read_class_list
+    from omr.layout import load_layout
+    from omr.roster import Student, write_roster
+    data = Path(__file__).with_name("data")
+    for f in data.glob("midterm_CP1-Fall2026.*"):
+        shutil.copy(f, tmp_path)
+    tex = tmp_path / "midterm_CP1-Fall2026.tex"
+    own = tmp_path / "class_list.csv"
+    write_roster([Student("Ana", "Lopez", "S261", 2)], own)
+    save_config(tmp_path, {"roster": own.name})
+    assert read_class_list(tmp_path) == own                       # no snapshot: the folder's
+    snapshot.make(tmp_path, tex, load_layout(tex.with_suffix(".omr.csv")), tmp_path / "print.pdf", 1, 0, own)
+    write_roster([Student("Ana", "Lopez", "S261", 2), Student("Bob", "Marino", "S262", 3)], own)  # changed later
+    printed, folder_list = class_lists(tmp_path)
+    assert printed.parent != tmp_path and folder_list == own
+    assert read_class_list(tmp_path) == printed                   # as printed, by default
+    save_config(tmp_path, config(tmp_path) | {"read_class_list": "folder"})
+    assert read_class_list(tmp_path) == own
+
+
+def test_scan_page_class_list_choice(work, tmp_path):
+    """Correction app, Scan and read: the folder's class list differs from the one printed with,
+    so the page asks which one Read uses; the choice goes into exam.toml."""
+    from omr import snapshot
+    from omr.examfolder import config, save_config
+    from omr.layout import load_layout
+    from omr.roster import Student, write_roster
+    data = Path(__file__).with_name("data")
+    for f in data.glob("midterm_CP1-Fall2026.*"):
+        shutil.copy(f, tmp_path)
+    tex = tmp_path / "midterm_CP1-Fall2026.tex"
+    own = tmp_path / "class_list.csv"
+    write_roster([Student("Ana", "Lopez", "S261", 2)], own)
+    save_config(tmp_path, {"tex": tex.name, "roster": own.name})
+    snapshot.make(tmp_path, tex, load_layout(tex.with_suffix(".omr.csv")), tmp_path / "print.pdf", 1, 0, own)
+    write_roster([Student("Ana", "Lopez", "S261", 2), Student("Bob", "Marino", "S262", 3)], own)
+
+    async def scenario(user: UserInteraction):
+        app = sys.modules["omr.gui.scanread"].A   # the app module the page uses (reloaded per session)
+        saved = app.CTX.settings.get("exam_dir")
+        app.CTX.settings["exam_dir"] = str(tmp_path)          # in memory only: not saved
+        try:
+            await user.open("/scan")
+            # card 4 comes after card 3, which is filled in a thread
+            await user.should_see("differs from the one the copies were printed with", retries=100)
+            radio = user.find(kind=ui.radio).elements.pop()
+            assert radio.value == "printed"
+            radio.set_value("folder")
+            await asyncio.sleep(0.2)
+        finally:
+            app.CTX.settings["exam_dir"] = saved
+
+    run_gui(work, scenario)
+    assert config(tmp_path)["read_class_list"] == "folder"

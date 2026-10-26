@@ -1,7 +1,7 @@
 """Student identification (plan/3, Student identification).
 
 The local vision model transcribes the identification block of page 1 (name
-boxes and email); the transcription is matched to the roster with a
+boxes and identifier line); the transcription is matched to the roster with a
 deterministic edit distance. Two passes: the fast model on every sheet (low
 resolution, then full resolution if the reading matches nobody), then the
 strong model, loaded once, on the sheets that still fail. Every proposal is
@@ -20,11 +20,11 @@ import numpy as np
 from .align import REF_DPI, crop_mm
 from .layout import Layout
 from .prompts import PROMPTS
-from .roster import Student, normalize_email, normalize_name
+from .roster import Student, identifier_key, normalize_name
 from .store import Store
 
-FIELDS = ["first_name", "last_name", "email"]
-ID_KINDS = ("firstname", "lastname", "email")
+FIELDS = ["first_name", "last_name", "identifier"]
+ID_KINDS = ("firstname", "lastname", "identifier")
 ID_FLAGS = ("id-unclear", "id-duplicate", "id-failed", "id-no-page")
 
 MISMATCH = 0.35     # best distance above this: the reading matches nobody, read again
@@ -82,25 +82,23 @@ class Candidate:
     distance: float
     d_first: float | None
     d_last: float | None
-    d_email: float | None
+    d_identifier: float | None
 
 
 def rank(reading: dict, students: list[Student]) -> list[Candidate]:
     """Roster ranked by distance to a transcription (fields left empty are ignored)."""
     first = normalize_name(reading.get("first_name", ""))
     last = normalize_name(reading.get("last_name", ""))
-    # the part before the @: the domain is mostly the same for all students, it would only
-    # make different students' addresses look alike
-    user = normalize_email(reading.get("email", "")).split("@")[0]
+    ident = identifier_key(reading.get("identifier", ""))
     ranked = []
     for s in students:
         d_first = distance(first, normalize_name(s.first_name)) if first else None
         d_last = distance(last, normalize_name(s.last_name)) if last else None
-        d_email = distance(user, s.email.split("@")[0]) if user else None
-        ds = [d for d in (d_first, d_last, d_email) if d is not None]
+        d_ident = distance(ident, identifier_key(s.identifier)) if ident else None
+        ds = [d for d in (d_first, d_last, d_ident) if d is not None]
         if ds:
-            ranked.append(Candidate(s, sum(ds) / len(ds), d_first, d_last, d_email))
-    return sorted(ranked, key=lambda c: (c.distance, c.student.email))
+            ranked.append(Candidate(s, sum(ds) / len(ds), d_first, d_last, d_ident))
+    return sorted(ranked, key=lambda c: (c.distance, c.student.identifier))
 
 
 def parse_reading(raw: str) -> dict | None:
@@ -174,7 +172,7 @@ def identify(store: Store, layout: Layout, students: list[Student], transcribe: 
         summary.seconds += seconds
         with store.db:
             store.db.execute(
-                """INSERT INTO id_readings (copy, model, dpi, ok, first_name, last_name, email,
+                """INSERT INTO id_readings (copy, model, dpi, ok, first_name, last_name, identifier,
                        raw, seconds, time) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (copy, model, dpi, int(reading is not None),
                  *((reading or {}).get(f) for f in FIELDS), raw, round(seconds, 2),
@@ -222,15 +220,15 @@ def identify(store: Store, layout: Layout, students: list[Student], transcribe: 
                 continue
             store.db.executemany(
                 "INSERT INTO candidates VALUES (?, ?, ?, ?, ?, ?, ?)",
-                [(copy, i + 1, c.student.email, round(c.distance, 4), c.d_first, c.d_last, c.d_email)
+                [(copy, i + 1, c.student.identifier, round(c.distance, 4), c.d_first, c.d_last, c.d_identifier)
                  for i, c in enumerate(ranked[:10])])
             best = ranked[0]
             margin = ranked[1].distance - best.distance if len(ranked) > 1 else 1.0
             clear = best.distance <= CLEAR_MAX and margin >= CLEAR_MARGIN
             store.db.execute(
-                """INSERT OR REPLACE INTO sheets (copy, email, status, distance, margin, clear, reading_id)
+                """INSERT OR REPLACE INTO sheets (copy, identifier, status, distance, margin, clear, reading_id)
                    VALUES (?, ?, 'proposed', ?, ?, ?, ?)""",
-                (copy, best.student.email, round(best.distance, 4), round(margin, 4), int(clear),
+                (copy, best.student.identifier, round(best.distance, 4), round(margin, 4), int(clear),
                  reading["id"]))
             if clear:
                 summary.clear += 1
@@ -238,27 +236,27 @@ def identify(store: Store, layout: Layout, students: list[Student], transcribe: 
                 summary.unclear += 1
                 flags.append(dict(kind="id-unclear", copy=copy, page=1, message=(
                     f"copy {copy}: read {reading['first_name']!r} {reading['last_name']!r} "
-                    f"{reading['email']!r}; best match {best.student.name} ({best.distance:.2f})"
+                    f"{reading['identifier']!r}; best match {best.student.name} ({best.distance:.2f})"
                     + (f", then {ranked[1].student.name} ({ranked[1].distance:.2f})" if len(ranked) > 1 else ""))))
 
     # the same student proposed or confirmed for two sheets
     taken: dict[str, list[int]] = {}
-    for r in store.db.execute("SELECT copy, email FROM sheets WHERE email IS NOT NULL"):
-        taken.setdefault(r["email"], []).append(r["copy"])
-    for email, cs in taken.items():
+    for r in store.db.execute("SELECT copy, identifier FROM sheets WHERE identifier IS NOT NULL"):
+        taken.setdefault(r["identifier"], []).append(r["copy"])
+    for identifier, cs in taken.items():
         if len(cs) > 1:
             for c in cs:
                 flags.append(dict(kind="id-duplicate", copy=c, page=1,
-                                  message=f"copy {c}: {email} is also proposed for copies "
+                                  message=f"copy {c}: {identifier} is also proposed for copies "
                                           f"{', '.join(str(x) for x in cs if x != c)}"))
     store.replace_flags(ID_FLAGS, flags)
-    summary.absent = [s for s in students if s.email not in taken]
+    summary.absent = [s for s in students if s.identifier not in taken]
     return summary
 
 
-ID_COLUMNS = ["copy", "check", "status", "first_name", "last_name", "email", "distance",
-              "read_first_name", "read_last_name", "read_email",
-              "runner_up", "runner_up_email", "runner_up_distance", "model", "dpi", "page_image"]
+ID_COLUMNS = ["copy", "check", "status", "first_name", "last_name", "identifier", "distance",
+              "read_first_name", "read_last_name", "read_identifier",
+              "runner_up", "runner_up_identifier", "runner_up_distance", "model", "dpi", "page_image"]
 
 
 def export_identification(store: Store, path) -> int:
@@ -266,7 +264,7 @@ def export_identification(store: Store, path) -> int:
     sheets. One row per copy (sorted like the paper stack), then the roster
     students with no sheet. `check` says why a row deserves a look. Returns the
     number of rows needing a check."""
-    students ={r["email"]: r for r in store.db.execute("SELECT * FROM students")}
+    students = {r["identifier"]: r for r in store.db.execute("SELECT * FROM students")}
     images = store.page_images()
     open_flags: dict[int, list[str]] = {}
     for f in store.db.execute(f"SELECT copy, kind FROM flags WHERE resolved = 0 AND kind IN {ID_FLAGS}"):
@@ -277,26 +275,26 @@ def export_identification(store: Store, path) -> int:
         w = csv.writer(f)
         w.writerow(ID_COLUMNS)
         for s in store.db.execute("SELECT * FROM sheets ORDER BY copy").fetchall():
-            st = students.get(s["email"]) if s["email"] else None
+            st = students.get(s["identifier"]) if s["identifier"] else None
             reading = store.db.execute("SELECT * FROM id_readings WHERE id = ?", (s["reading_id"],)).fetchone() \
                 if s["reading_id"] else None
             second = store.db.execute("SELECT * FROM candidates WHERE copy = ? AND rank = 2", (s["copy"],)).fetchone()
-            second_st = students.get(second["email"]) if second else None
+            second_st = students.get(second["identifier"]) if second else None
             check = ", ".join(open_flags.get(s["copy"], []))
             to_check += bool(check)
-            taken.add(s["email"])
+            taken.add(s["identifier"])
             image = images.get((s["copy"], 1))
             w.writerow([
                 s["copy"], check, s["status"],
-                st["first_name"] if st else "", st["last_name"] if st else "", s["email"] or "",
+                st["first_name"] if st else "", st["last_name"] if st else "", s["identifier"] or "",
                 s["distance"] if s["distance"] is not None else "",
-                *((reading["first_name"], reading["last_name"], reading["email"]) if reading else ("", "", "")),
+                *((reading["first_name"], reading["last_name"], reading["identifier"]) if reading else ("", "", "")),
                 f"{second_st['first_name']} {second_st['last_name']}" if second_st else "",
-                second["email"] if second else "", second["distance"] if second else "",
+                second["identifier"] if second else "", second["distance"] if second else "",
                 reading["model"] if reading else "", reading["dpi"] if reading else "",
                 str(image) if image else ""])
-        for email, st in sorted(students.items(), key=lambda kv: (kv[1]["last_name"], kv[1]["first_name"])):
-            if email not in taken:
-                w.writerow(["", "no sheet", "", st["first_name"], st["last_name"], email]
+        for identifier, st in sorted(students.items(), key=lambda kv: (kv[1]["last_name"], kv[1]["first_name"])):
+            if identifier not in taken:
+                w.writerow(["", "no sheet", "", st["first_name"], st["last_name"], identifier]
                            + [""] * (len(ID_COLUMNS) - 6))
     return to_check

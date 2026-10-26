@@ -14,6 +14,7 @@ from nicegui import background_tasks, run, ui
 
 from .. import printconfig
 from ..examfolder import BUILD, PACKAGE_DIR
+from ..roster import Student, columns_of, guess_columns, propose_label, read_table, sheet_names, students_from
 from ..scan import check_data_location
 from ..scanio import list_inputs
 
@@ -38,11 +39,6 @@ def check_folder(folder: Path) -> list[str] | str:
     except SystemExit as e:
         return str(e)
     return warnings
-
-
-def rosters(folder: Path) -> list[Path]:
-    return sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in ROSTER_EXT
-                  and not p.name.startswith("~$"))
 
 
 def scan_files(folder: Path) -> list[Path]:
@@ -105,6 +101,127 @@ def pick_path(start: str, on_pick: Callable[[str], None], files: set[str] | None
             ui.button("Cancel", on_click=dialog.close).props("flat")
             if not files:
                 ui.button("Choose this folder", icon="check", on_click=lambda: choose(here["dir"])).props("color=primary")
+    open_once(dialog)
+
+
+CLASS_LIST_TEXT = ("Students write their identifier on the exam to be recognised: a student ID or an email "
+                   "address, for example. Choose the column that holds it. Only these three columns are kept "
+                   "(in class_list.csv); the file itself is not copied.")
+PREVIEW_ROWS = 8
+
+
+def class_list_dialog(source: Path, on_save: Callable[[list[Student], str], None], with_label: bool) -> None:
+    """Import a class list (plan/6-identifier-roster.md): the sheet (Excel), the header row and
+    the First name, Last name and Identifier columns, guessed then checked on a preview;
+    `with_label` (generation app) also asks the label printed before the identifier line.
+    Save calls `on_save(students, label)`."""
+    try:
+        sheets = sheet_names(source)
+        rows = read_table(source, sheets[0] if sheets else None)
+    except Exception as e:   # not a spreadsheet, locked file...
+        ui.notify(f"{source.name}: cannot be read ({e})", type="negative", multi_line=True)
+        return
+    header, guess = guess_columns(rows)
+    state = {"rows": rows, "header": header}
+    fields = {"first_name": "First name", "last_name": "Last name", "identifier": "Identifier"}
+
+    # at page level: opened from the file browser, whose dialog deletes itself (and what is in it)
+    page = ui.context.client.layout
+    with page, ui.dialog() as dialog, ui.card().classes("w-[64rem] max-w-full"):
+        ui.label(f"Class list: {source.name}").classes("text-lg font-bold")
+        ui.label(CLASS_LIST_TEXT).classes("text-sm")
+        with ui.row().classes("items-end gap-4"):
+            if len(sheets) > 1:
+                ui.select(sheets, value=sheets[0], label="Sheet", on_change=lambda e: load_sheet(e.value)) \
+                    .classes("w-48")
+            header_in = ui.number("Header row", value=header + 1, min=1, step=1, format="%d",
+                                  on_change=lambda: set_header()).classes("w-28")
+            selects = {f: ui.select({}, label=name, on_change=lambda: changed()).classes("w-48")
+                       for f, name in fields.items()}
+            label_in = ui.input("Label printed on the sheet").classes("w-56") if with_label else None
+        if label_in:
+            ui.label("The label is printed before the line where students write their identifier, so they "
+                     "know what to write.").classes("text-xs text-grey-8")
+
+        @ui.refreshable
+        def preview() -> None:
+            rows, h = state["rows"], state["header"]
+            head = rows[h] if h < len(rows) else []
+            columns = [{"name": f"c{i}", "label": name or f"(column {i + 1})", "field": f"c{i}", "align": "left"}
+                       for i, name in enumerate(head)]
+            body = [{f"c{i}": v for i, v in enumerate(r)} for r in rows[h + 1:h + 1 + PREVIEW_ROWS]]
+            ui.table(columns=columns, rows=body).props("dense flat bordered").classes("w-full")
+
+        @ui.refreshable
+        def checks() -> None:
+            students, warnings = current()
+            if students is None:
+                ui.label("Choose three different columns.").classes("text-sm text-orange-9")
+                return
+            ui.label(f"{len(students)} students").classes("font-bold")
+            for w in warnings[:8]:
+                ui.label(w).classes("text-sm text-orange-9")
+            if len(warnings) > 8:
+                ui.label(f"... and {len(warnings) - 8} more").classes("text-sm text-orange-9")
+
+        area = ui.column().classes("w-full gap-1")   # preview and checks, once the columns are set
+        with ui.row().classes("w-full"):
+            ui.space()
+            ui.button("Cancel", on_click=dialog.close).props("flat")
+            ui.button("Save", icon="check", on_click=lambda: save()).props("color=primary")
+
+    def current() -> tuple[list[Student] | None, list[str]]:
+        columns = {f: sel.value for f, sel in selects.items()}
+        if None in columns.values() or len(set(columns.values())) < 3:
+            return None, []
+        warnings: list[str] = []
+        return students_from(state["rows"], state["header"], columns, warnings.append), warnings
+
+    def fill_selects(found: dict[str, int]) -> None:
+        rows, h = state["rows"], state["header"]
+        head = rows[h] if h < len(rows) else []
+        options = {i: name or f"(column {i + 1})" for i, name in enumerate(head)}
+        for f, sel in selects.items():
+            sel.set_options(options, value=found.get(f))
+        set_label()
+
+    def set_label() -> None:
+        col = selects["identifier"].value
+        if label_in is not None:
+            values = [r[col] for r in state["rows"][state["header"] + 1:] if col is not None and col < len(r)]
+            label_in.set_value(propose_label(values))
+
+    def set_header() -> None:
+        h = int(header_in.value or 1) - 1
+        state["header"] = max(0, min(h, len(state["rows"]) - 1))
+        fill_selects(columns_of(state["rows"][state["header"]]) if state["rows"] else {})
+        preview.refresh()
+        checks.refresh()
+
+    def load_sheet(name: str) -> None:
+        state["rows"] = read_table(source, name)
+        h, _ = guess_columns(state["rows"])
+        header_in.set_value(h + 1)
+        set_header()   # also when the header row number is the same
+
+    def changed() -> None:
+        checks.refresh()
+
+    selects["identifier"].on_value_change(lambda: set_label())
+    fill_selects(guess)
+    with area:
+        preview()
+        checks()
+
+    def save() -> None:
+        students, _ = current()
+        if not students:
+            ui.notify("No students: choose the columns", type="warning")
+            return
+        dialog.close()
+        with page:   # a confirmation it opens must outlive this dialog
+            on_save(students, label_in.value if label_in else "")
+
     open_once(dialog)
 
 

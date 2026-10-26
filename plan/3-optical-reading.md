@@ -11,6 +11,8 @@ A fully automatic, non-interactive pass over the aligned pages: identify the stu
 
 ## Roster
 
+**Replaced 2026-10-26 by `6-identifier-roster.md`** (import dialog, `class_list.csv`, a student ID or an email as identifier). The original decisions:
+
 A CSV or Excel (`.xlsx`, first sheet) export with the columns **`First name`**, **`Last name`**, **`Email address`** (decision 2026-10-22); other columns are ignored.
 
 - Column names are compared ignoring case and extra spaces. If a column isn't found under its exact name, a **warning** is printed listing the columns that are there; a close match is used if there is exactly one (e.g. `First Name`, `firstname`, `Email`), and named in the warning so it can be checked. If no column fits, the tool stops with an error.

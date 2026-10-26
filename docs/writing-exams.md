@@ -28,6 +28,8 @@ A new working folder starts from a template with one question of each kind (`omr
 \end{document}
 ```
 
+The identification block of the student version has character boxes for the first and last name and a line for the student's identifier, a student ID or an email address, whichever the class list holds. The label before that line is `\idlabel` ("Student ID or email" by default). The generation app sets it when you import the class list (in `build/latex/omr-identifier.tex`), so the source needs nothing; a `\renewcommand{\idlabel}{...}` after `\input` overrides it.
+
 ## Questions and grading
 
 - `\tquestion{Title}`: a question with a bold title. Sub-questions use the exam class `parts` / `\part`.

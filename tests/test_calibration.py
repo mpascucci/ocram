@@ -81,7 +81,7 @@ def test_sheet_matches_settings():
                                                    "àé", "fill", "ﬁll", ""}
     assert {f[1] for f in doc[0].get_fonts()} == {"pfa", "cff"}
     tex = (calibrate.SHEET_DIR / "calibration.tex").read_text(encoding="utf-8")
-    for key in ("first_name", "last_name", "email", "cursive"):
+    for key in ("first_name", "last_name", "identifier", "cursive"):
         assert calibrate.TRUTH[key] in tex
     # the outline samples of the sheet are those of the settings, in the same order
     samples = re.findall(r"\\caloutline\{(\d)\}\{(\w+)\}\{([\d.]+pt)\}", tex)
@@ -181,7 +181,7 @@ def test_benchmark_with_fake_model(tmp_path):
         def chat_image(self, model, prompt, image, schema=None):
             if schema:
                 return ('{"first_name": "MARY ANNE", "last_name": "OCONNOR", '
-                        '"email": "MARYANNE.OCONNOR26@GMAIL.COM"}', 1.5)
+                        '"identifier": "S26104578"}', 1.5)
             return "This software is going to make grading your exams child's play!", 2.0
 
     rows = calibrate.benchmark(cal, ["fake:2b"], Fake(), log=lambda s: None)

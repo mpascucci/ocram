@@ -23,9 +23,9 @@ Related tools: [Auto Multiple Choice](https://www.auto-multiple-choice.net/) (La
 ## Features
 
 - **Generate**: a local app (in your browser) to start an exam from a template, build the student version and the answer key, and make the print PDF.
-- **Print**: numbered copies with a QR code on every page; optionally one per student with the name and email already printed.
+- **Print**: numbered copies with a QR code on every page; optionally one per student with the name and identifier (student ID or email) already printed.
 - **Scan**: any copier, any page order or orientation; pages are straightened and grouped by copy, and pages that can't be recognised are flagged.
-- **Read**: multiple choice read and scored, open answers cropped, students identified from the name boxes and email (matched to the class list).
+- **Read**: multiple choice read and scored, open answers cropped, students identified from the name boxes and the student ID or email (matched to the class list).
 - **Grade**: by question, with X / ~ marks, comments, handwriting transcriptions and suggested comments.
 - **Export**: a scores CSV and one annotated PDF per student; the exam as printed and its results are archived in one zip.
 - **Calibrate**: a one-page test sheet tunes fonts, outline darkness and bubble thresholds to your printer, scanner and pen.

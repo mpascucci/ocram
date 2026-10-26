@@ -63,14 +63,14 @@
 \end{tcolorbox}
 \medskip
 \noindent\textbf{1.} In the boxes below write, in capitals, one letter per box starting from the left:
-first name \textbf{MARY ANNE}, last name \textbf{O'CONNOR}; on the email line \textbf{MARYANNE.OCONNOR26@GMAIL.COM}.
+first name \textbf{MARY ANNE}, last name \textbf{O'CONNOR}; on the student ID line \textbf{S26104578}.
 \par\medskip
 \makeatletter
 {\sffamily\small\color{muted}\setlength{\parskip}{0pt}%
  \noindent\makebox[\linewidth][l]{FIRST NAME\hspace{\fill}\makebox[\omr@namewidth][l]{LAST NAME}}\par\vspace{0.8mm}
  \noindent\omr@idboxes{firstname}{20}\hfill\omr@idboxes{lastname}{20}\par\vspace{1.5mm}
- \sbox\cal@box{EMAIL\enspace}% the line takes the rest of the width: a whole address fits
- \noindent\rule{0pt}{8mm}\usebox\cal@box\omr@writeline{email}{\dimexpr\linewidth-\wd\cal@box\relax}\par}
+ \sbox\cal@box{STUDENT ID\enspace}% the line takes the rest of the width, as on exams
+ \noindent\rule{0pt}{8mm}\usebox\cal@box\omr@writeline{identifier}{\dimexpr\linewidth-\wd\cal@box\relax}\par}
 \makeatother
 \medskip
 
