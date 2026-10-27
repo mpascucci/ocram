@@ -1,5 +1,5 @@
-"""Pieces shared by the two GUI apps (exam generation, exam correction): folder and
-file choosers, checking a working folder (its contents: omr/examfolder.py),
+"""Pieces shared by the sections of the GUI (exam generation, exam correction, calibration):
+the home button, folder and file choosers, checking a working folder (its contents: omr/examfolder.py),
 running a long step in the background with a progress bar, opening files in the
 system's applications, building the exam (Typst).
 """
@@ -25,6 +25,12 @@ def open_once(dialog: ui.dialog) -> None:
     """Open a dialog that removes itself from the page when closed."""
     dialog.on_value_change(lambda e: None if e.value else dialog.delete())
     dialog.open()
+
+
+def home_button() -> None:
+    """First in every header: back to the home screen (main.py)."""
+    ui.button(icon="home", on_click=lambda: ui.navigate.to("/")).props("flat round dense color=white") \
+        .tooltip("Home: generation, correction, calibration")
 
 
 # -- working folder -------------------------------------------------------------------

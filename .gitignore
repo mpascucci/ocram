@@ -9,6 +9,9 @@ __pycache__/
 build/
 dist/
 
+# tests
+tests/
+
 # LaTeX auxiliary files
 *.aux
 *.log

@@ -21,13 +21,15 @@ my-exam/
 
 Archive an exam by keeping the snapshot zip and `scans/`: unzipped in the folder, the snapshot restores everything else.
 
+All the steps are done in one app in the browser, `omr gui`: its home screen leads to the three sections, Calibration, Generation and Correction (`omr calibrate-gui`, `omr generate-gui`, `omr correct-gui` open it on one of them). The working folder chosen in Generation is the one of Correction, and the other way round.
+
 ## 0. Calibrate (once per printer and scanner)
 
-Correction app → Settings → Printer and scanner calibration: download the one-page test sheet, print it, fill it in as it asks, scan it and read it. It finds the fonts your printer handles, whether its QR code reads back, the outline darkness that survives scanning and the bubble thresholds for your pen and scanner, and benchmarks the local identification models on your handwriting. The settings are saved for your user (`%APPDATA%\omr\print.toml` on Windows, `~/.config/omr/print.toml` elsewhere) and used by Build, Make exam copies PDF and Read.
+Calibration (`omr calibrate-gui`, teal): download the one-page test sheet, print it, fill it in as it asks, scan it and read it. It finds the fonts your printer handles, whether its QR code reads back, the outline darkness that survives scanning and the bubble thresholds for your pen and scanner, and benchmarks the local identification models on your handwriting. The settings are saved for your user (`%APPDATA%\omr\print.toml` on Windows, `~/.config/omr/print.toml` elsewhere) and used by Build, Make exam copies PDF and Read.
 
 ## 1. Generate
 
-`omr generate-gui` (the orange app):
+Generation (`omr generate-gui`, orange):
 
 1. Choose a folder with no exam source (empty, or with just the class list) and **Initialize** it: course code and title, exam, term. This writes the exam source from the template (one example question of each kind, in Typst), the folder's own copy of the style in `build/` and a `README.md`.
 2. Write the questions (see [Writing an exam](writing-exams.md)), import the class list (a CSV or Excel export: choose its first name, last name and identifier columns, a student ID or an email address, and the label printed on the sheet), and **Build** the proof-reading exam PDF and the solutions PDF (or `omr build` in the folder).
@@ -43,7 +45,7 @@ Scan the completed exams on the copier, 300 dpi grayscale PDF, in any order and 
 
 ## 4. Correct
 
-`omr correct-gui` (the blue app):
+Correction (`omr correct-gui`, blue):
 
 1. **Scan and read**: pages are straightened and grouped by copy, multiple choice is read and marked, answers are cropped, and students are identified, from the copy number for copies printed with a name, otherwise from their handwriting with the local vision model (matched to the class list the copies were printed with; another one can be imported there, e.g. for a late enrolment).
 2. **Identification**: confirm or correct the proposed students. Without a class list (a last resort), you type each student's name, starting from what the model read; the ID is optional then, and stays empty in the scores if the student wrote none.
@@ -51,7 +53,7 @@ Scan the completed exams on the copier, 300 dpi grayscale PDF, in any order and 
 4. **Grade**, question by question: X marks (1 point) and ~ marks (0.5), comments, with transcriptions of the handwriting and suggested comments from the local model (sketches: no transcription, the comment from the drawing itself).
 5. **Results**: export the scores (CSV) and one annotated PDF per student to `export/`; each export also adds the results to the snapshot.
 
-The local models (identification, transcription, comments) are chosen in Settings.
+The local models (identification, transcription, comments) are chosen in Settings (from the home screen, or the correction tabs).
 
 ## Try it without real exams
 

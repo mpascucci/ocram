@@ -22,4 +22,5 @@ def test_entry_points_exist():
         module, func = target.split(":")
         if module == "omr.run":
             assert callable(getattr(run, func)), name
-    assert set(scripts) == {"omr", "omr-init", "omr-build", "omr-generate-gui", "omr-correct-gui"}
+    assert set(scripts) == {"omr", "omr-init", "omr-build", "omr-gui", "omr-generate-gui", "omr-correct-gui",
+                            "omr-calibrate-gui"}

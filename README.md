@@ -45,18 +45,20 @@ ollama pull qwen3.5:4b             # identification (strong) and transcription
 ollama pull qwen2.5-coder:3b       # comment suggestions
 ```
 
-Try it on fake filled-in scans, then open the two apps:
+Try it on fake filled-in scans, then open the app:
 
 ```sh
 python tests/synth.py --out ~/omr-demo   # a demo exam with 3 scanned copies
-omr correct-gui                          # correction: choose ~/omr-demo, Scan and read, grade
-omr generate-gui                         # generation: start your own exam
+omr gui                                  # home screen: generation, correction, calibration
 ```
+
+In Correct an exam, choose `~/omr-demo` in Scan and read, then grade; in Generate an exam, start your own exam. `omr generate-gui`, `omr correct-gui` and `omr calibrate-gui` open the app on that section.
 
 Run the tests with `pip install ".[test]"` and `pytest`; they don't need Ollama.
 
 ## How it works
 
+0. **Calibrate** once per printer and scanner (`omr calibrate-gui`): a test sheet sets the font, outlines and bubble thresholds.
 1. **Generate**: `omr generate-gui` initializes a working folder for the exam; you write the questions with the [exam functions](docs/writing-exams.md), build, and make the exam copies PDF.
 2. **Print** the exam copies PDF (not the proof-reading exam PDF: only the exam copies PDF numbers the copies).
 3. **Scan** the completed exams into the folder's `scans/`.
@@ -72,7 +74,7 @@ Details: [Workflow](docs/workflow.md).
 
 ## Privacy
 
-Scans, class lists and results contain student data. omr keeps all of it in the exam's working folder on your disk and never sends it anywhere: the apps run on `127.0.0.1` and the models run locally in Ollama. Keep working folders outside cloud-synced folders.
+Scans, class lists and results contain student data. omr keeps all of it in the exam's working folder on your disk and never sends it anywhere: the app runs on `127.0.0.1` and the models run locally in Ollama. Keep working folders outside cloud-synced folders.
 
 ## AI disclosure
 

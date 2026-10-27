@@ -1,13 +1,13 @@
-"""Exam generation app (orange): omr generate-gui.
+"""Exam generation section (orange) of the app (main.py): /generate, omr generate-gui.
 
 One page, in order: the working folder, initialized when it has no exam source (the exam source
 from the package's template, the style, exam.toml, scans/: omr/examfolder.py);
 the class list; then the proof-reading exam PDF, layout file and solutions PDF (Typst), and
 the exam copies PDF: with a class list, one copy per student with the name and identifier
 printed in the boxes, plus copies without name (copies.csv records who got which
-copy, for the correction app).
+copy, for the correction section).
 
-Separate from the correction app (app.py): it imports none of its pages.
+The settings and the working folder are those of app.py: one for every section.
 """
 
 from collections.abc import Callable
@@ -16,9 +16,9 @@ from pathlib import Path
 
 from nicegui import ui
 
-from . import settings
+from . import app as A
 from .. import items, printconfig, snapshot
-from .common import (ROSTER_EXT, build, check_folder, class_list_dialog, open_once, open_path, pick_path, run_step,
+from .common import (ROSTER_EXT, build, class_list_dialog, home_button, open_once, open_path, pick_path, run_step,
                      step_status)
 from ..examfolder import (BUILD, EXAM_KINDS, EXPORT, TERMS, ExamInfo, config as exam_config, copies_file,
                           exam_file, exam_source, id_label, init_exam, init_problem, items_file, layout_file as layout_file_of,
@@ -28,7 +28,6 @@ from ..printing import make_print_pdf, write_copies
 from ..roster import load_roster
 
 ORANGE = "#ea580c"
-STATE = {"settings": settings.load()}
 
 
 def students_of(roster: str) -> tuple[list, list[str]]:
@@ -55,15 +54,15 @@ def default_term(today: date) -> str:
     return "Spring" if today.month <= 4 else "Summer" if today.month <= 7 else "Fall"
 
 
-@ui.page("/")
+@ui.page("/generate")
 def generate_page() -> None:
     ui.colors(primary=ORANGE)
     with ui.header().classes("items-center gap-4").style(f"background: {ORANGE}"):
+        home_button()
         ui.label("Exam generation").classes("text-lg font-bold")
         ui.label("working folder → exam source → class list → PDFs").classes("text-sm")
 
-    sets = STATE["settings"]
-    current = sets.get("exam_dir", "")
+    current = A.CTX.settings.get("exam_dir", "")
     folder = Path(current) if current and Path(current).is_dir() else None
 
     # 1. working folder
@@ -80,16 +79,8 @@ def generate_page() -> None:
                 ui.button("Open", icon="launch", on_click=lambda: open_path(folder)).props("flat")
 
     def use(value: str) -> None:
-        f = Path(value).expanduser()
-        result = check_folder(f)
-        if isinstance(result, str):
-            ui.notify(result, type="negative", multi_line=True)
-            return
-        for w in result:
-            ui.notify(w, type="warning", multi_line=True, timeout=10000)
-        sets["exam_dir"] = str(f)
-        settings.save(sets)
-        ui.navigate.to("/")
+        if A.choose_exam_dir(value) is not None:
+            ui.navigate.to("/generate")
 
     if folder is None:
         return
@@ -145,7 +136,7 @@ def generate_page() -> None:
 
     def choose_source(value: str) -> None:
         save_config(folder, exam_config(folder) | {"source": value})
-        ui.navigate.to("/")
+        ui.navigate.to("/generate")
 
     def initialize(file: str, info: Callable[[], ExamInfo]) -> None:
         try:
@@ -154,7 +145,7 @@ def generate_page() -> None:
             ui.notify(str(e), type="negative")
             return
         ui.notify(f"Initialized: {created.name}")
-        ui.navigate.to("/")
+        ui.navigate.to("/generate")
 
     # 3. class list
     current_roster = roster_path(folder)
@@ -188,7 +179,7 @@ def generate_page() -> None:
         """A new class list (or none): the PDFs made with the old one, and its label, are deleted,
         so that none is printed by mistake (plan/6-identifier-roster.md)."""
         if snapshot.read_with(folder) is not None:
-            ui.notify("Scans were already read with this exam: change the class list in the correction app "
+            ui.notify("Scans were already read with this exam: change the class list in Correction "
                       "(Scan and read).", type="negative", multi_line=True)
             return
         stale = [p for p in made_pdfs(folder, source) if p.exists()]
@@ -201,7 +192,7 @@ def generate_page() -> None:
             save_config(folder, {k: v for k, v in exam_config(folder).items() if k != "copies_made"})
             save_class_list(folder, new, label)
             ui.notify(f"Class list saved: {len(new)} students" if new else "No class list")
-            ui.navigate.to("/")
+            ui.navigate.to("/generate")
 
         if not stale and not current_roster:
             apply()
@@ -279,13 +270,14 @@ def generate_page() -> None:
 
 
 def calibration_status() -> None:
-    """Whether the print settings of a calibration (correction app, Settings) are used."""
+    """Whether the print settings of a calibration (the Calibration section) are used."""
     cfg = printconfig.load()
     with ui.row().classes("items-center gap-2 no-wrap"):
         if cfg is None:
             ui.icon("info", color="grey")
-            ui.label("No print calibration: the style's default font and outlines are used. Calibrate the "
-                     "printer and scanner in the correction app (Settings).").classes("text-sm text-grey-8")
+            ui.label("No print calibration: the style's default font and outlines are used.").classes(
+                "text-sm text-grey-8")
+            ui.link("Calibrate the printer and scanner", "/calibration").classes("text-sm")
             return
         ui.icon("tune", color="primary")
         names = " / ".join(n for n in (cfg.printer, cfg.scanner) if n)
@@ -362,9 +354,3 @@ def print_pdf(source: Path, out: Path, students: list, blank: int, roster: Path 
                              printing)
         log(f"snapshot of the exam as printed: {snap.parent.name}/{snap.name} (grading uses it, not the source)")
     return work
-
-
-def start(port: int = 8081, show: bool = True) -> None:
-    STATE["settings"] = settings.load()
-    ui.run(host="127.0.0.1", port=port, title="Exam generation", reload=False, show=show,
-           show_welcome_message=True, favicon="🖨️")

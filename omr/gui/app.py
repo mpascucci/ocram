@@ -1,12 +1,12 @@
-"""Exam correction app (blue): a local web app (NiceGUI) on 127.0.0.1 (plan/4-gui.md),
-omr correct-gui. The exam generation app is separate (generate.py).
+"""Exam correction section (blue) of the app (main.py; plan/4-gui.md), omr correct-gui. Also the
+state shared by the sections: the settings, the working folder, the local model.
 
 Screens: scan and read (working folder, what it holds, parts 2-3) in scanread.py;
 overview (progress, item max/weight, model over all answers), identification
 (confirm the proposed student of each sheet), flags (page and bubble problems),
 grading by question (marks, comments, transcription and comment suggestions
-from the local model), results (export, sheet scores), settings (printer and scanner calibration in calibration.py;
-the local models, their timeouts and answer lengths).
+from the local model), results (export, sheet scores), settings (shared by the sections: the
+local models, their timeouts and answer lengths, the display).
 """
 
 import html
@@ -30,7 +30,7 @@ from ..ollama import Ollama, OllamaError, OllamaTimeout
 from ..scanio import read_png, write_png
 from ..store import WARNINGS, Store
 from . import settings
-from .common import STEP, open_once, open_path
+from .common import STEP, check_folder, home_button, open_once, open_path
 from .settings import DISPLAY, QUALITY
 
 STATUS_COLOR = {"done": "positive", "auto": "teal", "started": "orange", "todo": "grey", "absent": "red-3"}
@@ -101,6 +101,29 @@ def load_work(work: Path) -> bool:
     return True
 
 
+def choose_exam_dir(value: str) -> Path | None:
+    """The working folder chosen in generation or in correction (one for both): checked,
+    remembered, and its results store loaded if its scans were read. None, with a notice,
+    if it can't be used."""
+    folder = Path(value).expanduser()
+    result = check_folder(folder)
+    if isinstance(result, str):
+        ui.notify(result, type="negative", multi_line=True)
+        return None
+    for w in result:
+        ui.notify(w, type="warning", multi_line=True, timeout=10000)
+    CTX.settings["exam_dir"] = str(folder)
+    settings.save(CTX.settings)
+    if snapshot.restore_results(folder):   # build/ deleted: the store of the last export
+        ui.notify("Results store restored from the snapshot (last export)")
+    work = read_dir(folder)
+    CTX.work = CTX.layout = None
+    CTX.problem = ""
+    if results_db(work).exists():
+        load_work(work)   # on a problem, CTX.problem: shown in Scan and read
+    return folder
+
+
 def need_work() -> bool:
     """For the pages that need the results store: False (and a pointer to Load) without one."""
     if has_work():
@@ -130,8 +153,9 @@ def ollama(use: str = "") -> Ollama:
 def header(active: str) -> None:
     exam = db().db.execute("SELECT value FROM meta WHERE key = 'exam'").fetchone() if has_work() else None
     with ui.header().classes("items-center gap-4 bg-blue-8"):
+        home_button()
         ui.label(exam[0] if exam else "Exam").classes("text-lg font-bold")
-        for path, name in (("/scan", "Scan and read"), ("/", "Overview"),
+        for path, name in (("/scan", "Scan and read"), ("/overview", "Overview"),
                            ("/ident", "Identification"), ("/flags", "Flags"), ("/grade", "Grading"),
                            ("/results", "Results"), ("/settings", "Settings")):
             ui.link(name, path).classes("text-white " + ("underline font-bold" if name == active else "no-underline"))
@@ -222,7 +246,7 @@ def on_job_end(callback) -> None:
 
 # -- overview ------------------------------------------------------------------
 
-@ui.page("/")
+@ui.page("/overview")
 def overview_page() -> None:
     if not has_work():
         ui.navigate.to("/scan")   # the start page until an exam is loaded
@@ -1444,10 +1468,9 @@ def results_page() -> None:
 @ui.page("/settings")
 def settings_page() -> None:
     """The local models: one group per use, each with its model, timeout and longest
-    answer; remembered in the user config file and used everywhere in the app."""
+    answer; remembered in the user config file and used everywhere in the app (the
+    printer and scanner calibration is a section of its own: calibration.py)."""
     header("Settings")
-    from .calibration import card as calibration_card
-    calibration_card()
     try:
         installed = sorted(ollama().models())
         problem = ""
@@ -1535,11 +1558,3 @@ def setup(work: Path | None = None, model: str | None = None, ollama_url: str = 
     CTX.problem = ""
     if work is not None and results_db(work).exists():
         load_work(work)   # a problem doesn't stop the app: Scan and read shows it
-
-
-def start(work: Path | None = None, port: int = 8080, model: str | None = None,
-          ollama_url: str = "http://127.0.0.1:11434", show: bool = True) -> None:
-    setup(work, model, ollama_url)
-    # the browser opens on Scan and read: the working folder and the scans come first
-    ui.run(host="127.0.0.1", port=port, title="Exam grading", reload=False, show="/scan" if show else False,
-           show_welcome_message=True, favicon="📝")

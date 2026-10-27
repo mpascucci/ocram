@@ -1,2 +1,3 @@
-"""The two local web apps (NiceGUI): exam generation (generate.py, `omr generate-gui`)
-and exam correction (app.py, `omr correct-gui`)."""
+"""The local web app (NiceGUI, main.py, `omr gui`): exam generation (generate.py, `omr generate-gui`),
+exam correction (app.py, `omr correct-gui`) and printer and scanner calibration (calibration.py,
+`omr calibrate-gui`)."""

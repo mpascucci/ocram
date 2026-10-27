@@ -29,3 +29,6 @@
 2026-10-27 13:58 — Ghostscript removed: two font embeddings (as built, pages as images); calibration sheet with one font column, rebuilt; an old 'ghostscript' setting loads as images
 2026-10-27 14:26 — GUI redesign plan: one app with a home screen (generation or correction) added
 2026-10-27 15:56 — #sketch(height:): an answer frame without lines (min of the height and one page; build warns past the bottom margin); not transcribed, comment from the drawing with the transcription model ([sketch_comment] prompt); template with a flow chart question
+2026-10-27 16:12 — GUI redesign plan, step 0 decided: one app with three sections (generation, correction, calibration), only the pages at / move (/generate, /overview), one shared settings dict and Settings page
+2026-10-27 16:15 — GUI redesign plan, step 0: shortcut commands kept (plus calibrate-gui), home screen with the section cards only, one working folder shared by generation and correction
+2026-10-27 16:28 — One app (GUI redesign step 0): omr gui with a home screen and three sections, Generation (/generate), Correction (/scan, /overview...) and Calibration (/calibration, out of Settings); one settings dict and one working folder for all; generate-gui, correct-gui and the new calibrate-gui open the app on their section; docs updated

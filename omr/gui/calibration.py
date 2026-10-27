@@ -1,5 +1,5 @@
-"""Printer and scanner calibration, in the Settings tab of the correction app
-(plan/5-calibration.md): download the sheet, say where its scan is, read it, review
+"""Printer and scanner calibration, a section of the app of its own (teal, /calibration,
+omr calibrate-gui; plan/5-calibration.md): download the sheet, say where its scan is, read it, review
 the results and save the print settings (omr/printconfig.py) in a dialog, benchmark the
 identification models (results in a dialog: the latest benchmark, saved with the print settings).
 
@@ -19,10 +19,23 @@ from ..align import crop_mm
 from ..ollama import OllamaError
 from ..scanio import SCAN_EXT
 from . import app as A
-from .common import pick_path
+from .common import home_button, pick_path
 
+TEAL = "#0d9488"
 # the last scan read in this session: its measures and proposed settings
 STATE: dict = {"cal": None, "error": ""}
+
+
+@ui.page("/calibration")
+def calibration_page() -> None:
+    ui.colors(primary=TEAL)
+    with ui.header().classes("items-center gap-4").style(f"background: {TEAL}"):
+        home_button()
+        ui.label("Calibration").classes("text-lg font-bold")
+        ui.label("once per printer and scanner").classes("text-sm")
+        ui.space()
+        A.model_indicator()   # the benchmark uses the local model
+    card()
 
 
 def data_url(img: np.ndarray) -> str:
@@ -109,7 +122,8 @@ def card() -> None:
         ui.label("Printer and scanner calibration").classes("text-lg font-bold")
         ui.label("Once per printer and scanner: a test sheet shows which fonts the printer handles, how dark "
                  "outlines must be to survive scanning, and how your pen marks the bubbles. The settings are "
-                 "used by the generation app (Build, Make exam copies PDF) and by Read.").classes("text-sm text-grey-8")
+                 "used by Generation (Build, Make exam copies PDF) and by Correction (Read).").classes(
+            "text-sm text-grey-8")
         with ui.row().classes("items-center gap-2"):
             saved_line(saved)
             bench_button = ui.button("Benchmark results", icon="table_view", on_click=bench_dialog.open).props(
@@ -200,8 +214,10 @@ def card() -> None:
 
             ui.separator()
             models = [m for m in (A.CTX.settings["ident_model"], A.CTX.settings["ident_model2"]) if m]
-            ui.label("5. Benchmark (optional): the identification models of the settings below read the two "
-                     "handwriting samples: " + ", ".join(models) + ".").classes("font-medium")
+            with ui.row().classes("items-center gap-1"):
+                ui.label("5. Benchmark (optional): the identification models of the settings read the two "
+                         "handwriting samples: " + ", ".join(models) + ".").classes("font-medium")
+                ui.link("(Settings)", "/settings")
             run_button = ui.button("Benchmark identification models", icon="speed",
                                    on_click=lambda: benchmark(cal, models))
             A.model_buttons([run_button])

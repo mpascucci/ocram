@@ -12,9 +12,17 @@ def build() -> None:
     main(command="build")
 
 
+def gui() -> None:
+    main(command="gui")
+
+
 def generate_gui() -> None:
     main(command="generate-gui")
 
 
 def correct_gui() -> None:
     main(command="correct-gui")
+
+
+def calibrate_gui() -> None:
+    main(command="calibrate-gui")

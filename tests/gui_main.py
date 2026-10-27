@@ -1,7 +1,8 @@
 """Entry point of the GUI for the tests (NiceGUI user simulation, tests/test_gui.py).
 
-The simulation resets NiceGUI's routes, so the app module is reloaded here to
-register its pages again; the work folder comes from OMR_GUI_TEST_WORK.
+The simulation resets NiceGUI's routes, so the app's modules are reloaded here to
+register their pages again. OMR_GUI_TEST_WORK is a work folder with a results store
+(correction), or else the working folder of an exam (generation), kept in memory only.
 """
 
 import importlib
@@ -13,12 +14,23 @@ from nicegui import ui
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import omr.gui.app as gui_app  # noqa: E402
+import omr.gui.calibration as gui_calibration  # noqa: E402
+import omr.gui.generate as gui_generate  # noqa: E402
+import omr.gui.main as gui_main  # noqa: E402
+from omr.examfolder import results_db  # noqa: E402
 
 gui_app = importlib.reload(gui_app)
+for module in (gui_calibration, gui_generate, gui_main):
+    importlib.reload(module)
 if os.environ.get("OMR_GUI_TEST_FAKE_MODEL"):   # fixed answers instead of the local model
     gui_app.transcribe = lambda *a, **k: ("x = input()", 0.1, "test")
     gui_app.suggest_comment = lambda ollama, model, item, answer: (f"Comment on: {answer}", 0.1)
     gui_app.suggest_sketch_comment = lambda ollama, model, item, image, scale: (
         f"Sketch comment by {model}, image {image.shape[1]}x{image.shape[0]}", 0.1)
-gui_app.setup(Path(os.environ["OMR_GUI_TEST_WORK"]))
+work = Path(os.environ["OMR_GUI_TEST_WORK"])
+if results_db(work).exists():
+    gui_app.setup(work)
+else:
+    gui_app.setup()
+    gui_app.CTX.settings["exam_dir"] = str(work)
 ui.run(reload=False, show=False)

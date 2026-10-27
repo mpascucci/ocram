@@ -1,12 +1,14 @@
 """Command line: python -m omr <command> ... (installed: omr <command> ..., or
 omr-<command> ..., e.g. omr-correct-gui: omr/run.py)
 
-    init          make a new exam in a working folder without one (default: the current folder)
-    build         build the proof-reading exam PDF and the solutions PDF of a working folder
-    generate-gui  exam generation app in the browser: exam source, class list, PDFs, exam copies PDF
-    correct-gui   exam correction app in the browser: scan and read, review, grade, export
+    init           make a new exam in a working folder without one (default: the current folder)
+    build          build the proof-reading exam PDF and the solutions PDF of a working folder
+    gui            the app in the browser, on its home screen: generation, correction, calibration
+    generate-gui   the app, on exam generation: exam source, class list, PDFs, exam copies PDF
+    correct-gui    the app, on exam correction: scan and read, review, grade, export
+    calibrate-gui  the app, on printer and scanner calibration
 
-The other steps (exam copies PDF, scan and read, calibration) are done in the apps.
+The other steps (exam copies PDF, scan and read, calibration) are done in the app.
 """
 
 import argparse
@@ -50,20 +52,15 @@ def cmd_build(args: argparse.Namespace) -> None:
         sys.exit(f"omr build: {e}")
 
 
-def cmd_generate(args: argparse.Namespace) -> None:
-    from .gui.generate import start
-    start(port=args.port, show=not args.no_browser)
-
-
 def cmd_gui(args: argparse.Namespace) -> None:
-    from .gui.app import start
+    from .gui.main import start
     from .scan import check_data_location
     work = Path(args.work) if args.work else None
     if work is not None:
         if not results_db(work).exists():
             raise SystemExit(f"error: no results store in {work}: open the exam folder in the app and run Read first")
         check_data_location(work, "work folder", args.allow_synced, lambda msg: print(msg, file=sys.stderr))
-    start(work, port=args.port, model=args.model, ollama_url=args.ollama_url, show=not args.no_browser)
+    start(args.page, work, port=args.port, model=args.model, ollama_url=args.ollama_url, show=not args.no_browser)
 
 
 def main(argv: list[str] | None = None, command: str | None = None) -> None:
@@ -94,22 +91,22 @@ def main(argv: list[str] | None = None, command: str | None = None) -> None:
     p.add_argument("folder", nargs="?", default=".", help="the working folder (default: the current one)")
     p.set_defaults(func=cmd_build)
 
-    p = add("generate-gui", help="open the exam generation app in the browser")
-    p.add_argument("--port", type=int, default=8081)
-    p.add_argument("--no-browser", action="store_true", help="don't open the browser")
-    p.set_defaults(func=cmd_generate)
-
-    p = add("correct-gui", help="open the exam correction app in the browser: scan and read, grade, "
-                                           "export")
-    p.add_argument("--work", help="work folder used by scan and read (default: the exam folder "
-                   "chosen in the Load tab)")
-    p.add_argument("--port", type=int, default=8080)
-    p.add_argument("--model", help="local model for transcriptions, for this session "
-                   "(default: the one chosen in the Settings tab)")
-    p.add_argument("--ollama-url", default="http://127.0.0.1:11434", help="local Ollama server")
-    p.add_argument("--no-browser", action="store_true", help="don't open the browser")
-    p.add_argument("--allow-synced", action="store_true", help="don't warn about OneDrive folders")
-    p.set_defaults(func=cmd_gui)
+    # one app (omr/gui/main.py); the -gui commands open it on a section
+    for name, page, text in (("gui", "/", "open the app in the browser: generation, correction, calibration"),
+                             ("generate-gui", "/generate", "open the app on exam generation"),
+                             ("correct-gui", "/scan", "open the app on exam correction: scan and read, grade, "
+                                                      "export"),
+                             ("calibrate-gui", "/calibration", "open the app on printer and scanner calibration")):
+        p = add(name, help=text)
+        p.add_argument("--work", help="work folder used by scan and read (default: the working folder "
+                       "chosen in the app)")
+        p.add_argument("--port", type=int, default=8080)
+        p.add_argument("--model", help="local model for transcriptions, for this session "
+                       "(default: the one chosen in Settings)")
+        p.add_argument("--ollama-url", default="http://127.0.0.1:11434", help="local Ollama server")
+        p.add_argument("--no-browser", action="store_true", help="don't open the browser")
+        p.add_argument("--allow-synced", action="store_true", help="don't warn about OneDrive folders")
+        p.set_defaults(func=cmd_gui, page=page)
 
     if command:
         argv = [command] + list(sys.argv[1:] if argv is None else argv)

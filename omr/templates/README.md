@@ -19,11 +19,11 @@ Edit `@SOURCE@` (Typst; any text editor, or one with a Typst preview such as VS 
 
 ## 2. Build
 
-**Build proof-reading and solutions PDFs** in the generation app (`omr generate-gui`), or `omr build` in this folder: `@STEM@.pdf` (proof-reading exam PDF), `@STEM@_solutions.pdf` (solutions PDF), and in `build/` the layout file and the question texts. Check both PDFs after each change.
+**Build proof-reading and solutions PDFs** in the app's Generation (`omr generate-gui`), or `omr build` in this folder: `@STEM@.pdf` (proof-reading exam PDF), `@STEM@_solutions.pdf` (solutions PDF), and in `build/` the layout file and the question texts. Check both PDFs after each change.
 
 ## 3. Class list and exam copies PDF
 
-In `omr generate-gui` (this folder is its working folder):
+In Generation (`omr generate-gui`; this folder is its working folder):
 
 - **Class list** (optional): **Import class list** reads a CSV or Excel export of the class; in its dialog, choose the first name, last name and identifier columns (a student ID or an email address: students write it on the exam) and the label printed before the identifier line. Only those three columns are kept, in `class_list.csv`; the label goes into `export/exam.toml`. Each student then gets a copy with name and identifier printed. Changing the class list deletes the PDFs made with the old one (build and make the exam copies PDF again).
 - **Make exam copies PDF**: `export/@STEM@_copies_to_print.pdf`, numbered copies (with a class list: one per student, plus copies without name). It also writes `@STEM@_snapshot_<date-time>.zip`, the whole exam as printed (the source, PDFs, class list, `export/`, `build/` with the style, layout file, and `exam.json`, which exists only in the zip); grading uses it, so editing the source afterwards does no harm; once the scans have been read, new copies are refused. `export/exam.toml` records when the copies were made (`copies_made`).
@@ -36,7 +36,7 @@ On the copier: PDF, 300 dpi, grayscale (not black and white), actual size (no "f
 
 ## 5. Correct
 
-In `omr correct-gui`, tab **Scan and read**: choose this folder (and the scans folder, if not done yet), then **Read** (aligns the pages, reads the multiple choice, cuts out the answers, identifies the students; named copies from their copy number, the others from their handwriting with the local model, Ollama, matched to the class list the copies were printed with, or to another one imported there). Then:
+In Correction (`omr correct-gui`), tab **Scan and read**: this folder if chosen in Generation, else choose it (and the scans folder, if not done yet), then **Read** (aligns the pages, reads the multiple choice, cuts out the answers, identifies the students; named copies from their copy number, the others from their handwriting with the local model, Ollama, matched to the class list the copies were printed with, or to another one imported there). Then:
 
 - **Identification**: confirm the student of each sheet;
 - **Flags**, about the scanned pages only: flags to resolve, unrecognised page (say which copy and page it is, or ignore it) and duplicate page (confirm the scan to keep, the best one suggested), with **Resolve**; resolved flags stay listed in green and can be changed. Warnings, missing page and scan problem, have no Resolve: scan the page again into `scans/` (the better scan is used automatically);

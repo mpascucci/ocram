@@ -1,4 +1,4 @@
-"""First tab of the correction app: Scan and read.
+"""First tab of the correction section: Scan and read.
 
 1. how to scan on the copier (instructions only: scanning happens on the copier);
 2. the working folder;
@@ -20,7 +20,6 @@ from pathlib import Path
 from nicegui import run, ui
 
 from . import app as A
-from . import settings
 from .. import snapshot
 from .common import (ROSTER_EXT, check_folder, class_list_dialog, open_once, open_path, pick_path, run_step,
                      scan_files, step_status)
@@ -280,23 +279,10 @@ def register() -> None:
                     ui.label(A.CTX.problem).classes("text-negative")
 
         def use(value: str) -> None:
-            folder = Path(value).expanduser()
-            result = check_folder(folder)
-            if isinstance(result, str):
-                ui.notify(result, type="negative", multi_line=True)
+            folder = A.choose_exam_dir(value)
+            if folder is None:
                 return
-            for w in result:
-                ui.notify(w, type="warning", multi_line=True, timeout=10000)
             (folder / "scans").mkdir(exist_ok=True)
-            A.CTX.settings["exam_dir"] = str(folder)
-            settings.save(A.CTX.settings)
-            if snapshot.restore_results(folder):   # build/ deleted: the store of the last export
-                ui.notify("Results store restored from the snapshot (last export)")
-            work = read_dir(folder)
-            A.CTX.work = A.CTX.layout = None
-            A.CTX.problem = ""
-            if results_db(work).exists():
-                A.load_work(work)   # on a problem, CTX.problem: shown below the folder
             ui.navigate.to("/scan")   # header and contents for the new folder
 
         folder = exam_dir()
@@ -360,7 +346,7 @@ def register() -> None:
             snap = snapshot.current(folder)
             layouts = {} if snap else layout_options(folder)
             if not snap and not layouts:
-                ui.label("No exam to read with: make the exam copies PDF in the generation app (omr generate-gui).") \
+                ui.label("No exam to read with: make the exam copies PDF in Generation (home screen).") \
                     .classes("text-negative")
                 return
             roster = read_class_list(folder)
@@ -381,7 +367,7 @@ def register() -> None:
             with ui.row().classes("items-center gap-4"):
                 buttons.append(ui.button("Read", icon="visibility", on_click=lambda: read(
                     Path(layout.value) if layout else None, roster, identify.value)))
-                ui.link("Then: Overview", "/")
+                ui.link("Then: Overview", "/overview")
         step_status(buttons)
 
         def read(layout_path: Path | None, roster: Path | None, identify: bool) -> None:

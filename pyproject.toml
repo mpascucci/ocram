@@ -27,8 +27,10 @@ omr = "omr.__main__:main"
 # one command per step (omr/run.py): omr-correct-gui is omr correct-gui
 omr-init = "omr.run:init"
 omr-build = "omr.run:build"
+omr-gui = "omr.run:gui"
 omr-generate-gui = "omr.run:generate_gui"
 omr-correct-gui = "omr.run:correct_gui"
+omr-calibrate-gui = "omr.run:calibrate_gui"
 
 [tool.setuptools.packages.find]
 include = ["omr*"]

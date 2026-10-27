@@ -18,7 +18,6 @@ from omr.store import Store
 from test_part3 import read_run  # noqa: F401  (module fixture: scan + read)
 
 GUI_MAIN = Path(__file__).with_name("gui_main.py")
-GENERATE_MAIN = Path(__file__).with_name("gui_generate_main.py")
 
 
 @pytest.fixture(scope="module")
@@ -39,7 +38,7 @@ class _Errors(logging.Handler):
         self.records.append(self.format(record))
 
 
-def run_gui(work: Path, scenario, main_file: Path = GUI_MAIN) -> None:
+def run_gui(work: Path, scenario) -> None:
     """Run a simulated user session; fail on any error logged by the app (event
     handler exceptions are logged, not raised)."""
     errors = _Errors()
@@ -50,7 +49,7 @@ def run_gui(work: Path, scenario, main_file: Path = GUI_MAIN) -> None:
 
     async def main():
         os.environ["OMR_GUI_TEST_WORK"] = str(work)
-        async with user_simulation(main_file=main_file) as user:
+        async with user_simulation(main_file=GUI_MAIN) as user:
             await scenario(user)
     try:
         asyncio.run(main())
@@ -71,7 +70,7 @@ def query(work, sql, *args):
 
 def test_pages_open(work):
     async def scenario(user):
-        await user.open("/")
+        await user.open("/overview")
         await user.should_see("Answers graded")
         await user.should_see("Q10")
         await user.open("/flags")
@@ -82,6 +81,26 @@ def test_pages_open(work):
         await user.should_see("Scan the sheets on the copier")
         await user.should_see("Choose the working folder to continue.")
     run_gui(work, scenario)
+
+
+def test_home_and_shared_working_folder(tmp_path):
+    """The home screen leads to the three sections; the working folder chosen for generation
+    is the one of correction too."""
+    async def scenario(user: UserInteraction):
+        await user.open("/")
+        await user.should_see("Generate an exam")
+        await user.should_see("Correct an exam")
+        await user.should_see("Printer and scanner calibration")
+        user.find(kind=ui.button, content="Generate").click()
+        await user.should_see("Exam generation")
+        await user.should_see("Initialize")
+        await user.open("/scan")
+        (path,) = [e for e in user.find(ui.input).elements if e.props.get("label") == "Working folder"]
+        assert path.value == str(tmp_path)
+        await user.open("/")
+        user.find(kind=ui.button, content="Calibrate").click()
+        await user.should_see("Read the scan")
+    run_gui(tmp_path, scenario)
 
 
 def test_settings(work):
@@ -115,7 +134,9 @@ def test_calibration(work, tmp_path):
     printconfig.path().unlink(missing_ok=True)
 
     async def scenario(user):
-        await user.open("/settings")
+        await user.open("/")
+        await user.should_see("Not calibrated yet")
+        await user.open("/calibration")
         await user.should_see("Printer and scanner calibration")
         await user.should_see("Not calibrated")
         inputs = {e.props.get("label"): e for e in user.find(ui.input).elements}
@@ -136,7 +157,7 @@ def test_calibration(work, tmp_path):
 
 
 def test_benchmark_results(work):
-    """The latest benchmark, saved with the print settings: a dialog from the Settings card."""
+    """The latest benchmark, saved with the print settings: a dialog from the Calibration card."""
     from dataclasses import replace
     from omr import printconfig
     rows = [{"model": "m1", "task": "capitals", "error": 0.02, "seconds": 6.0, "text": "MARY ANNE | O'CONNOR"},
@@ -145,7 +166,7 @@ def test_benchmark_results(work):
     printconfig.save(replace(old or printconfig.PrintConfig(), benchmark=rows))
 
     async def scenario(user):
-        await user.open("/settings")
+        await user.open("/calibration")
         user.find(kind=ui.button, content="Benchmark results").click()
         await user.should_see("Benchmark of the identification models")
         (table,) = user.find(ui.table).elements
@@ -362,7 +383,7 @@ def test_sketch_comment_from_the_image(work, tmp_path, monkeypatch):
 
 def test_overview_edits_flags_and_export(work):
     async def scenario(user):
-        await user.open("/")
+        await user.open("/overview")
         numbers = sorted(user.find(ui.number).elements, key=lambda e: e.id)
         numbers[0].set_value(3)                      # max of the first item (Q1)
         # multiple choice read unclearly (copy 3: two answers to Q1): a warning in Grading, not a flag
@@ -413,7 +434,7 @@ def test_initialize_form(tmp_path):
         return next(e for e in user.find(kind=kind).elements if e.props.get("label") == label)
 
     async def scenario(user: UserInteraction):
-        await user.open("/")
+        await user.open("/generate")
         await user.should_see("Initialize")
         field(user, ui.input, "Course code").value = "CS-1"
         user.find("Initialize").click()
@@ -429,7 +450,7 @@ def test_initialize_form(tmp_path):
         user.find("Initialize").click()
         await user.should_see("Initialized: quiz-3_CS101-S27.typ")
 
-    run_gui(tmp_path, scenario, GENERATE_MAIN)
+    run_gui(tmp_path, scenario)
     source = tmp_path / "quiz-3_CS101-S27.typ"
     text = source.read_text(encoding="utf-8")
     assert 'course: "CS101 – Data Science"' in text and 'title: "Quiz 3 · Spring 2027"' in text
@@ -578,7 +599,7 @@ def test_import_class_list(tmp_path):
         UserInteraction(user, set(items), None).click()
 
     async def scenario(user: UserInteraction):
-        await user.open("/")
+        await user.open("/generate")
         await user.should_see("No class list")
         press(user, "Import class list")
         press(user, "Up")
@@ -594,14 +615,14 @@ def test_import_class_list(tmp_path):
         press(user, "Use")
         await user.should_see("Label on the sheet: Student ID")
 
-    run_gui(tmp_path, scenario, GENERATE_MAIN)
+    run_gui(tmp_path, scenario)
     assert not any(p.exists() for p in pdfs) and not (tmp_path / "build" / "copies.csv").exists()
     assert [s.identifier for s in load_roster(tmp_path / "class_list.csv")] == ["S261", "S262"]
     assert config(tmp_path)["id_label"] == "Student ID" and config(tmp_path)["roster"] == "class_list.csv"
     assert not list(tmp_path.glob("*registrar*"))                 # the original is not copied
 
     async def replace(user: UserInteraction):
-        await user.open("/")
+        await user.open("/generate")
         press(user, "Import class list")
         press(user, "Up")
         await user.should_see(export.name)
@@ -614,19 +635,19 @@ def test_import_class_list(tmp_path):
         press(user, "Replace")
         await user.should_see("Label on the sheet: Email")
 
-    run_gui(tmp_path, replace, GENERATE_MAIN)
+    run_gui(tmp_path, replace)
     assert load_roster(tmp_path / "class_list.csv")[0].identifier == "ana@example.edu"
     assert config(tmp_path)["id_label"] == "Email"
     source.with_suffix(".pdf").write_bytes(b"%PDF")
 
     async def remove(user: UserInteraction):
-        await user.open("/")
+        await user.open("/generate")
         press(user, "No class list")
         await user.should_see("Replace the class list?")
         press(user, "Replace")
         await user.should_see('the sheet asks for the "ID"')
 
-    run_gui(tmp_path, remove, GENERATE_MAIN)
+    run_gui(tmp_path, remove)
     assert not (tmp_path / "class_list.csv").exists()
     assert not source.with_suffix(".pdf").exists() and "id_label" not in config(tmp_path)
 
