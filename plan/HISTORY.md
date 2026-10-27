@@ -27,3 +27,5 @@
 2026-10-26 20:12 — Comment suggestions: Variety slider in Settings (the model's temperature, 0-1, default 0.7: another comment at each click); transcription and identification stay at temperature 0
 2026-10-27 08:37 — started GUI redesign plan
 2026-10-27 13:58 — Ghostscript removed: two font embeddings (as built, pages as images); calibration sheet with one font column, rebuilt; an old 'ghostscript' setting loads as images
+2026-10-27 14:26 — GUI redesign plan: one app with a home screen (generation or correction) added
+2026-10-27 15:56 — #sketch(height:): an answer frame without lines (min of the height and one page; build warns past the bottom margin); not transcribed, comment from the drawing with the transcription model ([sketch_comment] prompt); template with a flow chart question

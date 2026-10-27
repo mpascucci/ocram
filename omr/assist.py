@@ -1,4 +1,5 @@
-"""Local-model help while grading (part 4): transcribe an answer, suggest a comment.
+"""Local-model help while grading (part 4): transcribe an answer, suggest a comment (on a
+sketch, from its image: sketches are not transcribed).
 
 Never sets marks or scores: transcriptions are a reading aid, and suggested
 comments only fill the comment text box, for the corrector to edit or discard.
@@ -14,14 +15,20 @@ from .read import TRANSCRIBE_PROMPT, TRANSCRIBE_PROMPT_VERSION
 
 SUGGEST_PROMPT_VERSION = PROMPTS["comment"]["version"]
 SUGGEST_PROMPT = PROMPTS["comment"]["text"]
+SKETCH_PROMPT_VERSION = PROMPTS["sketch_comment"]["version"]
+SKETCH_PROMPT = PROMPTS["sketch_comment"]["text"]
+
+
+def _scaled(image: np.ndarray, scale: float) -> np.ndarray:
+    """`scale` < 1 shrinks the image (faster, but small handwriting gets harder to read)."""
+    if scale < 1:
+        return cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    return image
 
 
 def transcribe(ollama: Ollama, model: str, image: np.ndarray, scale: float = 1.0) -> tuple[str, float, str]:
-    """Transcription of an answer crop: (text, seconds, prompt version). `scale` < 1
-    shrinks the image first (faster, but small handwriting gets harder to read)."""
-    if scale < 1:
-        image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-    text, seconds = ollama.chat_image(model, TRANSCRIBE_PROMPT, image)
+    """Transcription of an answer crop: (text, seconds, prompt version)."""
+    text, seconds = ollama.chat_image(model, TRANSCRIBE_PROMPT, _scaled(image, scale))
     return text.strip(), seconds, TRANSCRIBE_PROMPT_VERSION
 
 
@@ -31,4 +38,13 @@ def suggest_comment(ollama: Ollama, model: str, item: Item, answer: str) -> tupl
     prompt = SUGGEST_PROMPT.format(question=item.text or item.label, solution=item.solution or "(not available)",
                                    answer=answer or "(empty)")
     text, seconds = ollama.chat(model, prompt)
+    return text.strip().strip('"'), seconds
+
+
+def suggest_sketch_comment(ollama: Ollama, model: str, item: Item, image: np.ndarray,
+                           scale: float = 1.0) -> tuple[str, float]:
+    """A comment on a sketch, from its image (a vision model: the transcription one), the
+    question and the solution's text."""
+    prompt = SKETCH_PROMPT.format(question=item.text or item.label, solution=item.solution or "(not available)")
+    text, seconds = ollama.chat_image(model, prompt, _scaled(image, scale))
     return text.strip().strip('"'), seconds

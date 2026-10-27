@@ -167,9 +167,10 @@ def make_crops(store: Store, layout: Layout, summary: ReadSummary,
             if c.page not in page_cache:
                 page_cache[c.page] = read_png(images[(copy, c.page)])
             write_png(store.work / image, cut(page_cache[c.page], c))
-            rows.append((copy, c.question, c.part, c.n, c.page, image, *rect))
+            rows.append((copy, c.question, c.part, c.n, c.page, image, *rect, int(c.sketch)))
         with store.db:
-            store.db.executemany("INSERT OR REPLACE INTO crops VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+            store.db.executemany("INSERT OR REPLACE INTO crops (copy, question, part, n, page, image, x, y, w, h, "
+                                 "sketch) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
         summary.crops_new += len(rows)
     if progress:
         progress("answer crops", len(copies), len(copies))

@@ -2,7 +2,7 @@
 
 Status: draft plan (2026-10-27), to discuss with the user before any code. From `no_git/TO_DO.md` ("Better GUI design: improve design (with cards?)").
 
-Scope: the look and the layout of the two NiceGUI apps (`omr/gui/`), not what they do. No new features, no change to the store, the snapshot or the steps; every button and label keeps its job.
+Scope: the look and the layout of the two NiceGUI apps (`omr/gui/`), not what they do, plus (added 2026-10-27, the user's request) **one app with a home screen** in place of the two. No other new features, no change to the store, the snapshot or the steps; every button and label keeps its job.
 
 ## Where we are
 
@@ -22,9 +22,25 @@ Tests (`tests/test_gui.py`, 100+ checks) find elements by kind and by text (`sho
 3. **Tabs that tell what needs work**: counts on the tabs (Identification: sheets to confirm; Flags: flags to resolve; Grading: answers left).
 4. **Less text on screen**: one short line per card; the longer explanation behind an info icon (tooltip) or in the docs.
 5. **Fluid widths**: a centred content column with a max width; inputs grow to fill their row instead of fixed `w-[40rem]`.
-6. Keep it simple: Tailwind/Quasar classes and NiceGUI elements only, no new dependency, no build step, offline (no web fonts or CDN: NiceGUI serves its assets locally).
+6. **One app** (added 2026-10-27): a single NiceGUI app with a home screen, from which the user goes to exam generation or exam correction (section 0 below).
+7. Keep it simple: Tailwind/Quasar classes and NiceGUI elements only, no new dependency, no build step, offline (no web fonts or CDN: NiceGUI serves its assets locally).
 
 ## Proposal
+
+### 0. One app with a home screen (added 2026-10-27)
+
+The user's request: the two apps become one, with a unified home screen from which the user goes to generation or correction.
+
+Now: two servers, two commands (`omr generate-gui`, port 8081, title "Exam generation"; `omr correct-gui`, port 8080, "Exam grading"), each with its own `/` page; `generate.py` must not import `app.py` because the correction pages would register in the generation app too. The print calibration lives in the correction app's Settings although the generation app's Build and Make exam copies PDF use it.
+
+Proposed:
+- **One server, one command**: `omr gui` (`python -m omr gui`, port 8080, title "omr"), opening the home screen. `generate-gui` and `correct-gui` stay as shortcuts that start the same server and open `/generate` or `/correct/scan` (or are removed: open question 8).
+- **Routes**: `/` the home screen; `/generate` the generation page; the correction pages under `/correct` (`/correct` Overview, `/correct/scan`, `/correct/ident`, `/correct/flags`, `/correct/grade`, `/correct/results`); `/settings` shared (models, display, calibration: used by both sides). The rule "generation must not import `app.py`" goes: one module (`gui/main.py`) imports both and registers every page; the per-app `ui.run` calls become one.
+- **Home screen**: two large cards, **Generate an exam** (orange: new exam or open a working folder, build, class list, exam copies PDF) and **Correct an exam** (blue: scan, read, identify, grade, export), each with one line of what it does and a button; below, the **recent working folders** (new: `gui.toml` keeps only the last one, `exam_dir`; it would keep a short list), each with its state (no PDFs yet / built / copies made / scans read / exported) and a button to the side where its next step is; a small status line for the local model (Ollama reachable, models present) and the print calibration (saved or not), with links to Settings.
+- **Header**: the same everywhere: the app name (link to home), the section (Generation / Correction) in its colour, the exam open; the correction tabs only in correction. Each section keeps its colour (orange, blue) so they can't be confused.
+- **Working folder**: one "current exam" for the session, chosen on the home screen or in either section, and kept when switching (generate, then correct the same exam without choosing it again). Today each app has its own (`generate.STATE`, `app.setup(work)`): they become one state in `gui/common.py`.
+- **Tests**: `tests/gui_main.py` and `tests/gui_generate_main.py` become one entry point; paths in `test_gui.py` change (`/ident` → `/correct/ident`...).
+- **Docs**: `README.md`, `docs/workflow.md`, `COMMANDS.md`, `CLAUDE.md`, `pyproject.toml` (`[project.scripts]`: reinstall after), `omr/run.py`.
 
 ### 1. A shared theme module: `omr/gui/theme.py`
 
@@ -67,6 +83,7 @@ NiceGUI has `ui.dark_mode()`. Optional: a switch in Settings (display), saved in
 
 Each step leaves both apps working and the tests passing (`python -m pytest tests/test_gui.py`), and is checked by the user in a real browser (the simulated user can't see layout).
 
+0. One app (section 0): `gui/main.py`, routes, the shared current exam, the home screen (plain at first, styled in step 1), one command; tests on the new paths. First, since the header and navigation of the other steps depend on it.
 1. `theme.py` with `apply`, `page`, `card`, `status`, `dialog`; used by the generation app first (the smaller app, 373 lines): before/after screenshots by the user.
 2. `step` and the workflow states, in the generation app; then Scan and read.
 3. Header with icons and badges, the model chip (correction app).
@@ -83,3 +100,7 @@ Each step leaves both apps working and the tests passing (`python -m pytest test
 5. **Width**: centred column (max ~1150 px) for all pages except Grading, or full width everywhere?
 6. **Dark mode**: skip (proposed), or include?
 7. **A look to aim at**: any app or site whose style you like (e.g. Material, a dashboard style, very plain)?
+8. **Commands**: one `omr gui`, with `generate-gui` and `correct-gui` kept as shortcuts to their section, or removed?
+9. **Home screen content**: the two cards only, or also the recent working folders with their state, and the model and calibration status?
+10. **Current exam**: one working folder shared by both sections (proposed), or each section chooses its own as now?
+11. **Settings**: one shared page (proposed: the calibration serves generation too), or a Settings in each section?

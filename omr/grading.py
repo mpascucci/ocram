@@ -467,13 +467,14 @@ def transcription(store: Store, copy: int, item: Item, n: int) -> str | None:
 
 
 def model_progress(store: Store, item: Item) -> tuple[int, int, int]:
-    """(answers with written answer areas, transcribed, commented) for an item. An answer
-    is transcribed when all its areas are; commented when a comment box of it is filled
-    or a comment was added to it. Multiple choice and missing pages have no areas."""
+    """(answers with written answer areas to transcribe, transcribed, commented) for an item.
+    An answer is transcribed when all its areas are; commented when a comment box of it is
+    filled or a comment was added to it. Multiple choice and missing pages have no areas;
+    sketch areas are not transcribed."""
     key = (item.question, item.part)
     where = "WHERE question = ? AND part = ?"
     areas: dict[int, set[int]] = {}
-    for r in store.db.execute(f"SELECT copy, n FROM crops {where}", key):
+    for r in store.db.execute(f"SELECT copy, n FROM crops {where} AND NOT sketch", key):
         areas.setdefault(r["copy"], set()).add(r["n"])
     read: dict[int, set[int]] = {}
     for r in store.db.execute(f"SELECT copy, n FROM transcriptions {where}", key):
@@ -482,6 +483,18 @@ def model_progress(store: Store, item: Item) -> tuple[int, int, int]:
         f"SELECT copy FROM comment_drafts {where} AND text != '' UNION SELECT copy FROM comments {where}", key + key)}
     return (len(areas), sum(1 for c, ns in areas.items() if ns <= read.get(c, set())),
             sum(1 for c in areas if c in commented))
+
+
+def has_written_answers(store: Store, item: Item) -> bool:
+    """Some answer to the item has an answer area (text or sketch): something to comment on."""
+    return bool(store.db.execute("SELECT 1 FROM crops WHERE question = ? AND part = ? LIMIT 1",
+                                 (item.question, item.part)).fetchone())
+
+
+def has_text_areas(store: Store, item: Item) -> bool:
+    """Some answer area of the item is not a sketch: something to transcribe."""
+    return bool(store.db.execute("SELECT 1 FROM crops WHERE question = ? AND part = ? AND NOT sketch LIMIT 1",
+                                 (item.question, item.part)).fetchone())
 
 
 def is_commented(store: Store, copy: int, item: Item) -> bool:

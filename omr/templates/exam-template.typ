@@ -4,7 +4,7 @@
 // was copied into this folder, so it builds on its own: Build in the generation
 // app. README.md has the steps from here to the grades.
 //
-// Rules: every answer space is an #answer, a #blank or a multiple choice; every
+// Rules: every answer space is an #answer, a #blank, a #sketch or a multiple choice; every
 // graded question or part has max and weight; a question with parts has all its
 // answer space and grading inside the parts.
 #import "build/omr.typ": *
@@ -64,6 +64,14 @@
   #answer(lines: 4)[A `for` loop runs once for each element of a sequence, so the number of
   iterations is known in advance; a `while` loop repeats as long as a condition is true. Use
   `for` to go through a list or a range, `while` when the end depends on a condition.]
+]
+
+// Drawing: a frame without lines, this high (at most one page); the solution in its place in
+// the solutions PDF (text, or an #image(...): the model comments from the text only)
+#question("Flow chart", max: 3, weight: 6)[
+  Draw the flow chart of a program that reads a number `n` and prints whether it is even or odd.
+  #sketch(height: 7cm)[Start → read `n` → decision `n % 2 == 0`: yes → print "even", no →
+  print "odd" → end.]
 ]
 
 // Code answer: ruled lines for the student, the code in the solutions PDF

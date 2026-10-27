@@ -18,7 +18,7 @@ from nicegui import app, background_tasks, events, run, ui
 
 from .. import grading as g
 from ..align import PX_PER_MM, crop_mm
-from ..assist import suggest_comment, transcribe
+from ..assist import suggest_comment, suggest_sketch_comment, transcribe
 from .. import snapshot
 from ..examfolder import CORRECTION_PDF, EXPORT, exam_folder_of, id_label, read_dir, results_db
 from ..export import export_all, layout_of
@@ -798,6 +798,7 @@ class View:
     w: float
     h: float
     n: int  # answer area number (0 for bubbles)
+    sketch: bool = False   # a sketch area: a drawing, commented from its image, not transcribed
 
     def to_page(self, px: float, py: float) -> tuple[float, float]:
         return self.x + px / PX_PER_MM, self.y + py / PX_PER_MM
@@ -820,7 +821,7 @@ def scanned(store, copy: int, item: g.Item) -> bool:
 
 def views_of(copy: int, item: g.Item) -> list[View]:
     store = db()
-    views = [View(CTX.work / c["image"], c["page"], c["x"], c["y"], c["w"], c["h"], c["n"])
+    views = [View(CTX.work / c["image"], c["page"], c["x"], c["y"], c["w"], c["h"], c["n"], bool(c["sketch"]))
              for c in g.crops_of(store, copy, item)]
     if views:
         return views
@@ -969,14 +970,18 @@ def grade_page(item: str = "", copy: int = 0) -> None:
             with ui.row().classes("w-full no-wrap gap-6"):
                 ui.markdown(question_markdown(it)).classes("w-1/2 text-sm")
                 ui.markdown(f"**Solution**\n\n{it.solution or '_no solution_'}").classes("w-1/2 text-sm text-red-9")
-            # multiple choice: nothing written to transcribe, so nothing to comment either
+            # multiple choice: nothing written to transcribe, so nothing to comment either;
+            # sketches only: nothing to transcribe, but a comment from the image
             with ui.row().classes("items-center gap-2 w-full") as for_all:
-                for_all.set_visibility(g.model_progress(db(), it)[0] > 0)
+                for_all.set_visibility(g.has_written_answers(db(), it))
                 ui.label("For all students:").classes("text-sm")
-                buttons = [ui.button("Transcribe", icon="subject", on_click=lambda: start_job("transcribe", [it], it.label)
-                                     ).props("outline dense"),
-                           ui.button("Comment", icon="auto_awesome", on_click=lambda: start_job("comment", [it], it.label)
-                                     ).props("outline dense")]
+                buttons = []
+                if g.has_text_areas(db(), it):
+                    buttons.append(ui.button("Transcribe", icon="subject",
+                                             on_click=lambda: start_job("transcribe", [it], it.label)
+                                             ).props("outline dense"))
+                buttons.append(ui.button("Comment", icon="auto_awesome",
+                                         on_click=lambda: start_job("comment", [it], it.label)).props("outline dense"))
                 model_buttons(buttons)
 
     on_job_end(lambda: answer.refresh())
@@ -1076,16 +1081,18 @@ def grade_page(item: str = "", copy: int = 0) -> None:
                 if view.n:
                     if rows:
                         ui.markdown(solution or "_no solution_").classes("w-48 shrink-0 text-sm text-red-9")
-                    with ui.column().classes("w-72 shrink-0 gap-1"):
-                        ui.label("Transcription (model, may be wrong: editable)").classes("text-xs text-grey-7")
-                        # corrected by hand: Comment then comments on the corrected text
-                        tbox = ui.textarea(value=g.transcription(store, copy, it, view.n) or "",
-                                           on_change=lambda e, view=view: g.edit_transcription(
-                                               db(), copy, it, view.n, e.value or "")
-                                           ).classes("w-full text-sm font-mono").props("outlined dense autogrow")
-                        buttons.append(ui.button("Transcribe", icon="subject",
-                                                 on_click=lambda view=view: transcribe_one(copy, it, view)
-                                                 ).props("flat dense"))
+                    tbox = None
+                    if not view.sketch:   # a drawing: commented from its image, not transcribed
+                        with ui.column().classes("w-72 shrink-0 gap-1"):
+                            ui.label("Transcription (model, may be wrong: editable)").classes("text-xs text-grey-7")
+                            # corrected by hand: Comment then comments on the corrected text
+                            tbox = ui.textarea(value=g.transcription(store, copy, it, view.n) or "",
+                                               on_change=lambda e, view=view: g.edit_transcription(
+                                                   db(), copy, it, view.n, e.value or "")
+                                               ).classes("w-full text-sm font-mono").props("outlined dense autogrow")
+                            buttons.append(ui.button("Transcribe", icon="subject",
+                                                     on_click=lambda view=view: transcribe_one(copy, it, view)
+                                                     ).props("flat dense"))
                     with ui.column().classes("w-72 shrink-0 gap-1"):
                         ui.label("Comment (placed with the comment tool)").classes("text-xs text-grey-7")
                         box = ui.textarea(value=g.draft(store, copy, it, view.n)["text"],
@@ -1156,16 +1163,20 @@ def grade_page(item: str = "", copy: int = 0) -> None:
 
     async def auto_generate(copy: int, it: g.Item, view: View, box, tbox, button) -> None:
         """Comment from the local model, written into the comment box: on the text of the
-        transcription box, or, if that is empty, on a transcription made now."""
+        transcription box, or, if that is empty, on a transcription made now; a sketch (no
+        transcription box) from its image."""
         job = claim_model("comment", f"{it.label}, copy {copy}", 1)
         if not job:
             return
         button.props("loading")
         try:
-            text = (tbox.value or "").strip()
-            sug, answer_text = await generate_comment(
-                copy, it, view, text or await transcription_of(copy, it, view, again=True))
-            tbox.set_value(answer_text)
+            if tbox is None:
+                sug, _ = await generate_comment(copy, it, view)
+            else:
+                text = (tbox.value or "").strip()
+                sug, answer_text = await generate_comment(
+                    copy, it, view, text or await transcription_of(copy, it, view, again=True))
+                tbox.set_value(answer_text)
             box.set_value(sug)
             job["done"] = 1
         except OllamaTimeout as e:
@@ -1273,7 +1284,14 @@ async def transcription_of(copy: int, it: g.Item, view: View, again: bool = Fals
 async def generate_comment(copy: int, it: g.Item, view: View, answer_text: str | None = None) -> tuple[str, str]:
     """Comment from the local model for one answer area, saved in its comment box:
     (comment, transcription it was based on). On `answer_text` if given, else on the saved
-    transcription (made now if missing)."""
+    transcription (made now if missing). A sketch: from its image, with the transcription
+    model and image size (a vision model), and the comment settings otherwise."""
+    if view.sketch:
+        model = CTX.settings["transcribe_model"]
+        sug, _ = await run.io_bound(suggest_sketch_comment, ollama("comment"), model, it, read_png(view.image),
+                                    QUALITY[CTX.settings["quality"]])
+        g.set_draft(db(), copy, it, view.n, sug, suggestion=(model, sug))
+        return sug, ""
     if answer_text is None:
         answer_text = await transcription_of(copy, it, view)
     target = it
@@ -1305,7 +1323,7 @@ def start_job(what: str, items: list[g.Item], label: str) -> None:
                 if what == "comment" and g.is_commented(store, c, it):
                     continue
                 out += [(c, it, v) for v in views_of(c, it)
-                        if what == "comment" or g.transcription(store, c, it, v.n) is None]
+                        if what == "comment" or (not v.sketch and g.transcription(store, c, it, v.n) is None)]
         return out
 
     async def work() -> None:
@@ -1463,7 +1481,9 @@ def settings_page() -> None:
     groups = (
         ("Answer transcription", "Reads the handwriting of written answers (Grading, Overview).", "transcribe"),
         ("Comment suggestions", "Writes a comment from the transcription and the solution "
-                                "(text only, no image).", "comment"),
+                                "(text only, no image). For sketch comments the model and the image size are "
+                                "taken from the transcription settings (a vision model, sent the drawing).",
+         "comment"),
         ("Student identification", "Reads the name boxes of page 1 (Read, in Scan and read). The second "
                                    "model reads again the sheets the first can't match to the class list.",
          "ident"))

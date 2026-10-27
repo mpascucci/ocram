@@ -108,7 +108,8 @@
 // draw is labelled <omr-visual> and skipped.
 #let area-mark = "\u{1}"   // where an answer area is, in the item text (omr/items.py)
 
-#let text-mark(text: "", solution: none) = metadata((omr-text: text, omr-solution: solution))
+#let text-mark(text: "", solution: none, sketch: false) = metadata((omr-text: text, omr-solution: solution,
+  omr-sketch: sketch))
 #let visual(body) = [#body <omr-visual>]
 
 // Content as plain text: code in backticks, list items on their own lines
@@ -147,6 +148,8 @@
 
 // ---- Answer space -------------------------------------------------------------
 #let line-gap = 9mm   // between answer lines
+#let page-top = 32mm      // margins of the exam pages (#exam): a sketch fits between them
+#let page-bottom = 30mm
 
 #let solution-block(body) = block(width: 100%, inset: (left: 8pt, y: 4pt),
   stroke: (left: 2pt + solution-red), fill: solution-red.lighten(95%),
@@ -181,6 +184,33 @@
         place(bottom + left, dy: -1.5mm + 0.7mm, line(length: 100%, stroke: 0.5pt + rule-gray))
       })
     }
+  })
+}
+
+// The top of each question and part block, for a sketch to measure what comes before it in
+// its block. In a `place`, exactly where it is in the flow (plain metadata goes with the next
+// element).
+#let block-start = place([#metadata(none) <omr-start>])
+
+// A frame without lines, to draw in (a flow chart, a diagram), `height` high; at most what
+// fits on one page below the start of its question or part (a question never splits; what
+// follows the sketch is not counted: omr build warns if it runs past the bottom margin).
+// In the solutions PDF, the solution: #sketch(height: 6cm)[The expected drawing.]
+#let sketch(height: 6cm, body) = {
+  text-mark(text: "\n" + area-mark + "\n", solution: plain(body).trim(), sketch: true)
+  visual(if solutions { solution-block(body) } else {
+    layout(size => context {
+      let pos = here().position()
+      // from the top of the block to the sketch (on the same page: the block never splits)
+      let starts = query(selector(<omr-start>).before(here()))
+      let before = if starts.len() > 0 and starts.last().location().position().page == pos.page {
+        pos.y - starts.last().location().position().y
+      } else { 0pt }
+      let page-body = page.height - page-top - page-bottom
+      let h = calc.max(calc.min(height.to-absolute(), page-body - before - 1mm), 0pt)
+      block(breakable: false, width: 100%, height: h, stroke: 0.5pt + box-gray,
+        record("answer-area", size.width, h, label: "sketch"))
+    })
   })
 }
 
@@ -269,6 +299,8 @@
                 solutions: marks.filter(m => m.omr-solution != none).map(m => m.omr-solution),
                 // the solution of each answer area, in order
                 areas: marks.filter(m => area-mark in m.omr-text).map(m => m.omr-solution),
+                // whether each answer area is a sketch (no lines)
+                sketches: marks.filter(m => area-mark in m.omr-text).map(m => m.omr-sketch),
                 section: if sections.len() > 0 { plain(sections.last().body) } else { "" })) <omr>]
   }
 }
@@ -286,6 +318,7 @@
   item-record(title, body + range(answer-pages).map(_ => text-mark(text: "\n" + area-mark + "\n",
     solution: "(answer page)")).join())
   visual(block(above: 1.6em, breakable: not graded, {
+    block-start
     block(sticky: true, below: 0.8em, {
       context box(fill: accent, inset: (x: 3pt, y: 2pt), radius: 1.5pt,
         text(fill: white, weight: "bold", size: 0.85em)[Q#question-counter.get().first()])
@@ -304,7 +337,7 @@
   part-counter.step()
   in-part.update(true)
   item-record("", body)
-  visual(block(above: 1.1em, breakable: false, grid(columns: (auto, 1fr), column-gutter: 0.5em,
+  visual(block(above: 1.1em, breakable: false, block-start + grid(columns: (auto, 1fr), column-gutter: 0.5em,
     context text(fill: accent, weight: "bold", numbering("a)", part-counter.get().first())),
     {
       if bonus { bonus-tag; h(0.4em) }
@@ -368,11 +401,11 @@
   set document(title: course + " – " + title)
   if not solutions {
     [#metadata((kind: "exam", course: course, title: title, short: short, exam-id: exam-id,
-                id-label: id-label)) <omr>]
+                id-label: id-label, margin-bottom: page-bottom.mm())) <omr>]
   }
   set text(font: font, size: 11pt, fill: ink)
   set par(justify: true, leading: 0.7em, spacing: 1em)
-  set page(paper: "a4", margin: (x: 23mm, top: 32mm, bottom: 30mm), header-ascent: 6mm,
+  set page(paper: "a4", margin: (x: 23mm, top: page-top, bottom: page-bottom), header-ascent: 6mm,
     header: context if here().page() > 1 {
       set text(size: 0.85em, fill: muted)
       short

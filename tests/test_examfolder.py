@@ -65,18 +65,21 @@ def test_init_needs_a_folder_without_exam(tmp_path):
 def test_initialized_exam_builds(tmp_path):
     source = init_exam(tmp_path, "exam.typ", QUIZ)
     built = build(source)
-    assert built.pdf == tmp_path / "exam.pdf" and built.warnings == [] and built.total_weight == 28
+    assert built.pdf == tmp_path / "exam.pdf" and built.warnings == [] and built.total_weight == 34
     assert build(source, solutions=True).pdf == tmp_path / "exam_solutions.pdf"
     assert (tmp_path / "exam_solutions.pdf").exists() and not list((tmp_path / "build").glob("*.pdf"))
     layout = load_layout(tmp_path / "build" / "exam.omr.csv")
     assert layout.pdf_path() == tmp_path / "exam.pdf"
     assert layout.exam == "CS999-S27-Q2" and layout.n_pages >= 1 and not layout.legacy_qr
-    assert sum(g.weight for g in layout.grading if not g.bonus) == 28
+    assert sum(g.weight for g in layout.grading if not g.bonus) == 34
     # one box of each kind, the bubbles with their correct choice
     kinds = {b.kind for b in layout.boxes}
     assert {"firstname", "lastname", "identifier", "choice", "multichoice", "answer-area", "marker", "qr",
             "footer"} <= kinds
     assert [b.label for b in layout.boxes if b.kind == "choice" and b.correct] == ["C"]
+    # the sketch: an answer area labelled sketch, as high as asked
+    (sk,) = [b for b in layout.boxes if b.kind == "answer-area" and b.label == "sketch"]
+    assert (sk.question, sk.part) == ("6", "") and abs(sk.h - 70) < 0.01
     # question texts and solutions (omr/items.py)
     assert heading(items_file(source)) == ("CS999 – Test", "Quiz 2 · Spring 2027")
     items = parse_items(source)
@@ -84,7 +87,8 @@ def test_initialized_exam_builds(tmp_path):
         items[("1", "")].solution.startswith("Correct: C (`num`)")
     assert items[("3", "")].areas[1] == ('`"ab" * 2`', '`"abab"`')
     assert items[("4", "b")].text.startswith("Lists. Consider the list") and "(b) How is a tuple" in items[("4", "b")].text
-    assert items[("6", "")].solution == "```\ndef double(x):\n    return 2 * x\n```" and items[("6", "")].section == "Problems"
+    assert items[("6", "")].text.endswith("[sketch]") and items[("6", "")].solution.startswith("Start → read")
+    assert items[("7", "")].solution == "```\ndef double(x):\n    return 2 * x\n```" and items[("7", "")].section == "Problems"
     # the exam copies PDF's QR codes: <exam>/<copy>/<page>, 14 mm, recognised by the scan
     import pymupdf
     from omr.align import read_qr
@@ -128,6 +132,28 @@ def test_build_checks_grading(tmp_path):
     assert data["course"] == "CS999 – Test" and data["print"] == {}   # from the warning case
 
 
+def test_sketch_height(tmp_path):
+    """A sketch keeps its height, at most one page with what comes before it in its question;
+    what follows it is not counted: a warning when it runs past the bottom margin."""
+    source = init_exam(tmp_path, "exam.typ", QUIZ)
+    head = source.read_text(encoding="utf-8").split("= Theory questions")[0]
+    source.write_text(head + """
+#question("Small", max: 1, weight: 1)[Draw. #sketch(height: 5cm)[a]]
+#question("Tall", max: 1, weight: 1)[Draw. #sketch(height: 40cm)[b]]
+#question("Tall, then lines", max: 1, weight: 1)[Draw. #sketch(height: 40cm)[c] Explain. #answer(lines: 2)[d]]
+""", encoding="utf-8")
+    built = build(source)
+    assert built.warnings == ["question 3: answer space runs past the bottom margin of the page: make its sketch shorter"]
+    layout = load_layout(tmp_path / "build" / "exam.omr.csv")
+    sketches = {b.question: b for b in layout.boxes if b.label == "sketch"}
+    assert abs(sketches["1"].h - 50) < 0.01
+    for q in ("2", "3"):   # each on a page of its own, down to the bottom margin (297 - 30 mm)
+        b = sketches[q]
+        assert b.page not in {o.page for o in sketches.values() if o is not b}
+        assert 260 < b.y + b.h <= 267
+    assert json.loads(items_file(source).read_text(encoding="utf-8"))["items"][0]["sketches"] == [True]
+
+
 def test_app_build(tmp_path):
     """The apps' build (omr/gui/common.py): the PDFs next to the source, layout and items files in build/."""
     from omr.gui.common import build as app_build
@@ -137,7 +163,7 @@ def test_app_build(tmp_path):
         app_build(source, solutions)(lines.append, lambda *_: None)
     assert (tmp_path / "exam.pdf").exists() and (tmp_path / "exam_solutions.pdf").exists()
     assert (tmp_path / "build" / "exam.omr.csv").exists() and (tmp_path / "build" / "exam.items.json").exists()
-    assert lines[0] == "built exam.pdf and build/exam.omr.csv; total weight of the graded items: 28"
+    assert lines[0] == "built exam.pdf and build/exam.omr.csv; total weight of the graded items: 34"
 
 
 def test_read_dir(tmp_path):

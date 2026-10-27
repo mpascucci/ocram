@@ -31,6 +31,7 @@ class Crop:
     y: float
     w: float
     h: float
+    sketch: bool = False   # a sketch area (#sketch): a drawing, not transcribed
 
     @property
     def item(self) -> str:
@@ -56,7 +57,7 @@ def answer_crops(layout: Layout) -> list[Crop]:
                 below = max(pad_y, min(below, min(nxt) - (b.y + b.h) - 1.0))
         x0, y0 = max(0.0, b.x - PAD_MM), max(0.0, b.y - pad_y)
         x1, y1 = min(layout.width, b.x + b.w + PAD_MM), min(layout.height, b.y + b.h + below)
-        crops.append(Crop(b.question, b.part, count[key], b.page, x0, y0, x1 - x0, y1 - y0))
+        crops.append(Crop(b.question, b.part, count[key], b.page, x0, y0, x1 - x0, y1 - y0, b.label == "sketch"))
     return crops
 
 

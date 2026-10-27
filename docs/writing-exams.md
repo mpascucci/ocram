@@ -50,6 +50,7 @@ Every answer space is one of these, so that the proof-reading exam PDF shows bla
 |---|---|---|
 | `#answer(lines: 3)[...]` | ruled lines in a frame | the answer, with a red rule on its left |
 | `#blank[...]` | a blank from just after the text to the end of the line (`width: 5cm`: that long) | the answer in place of the blank |
+| `#sketch(height: 6cm)[...]` | an empty frame to draw in (a flow chart, a diagram), that high | the answer, with a red rule on its left |
 | `#note[...]` | nothing | a short note (after multiple choice) |
 | `#question(..., answer-pages: 1)` | full pages of lines after the question | nothing |
 
@@ -63,6 +64,8 @@ A code answer is an `#answer` whose solution is a code block:
   ```
 ]
 ````
+
+`#sketch` keeps the height you give it, up to one page: a question never splits, so a taller sketch is cut to what fits on a page below the start of its question. What follows the sketch in the same question isn't counted: if it runs past the bottom margin, the build warns; make the sketch shorter. Sketches aren't transcribed while grading: the comment suggestion looks at the drawing itself (with the transcription model), against the solution's text, so give the solution as text (an `#image(...)` in it shows in the solutions PDF, but the model doesn't see it).
 
 `#note` gives the student no space, so it is only for notes after multiple choice. Answer pages belong to a whole question, not to a part.
 

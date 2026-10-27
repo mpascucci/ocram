@@ -324,6 +324,42 @@ def test_comment_button_fills_the_transcription(work, tmp_path, monkeypatch):
     run_gui(own, scenario)
 
 
+def test_sketch_comment_from_the_image(work, tmp_path, monkeypatch):
+    """A sketch area: no transcription box; Comment sends its image to the transcription
+    model (fixed answer of tests/gui_main.py)."""
+    own = tmp_path / "build" / "read"
+    shutil.copytree(work, own)
+    s = Store(own)
+    with s.db:
+        s.db.execute("UPDATE crops SET sketch = 1 WHERE question = '10'")
+    crop = dict(s.db.execute("SELECT image FROM crops WHERE copy = 1 AND question = '10'").fetchone())
+    s.close()
+    from omr.scanio import read_png
+    h, w = read_png(own / crop["image"]).shape[:2]
+    monkeypatch.setenv("OMR_GUI_TEST_FAKE_MODEL", "1")
+    seen = {}
+
+    async def scenario(user):
+        await user.open("/grade?item=10&copy=1")
+        await user.should_see("Copy 1")
+        await user.should_not_see("Transcription (model, may be wrong: editable)")
+        assert [b.props.get("label") for b in user.find(kind=ui.button).elements].count("Transcribe") == 0
+        from omr.gui import app as gui_app
+        model = gui_app.CTX.settings["transcribe_model"]
+        button = max((b for b in user.find(kind=ui.button).elements if b.props.get("label") == "Comment"),
+                     key=lambda b: b.id)
+        UserInteraction(user, {button}, None).click()
+        expected = seen["comment"] = f"Sketch comment by {model}, image {w}x{h}"
+        for _ in range(20):   # the model runs in the background
+            if expected in [t.value for t in user.find(ui.textarea).elements]:
+                break
+            await asyncio.sleep(0.1)
+        else:
+            raise AssertionError(f"{expected!r} not in the comment box")
+    run_gui(own, scenario)
+    assert query(own, "SELECT text FROM comment_drafts WHERE copy = 1 AND question = '10'")[0]["text"] == seen["comment"]
+
+
 def test_overview_edits_flags_and_export(work):
     async def scenario(user):
         await user.open("/")

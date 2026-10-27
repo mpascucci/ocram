@@ -47,6 +47,21 @@ def test_item_captions_and_areas(store):
     assert q2.areas[1] == ("`x = 10 - 4`", "statement")
 
 
+def test_sketch_areas_not_transcribed(store):
+    """Sketch areas (#sketch) are commented, not transcribed: the progress counts only the
+    other areas."""
+    q10 = item(store, "10")
+    assert g.has_text_areas(store, q10) and g.model_progress(store, q10)[0] > 0
+    with store.db:
+        store.db.execute("UPDATE crops SET sketch = 1 WHERE question = '10'")
+    try:
+        assert g.has_written_answers(store, q10) and not g.has_text_areas(store, q10)
+        assert g.model_progress(store, q10)[:2] == (0, 0)
+    finally:
+        with store.db:
+            store.db.execute("UPDATE crops SET sketch = 0 WHERE question = '10'")
+
+
 def test_marks_change_scores(store):
     q2, q3b = item(store, "2"), item(store, "3b")       # Q2 max 8 weight 8, Q3b max 1 weight 2
     before = g.sheet_score(store, 1).raw

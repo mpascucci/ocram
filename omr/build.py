@@ -10,7 +10,8 @@ reading needs, every grading and the text of every question in a metadata labell
     build/<name>.items.json   heading, question texts and solutions (omr/items.py)
 
 and checks the grading: answer space without max and weight is a warning, answer
-space or grading outside the parts of a question with parts an error.
+space or grading outside the parts of a question with parts an error; answer space
+past the bottom margin (a sketch too tall for what follows it) a warning.
 """
 
 import csv
@@ -65,7 +66,7 @@ def build(source: Path, solutions: bool = False) -> Built:
         raise BuildError((getattr(e, "diagnostic", "") or str(e)).strip()) from None
     built = Built(pdf, [str(w.message) for w in warnings])
     if not solutions:
-        built.warnings += check(records)
+        built.warnings += check(records) + check_margin(records, pdf)
         built.total_weight = sum(r["weight"] for r in records if r["kind"] == "grading" and not r["bonus"])
         write_layout(records, pdf, layout_file(source))
         write_items(records, items_file(source), printconfig.typst_inputs(printconfig.load()))
@@ -90,6 +91,19 @@ def check(records: list[dict]) -> list[str]:
         raise BuildError("; ".join(errors))
     missing = sorted({_item(r) for r in answers if (r["question"], r["part"]) not in graded})
     return [f"question {item or '(none)'} has answer space but no max and weight" for item in missing]
+
+
+def check_margin(records: list[dict], pdf: Path) -> list[str]:
+    """Warnings about answer space running past the bottom margin of its page: a sketch
+    (#sketch) is at most one page high, but what follows it in its question is not counted."""
+    exam = next((r for r in records if r["kind"] == "exam"), {})
+    if "margin-bottom" not in exam:
+        return []
+    with pymupdf.open(pdf) as doc:
+        bottom = doc[0].rect.height / PT_PER_MM - exam["margin-bottom"]
+    over = sorted({_item(r) for r in records if r["kind"] in ANSWER_KINDS and r["y"] + r["h"] > bottom + 0.5})
+    return [f"question {item}: answer space runs past the bottom margin of the page: make its sketch shorter"
+            for item in over]
 
 
 def _mm(x: float) -> str:
@@ -123,7 +137,7 @@ def write_items(records: list[dict], path: Path, printing: dict[str, str]) -> No
     exam = next((r for r in records if r["kind"] == "exam"), {})
     data = {"course": exam.get("course", ""), "title": exam.get("title", ""), "short": exam.get("short", ""),
             "exam": exam.get("exam-id", ""), "print": printing,
-            "items": [{k: r[k] for k in ("question", "part", "title", "text", "solutions", "areas", "section")}
+            "items": [{k: r[k] for k in ("question", "part", "title", "text", "solutions", "areas", "sketches", "section")}
                       for r in records if r["kind"] == "item"]}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")

@@ -137,6 +137,7 @@ CREATE TABLE IF NOT EXISTS crops (
     page     INTEGER NOT NULL,
     image    TEXT NOT NULL,
     x REAL, y REAL, w REAL, h REAL,      -- crop rectangle on the page (mm)
+    sketch   INTEGER NOT NULL DEFAULT 0, -- 1: a sketch area (a drawing, not transcribed)
     PRIMARY KEY (copy, question, part, n)
 );
 CREATE TABLE IF NOT EXISTS transcriptions (
@@ -225,7 +226,8 @@ class Store:
                                         ("items", "section", "TEXT"), ("pages", "problem", "TEXT"),
                                         ("pages", "assigned", "TEXT"), ("pages", "footer", "TEXT"),
                                         ("pages", "scan_problem", "TEXT"), ("pages", "ignored_by", "TEXT"),
-                                        ("sheets", "note", "TEXT")):
+                                        ("sheets", "note", "TEXT"),
+                                        ("crops", "sketch", "INTEGER NOT NULL DEFAULT 0")):
             if column not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
                 if (table, column) == ("pages", "problem"):

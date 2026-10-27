@@ -34,10 +34,10 @@ def _clean(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
-def _areas(text: str, solutions: list[str]) -> tuple[str, list[tuple[str, str]]]:
-    """Replace the area marks of `text` by blanks; return the text and, for each area, its
-    prompt (the text of its line, or the line before when the area is alone on its line)
-    and its solution."""
+def _areas(text: str, solutions: list[str], sketches: list[bool] = ()) -> tuple[str, list[tuple[str, str]]]:
+    """Replace the area marks of `text` by blanks ([sketch] for a sketch area); return the
+    text and, for each area, its prompt (the text of its line, or the line before when the
+    area is alone on its line) and its solution."""
     areas = []
     lines = text.split("\n")
     for i, line in enumerate(lines):
@@ -50,8 +50,14 @@ def _areas(text: str, solutions: list[str]) -> tuple[str, list[tuple[str, str]]]
             if prompt.startswith("```"):   # right after a code block: no one-line prompt
                 prompt = ""
             areas.append((re.sub(r"^- ", "", prompt), solutions[len(areas)] if len(areas) < len(solutions) else ""))
-    blanks = iter(areas)
-    text = re.sub(AREA, lambda m: "[code answer]" if next(blanks)[1].startswith("```") else "____", text)
+    blanks = iter(enumerate(areas))
+
+    def blank(_) -> str:
+        k, (_, solution) = next(blanks)
+        if k < len(sketches) and sketches[k]:
+            return "[sketch]"
+        return "[code answer]" if solution.startswith("```") else "____"
+    text = re.sub(AREA, blank, text)
     return _clean(text), areas
 
 
@@ -76,7 +82,7 @@ def parse_items(source: str | Path) -> dict[tuple[str, str], ItemText]:
     data = read(items_file(Path(source)))
     items: dict[tuple[str, str], ItemText] = {}
     for r in data.get("items", []):
-        text, areas = _areas(r["text"], r["areas"])
+        text, areas = _areas(r["text"], r["areas"], r.get("sketches", []))
         items[(r["question"], r["part"])] = ItemText(r["question"], r["part"], text, "\n".join(r["solutions"]),
                                                      r["title"], r["section"], areas)
     # questions get their title, parts the question's title and introduction as context
