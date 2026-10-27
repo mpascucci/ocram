@@ -32,3 +32,8 @@
 2026-10-27 16:12 — GUI redesign plan, step 0 decided: one app with three sections (generation, correction, calibration), only the pages at / move (/generate, /overview), one shared settings dict and Settings page
 2026-10-27 16:15 — GUI redesign plan, step 0: shortcut commands kept (plus calibrate-gui), home screen with the section cards only, one working folder shared by generation and correction
 2026-10-27 16:28 — One app (GUI redesign step 0): omr gui with a home screen and three sections, Generation (/generate), Correction (/scan, /overview...) and Calibration (/calibration, out of Settings); one settings dict and one working folder for all; generate-gui, correct-gui and the new calibrate-gui open the app on their section; docs updated
+2026-10-27 16:40 — Home screen: Generate and Correct buttons at the bottom of their cards; calibration card without details once calibrated, a green tick after its title
+2026-10-27 16:40 — Home screen: white text on the Generate and Correct buttons
+2026-10-27 16:41 — Home screen: Reset button left of Calibrate (once calibrated): deletes the calibration (print.toml, with the benchmark) after a confirmation
+2026-10-27 16:42 — Home screen: calibration card with an orange ! icon when not calibrated (green tick when calibrated), both twice as big
+2026-10-27 16:43 — Home screen: calibration card without the 'Not calibrated: exams use the defaults' line

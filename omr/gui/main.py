@@ -12,17 +12,42 @@ from nicegui import ui
 from .. import printconfig
 from . import app as A
 from . import calibration, generate   # their pages register on import
+from .common import open_once
 
 BLUE = "#1565c0"   # the correction header (bg-blue-8)
 
 
 def section(title: str, text: str, icon: str, color: str, button: str, target: str) -> None:
-    with ui.card().classes("w-full").style(f"border-top: 6px solid {color}"):
+    with ui.card().classes("w-full h-full").style(f"border-top: 6px solid {color}"):
         with ui.row().classes("items-center gap-3 no-wrap"):
             ui.icon(icon, size="lg").style(f"color: {color}")
             ui.label(title).classes("text-xl font-bold")
         ui.label(text).classes("text-sm text-grey-8")
-        ui.button(button, icon="arrow_forward", color=color, on_click=lambda: ui.navigate.to(target))
+        ui.space()   # the button at the bottom, level in both cards
+        ui.button(button, icon="arrow_forward", color=color, on_click=lambda: ui.navigate.to(target)) \
+            .props("text-color=white")
+
+
+def reset_calibration() -> None:
+    """Delete the saved calibration (print.toml, with the latest benchmark), after a confirmation:
+    exams then use the style's defaults."""
+    def apply() -> None:
+        printconfig.path().unlink(missing_ok=True)
+        calibration.STATE.clear()   # nor the scan and benchmark of this session
+        calibration.STATE.update(cal=None, error="")
+        ui.notify("Calibration deleted")
+        ui.navigate.reload()
+
+    with ui.dialog() as dialog, ui.card().classes("w-[32rem]"):
+        ui.label("Delete the calibration?").classes("text-lg font-bold")
+        ui.label("The print settings and the latest benchmark are deleted: builds and exam copies PDFs then use "
+                 "the style's default font and outlines, and Read the default bubble thresholds. Exams already "
+                 "printed keep the settings recorded in their snapshot.").classes("text-sm")
+        with ui.row().classes("w-full"):
+            ui.space()
+            ui.button("Cancel", on_click=dialog.close).props("flat")
+            ui.button("Delete", icon="delete", on_click=lambda: (apply(), dialog.close())).props("color=negative")
+    open_once(dialog)
 
 
 @ui.page("/")
@@ -49,13 +74,16 @@ def home_page() -> None:
             with ui.row().classes("items-center gap-3 w-full"):
                 ui.icon("tune", size="md").style(f"color: {calibration.TEAL}")
                 ui.label("Printer and scanner calibration").classes("text-lg font-bold")
+                # the details are in the Calibration section
+                ui.icon("check_circle" if cfg else "error", color="positive" if cfg else "orange", size="2.25rem")
                 ui.space()
+                if cfg:
+                    ui.button("Reset", icon="restart_alt", on_click=reset_calibration).props("flat color=negative")
                 ui.button("Calibrate", icon="arrow_forward", color=calibration.TEAL,
                           on_click=lambda: ui.navigate.to("/calibration")).props("outline" if cfg else "")
             if cfg is None:
                 ui.label("Not calibrated yet: do this before the first exam (once per printer and scanner).") \
                     .classes("text-sm text-orange-9 font-bold")
-            calibration.saved_line(cfg)
 
 
 def start(page: str = "/", work: Path | None = None, port: int = 8080, model: str | None = None,
