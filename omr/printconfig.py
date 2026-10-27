@@ -8,8 +8,6 @@ and the bubble reading thresholds (recorded in the snapshot's exam.json).
 """
 
 import os
-import shutil
-import subprocess
 import tempfile
 import tomllib
 from dataclasses import asdict, dataclass, field
@@ -24,9 +22,8 @@ from .bubbles import CROSS_OUTSIDE, EMPTY_MAX, FILLED_MIN
 # font is Typst's DejaVu Sans Mono
 FONTS = {"libertinus": "Libertinus Serif", "newcm": "New Computer Modern"}
 CODE_FONT = "DejaVu Sans Mono"
-# how fonts reach the printer: as Typst embeds them, rewritten by Ghostscript, or
-# every page as an image
-EMBEDDINGS = ("as-built", "ghostscript", "image")
+# how fonts reach the printer: as Typst embeds them, or every page as an image
+EMBEDDINGS = ("as-built", "image")
 IMAGE_DPI = 400
 # outline samples of the calibration sheet, lightest first: (colour, thickness);
 # the first one is the style's default
@@ -90,7 +87,7 @@ def load() -> PrintConfig | None:
     if cfg.font not in FONTS:
         cfg.font = "libertinus"
     if cfg.embedding not in EMBEDDINGS:
-        cfg.embedding = "as-built"
+        cfg.embedding = "image"   # e.g. the dropped "ghostscript": as built failed there, images always print
     cfg.outline = min(max(cfg.outline, 0), len(OUTLINES) - 1)
     cfg.line = min(max(cfg.line, 0), len(LINES) - 1)
     return cfg
@@ -128,24 +125,6 @@ def typst_inputs(cfg: PrintConfig | None) -> dict[str, str]:
 
 # -- embedding in the exam copies PDF ---------------------------------------------------------
 
-def ghostscript() -> str | None:
-    for name in ("gs", "gswin64c", "gswin32c"):
-        if found := shutil.which(name):
-            return found
-    return None
-
-
-def rewrite_fonts(pdf: Path, out: Path) -> None:
-    """The PDF with its fonts rewritten by Ghostscript (embedded again as CFF)."""
-    gs = ghostscript()
-    if gs is None:
-        raise RuntimeError("Ghostscript not found: install it, or calibrate again to print as images")
-    proc = subprocess.run([gs, "-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=pdfwrite",
-                           f"-sOutputFile={out}", str(pdf)], capture_output=True, text=True)
-    if proc.returncode or not out.exists():
-        raise RuntimeError(f"Ghostscript failed on {pdf.name}: {proc.stderr.strip()[:300]}")
-
-
 def rasterize(pdf: Path, out: Path, dpi: int = IMAGE_DPI) -> None:
     """Every page as one image (no fonts left), same page size."""
     src = pymupdf.open(pdf)
@@ -162,7 +141,7 @@ def prepared_pdf(pdf: Path, embedding: str, tmp: Path) -> Path:
     if embedding == "as-built":
         return pdf
     out = tmp / f"{pdf.stem}-{embedding}.pdf"
-    (rewrite_fonts if embedding == "ghostscript" else rasterize)(pdf, out)
+    rasterize(pdf, out)
     return out
 
 

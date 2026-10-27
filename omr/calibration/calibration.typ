@@ -1,9 +1,9 @@
 // Print and scan calibration sheet (plan/5-calibration.md), one page, with the pieces of
 // the exam style. Built by omr/make_calibration.py, which passes the samples and the texts
-// to write (sys.inputs.calibration: from omr/printconfig.py and omr/calibrate.py), puts in
-// the font samples rewritten by Ghostscript and turns the rest of the text (instructions,
-// labels) into an image, so that it prints whatever the printer does with fonts; the PDF
-// and its layout file are shipped with the package.
+// to write (sys.inputs.calibration: from omr/printconfig.py and omr/calibrate.py) and turns
+// the text other than the font samples (instructions, labels) into an image, so that it
+// prints whatever the printer does with fonts; the PDF and its layout file are shipped with
+// the package.
 #import "../typst/omr.typ": *
 
 #let cal = json(bytes(sys.inputs.calibration))
@@ -89,14 +89,10 @@
 #for (i, colour) in cal.lines.enumerate() { line-sample(i + 1, colour) }
 
 #v(3mm)
-// the font table: each font in regular and bold, as built and (gs- labels) in the column that
-// omr/make_calibration.py replaces with the same samples rewritten by Ghostscript
+// the font table: each font in regular and bold, as Typst embeds it
 #let fonts = cal.fonts.pairs() + (("code", cal.code-font),)
-#grid(columns: (22mm,) + (auto,) * 4, column-gutter: 3mm, row-gutter: 2.5mm,
-  [], grid.cell(colspan: 2, text(size: 0.8em, weight: "bold")[As built]),
-  grid.cell(colspan: 2, text(size: 0.8em, weight: "bold")[Rewritten by Ghostscript]),
+#grid(columns: (22mm,) + (auto,) * 2, column-gutter: 3mm, row-gutter: 2.5mm,
   ..fonts.map(((key, family)) => (
     text(size: 0.8em, family),
     font-sample(key, family, false), font-sample(key + "-bold", family, true),
-    font-sample("gs-" + key, family, false), font-sample("gs-" + key + "-bold", family, true),
   )).flatten())

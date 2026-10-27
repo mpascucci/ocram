@@ -148,7 +148,7 @@ def card() -> None:
                 for line in calibrate.report(cal):
                     ui.label(line).classes("text-sm " + ("text-orange-9" if line.startswith("warning") else ""))
                 with ui.row().classes("gap-4 items-start"):
-                    for title, kinds in (("Font samples: as built, rewritten by Ghostscript", ("cal-font",)),
+                    for title, kinds in (("Font samples", ("cal-font",)),
                                          ("Outlines and lines", ("cal-outline", "cal-line")),
                                          ("Bubbles", ("cal-bubble",))):
                         with ui.column().classes("gap-1"):
@@ -174,8 +174,7 @@ def card() -> None:
                 return
             read_button.disable()
             try:
-                STATE["cal"] = await run.io_bound(calibrate.read_calibration, path,
-                                                  printconfig.ghostscript() is not None)
+                STATE["cal"] = await run.io_bound(calibrate.read_calibration, path)
                 STATE["error"] = ""
             except (OSError, ValueError) as e:
                 STATE["cal"], STATE["error"] = None, str(e)

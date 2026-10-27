@@ -339,15 +339,12 @@ def print_pdf(source: Path, out: Path, students: list, blank: int, roster: Path 
         out.parent.mkdir(exist_ok=True)
         cfg = printconfig.load()
         embedding = cfg.embedding if cfg else "as-built"
-        if embedding == "ghostscript" and printconfig.ghostscript() is None:
-            log("Ghostscript not found: pages printed as images instead (calibration: fonts rewritten)")
-            embedding = "image"
         if items.read(items_file(source)).get("print") != printconfig.typst_inputs(cfg):
             log("warning: the print calibration changed since the last build: build the exam again first")
         with printconfig.temp_dir() as tmp:
             pdf = printconfig.prepared_pdf(layout.pdf_path(), embedding, Path(tmp))
             if embedding != "as-built":
-                log(f"fonts: {'rewritten by Ghostscript' if embedding == 'ghostscript' else 'pages as images'}")
+                log("fonts: pages as images")
             make_print_pdf(layout, pdf, copies, out, progress=progress, students=per_copy)
         copies_csv = source.parent / BUILD / "copies.csv"
         for old in {copies_file(source), copies_csv}:

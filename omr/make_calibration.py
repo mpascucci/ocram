@@ -3,11 +3,10 @@ omr/calibration/calibration.pdf and calibration.omr.csv, from calibration.typ.
 
     python omr/make_calibration.py
 
-Needs Ghostscript. The samples (fonts, outlines, lines) come from omr/printconfig.py and the
-texts to write from omr/calibrate.py (TRUTH), passed to the sheet as sys.inputs. One page,
-put together from the PDF as Typst writes it:
-- the font samples of the "as built" column stay as Typst embeds them;
-- those of the "rewritten" column come from a Ghostscript copy (fonts embedded again as CFF);
+The samples (fonts, outlines, lines) come from omr/printconfig.py and the texts to write
+from omr/calibrate.py (TRUTH), passed to the sheet as sys.inputs. One page, put together from
+the PDF as Typst writes it:
+- the font samples stay as Typst embeds them;
 - every other text (instructions, labels) becomes an image, so that it prints whatever
   the printer does with fonts;
 - markers, QR code (drawn here into the square the style leaves), boxes, bubbles, outline and
@@ -28,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from omr.build import write_layout  # noqa: E402
 from omr.calibrate import TRUTH  # noqa: E402
 from omr.layout import load_layout  # noqa: E402
-from omr.printconfig import CODE_FONT, FONTS, LINES, OUTLINES, rewrite_fonts  # noqa: E402
+from omr.printconfig import CODE_FONT, FONTS, LINES, OUTLINES  # noqa: E402
 from omr.printing import draw_qr  # noqa: E402
 
 PACKAGE = Path(__file__).resolve().parent
@@ -37,10 +36,10 @@ TEXT_DPI = 600   # the instructions as an image
 PT_PER_MM = 72 / 25.4
 
 
-def cells(layout, rewritten: bool) -> list[pymupdf.Rect]:
-    """Rectangles (points) of the font samples of one column, with a little room."""
+def cells(layout) -> list[pymupdf.Rect]:
+    """Rectangles (points) of the font samples, with a little room."""
     return [pymupdf.Rect(b.x - 0.5, b.y - 0.5, b.x + b.w + 0.5, b.y + b.h + 0.5) * PT_PER_MM
-            for b in layout.boxes_on(1, "cal-font") if b.label.startswith("gs-") == rewritten]
+            for b in layout.boxes_on(1, "cal-font")]
 
 
 def remove_text(page: pymupdf.Page, keep: list[pymupdf.Rect]) -> None:
@@ -65,7 +64,9 @@ def text_image(pdf: Path, samples: list[pymupdf.Rect]) -> pymupdf.Pixmap:
     for r in samples:
         page.add_redact_annot(r, fill=False)
     page.apply_redactions(images=pymupdf.PDF_REDACT_IMAGE_NONE, graphics=pymupdf.PDF_REDACT_LINE_ART_NONE)
-    return page.get_pixmap(dpi=TEXT_DPI, alpha=True)
+    pix = page.get_pixmap(dpi=TEXT_DPI, alpha=True)
+    doc.close()   # Windows can't delete the temporary folder while the file is open
+    return pix
 
 
 def inputs() -> dict[str, str]:
@@ -89,18 +90,15 @@ def main() -> None:
             sys.exit(f"the sheet has {len(doc)} pages, expected 1: shorten it")
         write_layout(records, pdf, tmp / "calibration.omr.csv")
         layout = load_layout(tmp / "calibration.omr.csv")
-        built, rewritten = cells(layout, False), cells(layout, True)
-        rewrite_fonts(pdf, tmp / "gs.pdf")
-        gs = pymupdf.open(tmp / "gs.pdf")
-        text = text_image(pdf, built + rewritten)
+        samples = cells(layout)
+        text = text_image(pdf, samples)
         page = doc[0]
-        remove_text(page, built)
-        for r in rewritten:
-            page.show_pdf_page(r, gs, 0, clip=r)
+        remove_text(page, samples)
         page.insert_image(page.rect, pixmap=text)
         qr = layout.qr_box(1)
         draw_qr(page, qr.label, qr.x, qr.y, qr.w)
         doc.save(CAL / "calibration.pdf", garbage=4, deflate=True)
+        doc.close()
         shutil.copy2(tmp / "calibration.omr.csv", CAL / "calibration.omr.csv")
     print(f"wrote {CAL / 'calibration.pdf'} and calibration.omr.csv")
 

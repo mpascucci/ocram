@@ -1,0 +1,12 @@
+# LF line endings in every text file, on the Mac and on Windows
+* text=auto eol=lf
+
+# never converted (Git's own guess could take a PDF for text)
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.tif binary
+*.tiff binary
+*.zip binary
+*.sqlite binary

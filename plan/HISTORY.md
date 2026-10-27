@@ -25,3 +25,5 @@
 2026-10-26 19:49 — Grading: Auto-generate renamed Comment; the comment is on the text of the transcription box (empty: transcribed first, into the box); GUI test with fake model answers (tests/gui_main.py)
 2026-10-26 19:53 — Step commands removed (omr print, scan, read, pages, calibrate and their omr-<command> scripts): the apps do these steps with the snapshot and the calibration; the command line keeps init, build and the two apps
 2026-10-26 20:12 — Comment suggestions: Variety slider in Settings (the model's temperature, 0-1, default 0.7: another comment at each click); transcription and identification stay at temperature 0
+2026-10-27 08:37 — started GUI redesign plan
+2026-10-27 13:58 — Ghostscript removed: two font embeddings (as built, pages as images); calibration sheet with one font column, rebuilt; an old 'ghostscript' setting loads as images

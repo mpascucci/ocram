@@ -69,3 +69,11 @@ For each identification model of Settings: the identification prompt on the iden
 - **Fonts:** only those bundled with Typst, so exams never depend on the computer's fonts: Libertinus Serif and New Computer Modern (regular and bold), and DejaVu Sans Mono for code; samples `<font>`, `<font>-bold`, `code`, `code-bold`, and `gs-` for the rewritten column (12). Typst embeds CFF (CID) and TrueType fonts, not Type 1 as pdfTeX did (the likely cause of the empty boxes of the first real print); Ghostscript keeps those formats and writes the font objects again, so the rewritten column may print like the other one. A saved calibration with an older font (`texgyre`, `latinmodern`) loads as Libertinus: calibrate again.
 - **QR code:** when it doesn't read, the sheet is still found by its corner markers (one page), with a warning: exam pages printed and scanned like this would not be recognised, so print darker or scan better.
 
+## Ghostscript removed (2026-10-27)
+
+Ghostscript is no longer used (not installed on Windows; the rewritten column was a workaround for pdfTeX's Type 1 fonts, and both real Typst calibrations printed every font as built). Two embeddings are left: as built, and pages as images (PyMuPDF, 400 dpi).
+
+- **Sheet:** one column of font samples, as built (labels `<font>`, `<font>-bold`, `code`, `code-bold`: 6); no `gs-` labels. The layout changed: print a new sheet.
+- **Rule:** the first font set (Libertinus, New Computer Modern) that prints as built, together with the code font; else the pages as images.
+- **Saved settings:** a `print.toml` with an embedding no longer offered (`ghostscript`) loads as pages as images (as built had failed on that printer): calibrate again to print with fonts.
+

@@ -3,8 +3,8 @@ calibration sheet, propose print settings (omr/printconfig.py), and benchmark th
 identification models on the two handwriting samples.
 
 The sheet (omr/calibration/) is prebuilt, one page: the handwriting, the bubbles to
-mark, the outline samples, and the font samples in two columns: as Typst embeds them,
-and rewritten by Ghostscript (labels gs-...). Its other text is an image.
+mark, the outline samples, and the font samples as Typst embeds them. Its other text is
+an image.
 """
 
 import time
@@ -46,8 +46,7 @@ class Calibration:
     """What the scan shows, and the settings proposed from it."""
     scan: Path
     pages: dict[int, np.ndarray]                 # aligned pages of the sheet
-    fonts: dict[tuple[int, str], float]          # (column, sample) -> correlation with the PDF; column
-                                                 # 1 as built, 2 rewritten by Ghostscript
+    fonts: dict[str, float]                      # sample -> correlation with the PDF
     outlines: list[float]                        # contrast of each outline sample (OUTLINES order)
     lines: list[float]                           # same, answer lines (LINES order)
     outline_target: float
@@ -56,8 +55,8 @@ class Calibration:
     warnings: list[str] = field(default_factory=list)
     config: PrintConfig = field(default_factory=PrintConfig)
 
-    def font_ok(self, column: int, sample: str) -> bool:
-        return self.fonts.get((column, sample), 0.0) >= FONT_MATCH
+    def font_ok(self, sample: str) -> bool:
+        return self.fonts.get(sample, 0.0) >= FONT_MATCH
 
 
 def sheet_layout() -> Layout:
@@ -138,7 +137,7 @@ def contrast(img: np.ndarray, ref: np.ndarray, box) -> float:
     return max(0.0, (paper - float(np.percentile(s[band], 10))) / 255)
 
 
-def read_calibration(scan: Path, gs_available: bool) -> Calibration:
+def read_calibration(scan: Path) -> Calibration:
     """Measure the scan of the calibration sheet and propose print settings."""
     layout = sheet_layout()
     warnings: list[str] = []
@@ -148,8 +147,7 @@ def read_calibration(scan: Path, gs_available: bool) -> Calibration:
                          "readable). Scan the printed calibration sheet at 300 dpi.")
     refs = {1: render(SHEET_PDF, 1, layout)}
 
-    fonts = {(2 if b.label.startswith("gs-") else 1, b.label.removeprefix("gs-")): font_score(pages[1], refs[1], b)
-             for b in layout.boxes_on(1, "cal-font")}
+    fonts = {b.label: font_score(pages[1], refs[1], b) for b in layout.boxes_on(1, "cal-font")}
 
     def by_label(kind: str):
         return sorted(layout.boxes_on(1, kind), key=lambda b: int(b.label))
@@ -166,7 +164,7 @@ def read_calibration(scan: Path, gs_available: bool) -> Calibration:
         b.fill, b.outside = b.fill - base_fill, b.outside - base_out
 
     cal = Calibration(scan, pages, fonts, outlines, lines, outline_target, line_target, bubbles, warnings)
-    cal.config = propose(cal, gs_available)
+    cal.config = propose(cal)
     return cal
 
 
@@ -177,23 +175,13 @@ def _lightest_visible(values: list[float], target: float) -> int:
     return len(values) - 1
 
 
-def choose_font(cal: Calibration, gs_available: bool) -> tuple[str, str]:
+def choose_font(cal: Calibration) -> tuple[str, str]:
     """(font, embedding): the first font of the sheet (printconfig.FONTS: Libertinus, New
-    Computer Modern) that printed as built; else the first that printed rewritten by
-    Ghostscript; else the pages as images. A font counts with the code font in the same
-    column, regular and bold."""
-    def ok(name: str, column: int) -> bool:
-        samples = [name, f"{name}-bold", "code", "code-bold"]
-        return all(cal.font_ok(column, s) for s in samples)
+    Computer Modern) that printed as built; else the pages as images. A font counts with the
+    code font, regular and bold."""
     for name in FONTS:
-        if ok(name, 1):
+        if all(cal.font_ok(s) for s in [name, f"{name}-bold", "code", "code-bold"]):
             return name, "as-built"
-    rewritten = [name for name in FONTS if ok(name, 2)]
-    if rewritten and gs_available:
-        return rewritten[0], "ghostscript"
-    if rewritten:
-        cal.warnings.append("no font printed correctly as built, but some do once rewritten by Ghostscript, which "
-                            "is not installed: install it to avoid printing the pages as images")
     cal.warnings.append("no font printed correctly: exams will be printed as images (larger files)")
     return "libertinus", "image"
 
@@ -228,8 +216,8 @@ def bubble_thresholds(cal: Calibration) -> dict:
     return out
 
 
-def propose(cal: Calibration, gs_available: bool) -> PrintConfig:
-    font, embedding = choose_font(cal, gs_available)
+def propose(cal: Calibration) -> PrintConfig:
+    font, embedding = choose_font(cal)
     t = bubble_thresholds(cal)
     outline = _lightest_visible(cal.outlines, cal.outline_target)
     line = _lightest_visible(cal.lines, cal.line_target)
@@ -242,14 +230,14 @@ def propose(cal: Calibration, gs_available: bool) -> PrintConfig:
 
 
 FONT_NAMES = {"libertinus": "Libertinus", "newcm": "New Computer Modern", "code": "code"}
-EMBEDDING_NAMES = {"as-built": "as built", "ghostscript": "rewritten by Ghostscript", "image": "pages printed as images"}
+EMBEDDING_NAMES = {"as-built": "as built", "image": "pages printed as images"}
 
 
-def _fonts_line(cal: Calibration, column: int) -> str:
-    """Which fonts of a column printed, by name; the failed samples of each."""
+def _fonts_line(cal: Calibration) -> str:
+    """Which fonts printed, by name; the failed samples of each."""
     bad: dict[str, list[str]] = {}
-    for (c, sample), v in cal.fonts.items():
-        if c == column and v < FONT_MATCH:
+    for sample, v in cal.fonts.items():
+        if v < FONT_MATCH:
             name, _, style = sample.partition("-")
             bad.setdefault(name, []).append(style.replace("-", " ") or "regular")
     good = [FONT_NAMES[n] for n in FONT_NAMES if n not in bad]
@@ -269,8 +257,7 @@ def _readable_line(values: list[float], target: float, chosen: int) -> str:
 def report(cal: Calibration) -> list[str]:
     """The measures and the proposal, as lines of text."""
     c = cal.config
-    lines = [f"Fonts as built: {_fonts_line(cal, 1)}",
-             f"Fonts rewritten by Ghostscript: {_fonts_line(cal, 2)}",
+    lines = [f"Fonts: {_fonts_line(cal)}",
              f"Outlines: {_readable_line(cal.outlines, cal.outline_target, c.outline)}",
              f"Answer lines: {_readable_line(cal.lines, cal.line_target, c.line)}"]
     sample = [Bubble(b.box, b.fill, b.outside) for b in cal.bubbles.values()]

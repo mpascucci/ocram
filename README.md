@@ -32,7 +32,7 @@ Related tools: [Auto Multiple Choice](https://www.auto-multiple-choice.net/) (La
 
 ## Quick start
 
-Requirements: Python 3.11+ (Typst, which builds the exams, is installed with the package), and, to identify students and transcribe answers, [Ollama](https://ollama.com) with a vision model. Ghostscript is optional (for printers that can't handle the embedded fonts: the calibration tells).
+Requirements: Python 3.11+ (Typst, which builds the exams, is installed with the package), and, to identify students and transcribe answers, [Ollama](https://ollama.com) with a vision model.
 
 ```sh
 git clone <repository URL> omr && cd omr

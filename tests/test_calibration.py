@@ -36,7 +36,7 @@ def faint(img: np.ndarray, ref: np.ndarray, box, amount: float) -> None:
 
 def fake_scan(path, broken: set[str] = frozenset(), faint_outlines: bool = False, cross_big: bool = True,
               seed: int = 3, hide_qr: bool = False) -> None:
-    """A scan of the sheet filled in; the fonts in `broken` print as boxes in the "as built" column;
+    """A scan of the sheet filled in; the fonts in `broken` print as boxes;
     `hide_qr`: the QR code not printed (unreadable)."""
     layout = calibrate.sheet_layout()
     rng = np.random.default_rng(seed)
@@ -75,14 +75,14 @@ def test_sheet_matches_settings():
     assert len(layout.boxes_on(1, "cal-line")) == len(printconfig.LINES)
     fonts = {b.label for b in layout.boxes_on(1, "cal-font")}
     samples = {f"{f}{s}" for f in [*printconfig.FONTS, "code"] for s in ("", "-bold")}
-    assert fonts == samples | {f"gs-{s}" for s in samples}   # as built, and rewritten by Ghostscript
+    assert fonts == samples
     # the sheet's only text is the font samples: the rest is an image
     doc = pymupdf.open(calibrate.SHEET_PDF)
     assert len(doc) == 1 and doc[0].get_images()
     spans = [s for b in doc[0].get_text("dict")["blocks"] for line in b.get("lines", []) for s in line["spans"]]
     assert {s["text"].strip() for s in spans} <= {"Q1 0123 @ àé fill", "Q1 0123 @ àé ﬁll", "Q1 0123 @ àé", "Q1",
                                                    "0123", "@", "àé", "fill", "ﬁll", ""}
-    # the fonts of the samples: the text fonts and the code font, in both columns
+    # the fonts of the samples: the text fonts and the code font
     names = {f[3].split("+")[-1] for f in doc[0].get_fonts()}
     assert {n.split("-")[0] for n in names} == {"LibertinusSerif", "NewCM10", "DejaVuSansMono"}
     # the QR code drawn into the square: the scan finds the sheet by it
@@ -93,9 +93,9 @@ def test_sheet_matches_settings():
 def test_good_print(tmp_path):
     scan = tmp_path / "scan.pdf"
     fake_scan(scan)
-    cal = calibrate.read_calibration(scan, gs_available=True)
-    assert set(cal.pages) == {1} and len(cal.fonts) == 12
-    assert all(cal.font_ok(p, s) for (p, s) in cal.fonts), calibrate.report(cal)
+    cal = calibrate.read_calibration(scan)
+    assert set(cal.pages) == {1} and len(cal.fonts) == 6
+    assert all(cal.font_ok(s) for s in cal.fonts), calibrate.report(cal)
     assert (cal.config.font, cal.config.embedding) == ("libertinus", "as-built")
     t = cal.config.thresholds()
     sample = [Bubble(b.box, b.fill, b.outside) for b in cal.bubbles.values()]
@@ -108,27 +108,24 @@ def test_good_print(tmp_path):
 def test_broken_font_and_faint_outlines(tmp_path):
     scan = tmp_path / "scan.pdf"
     fake_scan(scan, broken={"libertinus"}, faint_outlines=True)
-    cal = calibrate.read_calibration(scan, gs_available=True)
-    assert not cal.font_ok(1, "libertinus") and cal.font_ok(1, "newcm")
-    assert cal.font_ok(2, "libertinus")
-    # the first font that printed as built, before any rewritten by Ghostscript
+    cal = calibrate.read_calibration(scan)
+    assert not cal.font_ok("libertinus") and cal.font_ok("newcm")
+    # the first font that printed as built
     assert (cal.config.font, cal.config.embedding) == ("newcm", "as-built")
     assert cal.config.outline > 0 and cal.config.line > 0   # darker than the default
 
 
-def test_only_rewritten_fonts_print(tmp_path):
+def test_no_text_font_prints(tmp_path):
     scan = tmp_path / "scan.pdf"
     fake_scan(scan, broken={"libertinus", "newcm"})
-    cal = calibrate.read_calibration(scan, gs_available=True)
-    assert (cal.config.font, cal.config.embedding) == ("libertinus", "ghostscript")
-    cal = calibrate.read_calibration(scan, gs_available=False)
-    assert cal.config.embedding == "image" and any("not installed" in w for w in cal.warnings)
+    cal = calibrate.read_calibration(scan)
+    assert cal.config.embedding == "image" and any("printed as images" in w for w in cal.warnings)
 
 
 def test_everything_broken_and_small_cross(tmp_path):
     scan = tmp_path / "scan.pdf"
     fake_scan(scan, broken={"libertinus", "newcm", "code"}, cross_big=False)
-    cal = calibrate.read_calibration(scan, gs_available=False)
+    cal = calibrate.read_calibration(scan)
     assert cal.config.embedding == "image"
     assert any("X larger" in w for w in cal.warnings)
 
@@ -137,35 +134,41 @@ def test_unreadable_qr_code(tmp_path):
     """The sheet is still found by its markers, with a warning about the print or scan quality."""
     scan = tmp_path / "scan.pdf"
     fake_scan(scan, hide_qr=True)
-    cal = calibrate.read_calibration(scan, gs_available=True)
+    cal = calibrate.read_calibration(scan)
     assert set(cal.pages) == {1} and any("QR code" in w and "did not read" in w for w in cal.warnings)
     ok = tmp_path / "ok.pdf"
     fake_scan(ok)
-    assert not any("QR code" in w for w in calibrate.read_calibration(ok, gs_available=True).warnings)
+    assert not any("QR code" in w for w in calibrate.read_calibration(ok).warnings)
 
 
 def test_not_a_calibration_scan(tmp_path):
     img = np.full((3508, 2480), 250, np.uint8)
     write_png(tmp_path / "blank.png", img)
     with pytest.raises(ValueError, match="calibration sheet not found"):
-        calibrate.read_calibration(tmp_path / "blank.png", gs_available=True)
+        calibrate.read_calibration(tmp_path / "blank.png")
 
 
 def test_config_roundtrip_and_typst(tmp_path, monkeypatch):
     monkeypatch.setenv("OMR_CONFIG", str(tmp_path / "gui.toml"))
     assert printconfig.load() is None
     cfg = printconfig.PrintConfig(printer="Office Ricoh", date="2026-10-24T16:00", font="newcm",
-                                  embedding="ghostscript", outline=3, line=2, filled_min=0.3,
+                                  embedding="image", outline=3, line=2, filled_min=0.3,
                                   warnings=["it's faint"],
                                   benchmark=[{"model": "m:2b", "task": "cursive", "error": 0.1, "seconds": 3.0,
                                               "text": "line one\nline 'two'"}])
     assert printconfig.save(cfg) == tmp_path / "print.toml"
     back = printconfig.load()
-    assert back.printer == "Office Ricoh" and back.font == "newcm" and back.outline == 3
+    assert back.printer == "Office Ricoh" and back.font == "newcm" and back.embedding == "image"
+    assert back.outline == 3
     assert back.filled_min == 0.3 and back.benchmark[0]["model"] == "m:2b" and len(back.warnings) == 1
     assert printconfig.typst_inputs(back) == {"font": "New Computer Modern", "box-gray": "#4B5563",
                                               "rule-gray": "#6B7280", "outline": "0.6"}
     assert printconfig.typst_inputs(None) == {}
+    # an embedding no longer offered (the dropped "ghostscript"): pages as images, which always print
+    p = printconfig.path()
+    p.write_text(p.read_text(encoding="utf-8").replace("embedding = 'image'", "embedding = 'ghostscript'"),
+                 encoding="utf-8")
+    assert printconfig.load().embedding == "image"
 
 
 def test_rasterize(tmp_path):
@@ -175,20 +178,10 @@ def test_rasterize(tmp_path):
     assert len(doc) == 1 and not doc[0].get_fonts() and doc[0].get_images()
 
 
-@pytest.mark.skipif(printconfig.ghostscript() is None, reason="Ghostscript not installed")
-def test_rewrite_fonts(tmp_path):
-    out = tmp_path / "gs.pdf"
-    printconfig.rewrite_fonts(calibrate.SHEET_PDF, out)
-    # same formats as Typst embeds (CFF, TrueType), but every font object written again: the
-    # "as built" column too (Typst's own objects are named ...-Identity-H)
-    fonts = pymupdf.open(out)[0].get_fonts()
-    assert {f[1] for f in fonts} == {"cid", "ttf"} and not any(f[3].endswith("-Identity-H") for f in fonts)
-
-
 def test_benchmark_with_fake_model(tmp_path):
     scan = tmp_path / "scan.pdf"
     fake_scan(scan)
-    cal = calibrate.read_calibration(scan, gs_available=True)
+    cal = calibrate.read_calibration(scan)
 
     class Fake:
         def chat_image(self, model, prompt, image, schema=None):
