@@ -5,6 +5,8 @@ exam generation (generate.py, orange, /generate), exam correction (app.py and sc
 leads to them. omr gui, or a section directly: omr generate-gui, correct-gui, calibrate-gui.
 """
 
+import logging
+import sys
 from pathlib import Path
 
 from nicegui import ui
@@ -12,7 +14,7 @@ from nicegui import ui
 from .. import printconfig
 from . import app as A
 from . import calibration, generate   # their pages register on import
-from .common import open_once
+from .common import open_once, settings_button
 
 BLUE = "#1565c0"   # the correction header (bg-blue-8)
 
@@ -56,8 +58,7 @@ def home_page() -> None:
         ui.label("omr").classes("text-lg font-bold")
         ui.label("exams with offline optical reading").classes("text-sm")
         ui.space()
-        ui.button(icon="settings", on_click=lambda: ui.navigate.to("/settings")).props(
-            "flat round dense color=white").tooltip("Settings: local models, display")
+        settings_button()
 
     with ui.column().classes("w-full max-w-4xl mx-auto gap-6"):
         with ui.element("div").classes("grid grid-cols-1 md:grid-cols-2 gap-6 w-full"):
@@ -86,9 +87,18 @@ def home_page() -> None:
                     .classes("text-sm text-orange-9 font-bold")
 
 
+class _DroppedConnection(logging.Filter):
+    """Windows: asyncio logs "connection forcibly closed" (WinError 10054) when the browser drops a
+    connection (reload, another page, a tab closed): harmless, so not shown."""
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not (record.exc_info and isinstance(record.exc_info[1], ConnectionResetError))
+
+
 def start(page: str = "/", work: Path | None = None, port: int = 8080, model: str | None = None,
           ollama_url: str = "http://127.0.0.1:11434", show: bool = True) -> None:
     """Run the app; the browser opens on `page` (the home screen, or a section)."""
+    if sys.platform == "win32":
+        logging.getLogger("asyncio").addFilter(_DroppedConnection())
     A.setup(work, model, ollama_url)
     ui.run(host="127.0.0.1", port=port, title="omr", reload=False, show=page if show else False,
            show_welcome_message=True, favicon="📝")

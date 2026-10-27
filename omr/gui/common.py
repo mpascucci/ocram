@@ -12,6 +12,7 @@ from pathlib import Path
 
 from nicegui import background_tasks, run, ui
 
+from . import settings
 from ..build import BuildError, build as build_exam
 from ..examfolder import BUILD, layout_file
 from ..roster import Student, columns_of, guess_columns, propose_label, read_table, sheet_names, students_from
@@ -31,6 +32,12 @@ def home_button() -> None:
     """First in every header: back to the home screen (main.py)."""
     ui.button(icon="home", on_click=lambda: ui.navigate.to("/")).props("flat round dense color=white") \
         .tooltip("Home: generation, correction, calibration")
+
+
+def settings_button() -> None:
+    """Last in every header: the Settings page, shared by the sections."""
+    ui.button(icon="settings", on_click=lambda: ui.navigate.to("/settings")).props("flat round dense color=white") \
+        .tooltip("Settings: exams root folder, local models, display")
 
 
 # -- working folder -------------------------------------------------------------------
@@ -58,9 +65,11 @@ def scan_files(folder: Path) -> list[Path]:
 
 def pick_path(start: str, on_pick: Callable[[str], None], files: set[str] | None = None) -> None:
     """Dialog to browse this computer (the apps run locally) and choose a folder, or
-    with `files` (extensions) a file."""
-    first = Path(start).expanduser() if start else Path.home()
-    here = {"dir": first if first.is_dir() else first.parent if first.parent.is_dir() else Path.home()}
+    with `files` (extensions) a file. It starts at `start` (or its folder), else at the exams
+    root folder of the settings."""
+    root = settings.exams_root(settings.load())
+    first = Path(start).expanduser() if start else root
+    here = {"dir": first if first.is_dir() else first.parent if first.parent.is_dir() else root}
 
     with ui.dialog() as dialog, ui.card().classes("w-[40rem]"):
         @ui.refreshable
@@ -68,11 +77,29 @@ def pick_path(start: str, on_pick: Callable[[str], None], files: set[str] | None
             d = here["dir"]
             ui.label(str(d)).classes("font-mono text-sm break-all")
             with ui.row().classes("gap-1"):
+                ui.button(icon="refresh", on_click=lambda: listing.refresh()).props("flat dense") \
+                    .tooltip("Update the list (folders and files made outside the app)")
                 ui.button("Up", icon="arrow_upward", on_click=lambda: go(d.parent)).props("flat dense")
                 ui.button("Home", icon="home", on_click=lambda: go(Path.home())).props("flat dense")
+                if root != Path.home():
+                    ui.button("Exams", icon="folder_special", on_click=lambda: go(root)).props("flat dense")
                 downloads = Path.home() / "Downloads"
                 if downloads.is_dir():
                     ui.button("Downloads", icon="download", on_click=lambda: go(downloads)).props("flat dense")
+                if not files:
+                    ui.button("New folder", icon="create_new_folder", on_click=lambda: new_row.set_visibility(True)) \
+                        .props("flat dense")
+            if not files:
+                # the name of a new folder inside this one; created, then opened
+                with ui.row().classes("items-center gap-2 w-full no-wrap") as new_row:
+                    # Enter: the name as typed (read in the browser: the value may not have reached the
+                    # server yet), the key kept from the dialog
+                    name = ui.input("New folder name").props("dense autofocus").classes("grow") \
+                        .on("keydown.enter.prevent.stop", lambda e: create(e.args),
+                            js_handler="(e) => emit(e.target.value)")
+                    ui.button("Create", icon="check", on_click=lambda: create(name.value)).props("flat dense")
+                    ui.button(icon="close", on_click=lambda: new_row.set_visibility(False)).props("flat dense round")
+                new_row.set_visibility(False)
             try:
                 entries = [p for p in d.iterdir() if not p.name.startswith(".")]
             except OSError as e:
@@ -96,6 +123,23 @@ def pick_path(start: str, on_pick: Callable[[str], None], files: set[str] | None
         def go(d: Path) -> None:
             here["dir"] = d
             listing.refresh()
+
+        def create(value: str) -> None:
+            value = (value or "").strip()
+            if not value or "/" in value or "\\" in value or value in (".", ".."):
+                ui.notify("A folder name, without / or \\", type="warning")
+                return
+            new = here["dir"] / value
+            if new.exists():
+                ui.notify(f"Already exists: {value}", type="warning")
+                return
+            try:
+                new.mkdir()
+            except OSError as e:
+                ui.notify(f"Cannot create {value}: {e}", type="negative")
+                return
+            ui.notify(f"Folder created: {value}")
+            listing.refresh()   # stays on this folder: the new one in its list
 
         def choose(p: Path) -> None:
             on_pick(str(p))

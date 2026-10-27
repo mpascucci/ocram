@@ -30,7 +30,7 @@ from ..ollama import Ollama, OllamaError, OllamaTimeout
 from ..scanio import read_png, write_png
 from ..store import WARNINGS, Store
 from . import settings
-from .common import STEP, check_folder, home_button, open_once, open_path
+from .common import STEP, check_folder, home_button, open_once, open_path, pick_path, settings_button
 from .settings import DISPLAY, QUALITY
 
 STATUS_COLOR = {"done": "positive", "auto": "teal", "started": "orange", "todo": "grey", "absent": "red-3"}
@@ -124,6 +124,15 @@ def choose_exam_dir(value: str) -> Path | None:
     return folder
 
 
+def clear_exam_dir() -> None:
+    """No working folder (Start new, in generation): none in correction either; no file is touched."""
+    CTX.settings["exam_dir"] = ""
+    settings.save(CTX.settings)
+    CTX.work = CTX.layout = None
+    CTX.problem = ""
+    CTX.job = None
+
+
 def need_work() -> bool:
     """For the pages that need the results store: False (and a pointer to Load) without one."""
     if has_work():
@@ -157,10 +166,13 @@ def header(active: str) -> None:
         ui.label(exam[0] if exam else "Exam").classes("text-lg font-bold")
         for path, name in (("/scan", "Scan and read"), ("/overview", "Overview"),
                            ("/ident", "Identification"), ("/flags", "Flags"), ("/grade", "Grading"),
-                           ("/results", "Results"), ("/settings", "Settings")):
+                           ("/results", "Results")):
             ui.link(name, path).classes("text-white " + ("underline font-bold" if name == active else "no-underline"))
+        if active == "Settings":
+            ui.label("Settings").classes("text-white underline font-bold")
         ui.space()
         model_indicator()
+        settings_button()
 
 
 def model_busy() -> bool:
@@ -1496,6 +1508,26 @@ def settings_page() -> None:
     def number(key: str, label: str, suffix: str, low: int, high: int) -> None:
         ui.number(label, value=CTX.settings[key], min=low, max=high, step=1, format="%d", suffix=suffix,
                   on_change=lambda e: e.value and save(key, max(low, min(high, int(e.value))))).classes("w-48")
+
+    def use_root(value: str) -> None:
+        value = (value or "").strip()
+        if value and not Path(value).expanduser().is_dir():
+            ui.notify(f"Not a folder: {value}", type="negative")
+            return
+        CTX.settings["exams_root"] = value
+        settings.save(CTX.settings)
+        ui.notify(f"Exams root folder: {value or Path.home()}")
+
+    with ui.card().classes("w-full max-w-4xl"):
+        ui.label("Exams root folder").classes("text-lg font-bold")
+        ui.label("Where the file and folder dialogs start when nothing else is known (e.g. the folder that "
+                 "holds your exams' working folders). Empty: your home folder.").classes("text-sm text-grey-8")
+        with ui.row().classes("items-center gap-2 w-full no-wrap"):
+            root = ui.input("Exams root folder", value=CTX.settings["exams_root"],
+                            placeholder=str(Path.home())).classes("grow")
+            ui.button("Browse", icon="folder_open", on_click=lambda: pick_path(
+                root.value, lambda p: (root.set_value(p), use_root(p)))).props("outline")
+            ui.button("Use", icon="check", on_click=lambda: use_root(root.value))
 
     if problem:
         with ui.row().classes("items-center gap-2 no-wrap"):

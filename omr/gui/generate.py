@@ -19,9 +19,9 @@ from nicegui import ui
 from . import app as A
 from .. import items, printconfig, snapshot
 from .common import (ROSTER_EXT, build, class_list_dialog, home_button, open_once, open_path, pick_path, run_step,
-                     step_status)
+                     settings_button, step_status)
 from ..examfolder import (BUILD, EXAM_KINDS, EXPORT, TERMS, ExamInfo, config as exam_config, copies_file,
-                          exam_file, exam_source, id_label, init_exam, init_problem, items_file, layout_file as layout_file_of,
+                          exam_source, id_label, init_exam, init_problem, items_file, layout_file as layout_file_of,
                           print_pdf as print_name, roster_path, save_class_list, save_config)
 from ..layout import load_layout
 from ..printing import make_print_pdf, write_copies
@@ -54,16 +54,124 @@ def default_term(today: date) -> str:
     return "Spring" if today.month <= 4 else "Summer" if today.month <= 7 else "Fall"
 
 
+def newer(path: Path, *refs: Path | None) -> bool:
+    """`path` exists and is not older than any of `refs` that exist."""
+    if not path.exists():
+        return False
+    return all(path.stat().st_mtime >= r.stat().st_mtime for r in refs if r is not None and r.exists())
+
+
+def copies_pdf(folder: Path, source: Path) -> Path:
+    """The exam copies PDF: the one of the snapshot (its name may have been changed), else the default."""
+    snap = snapshot.current(folder)
+    return folder / snapshot.info(snap)["print_pdf"] if snap else print_name(source)
+
+
+def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | None]]:
+    """The steps of generation, as (indent, label, state, note, what a click opens); state "done",
+    "todo" or "none" (optional, not used). A step older than one above it is "todo" again, with a note
+    saying why: the source edited after the build, the copies made before the build or the class list."""
+    if folder is None:
+        return [(0, "Working folder", "todo", "not chosen", None), (0, "Exam source", "todo", "", None),
+                (0, "Compiled exam", "todo", "", None), (1, "Proof-reading exam PDF", "todo", "", None),
+                (1, "Solutions PDF", "todo", "", None), (0, "Class list (optional)", "none", "", None),
+                (0, "Exam copies", "todo", "", None)]
+    steps = [(0, "Working folder", "done", folder.name, folder)]
+    source = exam_source(folder)
+    roster = roster_path(folder)
+    roster = roster if roster and roster.exists() else None
+    if source is None:
+        steps.append((0, "Exam source", "todo", "none: initialize the folder", None))
+        compiled = []
+    else:
+        steps.append((0, "Exam source", "done", source.name, source))
+        pdfs = [("Proof-reading exam PDF", source.with_suffix(".pdf")),
+                ("Solutions PDF", source.with_name(source.stem + "_solutions.pdf"))]
+        built = items_file(source)
+        calibrated = not built.exists() or items.read(built).get("print") == printconfig.typst_inputs(
+            printconfig.load())
+        compiled = [(label, pdf, "done" if newer(pdf, source) and calibrated else "todo",
+                     "not built" if not pdf.exists() else "older than the source" if not newer(pdf, source)
+                     else "" if calibrated else "the print calibration changed")
+                    for label, pdf in pdfs]
+    all_built = bool(compiled) and all(state == "done" for _, _, state, _ in compiled)
+    steps.append((0, "Compiled exam", "done" if all_built else "todo", "", None))
+    for label, pdf, state, note in compiled or [("Proof-reading exam PDF", None, "todo", ""),
+                                                ("Solutions PDF", None, "todo", "")]:
+        steps.append((1, label, state, note, pdf if pdf is not None and pdf.exists() else None))
+    steps.append((0, "Class list (optional)", "done" if roster else "none", roster.name if roster else "none",
+                  roster))
+    copies = copies_pdf(folder, source) if source else None
+    if copies is None or not copies.exists():
+        steps.append((0, "Exam copies", "todo", "not made", None))
+    elif not all_built or not newer(copies, compiled[0][1], roster):
+        steps.append((0, "Exam copies", "todo", "older than the compiled exam or the class list", folder / EXPORT))
+    else:
+        steps.append((0, "Exam copies", "done", copies.relative_to(folder).as_posix(), folder / EXPORT))
+    return steps
+
+
+def signature(folder: Path | None) -> tuple:
+    """What the process list depends on: it is drawn again when this changes (edits in an editor too)."""
+    if folder is None:
+        return ()
+    paths = [p for p in folder.iterdir() if p.is_file()] if folder.is_dir() else []
+    paths += [p for d in (folder / EXPORT, folder / BUILD) if d.is_dir() for p in d.iterdir() if p.is_file()]
+    return tuple(sorted((p.name, p.stat().st_mtime) for p in paths)) + (printconfig.path().exists(),)
+
+
+ICONS = {"done": ("check_circle", "positive"), "todo": ("radio_button_unchecked", "grey-6"),
+         "none": ("remove_circle_outline", "grey-6")}
+
+
+@ui.refreshable
+def process_list(folder: Path | None) -> None:
+    """The process, in the right panel: each step checked when done and up to date; a click opens it."""
+    ui.label("Process").classes("text-lg font-bold")
+    for indent, label, state, note, target in process(folder):
+        icon, color = ICONS[state]
+        with ui.row().classes("items-start gap-2 no-wrap" + (" pl-7" if indent else "")):
+            ui.icon(icon, color=color, size="sm")
+            with ui.column().classes("gap-0"):
+                text = ui.label(label).classes("font-medium" if state == "done" else "text-grey-6")
+                if target is not None:
+                    text.classes("cursor-pointer underline decoration-dotted").on(
+                        "click", lambda t=target: open_path(t)).tooltip(f"Open {target.name}")
+                if note:
+                    ui.label(note).classes("text-xs " + ("text-grey-7" if state != "todo" or not target
+                                                         else "text-orange-9"))
+
+
 @ui.page("/generate")
 def generate_page() -> None:
     ui.colors(primary=ORANGE)
+    current = A.CTX.settings.get("exam_dir", "")
+    folder = Path(current) if current and Path(current).is_dir() else None
+
+    # the process, beside the cards and always in view (hidden on narrow windows: the header button)
+    with ui.right_drawer(value=True, fixed=True).props("width=320 bordered").classes("bg-grey-1") as drawer:
+        process_list(folder)
+        if folder:
+            ui.separator().classes("my-2")
+            ui.button("Start new", icon="restart_alt",
+                      on_click=lambda: (A.clear_exam_dir(), ui.navigate.to("/generate"))).props("outline") \
+                .tooltip("Forget this working folder (its files stay) and start again from step 1")
+    seen = {"signature": signature(folder)}
+
+    def check() -> None:
+        now = signature(folder)
+        if now != seen["signature"]:
+            seen["signature"] = now
+            process_list.refresh()
+    ui.timer(2.0, check)
+
     with ui.header().classes("items-center gap-4").style(f"background: {ORANGE}"):
         home_button()
         ui.label("Exam generation").classes("text-lg font-bold")
         ui.label("working folder → exam source → class list → PDFs").classes("text-sm")
-
-    current = A.CTX.settings.get("exam_dir", "")
-    folder = Path(current) if current and Path(current).is_dir() else None
+        ui.space()
+        ui.button(icon="checklist", on_click=drawer.toggle).props("flat round dense color=white").tooltip("Process")
+        settings_button()
 
     # 1. working folder
     with ui.card().classes("w-full"):
@@ -86,6 +194,14 @@ def generate_page() -> None:
         return
     config = exam_config(folder)
     source = exam_source(folder)
+    buttons: list = []   # disabled while a step runs (step_status); those without a source stay disabled
+
+    def step_button(text: str, icon: str, on_click: Callable) -> None:
+        button = ui.button(text, icon=icon, on_click=on_click)
+        if source is None:
+            button.disable()
+        else:
+            buttons.append(button)
 
     # 2. exam source
     with ui.card().classes("w-full"):
@@ -97,7 +213,7 @@ def generate_page() -> None:
                           on_change=lambda e: choose_source(e.value)).classes("w-96")
                 if source:
                     ui.button("Open", icon="edit", on_click=lambda: open_path(source)).props("outline")
-            ui.label("Edit the questions in your editor, then build (step 4).").classes("text-sm text-grey-8")
+            ui.label("Edit the questions in your editor, then build.").classes("text-sm text-grey-8")
         elif not init_problem(folder):
             ui.label("No exam source in this folder: initialize it with a new exam (the source from the "
                      "template with example questions, the style in build/, a README with the steps, "
@@ -133,6 +249,13 @@ def generate_page() -> None:
             default_name()
         else:
             ui.label(init_problem(folder)).classes("text-negative")
+        ui.separator()
+        ui.label("Proof-reading exam PDF and solutions PDF, next to the source; build/ keeps the layout file "
+                 "(the positions of boxes, bubbles and answer areas) and the question texts.").classes(
+            "text-sm text-grey-8")
+        step_button("Build proof-reading and solutions PDFs", "build",
+                    lambda: run_step("Build", build_both(source), refresh_files))
+        calibration_status()
 
     def choose_source(value: str) -> None:
         save_config(folder, exam_config(folder) | {"source": value})
@@ -214,59 +337,32 @@ def generate_page() -> None:
                           on_click=lambda: (apply(), dialog.close())).props("color=negative")
         open_once(dialog)
 
-    # 4. PDFs
-    buttons: list = []
-    with ui.card().classes("w-full"):
-        ui.label("4. PDFs").classes("text-lg font-bold")
-        if source is None:
-            ui.label("Initialize the folder or choose the exam source first (step 2).").classes("text-negative")
-            return
-        ui.label("Proof-reading exam PDF and solutions PDF, next to the source; build/ keeps the layout file "
-                 "(the positions of boxes, bubbles and answer areas) and the question texts.").classes("text-sm text-grey-8")
-        buttons.append(ui.button("Build proof-reading and solutions PDFs", icon="build",
-                                 on_click=lambda: run_step("Build", build_both(source), refresh_files)))
-        calibration_status()
-        ui.separator()
-        ui.label("Exam copies PDF: numbered copies, each page with a QR code carrying its copy number"
-                 + (", one per student with the name printed, then copies without name." if students else ".")
-                 + " Saved in export/. Print this file, not the proof-reading exam PDF.").classes("text-sm text-grey-8")
-        with ui.row().classes("items-center gap-4"):
-            out_name = ui.input("File name", value=print_name(source).name).classes("w-80")
-            if students:
-                blank = ui.number("Copies without name", value=1, min=0, step=1, format="%d").classes("w-44")
-                ui.label(f"+ {len(students)} with name")
-            else:
-                blank = ui.number("Copies", value=30, min=1, step=1, format="%d").classes("w-28")
-            buttons.append(ui.button("Make exam copies PDF", icon="print", on_click=lambda: run_step(
-                "Print", print_pdf(source, print_name(source).with_name(out_name.value.strip()), students,
-                                   int(blank.value or 0), current_roster), refresh_files)))
-        snapshot_status(folder)
+    # 4. exam copies PDF: only once there is an exam source
+    if source is not None:
+        with ui.card().classes("w-full"):
+            ui.label("4. Exam copies PDF").classes("text-lg font-bold")
+            ui.label("Numbered copies, each page with a QR code carrying its copy number"
+                     + (", one per student with the name printed, then copies without name." if students else ".")
+                     + " Saved in export/. Print this file, not the proof-reading exam PDF.").classes(
+                "text-sm text-grey-8")
+            with ui.row().classes("items-center gap-4"):
+                out_name = ui.input("File name", value=print_name(source).name).classes("w-80")
+                if students:
+                    blank = ui.number("Copies without name", value=1, min=0, step=1, format="%d").classes("w-44")
+                    ui.label(f"+ {len(students)} with name")
+                else:
+                    blank = ui.number("Copies", value=30, min=1, step=1, format="%d").classes("w-28")
+                step_button("Make exam copies PDF", "print", lambda: run_step(
+                    "Print", print_pdf(source, print_name(source).with_name(out_name.value.strip()), students,
+                                       int(blank.value or 0), current_roster), refresh_files))
+            snapshot_status(folder)
 
     step_status(buttons)
 
-    @ui.refreshable
-    def files() -> None:
-        with ui.card().classes("w-full"):
-            ui.label("Files").classes("text-lg font-bold")
-            # what the teacher opens; build/ never needs opening
-            snap = snapshot.current(folder)
-            outputs = [source, source.with_suffix(".pdf"), source.with_name(source.stem + "_solutions.pdf"), print_name(source),
-                       snap or folder / f"{source.stem}_snapshot_….zip", exam_file(folder), folder / "README.md"]
-            for f in outputs + ([current_roster] if current_roster else []):
-                with ui.row().classes("items-center gap-2"):
-                    if f.exists():
-                        ui.icon("check_circle", color="positive")
-                        ui.link(f.relative_to(folder).as_posix()).on("click", lambda f=f: open_path(f)) \
-                            .classes("cursor-pointer")
-                    else:
-                        ui.icon("radio_button_unchecked", color="grey")
-                        ui.label(f.relative_to(folder).as_posix()).classes("text-grey-7")
-
     def refresh_files() -> None:
-        files.refresh()
+        seen["signature"] = signature(folder)
+        process_list.refresh()
         snapshot_status.refresh()
-
-    files()
 
 
 def calibration_status() -> None:

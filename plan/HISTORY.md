@@ -37,3 +37,15 @@
 2026-10-27 16:41 — Home screen: Reset button left of Calibrate (once calibrated): deletes the calibration (print.toml, with the benchmark) after a confirmation
 2026-10-27 16:42 — Home screen: calibration card with an orange ! icon when not calibrated (green tick when calibrated), both twice as big
 2026-10-27 16:43 — Home screen: calibration card without the 'Not calibrated: exams use the defaults' line
+2026-10-27 16:52 — Generation: the Files card replaced by a Process panel on the right (always in view): working folder, exam source, compiled exam (proof-reading, solutions), class list, exam copies; each checked when done and up to date (file dates: an edited source unchecks the PDFs and the copies), a click opens it
+2026-10-27 16:54 — Generation: Build button in card 2 (Exam source), disabled without a source; card 4 (Exam copies PDF) hidden without a source
+2026-10-27 16:59 — Settings: exams root folder (default the home folder), where the file and folder dialogs start when nothing else is known; an Exams button in the dialogs
+2026-10-27 17:01 — Folder dialogs: New folder button (a name, Create: the folder made inside the one shown, then opened)
+2026-10-27 17:02 — Headers: a gear button for Settings at the right of every section's header (the Settings tab of the correction header replaced by it)
+2026-10-27 17:04 — Fix: Enter in the New folder name creates the folder (the name read in the browser, the key kept from the dialog); a 'Folder created' notice
+2026-10-27 17:05 — Windows: the harmless asyncio 'connection forcibly closed' (WinError 10054) error, logged when the browser drops a connection, no longer shown
+2026-10-27 17:06 — New folder: the dialog stays on the folder shown, the new folder highlighted in the list
+2026-10-27 17:07 — File and folder dialogs: an Update (refresh) button before Up
+2026-10-27 17:21 — Generation: Start new button (card 1): forgets the working folder (in correction too; no file touched), the page and the Process panel start again
+2026-10-27 17:21 — Generation: Start new moved under the Process checklist
+2026-10-27 17:23 — New folder: not highlighted in the list

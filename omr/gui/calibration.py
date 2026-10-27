@@ -19,7 +19,7 @@ from ..align import crop_mm
 from ..ollama import OllamaError
 from ..scanio import SCAN_EXT
 from . import app as A
-from .common import home_button, pick_path
+from .common import home_button, pick_path, settings_button
 
 TEAL = "#0d9488"
 # the last scan read in this session: its measures and proposed settings
@@ -35,6 +35,7 @@ def calibration_page() -> None:
         ui.label("once per printer and scanner").classes("text-sm")
         ui.space()
         A.model_indicator()   # the benchmark uses the local model
+        settings_button()
     card()
 
 

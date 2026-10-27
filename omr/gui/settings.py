@@ -23,6 +23,7 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "ident_model": "qwen3.5:2b", "ident_model2": "qwen3.5:4b",   # second model: "" for none
             "ident_timeout": 120, "ident_tokens": 200,
             "exam_dir": "",    # exam data folder (scans, roster, work), chosen in Scan and read
+            "exams_root": "",  # where the file dialogs start when nothing else is known ("": the home folder)
             "tex": "",         # exam source in the project folder, chosen in Process
             "auto_next": True}  # grading: the next answer opens when one is marked done
 CHOICES = {"display": DISPLAY, "quality": QUALITY}
@@ -60,6 +61,12 @@ def load() -> dict:
         if settings[key] not in options:
             settings[key] = DEFAULTS[key]
     return settings
+
+
+def exams_root(settings: dict) -> Path:
+    """The exams root folder (Settings): the home folder if none is set or it no longer exists."""
+    root = Path(settings["exams_root"]).expanduser() if settings["exams_root"] else Path.home()
+    return root if root.is_dir() else Path.home()
 
 
 def save(settings: dict) -> None:
