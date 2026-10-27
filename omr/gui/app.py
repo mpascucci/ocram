@@ -159,19 +159,39 @@ def ollama(use: str = "") -> Ollama:
     return Ollama(CTX.ollama_url)
 
 
-def header(active: str) -> None:
+@ui.refreshable
+def tabs(active: str) -> None:
+    """The exam name and the tabs; before any Read (no results store), only Scan and read."""
     exam = db().db.execute("SELECT value FROM meta WHERE key = 'exam'").fetchone() if has_work() else None
+    ui.label(exam[0] if exam else "Exam").classes("text-lg font-bold")
+    for path, name in (("/scan", "Scan and read"), ("/overview", "Overview"),
+                       ("/ident", "Identification"), ("/flags", "Flags"), ("/grade", "Grading"),
+                       ("/results", "Results")):
+        if path != "/scan" and not has_work():
+            ui.label(name).classes("text-blue-3 cursor-not-allowed").tooltip("Read the scans first (Scan and read)")
+            continue
+        ui.link(name, path).classes("text-white " + ("underline font-bold" if name == active else "no-underline"))
+
+
+def header(active: str) -> None:
+    from .scanread import process_panel   # it uses this module
+    drawer = process_panel(active) if active != "Settings" else None
     with ui.header().classes("items-center gap-4 bg-blue-8"):
         home_button()
-        ui.label(exam[0] if exam else "Exam").classes("text-lg font-bold")
-        for path, name in (("/scan", "Scan and read"), ("/overview", "Overview"),
-                           ("/ident", "Identification"), ("/flags", "Flags"), ("/grade", "Grading"),
-                           ("/results", "Results")):
-            ui.link(name, path).classes("text-white " + ("underline font-bold" if name == active else "no-underline"))
+        tabs(active)
+        seen = {"work": has_work()}
+
+        def check() -> None:   # a Read loads the exam: the tabs open without reloading the page
+            if has_work() != seen["work"]:
+                seen["work"] = has_work()
+                tabs.refresh()
+        ui.timer(1.0, check)
         if active == "Settings":
             ui.label("Settings").classes("text-white underline font-bold")
         ui.space()
         model_indicator()
+        if drawer:
+            ui.button(icon="checklist", on_click=drawer.toggle).props("flat round dense color=white").tooltip("Process")
         settings_button()
 
 
@@ -1583,6 +1603,8 @@ def setup(work: Path | None = None, model: str | None = None, ollama_url: str = 
     Ollama(ollama_url)  # refuses a non-local address before starting
     from .scanread import register   # Scan and read page (it uses this module)
     register()
+    if CTX.settings["exam_dir"] and not Path(CTX.settings["exam_dir"]).is_dir():
+        clear_exam_dir()   # the remembered working folder is gone (deleted, moved): start new
     if work is None and CTX.settings["exam_dir"]:
         snapshot.restore_results(Path(CTX.settings["exam_dir"]))   # build/ deleted: the last export's store
         work = read_dir(Path(CTX.settings["exam_dir"]))

@@ -18,8 +18,8 @@ from nicegui import ui
 
 from . import app as A
 from .. import items, printconfig, snapshot
-from .common import (ROSTER_EXT, build, class_list_dialog, home_button, open_once, open_path, pick_path, run_step,
-                     settings_button, step_status)
+from .common import (ROSTER_EXT, build, class_list_dialog, home_button, open_once, open_path, pick_path,
+                     process_rows, run_step, settings_button, step_status)
 from ..examfolder import (BUILD, EXAM_KINDS, EXPORT, TERMS, ExamInfo, config as exam_config, copies_file,
                           exam_source, id_label, init_exam, init_problem, items_file, layout_file as layout_file_of,
                           print_pdf as print_name, roster_path, save_class_list, save_config)
@@ -120,26 +120,10 @@ def signature(folder: Path | None) -> tuple:
     return tuple(sorted((p.name, p.stat().st_mtime) for p in paths)) + (printconfig.path().exists(),)
 
 
-ICONS = {"done": ("check_circle", "positive"), "todo": ("radio_button_unchecked", "grey-6"),
-         "none": ("remove_circle_outline", "grey-6")}
-
-
 @ui.refreshable
 def process_list(folder: Path | None) -> None:
     """The process, in the right panel: each step checked when done and up to date; a click opens it."""
-    ui.label("Process").classes("text-lg font-bold")
-    for indent, label, state, note, target in process(folder):
-        icon, color = ICONS[state]
-        with ui.row().classes("items-start gap-2 no-wrap" + (" pl-7" if indent else "")):
-            ui.icon(icon, color=color, size="sm")
-            with ui.column().classes("gap-0"):
-                text = ui.label(label).classes("font-medium" if state == "done" else "text-grey-6")
-                if target is not None:
-                    text.classes("cursor-pointer underline decoration-dotted").on(
-                        "click", lambda t=target: open_path(t)).tooltip(f"Open {target.name}")
-                if note:
-                    ui.label(note).classes("text-xs " + ("text-grey-7" if state != "todo" or not target
-                                                         else "text-orange-9"))
+    process_rows(process(folder))
 
 
 @ui.page("/generate")

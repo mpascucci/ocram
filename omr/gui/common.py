@@ -40,6 +40,32 @@ def settings_button() -> None:
         .tooltip("Settings: exams root folder, local models, display")
 
 
+PROCESS_ICONS = {"done": ("check_circle", "positive"), "todo": ("radio_button_unchecked", "grey-6"),
+                 "none": ("remove_circle_outline", "grey-6")}
+
+
+def process_rows(steps: list[tuple[int, str, str, str, Path | str | None]]) -> None:
+    """The Process panel of a section (generation, correction): each step as (indent, label, state,
+    note, target), state "done", "todo" or "none" (optional, not used); a click on the label opens the
+    target, a file or folder (Path) or a page of the app (str)."""
+    ui.label("Process").classes("text-lg font-bold")
+    for indent, label, state, note, target in steps:
+        icon, color = PROCESS_ICONS[state]
+        with ui.row().classes("items-start gap-2 no-wrap" + (" pl-7" if indent else "")):
+            ui.icon(icon, color=color, size="sm")
+            with ui.column().classes("gap-0"):
+                text = ui.label(label).classes("font-medium" if state == "done" else "text-grey-6")
+                if isinstance(target, Path):
+                    text.classes("cursor-pointer underline decoration-dotted").on(
+                        "click", lambda t=target: open_path(t)).tooltip(f"Open {target.name}")
+                elif target:
+                    text.classes("cursor-pointer underline decoration-dotted").on(
+                        "click", lambda t=target: ui.navigate.to(t))
+                if note:
+                    ui.label(note).classes("text-xs " + ("text-grey-7" if state != "todo" or not target
+                                                         else "text-orange-9"))
+
+
 # -- working folder -------------------------------------------------------------------
 
 def check_folder(folder: Path) -> list[str] | str:

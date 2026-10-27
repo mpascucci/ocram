@@ -49,3 +49,7 @@
 2026-10-27 17:21 — Generation: Start new button (card 1): forgets the working folder (in correction too; no file touched), the page and the Process panel start again
 2026-10-27 17:21 — Generation: Start new moved under the Process checklist
 2026-10-27 17:23 — New folder: not highlighted in the list
+2026-10-27 17:35 — Correction: a Process panel on the right of every correction page (closed on Grading; checklist button in the header): working folder, exam data file, scans, read, identified, flags; each checked when done, a click opens it; Start new under it. Its drawing shared with generation's (common.process_rows)
+2026-10-27 17:36 — App start: if the remembered working folder no longer exists, it is forgotten (as Start new) in generation and correction
+2026-10-27 17:39 — Correction header: before any Read (no results store), the tabs other than Scan and read are greyed and not clickable
+2026-10-27 17:41 — Fix: the correction tabs open as soon as Read has loaded the exam (redrawn without reloading the page)
