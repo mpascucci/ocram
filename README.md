@@ -59,7 +59,7 @@ Run the tests with `pip install ".[test]"` and `pytest`; they don't need Ollama.
 ## How it works
 
 0. **Calibrate** once per printer and scanner (`omr calibrate-gui`): a test sheet sets the font, outlines and bubble thresholds.
-1. **Generate**: `omr generate-gui` initializes a working folder for the exam; you write the questions with the [exam functions](docs/writing-exams.md), build, and make the exam copies PDF.
+1. **Generate**: `omr generate-gui` initializes a working folder for the exam; you write the questions with the [exam functions](omr/docs/writing-exams.md), build, and make the exam copies PDF.
 2. **Print** the exam copies PDF (not the proof-reading exam PDF: only the exam copies PDF numbers the copies).
 3. **Scan** the completed exams into the folder's `scans/`.
 4. **Correct**: `omr correct-gui` reads the scans, then you confirm identifications, check flags, grade by question and export.
@@ -69,7 +69,7 @@ Details: [Workflow](docs/workflow.md).
 ## Documentation
 
 - [Workflow](docs/workflow.md): the working folder and each step, from calibration to export.
-- [Writing an exam](docs/writing-exams.md): the Typst functions, grading, answer space, building.
+- [Writing an exam](omr/docs/writing-exams.md): the Typst functions, grading, answer space, building.
 - [Design notes](plan/optical_reading.md): how the layout, image processing, reading and apps were designed, and the decisions taken.
 
 ## Privacy

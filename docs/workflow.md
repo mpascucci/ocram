@@ -32,7 +32,7 @@ Calibration (`omr calibrate-gui`, teal): download the one-page test sheet, print
 Generation (`omr generate-gui`, orange):
 
 1. Choose a folder with no exam source (empty, or with just the class list) and **Initialize** it: course code and title, exam, term. This writes the exam source from the template (one example question of each kind, in Typst), the folder's own copy of the style in `build/` and a `README.md`.
-2. Write the questions (see [Writing an exam](writing-exams.md)), import the class list (a CSV or Excel export: choose its first name, last name and identifier columns, a student ID or an email address, and the label printed on the sheet), and **Build** the proof-reading exam PDF and the solutions PDF (or `omr build` in the folder).
+2. Write the questions (see [Writing an exam](../omr/docs/writing-exams.md)), import the class list (a CSV or Excel export: choose its first name, last name and identifier columns, a student ID or an email address, and the label printed on the sheet), and **Build** the proof-reading exam PDF and the solutions PDF (or `omr build` in the folder).
 3. **Make exam copies PDF**: numbered copies, optionally one per student with the name and identifier already printed, plus copies without a name. Each page gets a QR code with the exam, copy and page numbers (the proof-reading exam PDF has only an empty square there). This also writes the snapshot of the exam as printed: grading uses it, so later edits to the source do no harm.
 
 ## 2. Print

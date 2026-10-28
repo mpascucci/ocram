@@ -29,6 +29,9 @@ from ..printing import make_print_pdf, write_copies
 from ..roster import load_roster
 
 
+GUIDE = Path(__file__).resolve().parent.parent / "docs" / "writing-exams.md"   # card 2's guide
+
+
 def students_of(roster: str) -> tuple[list, list[str]]:
     """Students of a class list, sorted by name, and the warnings while reading it."""
     warnings: list[str] = []
@@ -292,9 +295,20 @@ def generate_page() -> None:
                         lambda: run_step("Build", build_both(source), refresh_files))
             open_pdfs = ui.button("Open PDFs", icon="visibility", on_click=lambda: [open_path(p) for p in built]) \
                 .props("outline").tooltip("Open the proof-reading exam PDF and the solutions PDF")
+            ui.button("How to write an exam", icon="menu_book", on_click=lambda: guide_dialog()).props("flat")
         # enabled once both are built (here or by omr build: the timer's check)
         seen["open_pdfs"] = lambda: open_pdfs.set_enabled(bool(built) and all(p.exists() for p in built))
         seen["open_pdfs"]()
+
+    def guide_dialog() -> None:
+        """The guide to writing exams (omr/docs/writing-exams.md, linked from the README)."""
+        text = GUIDE.read_text(encoding="utf-8").split("\n", 1)[1]   # without its title: the dialog's
+        with theme.dialog("How to write an exam", "xl") as dialog:
+            ui.markdown(text).classes("w-full max-h-[70vh] overflow-y-auto text-sm")
+            with ui.row().classes("w-full"):
+                ui.space()
+                ui.button("Close", on_click=dialog.close).props("flat")
+        open_once(dialog)
 
     def update_style() -> None:
         """The package's style over the folder's: the PDFs made with the old one are deleted (a new
