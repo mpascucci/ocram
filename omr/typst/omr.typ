@@ -386,10 +386,44 @@
   name-boxes()
   v(2mm)
   identifier-line(id-label)
-  context if query(<omr>).any(m => m.value.kind in ("choice", "multichoice")) {
-    text(size: 0.85em)[Multiple choice: fill the circle completely. To change an answer,
-      cross out the old circle with a large X extending beyond it.]
+}
+
+// ---- Instructions -----------------------------------------------------------------
+// Example bubbles for the instructions, drawn like a student would (not recorded: not read)
+#let example-bubble(crossed: false, square: false) = box(width: 2.8mm, height: 2.8mm, baseline: 0.3mm, {
+  place(center + horizon, if square { std.square(size: 2.5mm, fill: ink) } else { circle(radius: 1.3mm, fill: ink) })
+  if crossed {   // the X beyond the circle, without making the line taller
+    place(top + left, line(start: (-0.7mm, -0.7mm), end: (3.5mm, 3.5mm), stroke: 0.8pt + ink))
+    place(top + left, line(start: (-0.7mm, 3.5mm), end: (3.5mm, -0.7mm), stroke: 0.8pt + ink))
   }
+})
+
+// The default rules for the students (the multiple-choice one only if the exam has some),
+// then the exam's own: instructions: default-instructions[Calculators allowed.]
+#let default-instructions(..extra) = context {
+  let choices = query(<omr>).any(m => m.value.kind in ("choice", "multichoice"))
+  list(tight: true,
+    [Use a black or blue pen, not a pencil.],
+    ..if choices { (
+      [Multiple choice: fill the circle #example-bubble() or the square #example-bubble(square: true) completely.],
+      [To change an answer, cross it out with an X larger than the circle or the square
+        #h(0.3em) #example-bubble(crossed: true) #h(1.8mm) #example-bubble(crossed: true, square: true)],
+    ) },
+    [Write only in the answer spaces: writing outside them is not read.],
+    [Don't write on the QR codes or the black corner squares.],
+    [Hand in every page, even blank ones: missing pages get zero points.],
+    ..extra.pos())
+}
+
+// The instructions box below the identification (none: no box)
+#let instructions-box(body) = if body != none {
+  block(above: 4mm, width: 100%, inset: (x: 8pt, y: 6pt), radius: 2pt, stroke: 0.6pt + accent.lighten(60%), {
+    small-label[Instructions]
+    v(1mm, weak: true)
+    set text(size: 0.85em)
+    set par(justify: false)
+    body
+  })
 }
 
 #let name-date-lines() = block(above: 1em, below: 1.2em, {
@@ -400,7 +434,7 @@
 
 // ---- The document -------------------------------------------------------------
 #let exam(course: "", title: "", short: "", course-code: "", term-code: "", exam-code: "",
-          id-label: sys.inputs.at("id-label", default: "ID"), body) = {
+          id-label: sys.inputs.at("id-label", default: "ID"), instructions: auto, body) = {
   let exam-id = (course-code, term-code, exam-code).join("-")
   set document(title: course + " – " + title)
   if not solutions {
@@ -442,6 +476,10 @@
     linebreak()
     text(size: 1.6em, weight: "bold", course)
   }))
-  if solutions { name-date-lines() } else { identification(id-label) }
+  if solutions { name-date-lines() } else {
+    identification(id-label)
+    // instructions: auto (the default rules), none, or own content
+    instructions-box(if instructions == auto { default-instructions() } else { instructions })
+  }
   body
 }

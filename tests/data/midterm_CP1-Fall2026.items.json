@@ -6,8 +6,8 @@
  "print": {
   "font": "Libertinus Serif",
   "box-gray": "#9CA3AF",
-  "rule-gray": "#4B5563",
-  "outline": "0.8"
+  "rule-gray": "#9CA3AF",
+  "outline": "0.4"
  },
  "items": [
   {
@@ -20,6 +20,7 @@
     "A variable name cannot start with a digit."
    ],
    "areas": [],
+   "sketches": [],
    "section": "Theory questions"
   },
   {
@@ -47,6 +48,16 @@
     "expression, int",
     "statement"
    ],
+   "sketches": [
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
    "section": "Theory questions"
   },
   {
@@ -56,6 +67,7 @@
    "text": "",
    "solutions": [],
    "areas": [],
+   "sketches": [],
    "section": "Theory questions"
   },
   {
@@ -68,6 +80,7 @@
     "Python has no `num` type: numbers are `int` or `float`."
    ],
    "areas": [],
+   "sketches": [],
    "section": "Theory questions"
   },
   {
@@ -80,6 +93,9 @@
    ],
    "areas": [
     "`str`: `input()` always returns a string."
+   ],
+   "sketches": [
+    false
    ],
    "section": "Theory questions"
   },
@@ -94,6 +110,9 @@
    "areas": [
     "Converting a value from one data type to another, e.g. `int(\"20\")` gives the integer `20`; `str(5)` gives the string `\"5\"`."
    ],
+   "sketches": [
+    false
+   ],
    "section": "Theory questions"
   },
   {
@@ -103,6 +122,7 @@
    "text": "Consider the list `nums = [10, 20, 30, 40]`.",
    "solutions": [],
    "areas": [],
+   "sketches": [],
    "section": "Theory questions"
   },
   {
@@ -124,6 +144,13 @@
     "[10, 20, 30, 40, 50, 60]",
     "4"
    ],
+   "sketches": [
+    false,
+    false,
+    false,
+    false,
+    false
+   ],
    "section": "Theory questions"
   },
   {
@@ -136,6 +163,9 @@
    ],
    "areas": [
     "Extracting a part of a list with `list[start:end]`; the element at `end` is not included."
+   ],
+   "sketches": [
+    false
    ],
    "section": "Theory questions"
   },
@@ -150,6 +180,9 @@
    "areas": [
     "`[10, 20, 30, 40, 50]`"
    ],
+   "sketches": [
+    false
+   ],
    "section": "Theory questions"
   },
   {
@@ -162,6 +195,9 @@
    ],
    "areas": [
     "A tuple is immutable (it cannot be changed after it is created) and is written with parentheses `( )`."
+   ],
+   "sketches": [
+    false
    ],
    "section": "Theory questions"
   },
@@ -176,6 +212,9 @@
    "areas": [
     "`letters = [\"a\", \"b\", \"c\", \"d\", \"e\"]`"
    ],
+   "sketches": [
+    false
+   ],
    "section": "Theory questions"
   },
   {
@@ -185,6 +224,7 @@
    "text": "A traceback is a report that Python prints when it encounters an error while running a program.",
    "solutions": [],
    "areas": [],
+   "sketches": [],
    "section": "Theory questions"
   },
   {
@@ -196,6 +236,7 @@
     "Correct: A (the file name), B (the line number), D (the line of code), G (the type of error), H (a description of the error)"
    ],
    "areas": [],
+   "sketches": [],
    "section": "Theory questions"
   },
   {
@@ -208,6 +249,9 @@
    ],
    "areas": [
     "When you use a name (variable or function) that has not been defined, e.g. because it is misspelled."
+   ],
+   "sketches": [
+    false
    ],
    "section": "Theory questions"
   },
@@ -222,6 +266,9 @@
    "areas": [
     "`TypeError`: Python cannot add an `int` and a `str`."
    ],
+   "sketches": [
+    false
+   ],
    "section": "Theory questions"
   },
   {
@@ -231,6 +278,7 @@
    "text": "",
    "solutions": [],
    "areas": [],
+   "sketches": [],
    "section": "Theory questions"
   },
   {
@@ -243,6 +291,9 @@
    ],
    "areas": [
     "3, 6, 5, 4, 1, 2"
+   ],
+   "sketches": [
+    false
    ],
    "section": "Theory questions"
   },
@@ -257,6 +308,9 @@
    "areas": [
     "When none of the previous `if`/`elif` conditions is true."
    ],
+   "sketches": [
+    false
+   ],
    "section": "Theory questions"
   },
   {
@@ -270,6 +324,9 @@
    "areas": [
     "Any number, including none."
    ],
+   "sketches": [
+    false
+   ],
    "section": "Theory questions"
   },
   {
@@ -279,6 +336,7 @@
    "text": "Consider the following code:\n```\ndef greet(name, greeting):\nmessage = greeting + \", \" + name + \"!\"\nreturn message\n\nresult = greet(\"Ana\", \"Hello\")\n```",
    "solutions": [],
    "areas": [],
+   "sketches": [],
    "section": "Theory questions"
   },
   {
@@ -291,6 +349,9 @@
    ],
    "areas": [
     "`greet`; its parameters are `name` and `greeting`."
+   ],
+   "sketches": [
+    false
    ],
    "section": "Theory questions"
   },
@@ -305,6 +366,9 @@
    "areas": [
     "Line 5, `result = greet(\"Ana\", \"Hello\")`; the arguments are `\"Ana\"` and `\"Hello\"`."
    ],
+   "sketches": [
+    false
+   ],
    "section": "Theory questions"
   },
   {
@@ -317,6 +381,9 @@
    ],
    "areas": [
     "`\"Hello, Ana!\"`"
+   ],
+   "sketches": [
+    false
    ],
    "section": "Theory questions"
   },
@@ -331,6 +398,9 @@
    "areas": [
     "`\"Ana, Hello!\"`: arguments are assigned to parameters by position, so now `name` is `\"Hello\"` and `greeting` is `\"Ana\"`."
    ],
+   "sketches": [
+    false
+   ],
    "section": "Theory questions"
   },
   {
@@ -343,6 +413,9 @@
    ],
    "areas": [
     "It ends the function and sends a value back to the caller."
+   ],
+   "sketches": [
+    false
    ],
    "section": "Theory questions"
   },
@@ -358,6 +431,9 @@
    "areas": [
     "```\nname = input(\"What is your name? \")\nage = int(input(\"How old are you? \"))\nif age >= 18:\n    print(\"Welcome, \" + name)\nelse:\n    print(\"Sorry, you are too young.\")\n```"
    ],
+   "sketches": [
+    false
+   ],
    "section": "Problems"
   },
   {
@@ -371,6 +447,9 @@
    "areas": [
     "```\ndef convert(amount, rate):\n    return amount * rate\n\neuros = float(input(\"Amount in euros: \"))\ndollars = convert(euros, 1.08)\nprint(euros, \"euros =\", dollars, \"dollars\")\n```"
    ],
+   "sketches": [
+    false
+   ],
    "section": "Problems"
   },
   {
@@ -383,6 +462,9 @@
    ],
    "areas": [
     "```\nusername = input(\"Username: \")\npassword = input(\"Password: \")\nif len(password) < 8:\n    print(\"Too short\")\nelif password == username:\n    print(\"Must be different from the username\")\nelse:\n    print(\"Password accepted\")\n```"
+   ],
+   "sketches": [
+    false
    ],
    "section": "Problems"
   }

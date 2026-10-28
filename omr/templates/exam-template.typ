@@ -18,6 +18,9 @@
   course-code: "@CODE@",
   term-code: "@TERMCODE@",
   exam-code: "@EXAMCODE@",
+  // the instructions box on page 1: auto (pen, multiple choice, answer spaces, QR codes,
+  // every page), none, your own [...], or more rules: default-instructions[Calculators allowed.]
+  instructions: auto,
 )
 
 = Theory questions

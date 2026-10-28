@@ -35,6 +35,8 @@ A new working folder starts from a template with one question of each kind (`omr
 
 The identification block has character boxes for the first and last name and a line for the student's identifier: a student ID or an email address, whichever the class list holds. The label before that line is set by the generation app when you import the class list ("Student ID" or "Email", as the list holds), so the source needs nothing. Without a class list it is "ID", so that every student writes the same kind of identifier. `id-label: "..."` in `exam.with(...)` overrides it.
 
+Below the identification, a box of instructions for the students: a black or blue pen, how to fill in and cancel a multiple-choice answer (only if the exam has multiple choice, with a circle and a square drawn filled and crossed out), writing only in the answer spaces, not writing on the QR codes or the corner squares, handing in every page. `instructions:` in `exam.with(...)` changes it: `auto` (the default), `none` (no box), your own text (`[...]`), or the default rules followed by yours: `instructions: default-instructions[Calculators are allowed.][No phones on the desk.]`. The solutions PDF has no instructions.
+
 ## Questions and grading
 
 - `#question("Title", max: 4, weight: 10)[...]`: a question with a bold title, its maximum points and its weight. The grading prints nothing. Weights can add up to any number: the final score is normalized to a percentage. `bonus: true` marks a bonus item (a BONUS tag; its weight is not counted in the total, so it can push the score above 100%).

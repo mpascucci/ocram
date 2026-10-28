@@ -83,7 +83,7 @@ def parse_items(source: str | Path) -> dict[tuple[str, str], ItemText]:
     items: dict[tuple[str, str], ItemText] = {}
     for r in data.get("items", []):
         text, areas = _areas(r["text"], r["areas"], r.get("sketches", []))
-        items[(r["question"], r["part"])] = ItemText(r["question"], r["part"], text, "\n".join(r["solutions"]),
+        items[(r["question"], r["part"])] = ItemText(r["question"], r["part"], text, "\n\n".join(r["solutions"]),
                                                      r["title"], r["section"], areas)
     # questions get their title, parts the question's title and introduction as context
     titles = {q: it.title for (q, p), it in items.items() if not p}

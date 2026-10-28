@@ -1165,9 +1165,11 @@ def grade_page(item: str = "", copy: int = 0) -> None:
     theme.apply("correct")
     header("Grading")
     # a textarea filling its column's height (the transcription box)
-    ui.add_css(""".omr-fill { display: flex; flex-direction: column; min-height: 5rem; }
-                  .omr-fill .q-field__inner, .omr-fill .q-field__control { flex-grow: 1; height: 100%; }
-                  .omr-fill .q-field__native { height: 100%; resize: none; }""")
+    ui.add_css(""".omr-fill { display: flex; flex-direction: column; min-height: 3rem; }
+                  .omr-fill .q-field__inner, .omr-fill .q-field__control,
+                  .omr-fill .q-field__control-container { display: flex; flex-direction: column;
+                                                          flex: 1 1 auto; height: auto; }
+                  .omr-fill .q-field__native { flex: 1 1 auto; height: auto; min-height: 0; resize: none; }""")
     # the answer header never squeezed: nothing shrinks or wraps, the page scrolls sideways instead
     ui.add_css(""".omr-answer-head { min-width: max-content; }
                   .omr-answer-head > * { flex-shrink: 0; white-space: nowrap; }""")
@@ -1511,6 +1513,11 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         px_per_mm = DISPLAY[CTX.settings["display"]]
         # one row per area: the images in a column of one width, the longer ones scaled down to fit
         column_mm = min(max(v.w for v in views), ROW_MAX_MM) if rows else None
+        # prompt and solution columns as wide as their longest text (at most 16rem and 12rem)
+        if rows:
+            # (at least the width of "(no text)", "no solution")
+            prompt_w = f"width: min(16rem, {max(10, *(len(p) for p, _ in it.areas)) + 2}ch)"
+            solution_w = f"width: min(12rem, {max(12, *(len(s) for _, s in it.areas)) + 2}ch)"
         for view in views:
             def on_click(e: events.MouseEventArguments, view=view) -> None:
                 x, y = view.to_page(e.image_x, e.image_y)
@@ -1525,9 +1532,9 @@ def grade_page(item: str = "", copy: int = 0) -> None:
                 else:
                     erase_near(copy, it, view.page, x, y)
             prompt, solution = it.areas[view.n - 1] if rows else ("", "")
-            with ui.row().classes("w-full no-wrap gap-4 items-start" + (" border-b pb-1" if rows else "")):
+            with ui.row().classes("w-full no-wrap items-start" + (" gap-2 border-b pb-1" if rows else " gap-4")):
                 if rows:
-                    ui.markdown(prompt or "_(no text)_").classes("w-64 shrink-0 text-sm")
+                    ui.markdown(prompt or "_(no text)_").classes("shrink-0 text-sm").style(prompt_w)
                 with ui.element("div").classes("shrink-0" if rows else "min-w-0").style(
                         f"width: {column_mm * px_per_mm:.0f}px" if rows else "max-width: 100%"):
                     ui.interactive_image(media(view.image), content=svg_overlay(view, marks, comments),
@@ -1537,33 +1544,36 @@ def grade_page(item: str = "", copy: int = 0) -> None:
                                              "max-width: 100%")
                 if view.n:
                     if rows:
-                        ui.markdown(solution or "_no solution_").classes("w-48 shrink-0 text-sm text-red-9")
+                        ui.markdown(solution or "_no solution_").classes("shrink-0 text-sm text-red-9").style(solution_w)
                     tbox = None
-                    if not view.sketch:   # a drawing: commented from its image, not transcribed
-                        # as tall as the comment column: the box fills it, Transcribe level with Auto comment
-                        with ui.column().classes("w-72 shrink-0 gap-1 self-stretch"):
-                            ui.label("Transcription (model, may be wrong: editable)").classes("text-xs text-grey-7")
-                            # corrected by hand: Comment then comments on the corrected text
-                            tbox = ui.textarea(value=g.transcription(store, copy, it, view.n) or "",
-                                               on_change=lambda e, view=view: g.edit_transcription(
-                                                   db(), copy, it, view.n, e.value or "")
-                                               ).classes("w-full grow omr-fill text-sm font-mono").props("outlined dense")
-                            buttons.append(ui.button("Transcribe", icon="subject",
-                                                     on_click=lambda view=view: transcribe_one(copy, it, view)
-                                                     ).props("flat dense"))
-                    with ui.column().classes("w-72 shrink-0 gap-1"):
-                        ui.label("Comment (placed with the comment tool)").classes("text-xs text-grey-7")
-                        with ui.row().classes("w-full no-wrap items-start gap-1"):
-                            box = ui.textarea(value=g.draft(store, copy, it, view.n)["text"],
-                                              on_change=lambda e, view=view: g.set_draft(db(), copy, it, view.n,
-                                                                                        e.value or "")
-                                              ).classes("grow text-sm").props("outlined dense autogrow")
-                            ui.button(icon="add_comment", on_click=lambda view=view, box=box:
-                                      place_inline(copy, it, view, box.value)
-                                      ).props("flat dense round").tooltip("Place inline (top left of the answer)")
-                        saved_comment_select(it, box)
-                        gen = ui.button("Auto comment", icon="auto_awesome").props("flat dense")
-                        buttons.append(gen)
+                    # transcription and comment in a row of their own: the transcription column as tall
+                    # as the comment column (not the image), its box filling it, Transcribe level with Auto comment
+                    with ui.row().classes("no-wrap gap-4 items-stretch shrink-0"):
+                        if not view.sketch:   # a drawing: commented from its image, not transcribed
+                            with ui.column().classes("w-72 gap-1"):
+                                ui.label("Transcription (model, may be wrong: editable)").classes("text-xs text-grey-7")
+                                # corrected by hand: Comment then comments on the corrected text
+                                tbox = ui.textarea(value=g.transcription(store, copy, it, view.n) or "",
+                                                   on_change=lambda e, view=view: g.edit_transcription(
+                                                       db(), copy, it, view.n, e.value or "")
+                                                   ).classes("w-full grow omr-fill text-sm font-mono") \
+                                    .props("outlined dense rows=1")
+                                buttons.append(ui.button("Transcribe", icon="subject",
+                                                         on_click=lambda view=view: transcribe_one(copy, it, view)
+                                                         ).props("flat dense"))
+                        with ui.column().classes("w-72 gap-1"):
+                            ui.label("Comment (placed with the comment tool)").classes("text-xs text-grey-7")
+                            with ui.row().classes("w-full no-wrap items-start gap-1"):
+                                box = ui.textarea(value=g.draft(store, copy, it, view.n)["text"],
+                                                  on_change=lambda e, view=view: g.set_draft(db(), copy, it, view.n,
+                                                                                            e.value or "")
+                                                  ).classes("grow text-sm").props("outlined dense autogrow")
+                                ui.button(icon="add_comment", on_click=lambda view=view, box=box:
+                                          place_inline(copy, it, view, box.value)
+                                          ).props("flat dense round").tooltip("Place inline (top left of the answer)")
+                            saved_comment_select(it, box)
+                            gen = ui.button("Auto comment", icon="auto_awesome").props("flat dense")
+                            buttons.append(gen)
                     gen.on_click(lambda view=view, box=box, tbox=tbox, gen=gen:
                                  auto_generate(copy, it, view, box, tbox, gen))
         model_buttons(buttons)
