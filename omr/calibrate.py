@@ -52,6 +52,7 @@ class Calibration:
     outline_target: float
     line_target: float
     bubbles: dict[str, Bubble]                   # label -> measures (relative to the empty ones)
+    squares: dict[str, Bubble]                   # the checkboxes, the same (relative to the empty squares)
     warnings: list[str] = field(default_factory=list)
     config: PrintConfig = field(default_factory=PrintConfig)
 
@@ -157,13 +158,18 @@ def read_calibration(scan: Path) -> Calibration:
     line_target = contrast(refs[1], refs[1], by_label("cal-line")[0])
 
     blank = Reference(layout, SHEET_PDF).page(1)
-    bubbles = {b.label: measure(pages[1], blank, b) for b in layout.boxes_on(1, "cal-bubble")}
-    base_fill = float(np.median([b.fill for k, b in bubbles.items() if k.startswith("empty")]))
-    base_out = float(np.median([b.outside for k, b in bubbles.items() if k.startswith("empty")]))
-    for b in bubbles.values():
-        b.fill, b.outside = b.fill - base_fill, b.outside - base_out
 
-    cal = Calibration(scan, pages, fonts, outlines, lines, outline_target, line_target, bubbles, warnings)
+    def marks(kind: str) -> dict[str, Bubble]:
+        """Circles or squares, relative to the empty ones of the same shape."""
+        found = {b.label: measure(pages[1], blank, b) for b in layout.boxes_on(1, kind)}
+        base_fill = float(np.median([b.fill for k, b in found.items() if k.startswith("empty")]))
+        base_out = float(np.median([b.outside for k, b in found.items() if k.startswith("empty")]))
+        for b in found.values():
+            b.fill, b.outside = b.fill - base_fill, b.outside - base_out
+        return found
+
+    cal = Calibration(scan, pages, fonts, outlines, lines, outline_target, line_target, marks("cal-bubble"),
+                      marks("cal-square"), warnings)
     cal.config = propose(cal)
     return cal
 
@@ -186,17 +192,35 @@ def choose_font(cal: Calibration) -> tuple[str, str]:
     return "libertinus", "image"
 
 
+def _marks(cal: Calibration) -> list[tuple[str, Bubble]]:
+    """Every mark of the sheet with its name: circles ("fill-1") and squares ("square fill-1")."""
+    return ([(k, b) for k, b in cal.bubbles.items()]
+            + [(f"square {k}", b) for k, b in cal.squares.items()])
+
+
+def _kind(name: str) -> str:
+    return name.removeprefix("square ").split("-")[0]   # fill, cross or empty
+
+
 def bubble_thresholds(cal: Calibration) -> dict:
-    """Thresholds between the bubbles filled, crossed and left empty on the sheet; the
-    defaults where the marks don't separate the classes."""
+    """Thresholds between the marks filled, crossed and left empty on the sheet, circles and
+    squares together (the reading uses one set for both); the defaults where the marks don't
+    separate the classes."""
     d = PrintConfig()
-    group = lambda prefix: [b for k, b in cal.bubbles.items() if k.startswith(prefix)]
+    group = lambda kind: [b for k, b in _marks(cal) if _kind(k) == kind]
     filled, crossed, empty = group("fill"), group("cross"), group("empty")
     out = {"filled_min": d.filled_min, "empty_max": d.empty_max, "cross_outside": d.cross_outside}
     if min(b.fill for b in filled) < 0.15:
-        cal.warnings.append("some circles to fill look almost empty: fill them completely with a dark pen and "
-                            "scan again (default bubble thresholds kept)")
+        cal.warnings.append("some circles or squares to fill look almost empty: fill them completely with a dark "
+                            "pen and scan again (default bubble thresholds kept)")
         return out
+    circles = [b for k, b in cal.bubbles.items() if _kind(k) == "fill"]
+    squares = [b for k, b in cal.squares.items() if _kind(k) == "fill"]
+    if squares and min(b.fill for b in squares) < 0.5 * min(b.fill for b in circles):
+        # ticked, not filled: the threshold from the circles, filled as the instructions say
+        cal.warnings.append("the squares to fill have much less ink than the circles (ticked?): fill them "
+                            "completely, as the instructions on the exam say, and scan again")
+        filled = circles
     out["filled_min"] = round(min(max(0.6 * min(b.fill for b in filled), 0.15), 0.5), 3)
     out["empty_max"] = round(min(max(max(b.fill for b in empty) + 0.05, 0.05), out["filled_min"] / 2), 3)
     lo = max(b.outside for b in filled + empty)
@@ -204,16 +228,23 @@ def bubble_thresholds(cal: Calibration) -> dict:
     if hi > lo + 0.01:
         out["cross_outside"] = round(min(max((lo + hi) / 2, 0.02), 0.2), 3)
     else:
-        cal.warnings.append("the crossed-out circles can't be told from the filled ones: draw the X larger, "
-                            "beyond the circle (default cross-out threshold kept)")
-    # check: the sheet's own bubbles read as intended with these thresholds
-    sample = [Bubble(b.box, b.fill, b.outside) for b in cal.bubbles.values()]
-    classify(sample, out)
-    expected = {"fill": "filled", "cross": "crossed", "empty": "empty"}
-    wrong = [b.box.label for b in sample if b.cls != expected[b.box.label.split("-")[0]]]
+        cal.warnings.append("the crossed-out circles or squares can't be told from the filled ones: draw the X "
+                            "larger, beyond the mark (default cross-out threshold kept)")
+    # check: the sheet's own marks read as intended with these thresholds
+    wrong = [k for k, cls in _classified(cal, out) if cls != EXPECTED[_kind(k)]]
     if wrong:
-        cal.warnings.append(f"bubbles not read as intended with the new thresholds: {', '.join(wrong)}")
+        cal.warnings.append(f"marks not read as intended with the new thresholds: {', '.join(wrong)}")
     return out
+
+
+EXPECTED = {"fill": "filled", "cross": "crossed", "empty": "empty"}
+
+
+def _classified(cal: Calibration, thresholds: dict) -> list[tuple[str, str]]:
+    """(name, class) of every mark of the sheet with these thresholds."""
+    named = [(k, Bubble(b.box, b.fill, b.outside)) for k, b in _marks(cal)]
+    classify([b for _, b in named], thresholds)
+    return [(k, b.cls) for k, b in named]
 
 
 def propose(cal: Calibration) -> PrintConfig:
@@ -260,13 +291,15 @@ def report(cal: Calibration) -> list[str]:
     lines = [f"Fonts: {_fonts_line(cal)}",
              f"Outlines: {_readable_line(cal.outlines, cal.outline_target, c.outline)}",
              f"Answer lines: {_readable_line(cal.lines, cal.line_target, c.line)}"]
-    sample = [Bubble(b.box, b.fill, b.outside) for b in cal.bubbles.values()]
-    classify(sample, c.thresholds())
-    for kind, cls, what in (("fill", "filled", "Filled bubbles"), ("cross", "crossed", "Crossed bubbles")):
-        group = [b for b in sample if b.box.label.startswith(kind)]
-        right = sum(b.cls == cls for b in group)
-        lines.append(f"{what}: correctly read {right}/{len(group)} (fill/outside: "
-                     + ", ".join(f"{b.fill:.2f}/{b.outside:.3f}" for b in group) + ")")
+    classes = dict(_classified(cal, c.thresholds()))
+    measures = dict(_marks(cal))
+    for square in (False, True):
+        for kind, what in (("fill", "Filled"), ("cross", "Crossed")):
+            group = [k for k in classes if k.startswith("square ") == square and _kind(k) == kind]
+            right = sum(classes[k] == EXPECTED[kind] for k in group)
+            lines.append(f"{what} {'squares' if square else 'circles'}: correctly read {right}/{len(group)} "
+                         "(fill/outside: " + ", ".join(f"{measures[k].fill:.2f}/{measures[k].outside:.3f}"
+                                                        for k in group) + ")")
     lines.append(f"Proposed font: {FONT_NAMES[c.font]}, {EMBEDDING_NAMES[c.embedding]}")
     colour, width = OUTLINES[c.outline]
     lines.append(f"Other settings: outlines #{colour} {width}, answer lines #{LINES[c.line]}, bubbles filled "

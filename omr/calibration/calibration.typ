@@ -32,6 +32,19 @@
   place(center + horizon, circle(radius: 1.8mm, stroke: 0.6pt + rgb("#1F2937")))
 })
 
+// A checkbox ("mark all that apply"), recorded as cal-square: read like the circles
+#let cal-square(label) = h(5mm) + box(width: 4mm, height: 4mm, baseline: 0.9mm, {
+  record("cal-square", 4mm, 4mm, label: label)
+  place(center + horizon, square(size: 3.6mm, stroke: 0.6pt + rgb("#1F2937")))
+})
+
+// circles, then squares, a little apart
+#let cal-marks(prefix, n) = {
+  for i in range(1, n + 1) { cal-bubble(prefix + "-" + str(i)) }
+  h(4mm)
+  for i in range(1, n + 1) { cal-square(prefix + "-" + str(i)) }
+}
+
 // An outline sample: a circle (recorded as cal-outline) and a square
 #let outline-sample(n, colour, width) = box(width: 31mm, {
   let stroke = float(width.replace("pt", "")) * 1pt + rgb("#" + colour)
@@ -73,13 +86,13 @@
 // one paragraph per row, apart: a large X must not reach the bubbles of the next row
 #[
   #set par(spacing: 2.6em)
-  *3.* With the pen students will use: fill these circles completely
-  #for i in range(1, 5) { cal-bubble("fill-" + str(i)) }
+  *3.* With the pen students will use: fill these completely
+  #cal-marks("fill", 4)
 
-  fill these two, then cross each out with a large X extending beyond the circle
-  #for i in range(1, 3) { cal-bubble("cross-" + str(i)) }
+  fill these, then cross each out with a large X extending beyond it
+  #cal-marks("cross", 2)
 
-  and leave these empty #for i in range(1, 5) { cal-bubble("empty-" + str(i)) }
+  and leave these empty #cal-marks("empty", 4)
 ]
 
 *4.* Nothing to do below: outline, line and font samples, read from the scan.

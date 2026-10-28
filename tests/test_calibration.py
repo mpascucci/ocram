@@ -35,9 +35,10 @@ def faint(img: np.ndarray, ref: np.ndarray, box, amount: float) -> None:
 
 
 def fake_scan(path, broken: set[str] = frozenset(), faint_outlines: bool = False, cross_big: bool = True,
-              seed: int = 3, hide_qr: bool = False) -> None:
+              seed: int = 3, hide_qr: bool = False, tick_squares: bool = False) -> None:
     """A scan of the sheet filled in; the fonts in `broken` print as boxes;
-    `hide_qr`: the QR code not printed (unreadable)."""
+    `hide_qr`: the QR code not printed (unreadable); `tick_squares`: the squares to fill
+    only ticked, not filled."""
     layout = calibrate.sheet_layout()
     rng = np.random.default_rng(seed)
     img = calibrate.render(calibrate.SHEET_PDF, 1, layout)
@@ -55,6 +56,16 @@ def fake_scan(path, broken: set[str] = frozenset(), faint_outlines: bool = False
             cv2.circle(img, (cx, cy), round(1.6 * PX_PER_MM), 40, -1)
         if b.label.startswith("cross"):
             r = round((3.6 if cross_big else 1.4) * PX_PER_MM)
+            for s in (1, -1):
+                cv2.line(img, (cx - r, cy - s * r), (cx + r, cy + s * r), 40, 5)
+    for b in layout.boxes_on(1, "cal-square"):
+        cx, cy = (round(v * PX_PER_MM) for v in b.center())
+        h, r = round(1.6 * PX_PER_MM), round(3.6 * PX_PER_MM)
+        if b.label.startswith("fill") and tick_squares:
+            cv2.polylines(img, [np.array([(cx - h, cy), (cx - h // 3, cy + h), (cx + h, cy - h)])], False, 40, 4)
+        elif b.label.startswith(("fill", "cross")):
+            cv2.rectangle(img, (cx - h, cy - h), (cx + h, cy + h), 40, -1)
+        if b.label.startswith("cross"):
             for s in (1, -1):
                 cv2.line(img, (cx - r, cy - s * r), (cx + r, cy + s * r), 40, 5)
     if faint_outlines:
@@ -102,7 +113,27 @@ def test_good_print(tmp_path):
     classify(sample, t)
     assert {b.box.label: b.cls for b in sample}["cross-1"] == "crossed"
     assert all(b.cls == "filled" for b in sample if b.box.label.startswith("fill"))
-    assert not [w for w in cal.warnings if "bubbles" in w or "circles" in w], cal.warnings
+    assert not [w for w in cal.warnings if "bubbles" in w or "circles" in w or "marks" in w], cal.warnings
+    # the squares too, with the same thresholds
+    assert len(cal.squares) == 10
+    squares = [Bubble(b.box, b.fill, b.outside) for b in cal.squares.values()]
+    classify(squares, t)
+    assert [b.cls for b in squares] == [{"fill": "filled", "cross": "crossed", "empty": "empty"}[
+        b.box.label.split("-")[0]] for b in squares]
+    report = calibrate.report(cal)
+    assert any(line.startswith("Filled squares: correctly read 4/4") for line in report), report
+    assert any(line.startswith("Crossed squares: correctly read 2/2") for line in report), report
+
+
+def test_ticked_squares(tmp_path):
+    """Squares ticked instead of filled: a warning; the filled threshold from the circles,
+    not lowered to accept a tick."""
+    scan = tmp_path / "scan.pdf"
+    fake_scan(scan, tick_squares=True)
+    cal = calibrate.read_calibration(scan)
+    assert any("(ticked?)" in w for w in cal.warnings), cal.warnings
+    assert cal.config.filled_min > 0.3
+    assert any(line.startswith("Filled squares: correctly read 0/4") for line in calibrate.report(cal))
 
 
 def test_broken_font_and_faint_outlines(tmp_path):

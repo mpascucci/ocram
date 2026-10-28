@@ -160,7 +160,7 @@ def card() -> None:
                 with ui.row().classes("gap-4 items-start"):
                     for title, kinds in (("Font samples", ("cal-font",)),
                                          ("Outlines and lines", ("cal-outline", "cal-line")),
-                                         ("Bubbles", ("cal-bubble",))):
+                                         ("Circles and squares", ("cal-bubble", "cal-square"))):
                         with ui.column().classes("gap-1"):
                             ui.label(title).classes("text-xs text-grey-8")
                             ui.image(data_url(sample_crop(cal, kinds))).classes("w-96 border")
