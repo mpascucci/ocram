@@ -53,3 +53,31 @@
 2026-10-27 17:36 — App start: if the remembered working folder no longer exists, it is forgotten (as Start new) in generation and correction
 2026-10-27 17:39 — Correction header: before any Read (no results store), the tabs other than Scan and read are greyed and not clickable
 2026-10-27 17:41 — Fix: the correction tabs open as soon as Read has loaded the exam (redrawn without reloading the page)
+2026-10-28 09:57 — Correction: Flags in the Process panel red (flags to resolve) or amber (warnings only); Grading blocked while flags are left to resolve (tab greyed, Overview's Grade buttons disabled, /grade shows a link to Flags)
+2026-10-28 09:59 — Correction Process panel: Grading (answers graded; after the flags) and Export results (date of the scores CSV) back in the list
+2026-10-28 10:06 — Export results in the Process panel amber when the results changed since the last export (fingerprint of what the export reads, meta key export_hash, written by export_all)
+2026-10-28 10:13 — Test: the export fingerprint covers every table the export reads (SQLite authorizer), and a change after the export shows
+2026-10-28 10:17 — Unrecognised page dialog: the copy chosen by student (searchable list 'Copy 3 · name (status)', every copy printed or scanned) instead of a copy number
+2026-10-28 10:19 — Fix: the unrecognised page dialog shows the choice saved (a page filed by hand was shown as Ignore when it had no aligned image)
+2026-10-28 10:22 — A page filed by hand that couldn't be aligned counts as missing (missing-page warning, saying why); a good scan of that page later sets it aside automatically
+2026-10-28 10:23 — Flags: a page filed by hand and set aside for a better scan says so ('set aside: a better scan of copy N page P was found') instead of 'ignored'
+2026-10-28 10:26 — Grading and the export wait for every student to be confirmed, as for the flags (grading.grading_blocked: tab, Overview, /grade, Export button, Process panel: Identified red while sheets are to confirm)
+2026-10-28 10:26 — Correction: the Process panel starts closed on Overview and Results too (as on Grading)
+2026-10-28 10:27 — Settings: a grey header of its own (home, title, model indicator), no longer drawn as a correction tab
+2026-10-28 10:29 — Results: the export also waits until every answer is graded (grading.export_blocked; answers on pages not scanned don't count); Process panel: Export results 'after grading'
+2026-10-28 10:39 — Grading: 0 points is a button left of Done (red while on; key 0) instead of a tool; it strikes the answer through (written lines struck, sketches crossed, multiple choice '0 points' in the margin), in Grading and in the annotated PDFs
+2026-10-28 10:43 — Grading: after Done, a 0.4 s pause (the switch seen on) before the next answer opens; the answer images fade in when another answer opens (not the controls; not at the first or last copy)
+2026-10-28 10:46 — Grading: previous on the first copy and next on the last no longer redraw the answer
+2026-10-28 10:47 — Grading: d / Enter flip the Done switch on screen first (then the pause), and the status badge shows done at once
+2026-10-28 10:51 — Correction: Results tab (and /results, Process panel link) blocked until every student is confirmed (grading.ident_blocked).
+2026-10-28 10:52 — Grading: item selector arrows are up (previous) / down (next), like the ↑/↓ keys
+2026-10-28 11:00 — Identification: confirmed sheets in one line (tick, copy, student, Show, Undo; Show opens the full card, Hide folds it); GUI redesign: open questions decided (plan/GUI_REDESIGN.md, Decisions)
+2026-10-28 11:03 — Grading: the question and solution section closed by default, its arrow on the left of the title
+2026-10-28 11:06 — Scan and read: the progress of Read in a dialog (opens while it runs, also when coming back to the page; Close once ended; 'Show the last run' reopens it) with a Stop button (stops at the next progress report: after the current page or sheet; what is done is kept, Read resumes)
+2026-10-28 11:06 — Read progress dialog: the log in a Log section, closed by default
+2026-10-28 11:08 — Read progress dialog: closes by itself 1 s after a run that ended well (failed or stopped: stays open)
+2026-10-28 11:13 — Headers: fixed titles 'Exam Correction' (in place of the exam name) and 'Exam Generation' (the workflow line next to it removed)
+2026-10-28 11:16 — Generation, Exam source card: a grid of ten exam colours (no free colour picker), remembered in the user settings (gui.toml exam_color), given to the style as sys.inputs accent (titles, numbers, heading band; table stripes follow it)
+2026-10-28 11:17 — Generation, Exam source card: the print calibration line removed
+2026-10-28 11:21 — Exam colour: 22 colours (11 hues, a light and a dark version each, red, yellow and pink included) in a selector with colour squares instead of the grid; the style writes in a darker shade of a light colour and in dark grey on it
+2026-10-28 11:22 — Exam colour: a square showing the colour (with a T) opens a grid of the colours (a hue per column, light above dark), no text; black text on light colours and white on dark ones, in the grid and in the PDFs (sys.inputs accent-light)

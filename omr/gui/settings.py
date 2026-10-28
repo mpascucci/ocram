@@ -15,6 +15,21 @@ from pathlib import Path
 DISPLAY = {"small": 4.0, "normal": 5.5, "big": 7.5}
 # image quality for the model: scale applied before sending the image
 QUALITY = {"original": 1.0, "1/2": 1 / 2, "1/3": 1 / 3}
+# the main colour of the exam PDFs (titles, numbers, the heading band), a light and a dark version
+# of each; the style writes in a darker shade of a light colour, and in black on it (white on a dark one)
+EXAM_COLORS = {
+    "#EF4444": "Red (light)", "#991B1B": "Red (dark)",
+    "#F97316": "Orange (light)", "#9A3412": "Orange (dark)",
+    "#FACC15": "Yellow (light)", "#A16207": "Yellow (dark)",
+    "#22C55E": "Green (light)", "#166534": "Green (dark)",
+    "#14B8A6": "Teal (light)", "#115E59": "Teal (dark)",
+    "#38BDF8": "Sky (light)", "#075985": "Sky (dark)",
+    "#3B82F6": "Blue (light)", "#1E40AF": "Blue (dark)",
+    "#A855F7": "Purple (light)", "#6B21A8": "Purple (dark)",
+    "#EC4899": "Pink (light)", "#9D174D": "Pink (dark)",
+    "#B08968": "Brown (light)", "#7C4A1E": "Brown (dark)",
+    "#9CA3AF": "Grey (light)", "#374151": "Grey (dark)",
+}
 DEFAULTS = {"display": "normal", "quality": "original",
             "transcribe_model": "qwen3.5:4b", "transcribe_timeout": 120, "transcribe_tokens": 1024,
             "comment_model": "qwen2.5-coder:3b", "comment_timeout": 10, "comment_tokens": 200,
@@ -25,11 +40,19 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "exam_dir": "",    # exam data folder (scans, roster, work), chosen in Scan and read
             "exams_root": "",  # where the file dialogs start when nothing else is known ("": the home folder)
             "tex": "",         # exam source in the project folder, chosen in Process
+            "exam_color": "#1E40AF",   # the main colour of the exam PDFs (EXAM_COLORS)
             "auto_next": True}  # grading: the next answer opens when one is marked done
-CHOICES = {"display": DISPLAY, "quality": QUALITY}
+
+
+CHOICES = {"display": DISPLAY, "quality": QUALITY, "exam_color": EXAM_COLORS}
 BOOLS = {k for k, v in DEFAULTS.items() if isinstance(v, bool)}
 NUMBERS = {k for k, v in DEFAULTS.items() if isinstance(v, int)} - BOOLS
 FRACTIONS = {k for k, v in DEFAULTS.items() if isinstance(v, float)}   # from 0 to 1
+
+
+def light_color(color: str) -> bool:
+    """Whether an exam colour is a light one: black text on it, not white."""
+    return EXAM_COLORS.get(color, "").endswith("(light)")
 
 
 def path() -> Path:

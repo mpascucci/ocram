@@ -41,12 +41,14 @@ def settings_button() -> None:
 
 
 PROCESS_ICONS = {"done": ("check_circle", "positive"), "todo": ("radio_button_unchecked", "grey-6"),
-                 "none": ("remove_circle_outline", "grey-6")}
+                 "none": ("remove_circle_outline", "grey-6"), "warning": ("warning", "amber-8"),
+                 "blocked": ("cancel", "negative")}
 
 
 def process_rows(steps: list[tuple[int, str, str, str, Path | str | None]]) -> None:
     """The Process panel of a section (generation, correction): each step as (indent, label, state,
-    note, target), state "done", "todo" or "none" (optional, not used); a click on the label opens the
+    note, target), state "done", "todo", "none" (optional, not used), "warning" (done, with warnings)
+    or "blocked" (something to resolve before going on); a click on the label opens the
     target, a file or folder (Path) or a page of the app (str)."""
     ui.label("Process").classes("text-lg font-bold")
     for indent, label, state, note, target in steps:
@@ -54,7 +56,8 @@ def process_rows(steps: list[tuple[int, str, str, str, Path | str | None]]) -> N
         with ui.row().classes("items-start gap-2 no-wrap" + (" pl-7" if indent else "")):
             ui.icon(icon, color=color, size="sm")
             with ui.column().classes("gap-0"):
-                text = ui.label(label).classes("font-medium" if state == "done" else "text-grey-6")
+                text = ui.label(label).classes("font-medium" if state in ("done", "warning", "blocked")
+                                               else "text-grey-6")
                 if isinstance(target, Path):
                     text.classes("cursor-pointer underline decoration-dotted").on(
                         "click", lambda t=target: open_path(t)).tooltip(f"Open {target.name}")
@@ -62,8 +65,10 @@ def process_rows(steps: list[tuple[int, str, str, str, Path | str | None]]) -> N
                     text.classes("cursor-pointer underline decoration-dotted").on(
                         "click", lambda t=target: ui.navigate.to(t))
                 if note:
-                    ui.label(note).classes("text-xs " + ("text-grey-7" if state != "todo" or not target
-                                                         else "text-orange-9"))
+                    ui.label(note).classes("text-xs " + ("text-negative" if state == "blocked" else
+                                                         "text-amber-9" if state == "warning" else
+                                                         "text-orange-9" if state == "todo" and target
+                                                         else "text-grey-7"))
 
 
 # -- working folder -------------------------------------------------------------------
@@ -311,20 +316,29 @@ def open_path(path: Path) -> None:
 
 # -- long steps: one at a time, in a thread, with progress ----------------------------
 
-STEP: dict = {"name": "", "running": False, "phase": "", "done": 0, "total": 0, "log": [], "error": ""}
+STEP: dict = {"name": "", "running": False, "phase": "", "done": 0, "total": 0, "log": [], "error": "",
+              "stop": False, "stopped": False}
+
+
+class Stopped(Exception):
+    """The user stopped the step (Stop): raised at its next progress report."""
 
 
 def run_step(name: str, work: Callable[[Callable, Callable], None], after: Callable[[], None] | None = None) -> None:
-    """Run `work(log, progress)` in a thread; `after` runs in the app when it succeeds."""
+    """Run `work(log, progress)` in a thread; `after` runs in the app when it succeeds.
+    Stop (STEP["stop"]) takes effect at the next progress report: the steps keep what is done
+    (Read resumes from there)."""
     if STEP["running"]:
         ui.notify("Another step is running", type="warning")
         return
-    STEP.update(name=name, running=True, phase="", done=0, total=0, log=[], error="")
+    STEP.update(name=name, running=True, phase="", done=0, total=0, log=[], error="", stop=False, stopped=False)
 
     def log(msg: str) -> None:
         STEP["log"].append(msg)
 
     def progress(phase: str, done: int, total: int) -> None:
+        if STEP["stop"]:
+            raise Stopped
         STEP.update(phase=phase, done=done, total=total)
 
     async def task() -> None:
@@ -332,12 +346,81 @@ def run_step(name: str, work: Callable[[Callable, Callable], None], after: Calla
             await run.io_bound(work, log, progress)
             if after:
                 after()
+        except Stopped:
+            STEP["stopped"] = True
+            log("stopped: what was done is kept; Read again to go on")
         except (Exception, SystemExit) as e:   # check_data_location raises SystemExit
             STEP["error"] = str(e) or type(e).__name__
             log(f"error: {STEP['error']}")
         finally:
             STEP["running"] = False
     background_tasks.create(task())
+
+
+def step_state() -> str:
+    return "running" if STEP["running"] else "stopped" if STEP["stopped"] else "failed" if STEP["error"] else "done"
+
+
+def step_dialog(buttons: list) -> ui.button:
+    """The progress of the current step in a dialog, opened while it runs (also when coming back to
+    the page), with Stop; Close once it ended. `buttons` disabled while it runs. Returns a button
+    that opens it again (hidden before any step)."""
+    with ui.dialog().props("persistent") as dialog, ui.card().classes("w-[48rem] max-w-full"):
+        title = ui.label().classes("text-lg font-bold")
+        with ui.row().classes("items-center gap-3 w-full no-wrap"):
+            bar = ui.linear_progress(value=0, show_value=False).classes("grow")
+            count = ui.label().classes("text-sm text-grey-8 whitespace-nowrap")
+        phase = ui.label().classes("text-sm text-grey-8")
+        with ui.expansion("Log", value=False).classes("w-full").props("dense switch-toggle-side"):
+            log = ui.log(max_lines=300).classes("w-full h-64 text-xs")
+        with ui.row().classes("w-full"):
+            ui.space()
+            stop = ui.button("Stop", icon="stop", on_click=lambda: request_stop()).props("color=negative outline") \
+                .tooltip("Stops after the current page or sheet; what is done is kept")
+            close = ui.button("Close", on_click=dialog.close)
+    show = ui.button("Show the last run", icon="receipt_long", on_click=dialog.open).props("flat dense")
+    seen = {"lines": 0, "key": None, "running": False}
+
+    def request_stop() -> None:
+        STEP["stop"] = True
+        STEP["log"].append("stopping after the current page or sheet...")
+
+    def tick() -> None:
+        for b in buttons:
+            b.set_enabled(not STEP["running"])
+        show.set_visibility(bool(STEP["name"]) and not STEP["running"])
+        if not STEP["name"]:
+            return
+        state = step_state()
+        if STEP["running"] and not seen["running"]:
+            dialog.open()   # a step started (here, or before coming back to the page)
+        elif seen["running"] and state == "done":
+            ui.timer(1.0, dialog.close, once=True)   # failed or stopped: stays open, to read why
+        seen["running"] = STEP["running"]
+        title.set_text(f"{STEP['name']}: {state}")
+        title.classes(replace="text-lg font-bold" + (" text-negative" if state == "failed" else
+                                                    " text-orange-9" if state == "stopped" else ""))
+        phase.set_text(STEP["phase"])
+        if STEP["running"] and not STEP["total"]:
+            bar.props(add="indeterminate")
+        else:
+            bar.props(remove="indeterminate")
+        bar.set_value(STEP["done"] / STEP["total"] if STEP["total"] else (0 if STEP["running"] else 1))
+        count.set_text(f"{STEP['done']} / {STEP['total']}" if STEP["total"] else "")
+        stop.set_visibility(STEP["running"])
+        stop.set_enabled(not STEP["stop"])
+        stop.set_text("Stopping..." if STEP["stop"] else "Stop")
+        close.set_visibility(not STEP["running"])
+        if seen["key"] != id(STEP["log"]):
+            seen.update(key=id(STEP["log"]), lines=0)
+            log.clear()
+        for line in STEP["log"][seen["lines"]:]:
+            log.push(line)
+        seen["lines"] = len(STEP["log"])
+
+    tick()
+    ui.timer(0.5, tick)
+    return show
 
 
 def step_status(buttons: list) -> None:
@@ -356,7 +439,7 @@ def step_status(buttons: list) -> None:
         if not STEP["name"]:
             title.set_text("No step run yet")
             return
-        state = "running" if STEP["running"] else "failed" if STEP["error"] else "done"
+        state = step_state()
         title.set_text(f"{STEP['name']}: {state}" + (f" – {STEP['phase']}" if STEP["phase"] else ""))
         # unknown length (the build): an indeterminate bar while running
         if STEP["running"] and not STEP["total"]:

@@ -128,6 +128,34 @@ def test_exports(store, tmp_path):
     assert len(pymupdf.open(copy3)) == 7                       # no numbered comment: no feedback sheet
 
 
+def test_export_fingerprint_covers_what_the_export_reads(store, tmp_path):
+    """Every table the export reads is in the fingerprint (export.EXPORTED; pages through
+    page_images, meta for the layout and the fingerprint itself): a table read by the export
+    and left out would let a change pass as "exported"."""
+    import re
+    import sqlite3
+    from omr.export import EXPORTED, export_all, export_state
+    read: set[str] = set()
+
+    def authorizer(action, table, column, db, source):
+        if action == sqlite3.SQLITE_READ:
+            read.add(table)
+        return sqlite3.SQLITE_OK
+    store.db.set_authorizer(authorizer)
+    try:
+        export_all(store, tmp_path)
+    finally:
+        store.db.set_authorizer(None)
+    covered = {re.search(r"FROM (\w+)", sql).group(1) for sql in EXPORTED} | {"pages", "meta"}
+    assert read - covered == set(), f"the export reads {sorted(read - covered)}, not in export.EXPORTED"
+    # a change after the export shows; undoing it shows the export current again
+    assert export_state(store) == "current"
+    mid = g.add_mark(store, 1, item(store, "2"), 1, 150, 160, "X")
+    assert export_state(store) == "changed"
+    g.delete_mark(store, mid)
+    assert export_state(store) == "current"
+
+
 def test_confirm_student(store):
     assert g.sheet(store, 2)["status"] == "proposed"
     g.confirm_student(store, 2, ROSTER[1][2])

@@ -24,6 +24,7 @@ import typst
 
 from . import printconfig
 from .examfolder import id_label, items_file, layout_file
+from .gui import settings
 
 PT_PER_MM = 72 / 25.4
 COLUMNS = ["page", "question", "part", "kind", "label", "x", "y", "w", "h", "correct", "max", "weight", "bonus"]
@@ -46,9 +47,11 @@ def solutions_pdf(source: Path) -> Path:
 
 
 def inputs(folder: Path, solutions: bool) -> dict[str, str]:
-    """sys.inputs of the style: the print settings, the label of the identifier line, and
-    which PDF."""
-    values = printconfig.typst_inputs(printconfig.load()) | {"id-label": id_label(folder)}
+    """sys.inputs of the style: the print settings, the label of the identifier line, the
+    exam's main colour (user settings), and which PDF."""
+    accent = settings.load()["exam_color"]
+    values = printconfig.typst_inputs(printconfig.load()) | {
+        "id-label": id_label(folder), "accent": accent, "accent-light": "1" if settings.light_color(accent) else "0"}
     return values | ({"solutions": "1"} if solutions else {})
 
 

@@ -75,8 +75,8 @@ def test_pages_open(work):
         await user.should_see("Q10")
         await user.open("/flags")
         await user.should_see("Problems with the scanned pages")
-        await user.open("/grade?item=10")
-        await user.should_see("Copy 1")
+        await user.open("/grade?item=10")            # students not confirmed yet: grading waits
+        await user.should_see("Confirm every student first")
         await user.open("/scan")                     # no working folder chosen in the test settings
         await user.should_see("Scan the sheets on the copier")
         await user.should_see("Choose the working folder to continue.")
@@ -92,7 +92,7 @@ def test_home_and_shared_working_folder(tmp_path):
         await user.should_see("Correct an exam")
         await user.should_see("Printer and scanner calibration")
         user.find(kind=ui.button, content="Generate").click()
-        await user.should_see("Exam generation")
+        await user.should_see("Exam Generation")
         await user.should_see("Initialize")
         await user.open("/scan")
         (path,) = [e for e in user.find(ui.input).elements if e.props.get("label") == "Working folder"]
@@ -258,7 +258,7 @@ def test_grading_clicks(work):
         assert user.find(ui.toggle).elements.pop().value == "X"   # shortcuts off while the list is shown
         user.find(kind=ui.button, content="Close").click()
         user.find(kind=ui.switch, content="Done").click()   # the next answer opens (footer setting)
-        await user.should_see("Copy 3")
+        await user.should_see("Copy 3", retries=30)        # after a short pause showing Done on
     run_gui(work, scenario)
     marks = query(work, "SELECT * FROM marks WHERE copy = 2 AND question = '2' AND source = 'manual'")
     assert len(marks) == 1 and marks[0]["kind"] == "X"
@@ -393,6 +393,16 @@ def test_overview_edits_flags_and_export(work):
         await user.should_see("Also to check:")
         await user.open("/results")
         await user.should_see("Sheets")                # the sheets table
+        await user.should_see("Finish grading first")  # answers left: the export waits
+        s = Store(work)                                # every answer graded
+        try:
+            for c in s.copies():
+                for it in g.items(s):
+                    if g.answer_status(s, c, it) in ("todo", "started"):
+                        g.set_done(s, c, it)
+        finally:
+            s.close()
+        await user.open("/results")
         user.find("Export scores and annotated PDFs").click()
         await user.should_see("Exported to", retries=50)
     run_gui(work, scenario)

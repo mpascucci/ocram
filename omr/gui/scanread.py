@@ -15,15 +15,17 @@ Registered by register(), called by app.setup().
 """
 
 import shutil
+from datetime import datetime
 from pathlib import Path
 
 from nicegui import run, ui
 
 from . import app as A
-from .. import snapshot
+from .. import grading as g, snapshot
 from .common import (ROSTER_EXT, check_folder, class_list_dialog, open_once, open_path, pick_path, process_rows,
-                     run_step, scan_files, step_status)
-from ..examfolder import CLASS_LIST, config as exam_config, copies_file, exam_source, items_file, layout_file, \
+                     run_step, scan_files, step_dialog)
+from ..export import export_state
+from ..examfolder import CLASS_LIST, EXPORT, config as exam_config, copies_file, exam_source, items_file, layout_file, \
     read_dir, results_db, roster_path, save_config
 from ..items import heading
 from ..layout import load_layout
@@ -122,12 +124,13 @@ def exam_info(folder: Path) -> list[tuple[str, str]]:
 
 def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | str | None]]:
     """The steps of correction, as in generation.process: working folder, exam data file (the snapshot),
-    scans, read (every file of scans/ read), identified (every sheet confirmed), flags (none to resolve).
-    Grading and export are in the Overview."""
+    scans, read (every file of scans/ read), identified (every sheet confirmed), flags (none to resolve),
+    grading (every answer graded), export (the scores CSV in export/, amber if the results changed since)."""
+    later = [(0, "Grading", "todo", "", None), (0, "Export results", "todo", "", None)]
     if folder is None:
         return [(0, "Working folder", "todo", "not chosen", None), (0, "Exam data file", "todo", "", None),
                 (0, "Scans", "todo", "", None), (0, "Read", "todo", "", None),
-                (0, "Identified", "todo", "", None), (0, "Flags", "todo", "", None)]
+                (0, "Identified", "todo", "", None), (0, "Flags", "todo", "", None)] + later
     steps = [(0, "Working folder", "done", folder.name, folder)]
     snap = snapshot.current(folder)
     if snap:
@@ -143,7 +146,7 @@ def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | str | 
     work = read_dir(folder)
     if not results_db(work).exists():
         return steps + [(0, "Read", "todo", "not read" if files else "", "/scan" if files else None),
-                        (0, "Identified", "todo", "", None), (0, "Flags", "todo", "", None)]
+                        (0, "Identified", "todo", "", None), (0, "Flags", "todo", "", None)] + later
     store = Store(work)
     try:
         read = {Path(r["path"]) for r in store.db.execute("SELECT path FROM scan_files WHERE n_images IS NOT NULL")}
@@ -154,16 +157,39 @@ def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | str | 
         except Exception:   # scanned, not read yet
             confirmed = 0
         flags, warnings = len(store.open_flags()), len(store.warnings())
+        try:
+            items = g.items(store)
+            status = [s for c in store.copies() for s in g.sheet_score(store, c, items).status.values()]
+            exported = export_state(store)
+        except Exception:   # scanned, not read yet
+            status, exported = [], "none"
     finally:
         store.close()
     steps.append((0, "Read", "todo" if new else "done",
                   f"{new} new file{'s' * (new > 1)} to read" if new else f"{copies} copies", "/scan"))
-    steps.append((0, "Identified", "done" if copies and confirmed == copies else "todo",
+    # flags to resolve and students to confirm block grading and the export (red)
+    steps.append((0, "Identified", "done" if copies and confirmed == copies else "blocked",
                   f"{confirmed} / {copies} confirmed" if confirmed == copies else f"{copies - confirmed} to confirm",
                   "/ident"))
     note = f"{flags} to resolve" if flags else "none to resolve"
-    steps.append((0, "Flags", "todo" if flags else "done",
+    steps.append((0, "Flags", "blocked" if flags else "warning" if warnings else "done",
                   note + (f", {warnings} warning{'s' * (warnings > 1)}" if warnings else ""), "/flags"))
+    waiting = " and ".join(w for w, on in (("the flags", flags), ("identification", confirmed < copies)) if on)
+    graded = sum(1 for s in status if s in ("done", "auto"))
+    left = sum(1 for s in status if s in ("todo", "started"))   # answers on pages not scanned don't count
+    steps.append((0, "Grading", "done" if status and not left else "todo",
+                  f"after {waiting}" if waiting else f"{graded} / {graded + left} answers graded",
+                  None if waiting else "/grade"))
+    waiting = waiting or ("grading" if left else "")   # the export also waits for every answer graded
+    scores = sorted((folder / EXPORT).glob("*scores.csv"), key=lambda p: p.stat().st_mtime)
+    if exported == "none" or not scores:
+        steps.append((0, "Export results", "todo", f"after {waiting}" if waiting else "not yet",
+                      None if waiting else "/results"))
+    else:
+        when = f"{datetime.fromtimestamp(scores[-1].stat().st_mtime):%d %b %H:%M}"
+        steps.append((0, "Export results", "done" if exported == "current" else "warning",
+                      f"exported {when}" if exported == "current" else f"changed since the last export ({when})",
+                      "/results" if confirmed == copies else None))   # Results waits for identification
     return steps
 
 
@@ -172,7 +198,7 @@ def process_signature(folder: Path | None) -> tuple:
     if folder is None:
         return ()
     paths = [p for p in folder.iterdir() if p.is_file()] if folder.is_dir() else []
-    paths += [p for p in scan_files(folder / "scans")]
+    paths += [p for p in scan_files(folder / "scans")] + list((folder / EXPORT).glob("*scores.csv"))
     db = results_db(read_dir(folder))
     paths += [db] if db.exists() else []
     return tuple(sorted((str(p), p.stat().st_mtime) for p in paths))
@@ -184,10 +210,10 @@ def process_list(folder: Path | None) -> None:
 
 
 def process_panel(active: str):
-    """The Process panel at the right of the correction pages (closed on Grading, which needs the
-    width); the header's checklist button opens and closes it. Returns the drawer."""
+    """The Process panel at the right of the correction pages (closed on Grading, Overview and
+    Results, which need the width); the header's checklist button opens and closes it. Returns the drawer."""
     folder = exam_dir()
-    with ui.right_drawer(value=active != "Grading", fixed=True).props("width=280 bordered") \
+    with ui.right_drawer(value=active not in ("Grading", "Overview", "Results"), fixed=True).props("width=280 bordered") \
             .classes("bg-grey-1") as drawer:
         process_list(folder)
         if folder:
@@ -453,8 +479,8 @@ def register() -> None:
             with ui.row().classes("items-center gap-4"):
                 buttons.append(ui.button("Read", icon="visibility", on_click=lambda: read(
                     Path(layout.value) if layout else None, roster, identify.value)))
+                step_dialog(buttons)   # the progress, in a dialog with Stop
                 ui.link("Then: Overview", "/overview")
-        step_status(buttons)
 
         def read(layout_path: Path | None, roster: Path | None, identify: bool) -> None:
             if identify and A.model_busy():   # identification uses the model: one request at a time

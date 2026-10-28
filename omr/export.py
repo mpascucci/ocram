@@ -9,6 +9,7 @@ the end (only if the student has numbered comments).
 """
 
 import csv
+import hashlib
 import json
 import math
 import re
@@ -119,8 +120,32 @@ def _draw_mark(page: pymupdf.Page, kind: str, x: float, y: float) -> None:
             page.draw_line((px - d, py - s * d), (px + d, py + s * d), color=RED, width=1.6)
     elif kind == "~":
         page.insert_text((px - 2.4 * PT, py + 2.2 * PT), "~", fontsize=22, fontname="hebo", color=RED)
-    else:  # zero
-        page.insert_text((px - 2.5 * PT, py + 1.5 * PT), "0 pts", fontsize=11, fontname="hebo", color=RED)
+
+
+LINE_GAP_MM = 9   # omr.typ's line-gap
+
+
+def _draw_zero(doc: pymupdf.Document, layout: Layout, item: g.Item) -> None:
+    """0 points: each written answer area struck through line by line, a sketch crossed out;
+    multiple choice: only "0 points" written in the margin, left of the score."""
+    for b in layout.boxes:
+        if (b.question, b.part) != (item.question, item.part):
+            continue
+        page = doc[b.page - 1]
+        if b.kind == "answer-area":
+            if b.label == "sketch":
+                for y0, y1 in ((b.y, b.y + b.h), (b.y + b.h, b.y)):
+                    page.draw_line((b.x * PT, y0 * PT), ((b.x + b.w) * PT, y1 * PT), color=RED, width=1.4)
+            else:
+                n = max(1, round(b.h / LINE_GAP_MM))
+                for k in range(n):
+                    y = (b.y + (k + 0.5) * b.h / n) * PT
+                    page.draw_line((b.x * PT, y), ((b.x + b.w) * PT, y), color=RED, width=1.4)
+    box = _anchor(layout, item)
+    if box is not None and box.kind in ("choice", "multichoice"):
+        rect = pymupdf.Rect((layout.width - 50) * PT, (box.y - 1) * PT, (layout.width - 23) * PT, (box.y + 5) * PT)
+        doc[box.page - 1].insert_textbox(rect, "0 points", fontsize=8, fontname="hebo", color=RED,
+                                         align=pymupdf.TEXT_ALIGN_RIGHT)
 
 
 def _note_rect(layout: Layout, x: float, y: float, text: str) -> pymupdf.Rect:
@@ -149,7 +174,10 @@ def annotated_pdf(store: Store, layout: Layout, copy: int, out: Path, items: lis
     # marks
     for item in items:
         for m in g.marks_of(store, copy, item):
-            _draw_mark(doc[m["page"] - 1], m["kind"], m["x"], m["y"])
+            if m["kind"] == g.ZERO:   # over the whole answer, not where the mark is
+                _draw_zero(doc, layout, item)
+            else:
+                _draw_mark(doc[m["page"] - 1], m["kind"], m["x"], m["y"])
 
     # item scores in the right margin
     for item in items:
@@ -252,4 +280,31 @@ def export_all(store: Store, out_dir: Path, layout: Layout | None = None,
         path = out_dir / CORRECTION_PDF / f"{name}.pdf"
         annotated_pdf(store, layout, copy, path, items)
         summary.pdfs.append(path)
+    with store.db:
+        store.db.execute("INSERT OR REPLACE INTO meta VALUES ('export_hash', ?)", (results_hash(store),))
     return summary
+
+
+# what the export reads: keep in sync with export_scores and annotated_pdf, or a change there
+# won't show as "changed since the last export" (transcriptions, comment suggestions and the
+# comment library are left out: they don't reach the export)
+EXPORTED = ("SELECT * FROM items", "SELECT * FROM students", "SELECT * FROM sheets", "SELECT * FROM marks",
+            "SELECT * FROM comments", "SELECT * FROM answers_done", "SELECT * FROM bubbles",
+            "SELECT DISTINCT copy, question, part FROM crops")
+
+
+def results_hash(store: Store) -> str:
+    """Fingerprint of what the export is made from (rows in any order), and the scan used for each page."""
+    h = hashlib.sha256()
+    for sql in EXPORTED:
+        for row in sorted(repr(tuple(r)) for r in store.db.execute(sql)):
+            h.update(row.encode())
+        h.update(b"\0")
+    h.update(repr(sorted((k, str(v)) for k, v in store.page_images().items())).encode())
+    return h.hexdigest()
+
+
+def export_state(store: Store) -> str:
+    """"none" (never exported), "current" or "changed" since the last export."""
+    row = store.db.execute("SELECT value FROM meta WHERE key = 'export_hash'").fetchone()
+    return "none" if not row else "current" if row[0] == results_hash(store) else "changed"

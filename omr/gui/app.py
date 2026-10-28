@@ -9,6 +9,7 @@ from the local model), results (export, sheet scores), settings (shared by the s
 local models, their timeouts and answer lengths, the display).
 """
 
+import asyncio
 import html
 import threading
 from dataclasses import dataclass, field, replace
@@ -35,12 +36,15 @@ from .settings import DISPLAY, QUALITY
 
 STATUS_COLOR = {"done": "positive", "auto": "teal", "started": "orange", "todo": "grey", "absent": "red-3"}
 ID_COLOR = {"confirmed": "positive", "proposed": "orange", "unidentified": "negative"}
-# "0": no points for the whole answer (blank or entirely wrong), placed like a mark
-TOOLS = {"X": "X  (1 error)", "~": "~  (½ error)", "comment": "Comment", "0": "0 points", "erase": "Erase"}
-TOOL_KEYS = {"1": "X", "x": "X", "2": "~", "c": "comment", "0": "0", "e": "erase"}
+# no points for the whole answer (blank or entirely wrong): the 0 points button, next to Done
+TOOLS = {"X": "X  (1 error)", "~": "~  (½ error)", "comment": "Comment", "erase": "Erase"}
+TOOL_KEYS = {"1": "X", "x": "X", "2": "~", "c": "comment", "e": "erase"}
+LINE_GAP_MM = 9   # omr.typ's line-gap: a written answer area is struck through once per line
+DONE_DELAY = 0.4  # seconds the Done switch is seen on before the next answer opens
+FADE_MS = 250     # a new answer fades in
 # the grading page's shortcuts, as listed by H (not while typing in a text box)
 SHORTCUTS = [("1 or x", "X tool: one error"), ("2", "~ tool: half an error"), ("c", "comment tool"),
-             ("0", "zero points tool"), ("e", "erase tool"), ("Enter or d", "Done on / off"),
+             ("e", "erase tool"), ("0", "0 points on / off"), ("Enter or d", "Done on / off"),
              ("→ or n", "next answer"), ("← or p", "previous answer"),
              ("↓", "next question"), ("↑", "previous question"),
              ("h", "this list")]
@@ -159,40 +163,67 @@ def ollama(use: str = "") -> Ollama:
     return Ollama(CTX.ollama_url)
 
 
+def blocked() -> str:
+    """Why Grading and the export must wait (flags to resolve, students to confirm), "" if they needn't."""
+    return g.grading_blocked(db()) if has_work() else ""
+
+
+def results_blocked() -> str:
+    """Why Results must wait (students to confirm), "" if it needn't."""
+    return g.ident_blocked(db()) if has_work() else ""
+
+
 @ui.refreshable
 def tabs(active: str) -> None:
-    """The exam name and the tabs; before any Read (no results store), only Scan and read."""
-    exam = db().db.execute("SELECT value FROM meta WHERE key = 'exam'").fetchone() if has_work() else None
-    ui.label(exam[0] if exam else "Exam").classes("text-lg font-bold")
+    """The section title and the tabs; before any Read (no results store), only Scan and read;
+    Grading only once no flag is left to resolve and every student is confirmed; Results
+    only once every student is confirmed."""
+    ui.label("Exam Correction").classes("text-lg font-bold")
+    why = blocked()
+    why_results = results_blocked()
     for path, name in (("/scan", "Scan and read"), ("/overview", "Overview"),
                        ("/ident", "Identification"), ("/flags", "Flags"), ("/grade", "Grading"),
                        ("/results", "Results")):
         if path != "/scan" and not has_work():
             ui.label(name).classes("text-blue-3 cursor-not-allowed").tooltip("Read the scans first (Scan and read)")
             continue
+        if path == "/grade" and why:
+            ui.label(name).classes("text-blue-3 cursor-not-allowed").tooltip(why)
+            continue
+        if path == "/results" and why_results:
+            ui.label(name).classes("text-blue-3 cursor-not-allowed").tooltip(why_results)
+            continue
         ui.link(name, path).classes("text-white " + ("underline font-bold" if name == active else "no-underline"))
 
 
 def header(active: str) -> None:
     from .scanread import process_panel   # it uses this module
-    drawer = process_panel(active) if active != "Settings" else None
+    drawer = process_panel(active)
     with ui.header().classes("items-center gap-4 bg-blue-8"):
         home_button()
         tabs(active)
-        seen = {"work": has_work()}
+        seen = {"state": (has_work(), blocked(), results_blocked())}
 
-        def check() -> None:   # a Read loads the exam: the tabs open without reloading the page
-            if has_work() != seen["work"]:
-                seen["work"] = has_work()
+        def check() -> None:   # a Read loads the exam, flags get resolved: the tabs change without reloading
+            now = (has_work(), blocked(), results_blocked())
+            if now != seen["state"]:
+                seen["state"] = now
                 tabs.refresh()
         ui.timer(1.0, check)
-        if active == "Settings":
-            ui.label("Settings").classes("text-white underline font-bold")
         ui.space()
         model_indicator()
-        if drawer:
-            ui.button(icon="checklist", on_click=drawer.toggle).props("flat round dense color=white").tooltip("Process")
+        ui.button(icon="checklist", on_click=drawer.toggle).props("flat round dense color=white").tooltip("Process")
         settings_button()
+
+
+def settings_header() -> None:
+    """Settings is shared by the three sections: a grey header of its own, no tabs."""
+    with ui.header().classes("items-center gap-4 bg-grey-7"):
+        home_button()
+        ui.label("Settings").classes("text-lg font-bold")
+        ui.label("shared by generation, correction and calibration").classes("text-sm")
+        ui.space()
+        model_indicator()
 
 
 def model_busy() -> bool:
@@ -293,11 +324,12 @@ def overview_page() -> None:
     answers = [(c, i.key) for c in copies for i in items]
     graded = sum(1 for c, k in answers if scores[c].status[k] in ("done", "auto"))
     flags = g.open_flags(store)
+    why = g.grading_blocked(store)
 
     with ui.row().classes("gap-6 items-stretch"):
         for title, value, link in (("Sheets", len(copies), None),
                                    ("Identified (confirmed)", f"{confirmed} / {len(copies)}", "/ident"),
-                                   ("Answers graded", f"{graded} / {len(answers)}", "/grade"),
+                                   ("Answers graded", f"{graded} / {len(answers)}", None if why else "/grade"),
                                    ("Open flags", len(flags), "/flags")):
             with ui.card().classes("min-w-48"):
                 ui.label(title).classes("text-grey-7")
@@ -387,8 +419,11 @@ def overview_page() -> None:
             with ui.element("div").classes(cell):
                 progress_labels[item.key] = ui.label().classes("whitespace-nowrap")
             with ui.element("div").classes(cell):
-                ui.button("Grade", on_click=lambda item=item: ui.navigate.to(f"/grade?item={item.key}")
-                          ).props("flat dense size=sm")
+                grade = ui.button("Grade", on_click=lambda item=item: ui.navigate.to(f"/grade?item={item.key}")
+                                  ).props("flat dense size=sm")
+                if why:
+                    grade.disable()
+                    grade.tooltip(why)
             with ui.element("div").classes(cell.replace("flex items-center", "py-0.5")):
                 if not sub and item.title:
                     ui.label(item.title).classes("inline font-bold mr-2")
@@ -441,6 +476,21 @@ def ident_page() -> None:
         show_confirmed = ui.switch("Show confirmed", value=False, on_change=lambda: sheet_list.refresh())
 
     options = {s["identifier"]: f"{s['last_name']}, {s['first_name']}  ({s['identifier']})" for s in students}
+    shown: set[int] = set()   # confirmed sheets opened in full (Show)
+
+    def confirmed_row(store, copy: int, s) -> None:
+        """A confirmed sheet in one line: the student, Show (the full card) and Undo."""
+        who = g.student(store, s["identifier"]) if s["identifier"] else None
+        name = f"{who['last_name']}, {who['first_name']}" if who else "?"
+        ident = g.shown_identifier(who["identifier"]) if who else ""
+        with ui.card().classes("w-full py-1"):
+            with ui.row().classes("w-full items-center gap-3 no-wrap"):
+                ui.icon("check_circle", color="positive", size="sm")
+                ui.label(f"Copy {copy}").classes("font-bold")
+                ui.label(name + (f"  ({ident})" if ident else "")).classes("grow")
+                ui.button("Show", icon="expand_more",
+                          on_click=lambda: (shown.add(copy), sheet_list.refresh())).props("flat dense")
+                ui.button("Undo", on_click=lambda: undo(copy)).props("flat dense")
 
     @ui.refreshable
     def sheet_list() -> None:
@@ -456,6 +506,9 @@ def ident_page() -> None:
             status = s["status"] if s else "unidentified"
             if status == "confirmed" and not show_confirmed.value:
                 continue
+            if status == "confirmed" and copy not in shown:
+                confirmed_row(store, copy, s)
+                continue
             with ui.card().classes("w-full"):
                 with ui.row().classes("w-full items-start gap-6 no-wrap"):
                     src = id_image(copy)
@@ -467,6 +520,9 @@ def ident_page() -> None:
                         with ui.row().classes("items-center gap-2"):
                             ui.label(f"Copy {copy}").classes("text-lg font-bold")
                             ui.badge(status, color=ID_COLOR.get(status, "grey"))
+                            if status == "confirmed":
+                                ui.button("Hide", icon="expand_less", on_click=lambda copy=copy: (
+                                    shown.discard(copy), sheet_list.refresh())).props("flat dense")
                         if notes[copy]:
                             ui.label(notes[copy]).classes("text-sm text-orange-9")
                         reading = store.db.execute("SELECT * FROM id_readings WHERE id = ?",
@@ -530,6 +586,7 @@ def ident_page() -> None:
         except ValueError as e:
             ui.notify(str(e), type="warning")
             return
+        shown.discard(copy)   # back to one line
         sheet_list.refresh()
 
     def confirm(copy: int, identifier: str | None) -> None:
@@ -537,6 +594,7 @@ def ident_page() -> None:
             ui.notify("Choose a student first")
             return
         g.confirm_student(db(), copy, identifier)
+        shown.discard(copy)   # back to one line
         sheet_list.refresh()
 
     def undo(copy: int) -> None:
@@ -637,7 +695,7 @@ def assign_dialog(page_id: int, done) -> None:
                 save_footer(db(), page_id, found)
                 job["done"] = 1
                 read_label.set_text(footer_note(f"{found[0]}/{found[1]}" if found else ""))
-                if found:
+                if found and found[0] in choices:
                     ignore.set_value(False)
                     copy.set_value(found[0])
                     page.set_value(found[1])
@@ -649,11 +707,15 @@ def assign_dialog(page_id: int, done) -> None:
                 read_button.props(remove="loading")
 
         ignore = ui.checkbox("Ignore this page (not part of the exam, or a scan to discard)",
-                             value=not crops or row["status"] == "ignored")
+                             # the choice saved, if any; a page not aligned (no crops) suggested ignored
+                             value=row["status"] == "ignored" or (not crops and row["copy"] is None))
         with ui.column().classes("gap-1 w-full").bind_visibility_from(ignore, "value", backward=lambda v: not v):
+            choices = g.copy_choices(store)
             with ui.row().classes("items-center gap-4"):
-                copy = ui.number("Copy", value=suggested[0] if suggested else None, min=1, step=1,
-                                 precision=0).classes("w-32")
+                # by student (type to search a name), the copy number in front
+                copy = ui.select(choices, label="Copy (student)", with_input=True,
+                                 value=suggested[0] if suggested and suggested[0] in choices else None
+                                 ).classes("w-96")
                 page = ui.select(list(range(1, n_pages + 1)), label="Page",
                                  value=suggested[1] if suggested else None).classes("w-32")
             missing = g.missing_pages(store)
@@ -899,10 +961,27 @@ def views_of(copy: int, item: g.Item) -> list[View]:
     return [View(path, page, x0, y0, x1 - x0, y1 - y0, 0)]
 
 
+def zero_overlay(view: View) -> str:
+    """0 points: a written answer struck through line by line, a sketch crossed out; multiple
+    choice (the bubbles, n = 0): only "0 points" written at the right."""
+    w, h = view.w * PX_PER_MM, view.h * PX_PER_MM
+    stroke = 'stroke="#d00" stroke-width="6"'
+    if view.n == 0:
+        return (f'<text x="{w - 20}" y="{h / 2 + 18}" fill="#d00" font-size="50" font-weight="bold" '
+                f'text-anchor="end">0 points</text>')
+    if view.sketch:
+        return f'<path d="M0,0 L{w},{h} M0,{h} L{w},0" {stroke} />'
+    n = max(1, round(view.h / LINE_GAP_MM))
+    return "".join(f'<line x1="0" y1="{(k + 0.5) * h / n:.0f}" x2="{w}" y2="{(k + 0.5) * h / n:.0f}" {stroke} />'
+                   for k in range(n))
+
+
 def svg_overlay(view: View, marks: list, comments: list) -> str:
     out = []
+    if any(m["kind"] == g.ZERO for m in marks):
+        out.append(zero_overlay(view))
     for m in marks:
-        if m["page"] != view.page:
+        if m["page"] != view.page or m["kind"] == g.ZERO:   # 0 points: drawn above, over the whole answer
             continue
         cx, cy = view.to_px(m["x"], m["y"])
         if not (0 <= cx <= view.w * PX_PER_MM and 0 <= cy <= view.h * PX_PER_MM):
@@ -914,9 +993,6 @@ def svg_overlay(view: View, marks: list, comments: list) -> str:
         elif m["kind"] == "~":
             out.append(f'<text x="{cx}" y="{cy + 20}" fill="#d00" font-size="90" font-weight="bold" '
                        f'text-anchor="middle">~</text>')
-        else:
-            out.append(f'<text x="{cx}" y="{cy + 15}" fill="#d00" font-size="50" font-weight="bold" '
-                       f'text-anchor="middle">0 pts</text>')
     for i, c in enumerate(comments, 1):
         if c["page"] != view.page:
             continue
@@ -941,6 +1017,15 @@ def grade_page(item: str = "", copy: int = 0) -> None:
     if not items:
         ui.label("No items: run Read (Scan and read) first.").classes("text-negative")
         return
+    why = g.grading_blocked(store)
+    if why:   # a link or bookmark to /grade while the tab is greyed
+        flags = bool(g.open_flags(store))
+        with ui.row().classes("items-center gap-2"):
+            ui.icon("cancel", color="negative")
+            ui.label(f"{why}: grading opens once that is done.")
+            ui.link("Go to Flags" if flags else "Go to Identification", "/flags" if flags else "/ident")
+        return
+    client = ui.context.client
     state = {"item": next((i for i in items if i.key == item), items[0]), "copy": copy or None,
              "tool": "X", "only_todo": False, "names": False}
 
@@ -957,6 +1042,7 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         return out
 
     def go(delta: int) -> None:
+        before = (state["copy"], state["item"].key)
         cs = item_copies()
         if not cs:
             state["copy"] = None
@@ -964,7 +1050,15 @@ def grade_page(item: str = "", copy: int = 0) -> None:
             state["copy"] = cs[0]
         else:
             state["copy"] = cs[max(0, min(len(cs) - 1, cs.index(state["copy"]) + delta))]
+        moved = (state["copy"], state["item"].key) != before
+        if delta and not moved:   # ← on the first copy, → on the last: nothing to redraw
+            return
         answer.refresh()
+        if moved:
+            # the answer images fade in (not the controls around them); the page's client: the
+            # element that called (the Done switch) may be gone with the refresh
+            client.run_javascript(f"document.querySelectorAll('.omr-answer-image').forEach(e => e.animate("
+                                  f"[{{opacity: 0}}, {{opacity: 1}}], {{duration: {FADE_MS}, easing: 'ease-out'}}))")
 
     def set_item(key: str) -> None:
         state["item"] = next(i for i in g.items(db()) if i.key == key)
@@ -979,9 +1073,17 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         else:
             open_path(pdf)
 
-    def set_done(done: bool) -> None:
+    def set_zero(on: bool) -> None:
+        """The 0 points button (or `0`): pressed, red, until clicked again."""
+        if state["copy"] is None:
+            return
+        ui.run_javascript("document.activeElement && document.activeElement.blur()")
+        g.set_zero(db(), state["copy"], state["item"], on)
+        answer.refresh()
+
+    async def set_done(done: bool) -> None:
         """The Done switch (or `d`): marked done, the next answer opens if the footer's
-        setting says so."""
+        setting says so, after a short pause that shows the switch on."""
         if state["copy"] is None:
             return
         # a switch clicked keeps the focus, and would toggle again on Enter
@@ -989,6 +1091,16 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         g.set_done(db(), state["copy"], state["item"], done)
         if not done or not CTX.settings["auto_next"]:
             answer.refresh()
+            return
+        # not redrawn during the pause: the switch, seen on, is the element this handler runs in;
+        # the status badge shows done at once too
+        state["badge"].set_text("done")
+        state["badge"].props(f"color={STATUS_COLOR['done']}")
+        shown = (state["copy"], state["item"].key)
+        await asyncio.sleep(DONE_DELAY)
+        # meanwhile another answer was opened, or Done switched off again: stay
+        if (state["copy"], state["item"].key) != shown or \
+                g.answer_status(db(), state["copy"], state["item"]) != "done":
             return
         cs = item_copies()
         if state["only_todo"]:
@@ -1007,10 +1119,10 @@ def grade_page(item: str = "", copy: int = 0) -> None:
     # top bar: item, filters, tools
     with ui.row().classes("items-center gap-4 w-full"):
         with ui.row().classes("items-center gap-0 no-wrap"):
-            ui.button(icon="chevron_left", on_click=lambda: step_item(-1)).props("flat dense").tooltip("Previous item")
+            ui.button(icon="keyboard_arrow_up", on_click=lambda: step_item(-1)).props("flat dense").tooltip("Previous item (↑)")
             selector = ui.select({i.key: f"{i.label}  {i.caption}" for i in items}, value=state["item"].key,
                                  label="Item", on_change=lambda e: set_item(e.value)).classes("w-80")
-            ui.button(icon="chevron_right", on_click=lambda: step_item(1)).props("flat dense").tooltip("Next item")
+            ui.button(icon="keyboard_arrow_down", on_click=lambda: step_item(1)).props("flat dense").tooltip("Next item (↓)")
         ui.switch("Only answers to grade", value=False,
                   on_change=lambda e: (state.update(only_todo=e.value), go(0)))
         ui.switch("Show names", value=False, on_change=lambda e: (state.update(names=e.value), answer.refresh()))
@@ -1022,7 +1134,7 @@ def grade_page(item: str = "", copy: int = 0) -> None:
     def info() -> None:
         it = state["item"]
         with ui.expansion(f"{it.label}: question and solution   (max {it.max:g} errors, weight {it.weight:g})",
-                          value=len(it.areas) < 2).classes("w-full bg-grey-1"):
+                          value=False).classes("w-full bg-grey-1").props("switch-toggle-side"):   # arrow first
             with ui.row().classes("w-full no-wrap gap-6"):
                 ui.markdown(question_markdown(it)).classes("w-1/2 text-sm")
                 ui.markdown(f"**Solution**\n\n{it.solution or '_no solution_'}").classes("w-1/2 text-sm text-red-9")
@@ -1049,6 +1161,7 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         store = db()
         it = state["item"]
         cs = item_copies()
+        state["done_switch"] = None   # set below, if this answer can be graded
         if state["copy"] not in cs:
             state["copy"] = cs[0] if cs else None
         copy = state["copy"]
@@ -1078,7 +1191,7 @@ def grade_page(item: str = "", copy: int = 0) -> None:
             ui.button(icon="arrow_forward", on_click=lambda: go(1)).props("flat dense")
             if st:
                 ui.label(f"{st['first_name']} {st['last_name']}").classes("text-grey-8")
-            ui.badge(status, color=STATUS_COLOR.get(status, "grey"))
+            state["badge"] = ui.badge(status, color=STATUS_COLOR.get(status, "grey"))
             ui.label(f"errors {score.errors[it.key]:g} / {it.max:g}  →  {score.items[it.key]:.2f} / {it.weight:g} pts"
                      ).classes("text-lg text-red-9")
             pages = sorted({v.page for v in views}) or item_pages(it)
@@ -1086,7 +1199,11 @@ def grade_page(item: str = "", copy: int = 0) -> None:
                 ui.button("Open page" if len(pages) == 1 else f"Open page {page}",
                           icon="open_in_new", on_click=lambda page=page: open_page(copy, page)) \
                     .props("flat dense").tooltip("The whole page as scanned, in your PDF viewer")
-            ui.switch("Done", value=status == "done", on_change=lambda e: set_done(e.value)) \
+            zero = g.is_zero(store, copy, it)
+            ui.button("0 points", icon="block", on_click=lambda: set_zero(not zero)) \
+                .props("unelevated color=negative" if zero else "outline color=grey-8") \
+                .tooltip("No points for this answer: struck through (0)")
+            state["done_switch"] = ui.switch("Done", value=status == "done", on_change=lambda e: set_done(e.value)) \
                 .props("color=positive").tooltip("This answer is graded (Enter or d)")
         if not views:
             ui.label("The answer couldn't be cut out of the scan: open the page to grade it.") \
@@ -1113,7 +1230,7 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         for view in views:
             def on_click(e: events.MouseEventArguments, view=view) -> None:
                 x, y = view.to_page(e.image_x, e.image_y)
-                if state["tool"] in ("X", "~", g.ZERO):
+                if state["tool"] in ("X", "~"):
                     g.add_mark(db(), copy, it, view.page, x, y, state["tool"])
                     answer.refresh()
                 elif state["tool"] == "comment":
@@ -1131,7 +1248,7 @@ def grade_page(item: str = "", copy: int = 0) -> None:
                         f"width: {column_mm * px_per_mm:.0f}px" if rows else "max-width: 100%"):
                     ui.interactive_image(media(view.image), content=svg_overlay(view, marks, comments),
                                          on_mouse=on_click, events=["click"], cross="red", sanitize=False
-                                         ).classes("border cursor-crosshair").style(
+                                         ).classes("omr-answer-image border cursor-crosshair").style(
                                              f"width: {min(view.w, column_mm or view.w) * px_per_mm:.0f}px; "
                                              "max-width: 100%")
                 if view.n:
@@ -1276,7 +1393,7 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         dialog.on_value_change(lambda e: state.update(shortcuts_open=e.value))
         open_once(dialog)
 
-    def on_key(e: events.KeyEventArguments) -> None:
+    async def on_key(e: events.KeyEventArguments) -> None:
         if not e.action.keydown or state.get("shortcuts_open"):
             return
         key = str(e.key.name if hasattr(e.key, "name") else e.key)
@@ -1288,9 +1405,13 @@ def grade_page(item: str = "", copy: int = 0) -> None:
             step_item(1 if key == "ArrowDown" else -1)
         elif key in TOOL_KEYS:
             tool.set_value(TOOL_KEYS[key])
-        elif (key == "d" or e.key.enter) and state["copy"] is not None:
+        elif key == "0" and state["copy"] is not None:
+            set_zero(not g.is_zero(db(), state["copy"], state["item"]))
+        elif (key == "d" or e.key.enter) and state.get("done_switch"):
             # (ignored while typing in a comment or transcription box: ui.keyboard's default)
-            set_done(g.answer_status(db(), state["copy"], state["item"]) != "done")
+            # through the switch: it changes on screen first, then its handler (set_done) runs
+            switch = state["done_switch"]
+            switch.set_value(not switch.value)
         elif key in ("ArrowRight", "n"):
             go(1)
         elif key in ("ArrowLeft", "p"):
@@ -1438,6 +1559,13 @@ def results_page() -> None:
     if not need_work():
         return
     store = db()
+    why = g.ident_blocked(store)
+    if why:   # a link or bookmark to /results while the tab is greyed
+        with ui.row().classes("items-center gap-2"):
+            ui.icon("cancel", color="negative")
+            ui.label(f"{why}: results open once that is done.")
+            ui.link("Go to Identification", "/ident")
+        return
     items = g.items(store)
     copies = store.copies()
     scores = {c: g.sheet_score(store, c, items) for c in copies}
@@ -1474,13 +1602,21 @@ def results_page() -> None:
                 ui.button("Close", on_click=dialog.close)
         open_once(dialog)
 
+    why = g.export_blocked(store)
     with ui.row().classes("items-center gap-4"):
-        ui.button("Export scores and annotated PDFs", icon="download", on_click=do_export)
+        export_button = ui.button("Export scores and annotated PDFs", icon="download", on_click=do_export)
+        if why:
+            export_button.disable()
+            export_button.tooltip(why)
         ui.button("Open export folder", icon="folder_open",
                   on_click=lambda: open_path(out) if out.exists() else ui.notify("Nothing exported yet")
                   ).props("outline")
     ui.label(f"To {out}: the scores (CSV, for the gradebook) and one annotated PDF per student.") \
         .classes("text-sm text-grey-7")
+    if why:
+        with ui.row().classes("items-center gap-2"):
+            ui.icon("cancel", color="negative")
+            ui.label(f"{why}: the export opens once that is done.").classes("text-sm")
 
     ui.label("Sheets").classes("text-xl mt-6")
     rows = []
@@ -1502,7 +1638,7 @@ def settings_page() -> None:
     """The local models: one group per use, each with its model, timeout and longest
     answer; remembered in the user config file and used everywhere in the app (the
     printer and scanner calibration is a section of its own: calibration.py)."""
-    header("Settings")
+    settings_header()
     try:
         installed = sorted(ollama().models())
         problem = ""

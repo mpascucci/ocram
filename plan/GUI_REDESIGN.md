@@ -1,6 +1,6 @@
 # GUI redesign
 
-Status: draft plan (2026-10-27), to discuss with the user before any code. From `no_git/TO_DO.md` ("Better GUI design: improve design (with cards?)").
+Status: step 0 done; open questions decided 2026-10-28 (see Decisions); the steps below are superseded by the order given there. From `no_git/TO_DO.md` ("Better GUI design: improve design (with cards?)").
 
 Scope: the look and the layout of the two NiceGUI apps (`omr/gui/`), not what they do, plus (added 2026-10-27, the user's request) **one app with a home screen** in place of the two. No other new features, no change to the store, the snapshot or the steps; every button and label keeps its job.
 
@@ -98,15 +98,29 @@ Each step leaves both apps working and the tests passing (`python -m pytest test
 5. Identification grid, Grading toolbar and answer cards (the largest page, last).
 6. Docs: screenshots in `docs/images/` (the user's) once the look is settled; `plan/4-gui.md` gets an "As built" note pointing here.
 
-## Open questions (for the user)
+## Decisions (2026-10-28, after the Process panels, the greyed tabs and the home screen)
 
-1. **How far**: a restyle with the shared theme (steps 1, 3, 4: cleaner, same layout), or also the workflow cards with done/current/blocked states (step 2), which changes how the pages behave (collapsed steps)?
-2. **Cards**: one card per step, as now but styled, or fewer, larger cards (e.g. generation: "Exam" = folder + source, "Students" = class list, "PDFs")?
-3. **Tabs badges**: wanted on Identification, Flags, Grading? Anything else (Results: "not exported since last change")?
-4. **Explanation texts**: move them behind info icons, or keep them visible but shorter?
-5. **Width**: centred column (max ~1150 px) for all pages except Grading, or full width everywhere?
-6. **Dark mode**: skip (proposed), or include?
-7. **A look to aim at**: any app or site whose style you like (e.g. Material, a dashboard style, very plain)?
+The Process panels (generation and correction, `common.process_rows`) already show each step done / to do / warning / blocked with a link: they replace the workflow cards of the proposal (section 3, `step`).
+
+1. **How far**: the restyle with `theme.py`; **no** collapsible step cards (they would repeat the Process panel). Instead the Process panel marks the **next** step (the first to do or blocked: bold, primary colour, "Next"); cards that can't be used yet stay hidden (as card 4 of generation without a source).
+2. **Cards**: generation keeps its four. Scan and read goes from six to four: **Exam** (the folder chooser, then only what the panel doesn't show: title, pages, items, total weight), **Scans** (the folder, the scan advice in a "How to scan" expansion, closed once there are scans), **Class list**, **Read**. Card names aligned with the Process panel's steps.
+3. **Tab badges**: Identification (sheets to confirm, orange), Flags (to resolve, red; warnings not counted), Grading (answers left, grey); counted in the header's refresh check.
+4. **Explanation texts**: one line per card, the rest behind an info icon (tooltip).
+5. **Width**: a centred column (~1100 px) except Grading and Overview (full width); inputs grow to fill their row (no `w-[40rem]`).
+6. **Dark mode**: skipped.
+7. **The look**: the home screen's cards (a border in the section's colour, icon, bold title) for every card; `theme.apply(section)` sets the primary colour of the section (correction today mixes Quasar's default blue and `bg-blue-8`).
+
+Also decided:
+- Working folder: once chosen, one line "Working folder: demo [Change] [Open]" (shared by generation and Scan and read) instead of the input row; generation's header shows the exam/folder name, not the "working folder → … → PDFs" line.
+- `theme.dialog(title, size)`: one dialog with a footer row (Cancel, main action), sizes in place of the seven widths used today.
+- Results: no Identification column in the sheets table (Results opens only once every student is confirmed).
+- Overview: tiles coloured when there is work (open flags red, identified orange until complete, graded green when complete), "Answers graded" with the blocking reason as tooltip, a Warnings tile; Transcribe all / Comment all in a "Local model" card; Graded as a thin progress bar instead of ✅ / "3 / 12".
+- After Read: the next step (Flags, else Identification, else Grading) instead of "Then: Overview".
+- Identification: crops in a two-column grid on wide screens; a filter all / to confirm / confirmed instead of the switch; **confirmed sheets in one line** (tick, copy, student, Show, Undo; done 2026-10-28).
+- Flags: resolved flags in a closed "Resolved (n)" expansion.
+- Grading: sticky toolbar; a keyboard icon button instead of "Press H…". The item arrows (up/down) and copy arrows (left/right) stay different: they show the keys.
+
+Order: (1) `theme.py` (`apply`, `page`, `card`, `dialog`) on generation; (2) the Process panel's Next and the tab badges; (3) Scan and read in four cards, shorter texts; (4) Overview, Flags, Results; (5) Identification and Grading.
 8. ~~Commands~~: decided 2026-10-27: `omr gui`, with `generate-gui`, `correct-gui` and `calibrate-gui` kept as shortcuts.
 9. ~~Home screen content~~: decided 2026-10-27: the section cards only (recent folders, model status: later).
 10. ~~Current exam~~: decided 2026-10-27: one working folder shared by generation and correction.

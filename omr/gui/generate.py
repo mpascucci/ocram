@@ -16,7 +16,7 @@ from pathlib import Path
 
 from nicegui import ui
 
-from . import app as A
+from . import app as A, settings
 from .. import items, printconfig, snapshot
 from .common import (ROSTER_EXT, build, class_list_dialog, home_button, open_once, open_path, pick_path,
                      process_rows, run_step, settings_button, step_status)
@@ -126,6 +126,33 @@ def process_list(folder: Path | None) -> None:
     process_rows(process(folder))
 
 
+def color_swatch(color: str) -> ui.element:
+    """A square of the colour with a T in the colour its text has in the PDFs."""
+    text = "text-black" if settings.light_color(color) else "text-white"
+    with ui.element("div").classes(f"w-8 h-8 rounded cursor-pointer flex items-center justify-center "
+                                   f"font-bold {text}").style(f"background: {color}") as square:
+        ui.label("T")
+    return square
+
+
+@ui.refreshable
+def color_select() -> None:
+    """The main colour of the exam PDFs, remembered in the user settings: a click on the square
+    opens the grid of colours (a hue per column, light above dark)."""
+    def pick(color: str) -> None:
+        A.CTX.settings["exam_color"] = color
+        settings.save(A.CTX.settings)
+        color_select.refresh()
+        ui.notify(f"Exam colour: {settings.EXAM_COLORS[color]}. Build again to apply it.")
+
+    with ui.row().classes("items-center gap-2"):
+        ui.label("Exam colour").classes("text-sm")
+        with color_swatch(A.CTX.settings["exam_color"]).classes("outline outline-1 outline-grey-5"):
+            with ui.menu(), ui.element("div").classes("grid grid-rows-2 grid-flow-col gap-1 p-2"):
+                for color, name in settings.EXAM_COLORS.items():
+                    color_swatch(color).on("click", lambda c=color: pick(c)).tooltip(name)
+
+
 @ui.page("/generate")
 def generate_page() -> None:
     ui.colors(primary=ORANGE)
@@ -151,8 +178,7 @@ def generate_page() -> None:
 
     with ui.header().classes("items-center gap-4").style(f"background: {ORANGE}"):
         home_button()
-        ui.label("Exam generation").classes("text-lg font-bold")
-        ui.label("working folder → exam source → class list → PDFs").classes("text-sm")
+        ui.label("Exam Generation").classes("text-lg font-bold")
         ui.space()
         ui.button(icon="checklist", on_click=drawer.toggle).props("flat round dense color=white").tooltip("Process")
         settings_button()
@@ -233,13 +259,14 @@ def generate_page() -> None:
             default_name()
         else:
             ui.label(init_problem(folder)).classes("text-negative")
+        if sources:
+            color_select()
         ui.separator()
         ui.label("Proof-reading exam PDF and solutions PDF, next to the source; build/ keeps the layout file "
                  "(the positions of boxes, bubbles and answer areas) and the question texts.").classes(
             "text-sm text-grey-8")
         step_button("Build proof-reading and solutions PDFs", "build",
                     lambda: run_step("Build", build_both(source), refresh_files))
-        calibration_status()
 
     def choose_source(value: str) -> None:
         save_config(folder, exam_config(folder) | {"source": value})
@@ -347,22 +374,6 @@ def generate_page() -> None:
         seen["signature"] = signature(folder)
         process_list.refresh()
         snapshot_status.refresh()
-
-
-def calibration_status() -> None:
-    """Whether the print settings of a calibration (the Calibration section) are used."""
-    cfg = printconfig.load()
-    with ui.row().classes("items-center gap-2 no-wrap"):
-        if cfg is None:
-            ui.icon("info", color="grey")
-            ui.label("No print calibration: the style's default font and outlines are used.").classes(
-                "text-sm text-grey-8")
-            ui.link("Calibrate the printer and scanner", "/calibration").classes("text-sm")
-            return
-        ui.icon("tune", color="primary")
-        names = " / ".join(n for n in (cfg.printer, cfg.scanner) if n)
-        ui.label(f"Print calibration of {cfg.date}" + (f" ({names})" if names else "") + f": {cfg.summary()}. "
-                 "Used by Build and Make exam copies PDF.").classes("text-sm")
 
 
 @ui.refreshable

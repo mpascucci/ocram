@@ -330,13 +330,13 @@ class Store:
 
     # -- copies and flags -----------------------------------------------------
     def keep_good_scans(self) -> None:
-        """A page scanned more than once, some scans with a scan problem and some without:
-        the good ones are kept, the others ignored (by 'auto': no flag)."""
+        """A page scanned more than once, some scans with a scan problem (or not aligned, filed
+        by hand) and some without: the good ones are kept, the others ignored (by 'auto': no flag)."""
         groups: dict[tuple[int, int], list] = {}
         for r in self.db.execute(f"SELECT * FROM pages WHERE copy IS NOT NULL AND {USED} ORDER BY id"):
             groups.setdefault((r["copy"], r["page"]), []).append(r)
         for (copy, page), rows in groups.items():
-            bad = [r for r in rows if r["scan_problem"]]
+            bad = [r for r in rows if r["scan_problem"] or not r["aligned"]]
             if bad and len(bad) < len(rows):
                 self.invalidate(copy, page)   # read again, from the good scan
                 with self.db:
@@ -349,7 +349,8 @@ class Store:
         - unrecognised: a page without copy and page; resolved once filed by hand or ignored;
         - duplicate: one per (copy, page) with several scans in use, on the scan suggested
           (BEST_SCAN); resolved once one is kept;
-        - missing-page (a warning): a page of a copy with no scan;
+        - missing-page (a warning): a page of a copy with no scan, or only a scan that couldn't be
+          aligned (filed by hand: nothing can be read from it);
         - scan-problem (a warning): a page in use aligned only approximately."""
         if n_pages is None:
             n_pages = int(self.db.execute("SELECT value FROM meta WHERE key = 'n_pages'").fetchone()[0])
@@ -363,7 +364,9 @@ class Store:
             if r["copy"] is None and not ignored:
                 new.append((r["id"], None, None, "unrecognised", f"{name(r)}: {r['problem'] or 'reason unknown'}", 0))
             elif r["assigned"] == "manual" or (ignored and r["ignored_by"] == "user" and r["copy"] is None):
-                what = "ignored" if ignored else f"filed as copy {r['copy']} page {r['page']}"
+                what = (f"set aside: a better scan of copy {r['copy']} page {r['page']} was found"
+                        if ignored and r["ignored_by"] == "auto" else
+                        "ignored" if ignored else f"filed as copy {r['copy']} page {r['page']}")
                 new.append((r["id"], r["copy"], r["page"], "unrecognised", f"{name(r)}: {what}", 1))
             if r["scan_problem"] and r["copy"] is not None and not ignored:
                 new.append((r["id"], r["copy"], r["page"], "scan-problem", f"{name(r)}: {r['scan_problem']}", 0))
@@ -379,11 +382,16 @@ class Store:
             elif used and len(rows) > 1:
                 new.append((used[0]["id"], copy, page, "duplicate",
                             f"copy {copy} page {page}: {scans}; kept {name(used[0])}", 1))
-        found = {key for key, rows in groups.items() if any(r["status"] != "ignored" for r in rows)}
-        for copy in sorted({c for c, _ in found}):
+        in_use = {key: [r for r in rows if r["status"] != "ignored"] for key, rows in groups.items()}
+        found = {key for key, rows in in_use.items() if any(r["aligned"] for r in rows)}
+        for copy in sorted({c for (c, _), rows in in_use.items() if rows}):
             for page in range(1, n_pages + 1):
                 if (copy, page) not in found:
-                    new.append((None, copy, page, "missing-page", f"copy {copy} page {page}", 0))
+                    unaligned = in_use.get((copy, page))
+                    new.append((unaligned[0]["id"] if unaligned else None, copy, page, "missing-page",
+                                f"copy {copy} page {page}" + (f": {name(unaligned[0])} is filed there but couldn't "
+                                                              "be aligned (no corner markers), so nothing is read "
+                                                              "from it" if unaligned else ""), 0))
         with self.db:
             self.db.execute(f"DELETE FROM flags WHERE kind IN ({','.join('?' * len(PAGE_FLAGS))})", PAGE_FLAGS)
             self.db.executemany("INSERT INTO flags (page_id, copy, page, kind, message, resolved) "

@@ -7,6 +7,7 @@ Scoring (plan/4-gui.md):
     exam score  = sum of item scores / W * 100, W = total weight of the non-bonus items
 """
 
+import csv
 import json
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -170,6 +171,28 @@ def delete_mark(store: Store, mark_id: int) -> None:
         if row["source"] == "auto":
             store.db.execute("UPDATE marks SET source = 'manual' WHERE copy = ? AND question = ? AND part = ?",
                              (row["copy"], row["question"], row["part"]))
+
+
+def is_zero(store: Store, copy: int, item: Item) -> bool:
+    """The answer has no points (the 0 points button): a ZERO mark."""
+    return any(m["kind"] == ZERO for m in marks_of(store, copy, item))
+
+
+def set_zero(store: Store, copy: int, item: Item, on: bool) -> None:
+    """The 0 points button: one ZERO mark at the start of the answer (its first crop, or its
+    first bubble), or none. Drawn as the answer struck through (sketches: a cross;
+    multiple choice: "0 points" in the margin), not where the mark is."""
+    for m in marks_of(store, copy, item):
+        if m["kind"] == ZERO:
+            delete_mark(store, m["id"])
+    if not on:
+        return
+    where = store.db.execute("SELECT page, x, y FROM crops WHERE copy = ? AND question = ? AND part = ? "
+                             "ORDER BY n LIMIT 1", (copy, item.question, item.part)).fetchone() or \
+        store.db.execute("SELECT page, x, y FROM bubbles WHERE copy = ? AND question = ? AND part = ? "
+                         "ORDER BY y, x LIMIT 1", (copy, item.question, item.part)).fetchone()
+    if where:
+        add_mark(store, copy, item, where["page"], where["x"], where["y"], ZERO)
 
 
 # -- comments ----------------------------------------------------------------
@@ -406,6 +429,64 @@ def suggest_assignment(store: Store, page_id: int, n_pages: int) -> tuple[int, i
             return r["copy"], r["page"] - 1
     missing = missing_pages(store)
     return missing[0] if missing else None
+
+
+def unconfirmed(store: Store) -> list[int]:
+    """Copies whose student isn't confirmed yet (Identification)."""
+    confirmed = {r[0] for r in store.db.execute("SELECT copy FROM sheets WHERE status = 'confirmed'")}
+    return [c for c in store.copies() if c not in confirmed]
+
+
+def ident_blocked(store: Store) -> str:
+    """Why Results must wait ("" if it needn't): sheets not identified."""
+    n = len(unconfirmed(store))
+    return f"Confirm every student first (Identification: {n} sheet{'s' * (n > 1)} to confirm)" if n else ""
+
+
+def grading_blocked(store: Store) -> str:
+    """Why grading and export must wait ("" if they needn't): flags to resolve (warnings
+    don't count), then sheets not identified."""
+    if open_flags(store):
+        return "Resolve the flags first (Flags)"
+    return ident_blocked(store)
+
+
+def export_blocked(store: Store) -> str:
+    """Why the export must wait ("" if it needn't): what blocks grading, then answers left
+    to grade (answers on pages not scanned don't count)."""
+    why = grading_blocked(store)
+    if why:
+        return why
+    all_items = items(store)
+    n = sum(sheet_score(store, c, all_items).to_grade for c in store.copies())
+    return f"Finish grading first (Grading: {n} answer{'s' * (n > 1)} to grade)" if n else ""
+
+
+def copy_choices(store: Store) -> dict[int, str]:
+    """{copy: "Copy 3 · Bruno, Elena (confirmed)"} for every copy printed (the exam as
+    printed, exam/copies.csv) or scanned: who it belongs to, else the name it was printed
+    with, else "not identified"."""
+    printed: dict[int, str] = {}
+    path = store.work / "exam" / "copies.csv"
+    if path.exists():
+        with open(path, newline="", encoding="utf-8") as f:
+            for r in csv.DictReader(f):
+                printed[int(r["copy"])] = f"{r['last_name']}, {r['first_name']}".strip(", ")
+    out = {}
+    for c in sorted(set(printed) | set(store.copies())):
+        s = sheet(store, c)
+        who = student(store, s["identifier"]) if s else None
+        status = {"confirmed": "confirmed", "proposed": "proposed by the model"}.get(s["status"], "") if s else ""
+        if who:
+            name = f"{who['last_name']}, {who['first_name']}" + (f" ({status})" if status else "")
+        elif s and s["identifier"]:
+            name = s["identifier"] + (f" ({status})" if status else "")
+        elif printed.get(c):
+            name = f"{printed[c]} (printed with the name)"
+        else:
+            name = "not identified"
+        out[c] = f"Copy {c} · {name}"
+    return out
 
 
 def copy_summary(store: Store, copy: int, n_pages: int) -> str:

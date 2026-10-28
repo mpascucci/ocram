@@ -18,11 +18,14 @@
 
 // ---- Palette and print settings --------------------------------------------
 // box-gray, rule-gray and outline come from the print settings (omr/printconfig.py)
-#let accent = rgb("#2563EB")
+#let accent = rgb(sys.inputs.at("accent", default: "#1E40AF"))   // the exam's main colour
+#let light-accent = sys.inputs.at("accent-light", default: "0") == "1"   // a light colour (gui settings)
+#let accent-text = if light-accent { accent.darken(45%) } else { accent }   // text in the colour
+#let on-accent = if light-accent { black } else { white }                   // text on a fill of the colour
 #let ink = rgb("#1F2937")
 #let muted = rgb("#6B7280")
 #let code-bg = rgb("#F3F4F6")
-#let row-alt = rgb("#F5F8FF")
+#let row-alt = accent.lighten(95%)
 #let solution-red = rgb("#B91C1C")
 #let box-gray = rgb(sys.inputs.at("box-gray", default: "#9CA3AF"))   // boxes, bubbles, frames
 #let rule-gray = rgb(sys.inputs.at("rule-gray", default: "#D1D5DB")) // answer lines
@@ -219,7 +222,7 @@
 #let full-pages(n) = if not solutions and n > 0 {
   for i in range(n) {
     pagebreak(weak: true)
-    context text(fill: accent, weight: "bold")[Answer page – Question #current-item().question]
+    context text(fill: accent-text, weight: "bold")[Answer page – Question #current-item().question]
     // at the top of a page: the page body less the title line
     layout(size => ruled(size.width, calc.floor((size.height - 2em).to-absolute() / line-gap)))
   }
@@ -277,7 +280,7 @@
 // A code block with line numbers: #listing[```python ...```]
 #let listing(body) = {
   show raw.line: it => {
-    box(width: 1.4em, align(right, text(fill: accent, size: 0.8em, str(it.number))))
+    box(width: 1.4em, align(right, text(fill: accent-text, size: 0.8em, str(it.number))))
     h(0.7em)
     it
   }
@@ -286,7 +289,7 @@
 
 // ---- Questions and parts -----------------------------------------------------
 #let bonus-tag = box(fill: accent.lighten(88%), inset: (x: 3pt, y: 2pt), radius: 1.5pt,
-  text(fill: accent, size: 0.7em, weight: "bold")[BONUS])
+  text(fill: accent-text, size: 0.7em, weight: "bold")[BONUS])
 
 // The text and solutions of a question or part, for the items file
 #let item-record(title, body) = if not solutions {
@@ -321,7 +324,7 @@
     block-start
     block(sticky: true, below: 0.8em, {
       context box(fill: accent, inset: (x: 3pt, y: 2pt), radius: 1.5pt,
-        text(fill: white, weight: "bold", size: 0.85em)[Q#question-counter.get().first()])
+        text(fill: on-accent, weight: "bold", size: 0.85em)[Q#question-counter.get().first()])
       h(0.5em)
       strong(title)
       if bonus { h(0.5em); bonus-tag }
@@ -338,7 +341,7 @@
   in-part.update(true)
   item-record("", body)
   visual(block(above: 1.1em, breakable: false, block-start + grid(columns: (auto, 1fr), column-gutter: 0.5em,
-    context text(fill: accent, weight: "bold", numbering("a)", part-counter.get().first())),
+    context text(fill: accent-text, weight: "bold", numbering("a)", part-counter.get().first())),
     {
       if bonus { bonus-tag; h(0.4em) }
       if max != none or weight != none { grading(max, weight, bonus) }
@@ -378,7 +381,7 @@
 
 #let identification(id-label) = {
   block(width: 100%, fill: accent.lighten(90%), inset: (x: 6pt, y: 5pt), radius: 2pt,
-    align(center, text(fill: accent, weight: "bold")[Write in CAPITAL LETTERS: one letter per box, starting from the left.]))
+    align(center, text(fill: accent-text, weight: "bold")[Write in CAPITAL LETTERS: one letter per box, starting from the left.]))
   name-boxes()
   v(2mm)
   identifier-line(id-label)
@@ -425,15 +428,15 @@
 
   show heading.where(level: 1): it => block(above: 1.8em, below: 1em, width: 100%,
     stroke: (bottom: 0.8pt + accent.lighten(75%)), inset: (bottom: 3pt),
-    text(size: 1.2em, fill: accent, weight: "bold", it.body))
+    text(size: 1.2em, fill: accent-text, weight: "bold", it.body))
   show raw.where(block: false): it => box(fill: code-bg, outset: (x: 1.5pt, y: 2.5pt), radius: 2pt, it)
   show raw.where(block: true): it => block(width: 100%, fill: code-bg, inset: 6pt, radius: 2pt, it)
   set raw(lang: "python")
-  set enum(numbering: n => text(fill: accent, weight: "bold", size: 0.9em)[#n.])
+  set enum(numbering: n => text(fill: accent-text, weight: "bold", size: 0.9em)[#n.])
   set table(stroke: none, fill: (_, y) => if y > 0 and calc.even(y) { row-alt })
   show table: it => align(center, block(stroke: (y: 0.8pt + ink), inset: (y: 2pt), it))
 
-  block(width: 100%, fill: accent, inset: (x: 12pt, y: 10pt), radius: 3pt, text(fill: white, {
+  block(width: 100%, fill: accent, inset: (x: 12pt, y: 10pt), radius: 3pt, text(fill: on-accent, {
     text(size: 0.85em, upper(title))
     linebreak()
     text(size: 1.6em, weight: "bold", course)
