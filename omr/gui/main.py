@@ -15,8 +15,7 @@ from .. import printconfig
 from . import app as A
 from . import calibration, generate   # their pages register on import
 from .common import open_once, settings_button
-
-BLUE = "#1565c0"   # the correction header (bg-blue-8)
+from .theme import BLUE, ORANGE, TEAL
 
 
 def section(title: str, text: str, icon: str, color: str, button: str, target: str) -> None:
@@ -64,23 +63,23 @@ def home_page() -> None:
         with ui.element("div").classes("grid grid-cols-1 md:grid-cols-2 gap-6 w-full"):
             section("Generate an exam", "A new exam or an existing working folder: the exam source, the class "
                     "list, the proof-reading and solutions PDFs, the exam copies PDF.", "edit_document",
-                    generate.ORANGE, "Generate", "/generate")
+                    ORANGE, "Generate", "/generate")
             section("Correct an exam", "Scan and read, confirm the students, review the flags, grade, export "
                     "the scores and annotated PDFs.", "fact_check", BLUE, "Correct", "/scan")
 
         # done rarely: smaller, but first while nothing is saved
         cfg = printconfig.load()
         with ui.card().classes("w-full").style(
-                f"border-left: 6px solid {calibration.TEAL if cfg else 'orange'}"):
+                f"border-left: 6px solid {TEAL if cfg else 'orange'}"):
             with ui.row().classes("items-center gap-3 w-full"):
-                ui.icon("tune", size="md").style(f"color: {calibration.TEAL}")
+                ui.icon("tune", size="md").style(f"color: {TEAL}")
                 ui.label("Printer and scanner calibration").classes("text-lg font-bold")
                 # the details are in the Calibration section
                 ui.icon("check_circle" if cfg else "error", color="positive" if cfg else "orange", size="2.25rem")
                 ui.space()
                 if cfg:
                     ui.button("Reset", icon="restart_alt", on_click=reset_calibration).props("flat color=negative")
-                ui.button("Calibrate", icon="arrow_forward", color=calibration.TEAL,
+                ui.button("Calibrate", icon="arrow_forward", color=TEAL,
                           on_click=lambda: ui.navigate.to("/calibration")).props("outline" if cfg else "")
             if cfg is None:
                 ui.label("Not calibrated yet: do this before the first exam (once per printer and scanner).") \

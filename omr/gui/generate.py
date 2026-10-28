@@ -16,18 +16,16 @@ from pathlib import Path
 
 from nicegui import ui
 
-from . import app as A, settings
+from . import app as A, settings, theme
 from .. import items, printconfig, snapshot
-from .common import (ROSTER_EXT, build, class_list_dialog, home_button, open_once, open_path, pick_path,
-                     process_rows, run_step, settings_button, step_status)
+from .common import (ROSTER_EXT, build, class_list_dialog, open_once, open_path, pick_path, process_rows, run_step,
+                     settings_button, step_status)
 from ..examfolder import (BUILD, EXAM_KINDS, EXPORT, TERMS, ExamInfo, config as exam_config, copies_file,
                           exam_source, id_label, init_exam, init_problem, items_file, layout_file as layout_file_of,
                           print_pdf as print_name, roster_path, save_class_list, save_config)
 from ..layout import load_layout
 from ..printing import make_print_pdf, write_copies
 from ..roster import load_roster
-
-ORANGE = "#ea580c"
 
 
 def students_of(roster: str) -> tuple[list, list[str]]:
@@ -155,7 +153,7 @@ def color_select() -> None:
 
 @ui.page("/generate")
 def generate_page() -> None:
-    ui.colors(primary=ORANGE)
+    theme.apply("generate")
     current = A.CTX.settings.get("exam_dir", "")
     folder = Path(current) if current and Path(current).is_dir() else None
 
@@ -174,27 +172,28 @@ def generate_page() -> None:
         if now != seen["signature"]:
             seen["signature"] = now
             process_list.refresh()
+            if "open_pdfs" in seen:
+                seen["open_pdfs"]()
     ui.timer(2.0, check)
 
-    with ui.header().classes("items-center gap-4").style(f"background: {ORANGE}"):
-        home_button()
-        ui.label("Exam Generation").classes("text-lg font-bold")
-        ui.space()
+    with theme.header("generate", "Exam Generation", folder.name if folder else ""):
         ui.button(icon="checklist", on_click=drawer.toggle).props("flat round dense color=white").tooltip("Process")
         settings_button()
 
-    # 1. working folder
-    with ui.card().classes("w-full"):
-        ui.label("1. Working folder").classes("text-lg font-bold")
-        ui.label("One folder per exam, outside OneDrive and outside this project: it will hold the exam "
-                 "source, the PDFs, the class list and, after the exam, the scans.").classes("text-sm text-grey-8")
-        with ui.row().classes("items-center gap-2 w-full"):
-            path = ui.input("Working folder", value=current).classes("w-[40rem]")
+    # 1. working folder: once chosen, one line (Change shows the chooser again)
+    with theme.card("1. Working folder", "folder",
+                    "One folder per exam, outside OneDrive and outside this project: it holds the exam source, "
+                    "the PDFs, the class list and, after the exam, the scans."):
+        if folder:
+            line = theme.folder_line(folder, lambda: (line.set_visibility(False), chooser.set_visibility(True)))
+        else:
+            ui.label("One folder per exam, outside OneDrive and this project.").classes("text-sm text-grey-8")
+        with ui.row().classes("items-center gap-2 w-full no-wrap") as chooser:
+            path = ui.input("Working folder", value=current).classes("grow")
             ui.button("Browse", icon="folder_open",
                       on_click=lambda: pick_path(path.value, lambda p: (path.set_value(p), use(p)))).props("outline")
             ui.button("Use", icon="check", on_click=lambda: use(path.value))
-            if folder:
-                ui.button("Open", icon="launch", on_click=lambda: open_path(folder)).props("flat")
+        chooser.set_visibility(folder is None)
 
     def use(value: str) -> None:
         if A.choose_exam_dir(value) is not None:
@@ -214,21 +213,25 @@ def generate_page() -> None:
             buttons.append(button)
 
     # 2. exam source
-    with ui.card().classes("w-full"):
-        ui.label("2. Exam source (Typst)").classes("text-lg font-bold")
-        sources = sorted(folder.glob("*.typ"))
+    sources = sorted(folder.glob("*.typ"))
+    with theme.card("2. Exam source (Typst)", "edit_document",
+                    ("" if sources else "A new exam: the source from the template with example questions, "
+                     "the style in build/, a README with the steps, exam.toml and the scans folder; files already "
+                     "here are kept. ")
+                    + "Build makes the proof-reading exam PDF and the solutions PDF, next to the source; build/ "
+                    "keeps the layout file (the positions of boxes, bubbles and answer areas) and the question "
+                    "texts."):
         if sources:
-            with ui.row().classes("items-center gap-4"):
+            with ui.row().classes("items-center gap-4 w-full no-wrap"):
                 ui.select([p.name for p in sources], value=source.name if source else None, label="Exam source",
-                          on_change=lambda e: choose_source(e.value)).classes("w-96")
+                          on_change=lambda e: choose_source(e.value)).classes("grow max-w-2xl")
                 if source:
                     ui.button("Open", icon="edit", on_click=lambda: open_path(source)).props("outline")
-            ui.label("Edit the questions in your editor, then build.").classes("text-sm text-grey-8")
+            with ui.row().classes("items-center gap-4"):
+                color_select()
+                ui.label("Edit the questions in your editor, then build.").classes("text-sm text-grey-8")
         elif not init_problem(folder):
-            ui.label("No exam source in this folder: initialize it with a new exam (the source from the "
-                     "template with example questions, the style in build/, a README with the steps, "
-                     "exam.toml and the scans folder). Files already here are kept.").classes(
-                "text-sm text-grey-8")
+            ui.label("No exam source in this folder: initialize it with a new exam.").classes("text-sm text-grey-8")
             today = date.today()
             with ui.row().classes("items-end gap-3"):
                 code = ui.input("Course code", value="CP1").classes("w-28")
@@ -258,15 +261,17 @@ def generate_page() -> None:
                 field.on_value_change(default_name)
             default_name()
         else:
-            ui.label(init_problem(folder)).classes("text-negative")
-        if sources:
-            color_select()
+            theme.status("error", init_problem(folder))
         ui.separator()
-        ui.label("Proof-reading exam PDF and solutions PDF, next to the source; build/ keeps the layout file "
-                 "(the positions of boxes, bubbles and answer areas) and the question texts.").classes(
-            "text-sm text-grey-8")
-        step_button("Build proof-reading and solutions PDFs", "build",
-                    lambda: run_step("Build", build_both(source), refresh_files))
+        built = [source.with_suffix(".pdf"), source.with_name(source.stem + "_solutions.pdf")] if source else []
+        with ui.row().classes("items-center gap-2"):
+            step_button("Build proof-reading and solutions PDFs", "build",
+                        lambda: run_step("Build", build_both(source), refresh_files))
+            open_pdfs = ui.button("Open PDFs", icon="visibility", on_click=lambda: [open_path(p) for p in built]) \
+                .props("outline").tooltip("Open the proof-reading exam PDF and the solutions PDF")
+        # enabled once both are built (here or by omr build: the timer's check)
+        seen["open_pdfs"] = lambda: open_pdfs.set_enabled(bool(built) and all(p.exists() for p in built))
+        seen["open_pdfs"]()
 
     def choose_source(value: str) -> None:
         save_config(folder, exam_config(folder) | {"source": value})
@@ -285,23 +290,22 @@ def generate_page() -> None:
     current_roster = roster_path(folder)
     current_roster = current_roster if current_roster and current_roster.exists() else None
     students: list = []
-    with ui.card().classes("w-full"):
-        ui.label("3. Class list (optional)").classes("text-lg font-bold")
-        ui.label("A CSV or Excel export of the class: choose its first name, last name and identifier columns "
-                 "(a student ID or an email address); only those are kept, in class_list.csv. With a class "
-                 "list, each student gets a copy with name and identifier already printed.") \
-            .classes("text-sm text-grey-8")
+    with theme.card("3. Class list (optional)", "groups",
+                    "A CSV or Excel export of the class: choose its first name, last name and identifier columns "
+                    "(a student ID or an email address); only those are kept, in class_list.csv. With a class "
+                    "list, each student gets a copy with name and identifier already printed."):
+        ui.label("Each student gets a copy with name and identifier printed.").classes("text-sm text-grey-8")
         if current_roster:
             try:
                 students, warnings = students_of(str(current_roster))
-                ui.label(f"{current_roster.name}: {len(students)} students. Label on the sheet: "
-                         f"{id_label(folder)}").classes("font-bold")
+                theme.status("ok", f"{current_roster.name}: {len(students)} students. Label on the sheet: "
+                                   f"{id_label(folder)}")
                 for w in warnings:
-                    ui.label(w).classes("text-sm text-orange-9")
+                    theme.status("warning", w)
             except (OSError, ValueError) as e:
-                ui.label(str(e)).classes("text-negative")
+                theme.status("error", str(e))
         else:
-            ui.label(f"No class list: the sheet asks for the \"{id_label(folder)}\".").classes("text-sm")
+            theme.status("info", f"No class list: the sheet asks for the \"{id_label(folder)}\".")
         with ui.row().classes("items-center gap-2"):
             ui.button("Import class list", icon="upload_file", on_click=lambda: pick_path(
                 str(folder), lambda p: class_list_dialog(Path(p), change_class_list, with_label=True),
@@ -331,31 +335,23 @@ def generate_page() -> None:
         if not stale and not current_roster:
             apply()
             return
-        with ui.dialog() as dialog, ui.card().classes("w-[36rem]"):
-            ui.label("Replace the class list?" if current_roster else "Use this class list?").classes(
-                "text-lg font-bold")
+        with theme.dialog("Replace the class list?" if current_roster else "Use this class list?", "md",
+                          ("Replace" if current_roster else "Use", "check", apply, "negative")) as dialog:
             if stale:
                 ui.label("These PDFs were made with the current class list and its label: they are deleted, "
                          "and must be made again (Build, then Make exam copies PDF):").classes("text-sm")
                 for p in stale:
                     ui.label(p.relative_to(folder).as_posix()).classes("text-sm font-mono")
-            ui.label("If copies were already printed, cancel and keep the current list.").classes(
-                "text-sm text-orange-9")
-            with ui.row().classes("w-full"):
-                ui.space()
-                ui.button("Cancel", on_click=dialog.close).props("flat")
-                ui.button("Replace" if current_roster else "Use", icon="check",
-                          on_click=lambda: (apply(), dialog.close())).props("color=negative")
+            theme.status("warning", "If copies were already printed, cancel and keep the current list.")
         open_once(dialog)
 
     # 4. exam copies PDF: only once there is an exam source
     if source is not None:
-        with ui.card().classes("w-full"):
-            ui.label("4. Exam copies PDF").classes("text-lg font-bold")
-            ui.label("Numbered copies, each page with a QR code carrying its copy number"
-                     + (", one per student with the name printed, then copies without name." if students else ".")
-                     + " Saved in export/. Print this file, not the proof-reading exam PDF.").classes(
-                "text-sm text-grey-8")
+        with theme.card("4. Exam copies PDF", "print",
+                        "Numbered copies, each page with a QR code carrying its copy number"
+                        + (", one per student with the name printed, then copies without name." if students else ".")
+                        + " Saved in export/."):
+            ui.label("Print this file, not the proof-reading exam PDF.").classes("text-sm text-grey-8")
             with ui.row().classes("items-center gap-4"):
                 out_name = ui.input("File name", value=print_name(source).name).classes("w-80")
                 if students:
@@ -374,6 +370,8 @@ def generate_page() -> None:
         seen["signature"] = signature(folder)
         process_list.refresh()
         snapshot_status.refresh()
+        if "open_pdfs" in seen:
+            seen["open_pdfs"]()
 
 
 @ui.refreshable
@@ -381,19 +379,18 @@ def snapshot_status(folder: Path) -> None:
     """The snapshot made with the exam copies PDF: when, and whether it can still be replaced."""
     snap = snapshot.current(folder)
     used = snapshot.read_with(folder)
-    with ui.row().classes("items-center gap-2"):
-        if snap is None:
-            ui.icon("info", color="grey")
-            ui.label("Making the exam copies PDF also saves the whole exam in a snapshot zip, next to the source (grading "
-                     "uses it, so later edits of the source don't matter).").classes("text-sm text-grey-8")
-            return
-        data = snapshot.info(snap)
-        ui.icon("inventory_2", color="primary")
+    if snap is None:
+        theme.status("info", "Making the exam copies PDF also saves the whole exam in a snapshot zip, next to the "
+                             "source (grading uses it, so later edits of the source don't matter).")
+        return
+    data = snapshot.info(snap)
+    with ui.row().classes("items-center gap-2 no-wrap"):
+        ui.icon("inventory_2", color="primary", size="xs")
         ui.label(f"Snapshot {snap.name}: made {data['created'].replace('T', ' ')}, {data['copies']} copies"
                  + (f" ({data['named_copies']} with a name)" if data["named_copies"] else "")).classes("text-sm")
     if used is not None:
-        ui.label("Scans were read with it: new copies can't be made (they would not match the scanned "
-                 "pages).").classes("text-sm text-orange-9")
+        theme.status("warning", "Scans were read with it: new copies can't be made (they would not match the "
+                                "scanned pages).")
 
 
 def build_both(source: Path):

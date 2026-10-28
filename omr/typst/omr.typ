@@ -20,7 +20,8 @@
 // box-gray, rule-gray and outline come from the print settings (omr/printconfig.py)
 #let accent = rgb(sys.inputs.at("accent", default: "#1E40AF"))   // the exam's main colour
 #let light-accent = sys.inputs.at("accent-light", default: "0") == "1"   // a light colour (gui settings)
-#let accent-text = if light-accent { accent.darken(45%) } else { accent }   // text in the colour
+// text in the colour (section titles, part letters...): always the dark colour of its hue, more readable
+#let accent-text = rgb(sys.inputs.at("accent-dark", default: sys.inputs.at("accent", default: "#1E40AF")))
 #let on-accent = if light-accent { black } else { white }                   // text on a fill of the colour
 #let ink = rgb("#1F2937")
 #let muted = rgb("#6B7280")

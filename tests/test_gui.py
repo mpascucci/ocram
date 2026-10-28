@@ -411,7 +411,7 @@ def test_overview_edits_flags_and_export(work):
     q1 = query(work, "SELECT max, edited FROM items WHERE question = '1'")[0]
     assert q1 == {"max": 3, "edited": 1}
     export = work.parent.parent / "export"           # in the working folder, next to build/
-    assert (export / "CP1_Midterm_Exam_Fall_2026_scores.csv").exists()
+    assert (export / "CP1_Midterm_Exam_Fall_2026_scores.xlsx").exists()   # Excel by default
     assert len(list((export / "correction-pdf").glob("*.pdf"))) == 3
 
 
@@ -630,23 +630,25 @@ def test_grade_scale_and_export_tab(work):
 
     async def scenario(user):
         await user.open("/results")
-        await user.should_see("Grades")
+        await user.should_see("Grading")
+        fold = next(e for e in user.find(kind=ui.expansion).elements if not e.value)   # Grading: closed by default
+        fold.set_value(True)
         await user.should_see("the default grading (Settings)")
         letters = [e for e in user.find(ui.input).elements if e.value == "A"]
         letters[0].set_value("A+")
         await user.should_see("this exam's own grading")
-        assert config(folder)["grade_scale"].startswith("A+=93 A-=90") and config(folder)["grade_method"] == "scale"
-        # a boundary of the scale dragged on the plot and released (drag_plot.js's event): A- from 89.5
+        assert config(folder)["grade_scale"].startswith("A+=90 B=80") and config(folder)["grade_method"] == "scale"
+        # a boundary of the scale dragged on the plot and released (drag_plot.js's event): B from 89.5
         from omr.gui.app import DragPlot
         plot = user.find(kind=DragPlot).elements.pop()
         UserInteraction(user, {plot}, None).trigger("moved", {"key": "scale:1", "value": 89.5})
-        assert "A-=89.5" in config(folder)["grade_scale"]
+        assert "B=89.5" in config(folder)["grade_scale"]
         user.find(kind=ui.toggle).elements.pop().set_value("distribution")   # on a curve: the shares
         await user.should_see("F below")
         assert config(folder)["grade_method"] == "distribution"
         # each letter from the percentile where it starts, between the letters below and above; the last at 0
         boxes = sorted((e for e in user.find(ui.number).elements if not e.props.get("label")), key=lambda e: e.id)
-        assert [b.value for b in boxes] == [85, 75, 60, 40, 25, 15, 10, 5, 0] and "readonly" in boxes[-1].props
+        assert [b.value for b in boxes] == [85, 75, 60, 40, 25, 15, 9, 5, 0] and "readonly" in boxes[-1].props
         boxes[2].set_value(70)                                   # B+ from 60 to 70: B+ 5, B 30
         assert config(folder)["grade_shares"].startswith("A=15 A-=10 B+=5 B=30 ")
         boxes[2].set_value(85)                                   # above A-'s 75: kept at 75, B+ empty
@@ -661,11 +663,17 @@ def test_grade_scale_and_export_tab(work):
         assert [b.value for b in boxes[:3]] == [85, 75, 70]
         await user.open("/export")
         await user.should_see("What to export")
-        await user.should_see("Grades from this exam grading, on a curve")
-        pdfs = user.find(kind=ui.checkbox, content="The annotated PDFs").elements.pop()
-        pdfs.set_value(False)
         from omr.gui import settings
-        assert settings.load()["export_pdfs"] is False
+        sheet = user.find(kind=ui.checkbox, content="The letter grades in a separate sheet").elements.pop()
+        assert sheet.enabled                                     # Excel by default
+        fmt = user.find(kind=ui.toggle).elements.pop()
+        fmt.set_value("csv")
+        assert settings.load()["export_format"] == "csv" and not sheet.enabled
+        fmt.set_value("xlsx")
+        pdfs = user.find(kind=ui.checkbox, content="The annotated PDFs").elements.pop()
+        on_pdfs = user.find(kind=ui.checkbox, content="The letter grades on them").elements.pop()
+        pdfs.set_value(False)
+        assert settings.load()["export_pdfs"] is False and not on_pdfs.enabled
         pdfs.set_value(True)
     run_gui(work, scenario)
 

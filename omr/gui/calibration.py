@@ -20,8 +20,7 @@ from ..ollama import OllamaError
 from ..scanio import SCAN_EXT
 from . import app as A
 from .common import home_button, pick_path, settings_button
-
-TEAL = "#0d9488"
+from .theme import TEAL
 # the last scan read in this session: its measures and proposed settings
 STATE: dict = {"cal": None, "error": ""}
 

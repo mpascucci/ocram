@@ -1,0 +1,94 @@
+"""The look shared by the sections of the app (plan/GUI_REDESIGN.md): the section colours, the
+header, cards, status lines, dialogs and the working folder line. Only the look: the logic stays
+in common.py and in the sections.
+"""
+
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+from nicegui import ui
+
+from .common import home_button, open_path
+
+ORANGE = "#ea580c"   # generation
+BLUE = "#1565c0"     # correction (bg-blue-8)
+TEAL = "#0d9488"     # calibration
+SECTIONS = {"generate": ORANGE, "correct": BLUE, "calibration": TEAL, "home": "#212121"}
+
+# status lines: icon, its colour, the text's colour class
+STATUS = {"ok": ("check_circle", "positive", ""), "warning": ("warning", "orange-9", "text-orange-9"),
+          "error": ("error", "negative", "text-negative"), "info": ("info", "grey", "text-grey-8")}
+
+DIALOG_SIZES = {"sm": "w-[32rem]", "md": "w-[36rem]", "lg": "w-[48rem]", "xl": "w-[64rem]"}
+
+
+def apply(section: str) -> None:
+    """The section's colour as the primary colour (buttons, card borders), a light grey page so the
+    white cards stand out."""
+    ui.colors(primary=SECTIONS[section])
+    ui.query("body").classes("bg-grey-1")
+
+
+@contextmanager
+def header(section: str, title: str, subtitle: str = "") -> Iterator[ui.header]:
+    """The header in the section's colour: home button, title (and a second line), then what the
+    page adds on the right."""
+    with ui.header().classes("items-center gap-4").style(f"background: {SECTIONS[section]}") as h:
+        home_button()
+        with ui.column().classes("gap-0"):
+            ui.label(title).classes("text-lg font-bold leading-tight")
+            if subtitle:
+                ui.label(subtitle).classes("text-xs opacity-90 leading-tight")
+        ui.space()
+        yield h
+
+
+@contextmanager
+def card(title: str, icon: str | None = None, hint: str | None = None) -> Iterator[ui.card]:
+    """A card with a left border in the section's colour and a title row: icon, bold title, and an
+    info icon with the longer explanation as tooltip."""
+    with ui.card().classes("w-full").style("border-left: 4px solid var(--q-primary)") as c:
+        with ui.row().classes("items-center gap-2 no-wrap"):
+            if icon:
+                ui.icon(icon, size="sm", color="primary")
+            ui.label(title).classes("text-lg font-bold")
+            if hint:
+                with ui.icon("info_outline", size="xs", color="grey-6").classes("cursor-help"):
+                    ui.tooltip(hint).classes("text-sm max-w-md")
+        yield c
+
+
+def status(kind: str, text: str) -> ui.row:
+    """One line: an icon (ok, warning, error, info) and the text."""
+    icon, color, text_class = STATUS[kind]
+    with ui.row().classes("items-center gap-2 no-wrap") as row:
+        ui.icon(icon, color=color, size="xs")
+        ui.label(text).classes(f"text-sm {text_class}")
+    return row
+
+
+@contextmanager
+def dialog(title: str, size: str = "md",
+           action: tuple[str, str, Callable[[], None], str] | None = None) -> Iterator[ui.dialog]:
+    """A dialog: the title, the body (what the `with` block adds), then the footer: Cancel and the
+    main action (label, icon, what it does, colour), which also closes the dialog."""
+    with ui.dialog() as d, ui.card().classes(f"{DIALOG_SIZES[size]} max-w-full"):
+        ui.label(title).classes("text-lg font-bold")
+        yield d
+        if action:
+            label, icon, on_click, color = action
+            with ui.row().classes("w-full"):
+                ui.space()
+                ui.button("Cancel", on_click=d.close).props("flat")
+                ui.button(label, icon=icon, on_click=lambda: (on_click(), d.close())).props(f"color={color}")
+
+
+def folder_line(folder: Path, change: Callable[[], None]) -> ui.row:
+    """The working folder once chosen, on one line: its name (the path as tooltip), Change, Open."""
+    with ui.row().classes("items-center gap-2 w-full") as row:
+        ui.label("Working folder:")
+        ui.label(folder.name).classes("font-bold").tooltip(str(folder))
+        ui.button("Change", icon="edit", on_click=change).props("flat dense")
+        ui.button("Open", icon="launch", on_click=lambda: open_path(folder)).props("flat dense")
+    return row

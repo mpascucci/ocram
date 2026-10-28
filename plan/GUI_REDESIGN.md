@@ -106,7 +106,7 @@ The Process panels (generation and correction, `common.process_rows`) already sh
 2. **Cards**: generation keeps its four. Scan and read goes from six to four: **Exam** (the folder chooser, then only what the panel doesn't show: title, pages, items, total weight), **Scans** (the folder, the scan advice in a "How to scan" expansion, closed once there are scans), **Class list**, **Read**. Card names aligned with the Process panel's steps.
 3. **Tab badges**: Identification (sheets to confirm, orange), Flags (to resolve, red; warnings not counted), Grading (answers left, grey); counted in the header's refresh check.
 4. **Explanation texts**: one line per card, the rest behind an info icon (tooltip).
-5. **Width**: a centred column (~1100 px) except Grading and Overview (full width); inputs grow to fill their row (no `w-[40rem]`).
+5. **Width**: a centred column (~1100 px) except Grading and Overview (full width); inputs grow to fill their row (no `w-[40rem]`). Changed 2026-10-28 (step 1): **no centred column**: the cards stay full width beside the Process panel (the user's choice); inputs still grow.
 6. **Dark mode**: skipped.
 7. **The look**: the home screen's cards (a border in the section's colour, icon, bold title) for every card; `theme.apply(section)` sets the primary colour of the section (correction today mixes Quasar's default blue and `bg-blue-8`).
 

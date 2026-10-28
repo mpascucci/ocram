@@ -72,6 +72,12 @@ def light_color(color: str) -> bool:
     return EXAM_COLORS.get(color, "").endswith("(light)")
 
 
+def dark_color(color: str) -> str:
+    """The dark exam colour of the same hue (a dark colour: itself), for text in the colour."""
+    hue = EXAM_COLORS.get(color, "").removesuffix(" (light)").removesuffix(" (dark)")
+    return next((c for c, name in EXAM_COLORS.items() if name == f"{hue} (dark)"), color)
+
+
 def path() -> Path:
     if os.environ.get("OMR_CONFIG"):
         return Path(os.environ["OMR_CONFIG"])

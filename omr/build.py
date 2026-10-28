@@ -48,10 +48,11 @@ def solutions_pdf(source: Path) -> Path:
 
 def inputs(folder: Path, solutions: bool) -> dict[str, str]:
     """sys.inputs of the style: the print settings, the label of the identifier line, the
-    exam's main colour (user settings), and which PDF."""
+    exam's main colour (user settings) with the dark one of its hue for text, and which PDF."""
     accent = settings.load()["exam_color"]
     values = printconfig.typst_inputs(printconfig.load()) | {
-        "id-label": id_label(folder), "accent": accent, "accent-light": "1" if settings.light_color(accent) else "0"}
+        "id-label": id_label(folder), "accent": accent, "accent-dark": settings.dark_color(accent),
+        "accent-light": "1" if settings.light_color(accent) else "0"}
     return values | ({"solutions": "1"} if solutions else {})
 
 

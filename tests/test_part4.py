@@ -154,8 +154,9 @@ def test_grades_on_a_curve():
 
 
 def test_export_grades_and_no_pdfs(store, tmp_path):
-    """With letters: a grade column in the scores CSV (left out with grade_in_csv=False), the grade
-    on the annotated PDFs only when asked; pdfs=False: the scores CSV alone."""
+    """With letters: a grade column in the scores CSV (left out with grade_in_scores=False), the grade
+    on the annotated PDFs only when asked; pdfs=False: the scores CSV alone. excel=True: a workbook
+    with a "Grades" sheet, the CSV of an earlier export removed."""
     from omr import grades
     from omr.export import export_all
     scale = grades.parse(grades.DEFAULT)
@@ -166,10 +167,18 @@ def test_export_grades_and_no_pdfs(store, tmp_path):
     assert summary.pdfs == [] and not (tmp_path / "a" / "correction-pdf").exists()
     assert rows[0]["grade"] == grades.letter(float(rows[0]["percent"]), scale)
     assert rows[-1]["grade"] == ""                                      # a student with no sheet
-    summary = export_all(store, tmp_path / "b", letters=letters, grade_in_csv=False, grade_in_pdfs=True)
+    summary = export_all(store, tmp_path / "b", letters=letters, grade_in_scores=False, grade_in_pdfs=True)
     with open(summary.scores, encoding="utf-8-sig") as f:
         assert "grade" not in next(csv.reader(f))
     assert "Grade:" in pymupdf.open(summary.pdfs[0])[0].get_text()
+    import openpyxl
+    csv_path = summary.scores
+    summary = export_all(store, tmp_path / "b", letters=letters, pdfs=False, excel=True)
+    assert summary.scores.suffix == ".xlsx" and not csv_path.exists()
+    book = openpyxl.load_workbook(summary.scores)
+    assert book.sheetnames == ["Scores", "Grades"]
+    assert "grade" not in [c.value for c in book["Scores"][1]]
+    assert book["Grades"]["F2"].value == letters[book["Grades"]["A2"].value]
 
 
 def test_export_fingerprint_covers_what_the_export_reads(store, tmp_path):

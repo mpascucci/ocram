@@ -159,7 +159,7 @@ def blocked_card(icon: str, title: str, text: str, button: str, url: str) -> Non
         ui.icon(icon, size="xl", color="primary")
         ui.label(title).classes("text-lg font-bold")
         ui.label(text).classes("text-grey-8")
-        ui.button(button, icon_right="arrow_forward", on_click=lambda: ui.navigate.to(url)).classes("mt-2")
+        ui.button(button, on_click=lambda: ui.navigate.to(url)).props("icon-right=arrow_forward").classes("mt-2")
 
 
 def media(path: Path | str) -> str:
