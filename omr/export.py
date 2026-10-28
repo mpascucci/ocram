@@ -311,21 +311,42 @@ def scores_name(layout: Layout, ext: str = ".csv") -> str:
     return f"{_safe(f'{code} {title}')}_scores{ext}" if code or title else f"scores{ext}"
 
 
+def remove_old_pdfs(folder: Path) -> None:
+    """Delete the PDFs of an earlier export (other files are left), all or none: each is first
+    renamed aside, so a PDF open in another program (locked on Windows) stops the export before
+    anything is deleted or written."""
+    aside = []
+    for pdf in sorted(folder.glob("*.pdf")) if folder.is_dir() else []:
+        try:
+            aside.append((pdf, pdf.rename(pdf.with_name(pdf.name + ".old"))))
+        except OSError:
+            for name, moved in aside:
+                moved.rename(name)
+            raise ValueError(f"close {pdf.name} (open in another program?) and export again") from None
+    for _, moved in aside:
+        moved.unlink()
+
+
 def export_all(store: Store, out_dir: Path, layout: Layout | None = None, id_label: str = DEFAULT_LABEL,
                letters: dict | None = None, grade_in_scores: bool = True, pdfs: bool = True,
-               grade_in_pdfs: bool = False, excel: bool = False) -> ExportSummary:
+               grade_in_pdfs: bool = False, excel: bool = False, options: dict | None = None) -> ExportSummary:
     """The scores, a CSV or with `excel` a workbook (the letter grades given `letters`, {copy: letter
     grade}, and `grade_in_scores`: a column of the CSV, a sheet of the workbook), and, with `pdfs`,
     one annotated PDF per sheet (with the grade given `letters` and `grade_in_pdfs`). The scores
-    file of the other format, from an earlier export, is removed."""
+    file of the other format, from an earlier export, is removed, and so are the PDFs of an earlier
+    export (with the PDFs off, their folder too): none left under an old name or from an old export.
+    `options` (the grading and the export choices) go into the fingerprint with the store."""
     layout = layout or layout_of(store)
     out_dir.mkdir(parents=True, exist_ok=True)
+    remove_old_pdfs(out_dir / CORRECTION_PDF)
     summary = ExportSummary(scores=out_dir / scores_name(layout, ".xlsx" if excel else ".csv"))
     (out_dir / scores_name(layout, ".csv" if excel else ".xlsx")).unlink(missing_ok=True)
     summary.warnings = export_scores(store, summary.scores, id_label, letters if grade_in_scores else None)
     items = g.items(store)
     if pdfs:
         (out_dir / CORRECTION_PDF).mkdir(exist_ok=True)
+    elif (out_dir / CORRECTION_PDF).is_dir() and not any((out_dir / CORRECTION_PDF).iterdir()):
+        (out_dir / CORRECTION_PDF).rmdir()
     for copy in store.copies() if pdfs else []:
         sh = g.sheet(store, copy)
         st = g.student(store, sh["identifier"]) if sh else None
@@ -334,7 +355,7 @@ def export_all(store: Store, out_dir: Path, layout: Layout | None = None, id_lab
         annotated_pdf(store, layout, copy, path, items, (letters or {}).get(copy, "") if grade_in_pdfs else "")
         summary.pdfs.append(path)
     with store.db:
-        store.db.execute("INSERT OR REPLACE INTO meta VALUES ('export_hash', ?)", (results_hash(store),))
+        store.db.execute("INSERT OR REPLACE INTO meta VALUES ('export_hash', ?)", (results_hash(store, options),))
     return summary
 
 
@@ -344,20 +365,24 @@ def export_all(store: Store, out_dir: Path, layout: Layout | None = None, id_lab
 EXPORTED = ("SELECT * FROM items", "SELECT * FROM students", "SELECT * FROM sheets", "SELECT * FROM marks",
             "SELECT * FROM comments", "SELECT * FROM answers_done", "SELECT * FROM bubbles",
             "SELECT DISTINCT copy, question, part FROM crops")
+# the Export tab's choices (gui.toml), in the fingerprint's options with the grading (grades.SPEC_KEYS)
+EXPORT_KEYS = ("export_format", "export_grade_sheet", "export_pdfs", "export_grade_pdfs")
 
 
-def results_hash(store: Store) -> str:
-    """Fingerprint of what the export is made from (rows in any order), and the scan used for each page."""
+def results_hash(store: Store, options: dict | None = None) -> str:
+    """Fingerprint of what the export is made from (rows in any order), the scan used for each page,
+    and `options`, made outside the store (the grading and the export choices)."""
     h = hashlib.sha256()
     for sql in EXPORTED:
         for row in sorted(repr(tuple(r)) for r in store.db.execute(sql)):
             h.update(row.encode())
         h.update(b"\0")
     h.update(repr(sorted((k, str(v)) for k, v in store.page_images().items())).encode())
+    h.update(repr(sorted((k, str(v)) for k, v in (options or {}).items())).encode())
     return h.hexdigest()
 
 
-def export_state(store: Store) -> str:
-    """"none" (never exported), "current" or "changed" since the last export."""
+def export_state(store: Store, options: dict | None = None) -> str:
+    """"none" (never exported), "current" or "changed" since the last export (`options` as given to it)."""
     row = store.db.execute("SELECT value FROM meta WHERE key = 'export_hash'").fetchone()
-    return "none" if not row else "current" if row[0] == results_hash(store) else "changed"
+    return "none" if not row else "current" if row[0] == results_hash(store, options) else "changed"

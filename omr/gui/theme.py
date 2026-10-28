@@ -45,18 +45,36 @@ def header(section: str, title: str, subtitle: str = "") -> Iterator[ui.header]:
 
 
 @contextmanager
-def card(title: str, icon: str | None = None, hint: str | None = None) -> Iterator[ui.card]:
-    """A card with a left border in the section's colour and a title row: icon, bold title, and an
-    info icon with the longer explanation as tooltip."""
+def card(title: str, icon: str | None = None, hint: str | None = None,
+         right: Callable[[], None] | None = None) -> Iterator[ui.card]:
+    """A card with a left border in the section's colour and a title row: icon, bold title, an
+    info icon with the longer explanation as tooltip, and what `right` draws at its right end."""
     with ui.card().classes("w-full").style("border-left: 4px solid var(--q-primary)") as c:
-        with ui.row().classes("items-center gap-2 no-wrap"):
+        with ui.row().classes("items-center gap-2 no-wrap" + (" w-full" if right else "")):
             if icon:
                 ui.icon(icon, size="sm", color="primary")
             ui.label(title).classes("text-lg font-bold")
             if hint:
                 with ui.icon("info_outline", size="xs", color="grey-6").classes("cursor-help"):
                     ui.tooltip(hint).classes("text-sm max-w-md")
+            if right:
+                ui.space()
+                right()
         yield c
+
+
+@contextmanager
+def fold_card(title: str, icon: str | None, value: bool, on_change: Callable[[bool], None]) -> Iterator[ui.expansion]:
+    """A card as `card` that folds to its title row (a click on it); `on_change` gets the new state,
+    to remember it."""
+    with ui.card().classes("w-full").style("border-left: 4px solid var(--q-primary)"), \
+            ui.expansion(value=value, on_value_change=lambda e: on_change(e.value)).classes("w-full") \
+            .props("dense header-class='px-0'") as fold:
+        with fold.add_slot("header"), ui.row().classes("w-full items-center gap-2 no-wrap"):
+            if icon:
+                ui.icon(icon, size="sm", color="primary")
+            ui.label(title).classes("text-lg font-bold")
+        yield fold
 
 
 def status(kind: str, text: str) -> ui.row:

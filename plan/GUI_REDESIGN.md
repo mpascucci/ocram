@@ -113,14 +113,14 @@ The Process panels (generation and correction, `common.process_rows`) already sh
 Also decided:
 - Working folder: once chosen, one line "Working folder: demo [Change] [Open]" (shared by generation and Scan and read) instead of the input row; generation's header shows the exam/folder name, not the "working folder → … → PDFs" line.
 - `theme.dialog(title, size)`: one dialog with a footer row (Cancel, main action), sizes in place of the seven widths used today.
-- Results: no Identification column in the sheets table (Results opens only once every student is confirmed).
-- Overview: tiles coloured when there is work (open flags red, identified orange until complete, graded green when complete), "Answers graded" with the blocking reason as tooltip, a Warnings tile; Transcribe all / Comment all in a "Local model" card; Graded as a thin progress bar instead of ✅ / "3 / 12".
+- ~~Results: no Identification column in the sheets table (Results opens only once every student is confirmed).~~ Closed 2026-10-28: already done.
+- Overview (done 2026-10-28): ~~tiles coloured when there is work (open flags red, identified orange until complete, graded green when complete), "Answers graded" with the blocking reason as tooltip, a Warnings tile~~ (dropped: the Process panel shows those counts); Transcribe all / Comment all in a "Local model" card; Graded as a thin progress bar instead of the shading and "3 / 12" alone.
 - After Read: the next step (Flags, else Identification, else Grading) instead of "Then: Overview".
-- Identification: crops in a two-column grid on wide screens; a filter all / to confirm / confirmed instead of the switch; **confirmed sheets in one line** (tick, copy, student, Show, Undo; done 2026-10-28).
-- Flags: resolved flags in a closed "Resolved (n)" expansion.
-- Grading: sticky toolbar; a keyboard icon button instead of "Press H…". The item arrows (up/down) and copy arrows (left/right) stay different: they show the keys.
+- Identification (done 2026-10-28; the sheet card stacks the crop above the details, on every width): crops in a two-column grid on wide screens; a filter all / to confirm / confirmed instead of the switch; **confirmed sheets in one line** (tick, copy, student, Show, Undo; done 2026-10-28).
+- ~~Flags: resolved flags in a closed "Resolved (n)" expansion.~~ Closed 2026-10-28: Flags was already restyled.
+- Grading (done 2026-10-28: the top bar and the answer header stick together; the question and solution below them): sticky toolbar; a keyboard icon button instead of "Press H…". The item arrows (up/down) and copy arrows (left/right) stay different: they show the keys.
 
-Order: (1) `theme.py` (`apply`, `page`, `card`, `dialog`) on generation; (2) the Process panel's Next and the tab badges; (3) Scan and read in four cards, shorter texts; (4) Overview, Flags, Results; (5) Identification and Grading.
+Order: (1) `theme.py` (`apply`, `page`, `card`, `dialog`) on generation; (2) the Process panel's Next and the tab badges; (3) Scan and read in four cards, shorter texts (done 2026-10-28: five cards, the user kept How to scan as the first, foldable, its state remembered); (4) Overview (done 2026-10-28), Flags and Results (closed: already restyled); (5) Identification and Grading.
 8. ~~Commands~~: decided 2026-10-27: `omr gui`, with `generate-gui`, `correct-gui` and `calibrate-gui` kept as shortcuts.
 9. ~~Home screen content~~: decided 2026-10-27: the section cards only (recent folders, model status: later).
 10. ~~Current exam~~: decided 2026-10-27: one working folder shared by generation and correction.

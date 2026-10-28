@@ -124,11 +124,7 @@ def card() -> None:
                  "outlines must be to survive scanning, and how your pen marks the bubbles. The settings are "
                  "used by Generation (Build, Make exam copies PDF) and by Correction (Read).").classes(
             "text-sm text-grey-8")
-        with ui.row().classes("items-center gap-2"):
-            saved_line(saved)
-            bench_button = ui.button("Benchmark results", icon="table_view", on_click=bench_dialog.open).props(
-                "flat dense")
-            bench_button.set_visibility(bool(benchmark_rows()))
+        saved_line(saved)
         ui.separator()
 
         ui.label("1. Download the calibration sheet, and print it at 100% (no \"fit to page\") "
@@ -212,16 +208,30 @@ def card() -> None:
                 ui.label(f"4. Read: {cal.scan.name}. Proposed: {cal.config.summary()}").classes("font-medium")
                 ui.button("Show the results", icon="visibility", on_click=dialog.open).props("flat")
 
-            ui.separator()
-            models = [m for m in (A.CTX.settings["ident_model"], A.CTX.settings["ident_model2"]) if m]
-            with ui.row().classes("items-center gap-1"):
-                ui.label("5. Benchmark (optional): the identification models of the settings read the two "
-                         "handwriting samples: " + ", ".join(models) + ".").classes("font-medium")
-                ui.link("(Settings)", "/settings")
-            run_button = ui.button("Benchmark identification models", icon="speed",
-                                   on_click=lambda: benchmark(cal, models))
-            A.model_buttons([run_button])
-
         after()
+
+        # 5. always shown, so the latest benchmark stays at hand; it runs once a scan is read
+        ui.separator()
+        models = [m for m in (A.CTX.settings["ident_model"], A.CTX.settings["ident_model2"]) if m]
+        with ui.row().classes("items-center gap-1"):
+            ui.label("5. Benchmark (optional): the identification models of the settings read the two "
+                     "handwriting samples: " + ", ".join(models) + ".").classes("font-medium")
+            ui.link("(Settings)", "/settings")
+        with ui.row().classes("items-center gap-2"):
+            # the tooltip on a wrapper: a disabled button gets no mouse events
+            with ui.element("div"):
+                run_button = ui.button("Benchmark identification models", icon="speed",
+                                       on_click=lambda: benchmark(STATE["cal"], models))
+                run_tip = ui.tooltip("Read the scan first (step 3)")
+            bench_button = ui.button("Benchmark results", icon="table_view", on_click=bench_dialog.open).props(
+                "flat")
+            bench_button.set_visibility(bool(benchmark_rows()))
+
+        def tick() -> None:   # a scan read, the model free (as A.model_buttons)
+            ready = STATE["cal"] is not None
+            run_button.set_enabled(ready and not A.model_busy())
+            run_tip.set_visibility(not ready)
+        tick()
+        ui.timer(0.5, tick)
 
     ui.label(f"Saved in {printconfig.path()}").classes("text-xs text-grey-7")

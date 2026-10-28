@@ -35,6 +35,8 @@ EXAM_COLORS = {
     "#9CA3AF": "Grey (light)", "#374151": "Grey (dark)",
 }
 EXPORT_FORMATS = {"csv": "CSV", "xlsx": "Excel"}
+# identification: the sheets listed
+IDENT_FILTERS = {"to_confirm": "To confirm", "confirmed": "Confirmed", "all": "All"}
 DEFAULTS = {"display": "normal", "quality": "original",
             "transcribe_model": "qwen3.5:4b", "transcribe_timeout": 120, "transcribe_tokens": 1024,
             "comment_model": "qwen2.5-coder:3b", "comment_timeout": 10, "comment_tokens": 200,
@@ -48,7 +50,8 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "exam_color": "#1E40AF",   # the main colour of the exam PDFs (EXAM_COLORS)
             "auto_next": True,  # grading: the next answer opens when one is marked done
             "done_delay": "0.4 s",   # grading: after Done, before the next answer opens (DONE_DELAY)
-            "show_confirmed": True,   # identification: confirmed sheets listed too
+            "scan_advice_open": True,  # scan and read: the How to scan card unfolded
+            "ident_filter": "all",    # identification: the sheets listed (IDENT_FILTERS)
             "grading_open": False,    # results: the Grading card unfolded
             "distribution_open": True,   # results: the Score distribution card unfolded
             # letter grades (grades.py): the method, scale or distribution, and the settings of both;
@@ -61,7 +64,8 @@ DEFAULTS = {"display": "normal", "quality": "original",
 
 
 CHOICES = {"display": DISPLAY, "quality": QUALITY, "done_delay": DONE_DELAY, "exam_color": EXAM_COLORS,
-           "grade_method": grades.METHODS, "export_format": EXPORT_FORMATS}
+           "grade_method": grades.METHODS, "export_format": EXPORT_FORMATS,
+           "ident_filter": IDENT_FILTERS}
 BOOLS = {k for k, v in DEFAULTS.items() if isinstance(v, bool)}
 NUMBERS = {k for k, v in DEFAULTS.items() if isinstance(v, int)} - BOOLS
 FRACTIONS = {k for k, v in DEFAULTS.items() if isinstance(v, float)}   # from 0 to 1

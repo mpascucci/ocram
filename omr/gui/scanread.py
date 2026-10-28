@@ -1,15 +1,15 @@
-"""First tab of the correction section: Scan and read.
+"""First tab of the correction section: Scan and read, in five cards.
 
-1. how to scan on the copier (instructions only: scanning happens on the copier);
-2. the working folder;
-3. what the folder holds: the exam as printed (its snapshot, omr/snapshot.py),
-   class list, scans, sheets already read;
-4. where the scans are (copied into the scans folder if elsewhere);
-5. the class list: the one the copies were printed with (the snapshot's), or another
+1. How to scan on the copier (instructions only: scanning happens on the copier); folds,
+   remembered in the user settings (scan_advice_open);
+2. Exam: the working folder, then the exam as printed (its snapshot, omr/snapshot.py);
+3. Scans: the scans folder (files copied into it from elsewhere with Add scans);
+4. Class list: the one the copies were printed with (the snapshot's), or another
    one imported here (class_list.csv; plan/6-identifier-roster.md);
-6. Read: align and group the pages (part 2), then read bubbles, crop answers and
+5. Read: align and group the pages (part 2), then read bubbles, crop answers and
    identify the students (part 3), with the exam of the snapshot. Copies printed
-   with a name (copies.csv) are identified from their copy number.
+   with a name (copies.csv) are identified from their copy number. Then the next
+   step: Flags, else Identification, else Grading.
 
 Registered by register(), called by app.setup().
 """
@@ -20,7 +20,7 @@ from pathlib import Path
 
 from nicegui import run, ui
 
-from . import app as A
+from . import app as A, theme
 from .. import grading as g, snapshot
 from .common import (ROSTER_EXT, check_folder, class_list_dialog, open_once, open_path, pick_path, process_rows,
                      run_step, scan_files, step_dialog)
@@ -43,8 +43,8 @@ SCAN_ADVICE = [
     "Feed the sheets in any order and either way up: pages are recognized by their QR code. One or "
     "several files, as you like.",
     "Pages with only the student's writing (extra sheets) are kept and flagged.",
-    "Put the files in the scans folder of the working folder, or anywhere and choose that folder below "
-    "(its files are copied into the scans folder).",
+    "Put the files in the scans folder of the working folder, or anywhere and add them with Add scans "
+    "(they are copied into the scans folder).",
 ]
 
 
@@ -73,53 +73,41 @@ def students_key(path: Path) -> list[tuple[str, str, str]]:
     return sorted((s.first_name, s.last_name, s.identifier) for s in load_roster(path, warn=lambda _: None))
 
 
-def exam_info(folder: Path) -> list[tuple[str, str]]:
-    """What the working folder holds, as (what, value) rows; no page images, so quick.
-    The exam is the one of its snapshot (as printed), else its source, not yet printed."""
-    rows = []
+def exam_info(folder: Path) -> dict:
+    """The exam of the working folder, for the Exam card: `heading`, `contents` (pages, items, total
+    weight, copies) and `printed` (the snapshot and when it was made) from its snapshot (as printed);
+    without one, the heading of its source, not printed yet (`contents` and `printed` empty)."""
     snap = snapshot.current(folder)
     if snap:
         d = snapshot.info(snap)
-        rows.append(("Exam", " — ".join(x for x in (d["course"], d["title"]) if x) or d["exam"]))
-        rows.append(("As printed", f"{snap.name} (made {d['created'].replace('T', ' ')}): {d['pages']} pages, "
-                                   f"{len(d['items'])} graded items, total weight {d['total_weight']:g}"))
-        rows.append(("Copies", f"{d['copies']}" + (f", {d['named_copies']} with a name" if d["named_copies"] else "")))
-    else:
-        source = exam_source(folder)
-        if source is None:
-            rows.append(("Exam", "no exam source (.typ) found: create it in the generation app"))
-        else:
-            course, title = heading(items_file(source))
-            rows.append(("Exam", " — ".join(x for x in (course, title) if x) or source.stem))
-            rows.append(("As printed", "no snapshot: make the exam copies PDF in the generation app (older folders: "
-                                       "read with the layout file of the folder)"))
-    roster = read_class_list(folder)
-    if roster:
-        which = "as printed" if roster.parent != folder else roster.name
-        try:
-            rows.append(("Class list", f"{which}: {len(students_key(roster))} students"))
-        except Exception as e:   # shown, not fatal
-            rows.append(("Class list", f"{which}: cannot be read ({e})"))
-    else:
-        rows.append(("Class list", "none"))
+        copies = f"{d['copies']} copies" + (f" ({d['named_copies']} with a name)" if d["named_copies"] else "")
+        return {"heading": " — ".join(x for x in (d["course"], d["title"]) if x) or d["exam"],
+                "contents": f"{d['pages']} pages · {len(d['items'])} graded items · "
+                            f"total weight {d['total_weight']:g} · {copies}",
+                "printed": f"{snap.name}, made {d['created'].replace('T', ' ')}"}
+    source = exam_source(folder)
+    if source is None:
+        return {"heading": "", "contents": "", "printed": ""}
+    course, title = heading(items_file(source))
+    return {"heading": " — ".join(x for x in (course, title) if x) or source.stem, "contents": "", "printed": ""}
+
+
+def scans_info(folder: Path) -> str:
+    """The files and pages in the scans folder (counting the pages opens the files: in a thread)."""
     files = scan_files(folder / "scans")
-    pages = sum(count_images(f) for f in files)
-    rows.append(("Scans", f"{len(files)} files, {pages} pages" if files else "none yet"))
-    work = read_dir(folder)
-    if results_db(work).exists():
-        store = Store(work)
-        try:
-            copies = len(store.copies())
-            try:
-                status = dict(store.db.execute("SELECT status, COUNT(*) FROM sheets GROUP BY status").fetchall())
-            except Exception:   # scanned, not read yet
-                status = {}
-        finally:
-            store.close()
-        read = f"{copies} copies" + (f", {status.get('confirmed', 0)} identified (confirmed)" if status else
-                                     ", not read yet")
-        rows.append(("Already read", read))
-    return rows
+    if not files:
+        return ""
+    return f"{len(files)} file{'s' * (len(files) > 1)}, {sum(count_images(f) for f in files)} pages in scans/"
+
+
+def next_step(folder: Path) -> tuple[str, str] | None:
+    """After Read, the page to go on with: Flags (to resolve), else Identification, else Grading,
+    as (label, page); None before Read or once all three are done."""
+    names = {"Flags": "Flags", "Identified": "Identification", "Grading": "Grading"}
+    for _, step, state, note, target in process(folder):   # before Read, these steps have no target
+        if step in names and state in ("blocked", "todo") and target:
+            return f"{names[step]} ({note})", target
+    return None
 
 
 def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | str | None]]:
@@ -161,7 +149,7 @@ def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | str | 
         try:
             items = g.items(store)
             status = [s for c in store.copies() for s in g.sheet_score(store, c, items).status.values()]
-            exported = export_state(store)
+            exported = export_state(store, A.export_options(folder))
         except Exception:   # scanned, not read yet
             status, exported = [], "none"
     finally:
@@ -182,7 +170,7 @@ def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | str | 
                   f"after {waiting}" if waiting else f"{graded} / {graded + left} answers graded",
                   None if waiting else "/grade"))
     waiting = waiting or ("grading" if left else "")   # the export also waits for every answer graded
-    scores = sorted((folder / EXPORT).glob("*scores.csv"), key=lambda p: p.stat().st_mtime)
+    scores = sorted(scores_files(folder), key=lambda p: p.stat().st_mtime)
     if exported == "none" or not scores:
         steps.append((0, "Export results", "todo", f"after {waiting}" if waiting else "not yet",
                       None if waiting else "/export"))
@@ -194,12 +182,17 @@ def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | str | 
     return steps
 
 
+def scores_files(folder: Path) -> list[Path]:
+    """The scores of the exports in export/ (CSV or Excel)."""
+    return [p for ext in (".csv", ".xlsx") for p in (folder / EXPORT).glob(f"*scores{ext}")]
+
+
 def process_signature(folder: Path | None) -> tuple:
     """What the process depends on: it is drawn again when this changes."""
     if folder is None:
         return ()
     paths = [p for p in folder.iterdir() if p.is_file()] if folder.is_dir() else []
-    paths += [p for p in scan_files(folder / "scans")] + list((folder / EXPORT).glob("*scores.csv"))
+    paths += [p for p in scan_files(folder / "scans")] + scores_files(folder)
     db = results_db(read_dir(folder))
     paths += [db] if db.exists() else []
     return tuple(sorted((str(p), p.stat().st_mtime) for p in paths))
@@ -309,34 +302,32 @@ def scan_and_read(layout_path: Path | None, folder: Path, roster: Path | None, i
 
 
 def class_list_choice(folder: Path) -> None:
-    """Card 5: which class list Read uses, and importing another one."""
+    """Card 4: which class list Read uses, and importing another one."""
     printed, own = class_lists(folder)
     used = read_class_list(folder)
-    try:
-        differ = bool(printed and own) and students_key(printed) != students_key(own)
-    except (OSError, ValueError) as e:
-        ui.label(f"Class list: cannot be read ({e})").classes("text-negative")
-        differ = False
+    with ui.row().classes("items-center gap-4"):
+        try:
+            differ = bool(printed and own) and students_key(printed) != students_key(own)
+        except (OSError, ValueError) as e:
+            theme.status("error", f"The class list cannot be read ({e})")
+            differ = False
+        if differ:
+            theme.status("warning", "The class list in the working folder differs from the one the copies were "
+                                    "printed with. Read uses:")
+        elif used:
+            theme.status("ok", ("The one the copies were printed with" if used == printed else used.name)
+                         + f", {len(students_key(used))} students.")
+        else:
+            theme.status("error", "No class list: you type the students' names in Identification "
+                                  "(sheets printed with a name too).")
+        ui.button("Import", icon="upload_file", on_click=lambda: pick_path(
+            str(folder), lambda p: class_list_dialog(Path(p), take, with_label=False), files=ROSTER_EXT)
+                  ).props("outline dense")
     if differ:
-        ui.label("The class list in the working folder differs from the one the copies were printed with. "
-                 "Read uses:").classes("text-sm text-orange-9")
         ui.radio({"printed": f"the class list the copies were printed with ({len(students_key(printed))} students)",
                   "folder": f"{own.name} in the working folder ({len(students_key(own))} students)"},
                  value="folder" if used == own else "printed",
                  on_change=lambda e: choose(e.value)).props("dense")
-    elif used:
-        ui.label(("Class list: the one the copies were printed with" if used == printed else
-                  f"Class list: {used.name}") + f", {len(students_key(used))} students.").classes("text-sm")
-    else:
-        ui.label("No class list: the students can't be matched to a list; you type their names in Identification "
-                 "(sheets printed with a name too).") \
-            .classes("text-sm text-negative font-bold")
-    with ui.row().classes("items-center gap-2"):
-        ui.button("Import another class list", icon="upload_file", on_click=lambda: pick_path(
-            str(folder), lambda p: class_list_dialog(Path(p), take, with_label=False), files=ROSTER_EXT)
-                  ).props("outline")
-        ui.label("For a late enrolment or a corrected name: Read then uses it instead.").classes(
-            "text-sm text-grey-8")
 
     def choose(value: str) -> None:
         save_config(folder, exam_config(folder) | {"read_class_list": value})
@@ -352,46 +343,68 @@ def class_list_choice(folder: Path) -> None:
         if not own:
             apply()
             return
-        with ui.dialog() as dialog, ui.card().classes("w-[36rem]"):
-            ui.label("Replace the class list?").classes("text-lg font-bold")
+        with theme.dialog("Replace the class list?", "md", ("Replace", "check", apply, "negative")) as dialog:
             ui.label(f"{own.name} in the working folder is replaced, and Read uses the new list. The copies "
                      "printed with a name keep the names printed on them.").classes("text-sm")
-            with ui.row().classes("w-full"):
-                ui.space()
-                ui.button("Cancel", on_click=dialog.close).props("flat")
-                ui.button("Replace", icon="check", on_click=lambda: (apply(), dialog.close())
-                          ).props("color=negative")
         open_once(dialog)
+
+
+@ui.refreshable
+def next_link(folder: Path) -> None:
+    """Read card: the step to go on with (next_step), drawn again when the process changes."""
+    step = next_step(folder)
+    if step:
+        with ui.row().classes("items-center gap-1"):
+            ui.label("Next:").classes("text-sm text-grey-8")
+            ui.link(step[0], step[1]).classes("text-sm font-medium")
 
 
 def register() -> None:
     @ui.page("/scan")
     async def scan_page() -> None:
+        theme.apply("correct")
         A.header("Scan and read")
+        folder = exam_dir()
 
-        # 1. scanning
-        with ui.card().classes("w-full"):
-            ui.label("1. Scan the sheets on the copier").classes("text-lg font-bold")
+        # 1. scanning on the copier: folded or not, remembered
+        with theme.fold_card("1. How to scan", "print", A.CTX.settings["scan_advice_open"],
+                             lambda value: A.remember("scan_advice_open", value)):
             for line in SCAN_ADVICE:
                 with ui.row().classes("items-start gap-2 no-wrap"):
                     ui.icon("check", color="primary")
                     ui.label(line).classes("text-sm")
 
-        # 2. working folder
-        with ui.card().classes("w-full"):
-            ui.label("2. Working folder").classes("text-lg font-bold")
-            ui.label("The exam's folder (the one used to generate it), with the copier files in its scans "
-                     "subfolder. Outside OneDrive and outside this project.").classes("text-sm text-grey-8")
-            with ui.row().classes("items-center gap-2 w-full"):
-                path = ui.input("Working folder", value=A.CTX.settings.get("exam_dir", "")).classes("w-[40rem]")
+        # 2. the exam: the working folder, once chosen one line (Change shows the chooser again)
+        info = await run.io_bound(exam_info, folder) if folder else None
+        hint = ("The exam's folder, the one used to generate it, with the copier files in its scans subfolder. "
+                "Outside OneDrive and outside this project.")
+        if info and info["printed"]:
+            hint += f" Read uses the exam as printed: {info['printed']}."
+        with theme.card("2. Exam", "folder", hint):
+            if folder:
+                line = theme.folder_line(folder, lambda: (line.set_visibility(False), chooser.set_visibility(True)))
+            else:
+                ui.label("Choose the working folder to continue.").classes("text-sm text-grey-8")
+            with ui.row().classes("items-center gap-2 w-full no-wrap") as chooser:
+                path = ui.input("Working folder", value=A.CTX.settings.get("exam_dir", "")).classes("grow")
                 ui.button("Browse", icon="folder_open",
                           on_click=lambda: pick_path(path.value, lambda p: (path.set_value(p), use(p)))
                           ).props("outline")
                 ui.button("Use", icon="check", on_click=lambda: use(path.value))
+            chooser.set_visibility(folder is None)
             if A.CTX.problem:
-                with ui.row().classes("items-start gap-2 no-wrap"):
-                    ui.icon("error", color="negative")
-                    ui.label(A.CTX.problem).classes("text-negative")
+                theme.status("error", A.CTX.problem)
+            if info:
+                if info["heading"]:
+                    ui.label(info["heading"]).classes("font-medium")
+                if info["contents"]:
+                    ui.label(info["contents"]).classes("text-sm")
+                elif not info["heading"]:
+                    theme.status("error", "No exam source (.typ): create it in Generation (home screen).")
+                elif layout_options(folder):
+                    theme.status("info", "Not printed from this folder: Read uses the folder's layout file.")
+                else:
+                    theme.status("warning", "Not printed yet: make the exam copies PDF in Generation (home screen).")
 
         def use(value: str) -> None:
             folder = A.choose_exam_dir(value)
@@ -400,35 +413,29 @@ def register() -> None:
             (folder / "scans").mkdir(exist_ok=True)
             ui.navigate.to("/scan")   # header and contents for the new folder
 
-        folder = exam_dir()
         if folder is None:
-            ui.label("Choose the working folder to continue.").classes("text-lg")
             return
-        # 3. what the folder holds
-        with ui.card().classes("w-full"):
+
+        # 3. the scans
+        scans = await run.io_bound(scans_info, folder)
+        with theme.card("3. Scans", "document_scanner",
+                        "Read takes every file of the scans folder (PDF, TIFF, PNG or JPG, also in subfolders). "
+                        "Add scans copies the files of another folder into it; those already there are skipped."):
             with ui.row().classes("items-center gap-4"):
-                ui.label("3. This exam").classes("text-lg font-bold")
-                ui.button("Open folder", icon="folder_open", on_click=lambda: open_path(folder)).props("flat dense")
+                if scans:
+                    theme.status("ok", scans)
+                else:
+                    theme.status("info", "No scans yet: put the copier files in the scans folder, or add them.")
                 ui.button("Open scans folder", icon="folder_open",
                           on_click=lambda: open_path(folder / "scans")).props("flat dense")
-            rows = await run.io_bound(exam_info, folder)
-            with ui.grid(columns="auto 1fr").classes("gap-x-6 gap-y-1"):
-                for what, value in rows:
-                    ui.label(what).classes("text-sm text-grey-8")
-                    ui.label(value).classes("text-sm")
+                # pick_path calls back synchronously: the copy (async) runs from a timer
+                ui.button("Add scans…", icon="add", on_click=lambda: pick_path(
+                    "", lambda p: ui.timer(0.01, lambda: take_scans(p), once=True))).props("outline dense")
 
-        # 4. exam scans
-        with ui.card().classes("w-full"):
-            ui.label("4. Exam scans").classes("text-lg font-bold")
-            with ui.row().classes("items-center gap-2 w-full"):
-                scans = ui.input("Scans folder", value=str(folder / "scans")).classes("w-[40rem]")
-                ui.button("Browse", icon="folder_open", on_click=lambda: pick_path(
-                    scans.value, lambda p: (scans.set_value(p), take_scans(p)))).props("outline")
-                ui.button("Use", icon="check", on_click=lambda: take_scans(scans.value))
-
-        # 5. class list
-        with ui.card().classes("w-full"):
-            ui.label("5. Class list").classes("text-lg font-bold")
+        # 4. class list
+        with theme.card("4. Class list", "groups",
+                        "Read matches the students to it. Import another one for a late enrolment or a "
+                        "corrected name: Read then uses it instead."):
             class_list_choice(folder)
 
         async def take_scans(value: str) -> None:
@@ -449,29 +456,25 @@ def register() -> None:
                                                                             if skipped else ""))
             ui.navigate.to("/scan")
 
-        # 6. read
+        # 5. read
         buttons: list = []
-        with ui.card().classes("w-full"):
-            ui.label("6. Read").classes("text-lg font-bold")
-            ui.label("Align and group the new scanned pages, read the bubbles, cut out the answers, and "
-                     "identify the students: from the copy number for the copies printed with a name, "
-                     "otherwise from their handwriting with the local model (about 10-30 s per sheet on "
-                     "CPU). Safe to run again: what is done is kept, and new scans are added.") \
-                .classes("text-sm text-grey-8")
+        with theme.card("5. Read", "visibility",
+                        "Align and group the new scanned pages, read the bubbles, cut out the answers, and "
+                        "identify the students: from the copy number for the copies printed with a name, "
+                        "otherwise from their handwriting with the local model (about 10-30 s per sheet on "
+                        "CPU). Safe to run again: what is done is kept, and new scans are added."):
             snap = snapshot.current(folder)
             layouts = {} if snap else layout_options(folder)
             if not snap and not layouts:
-                ui.label("No exam to read with: make the exam copies PDF in Generation (home screen).") \
-                    .classes("text-negative")
+                theme.status("error", "No exam to read with: make the exam copies PDF in Generation (home screen).")
                 return
             roster = read_class_list(folder)
             with ui.row().classes("items-center gap-4"):
-                if snap:
-                    ui.label(f"Exam as printed: {snap.name}").classes("text-sm")
-                    layout = None
-                else:
-                    layout = ui.select(layouts, value=next(iter(layouts)), label="Exam layout (no snapshot)"
-                                       ).classes("w-80")
+                buttons.append(ui.button("Read", icon="visibility", on_click=lambda: read(
+                    Path(layout.value) if layout else None, roster, identify.value)))
+                step_dialog(buttons)   # the progress, in a dialog with Stop
+                layout = None if snap else ui.select(layouts, value=next(iter(layouts)),
+                                                     label="Exam layout (no snapshot)").classes("w-80")
                 # without a class list: the model's readings, to type in under Identification
                 identify = ui.switch("Identify students", value=bool(roster))
                 s = A.CTX.settings
@@ -479,11 +482,15 @@ def register() -> None:
                     ui.label(f"Models: {s['ident_model']}" + (f", then {s['ident_model2']}" if s["ident_model2"] else "")
                              ).classes("text-sm text-grey-8")
                     ui.link("(Settings)", "/settings").classes("text-sm")
-            with ui.row().classes("items-center gap-4"):
-                buttons.append(ui.button("Read", icon="visibility", on_click=lambda: read(
-                    Path(layout.value) if layout else None, roster, identify.value)))
-                step_dialog(buttons)   # the progress, in a dialog with Stop
-                ui.link("Then: Flags", "/flags")
+            next_link(folder)
+            seen = {"signature": process_signature(folder)}
+
+            def check() -> None:   # a Read ends, flags get resolved: the next step changes
+                now = process_signature(folder)
+                if now != seen["signature"]:
+                    seen["signature"] = now
+                    next_link.refresh()
+            ui.timer(2.0, check)
 
         def read(layout_path: Path | None, roster: Path | None, identify: bool) -> None:
             if identify and A.model_busy():   # identification uses the model: one request at a time

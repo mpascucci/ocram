@@ -181,6 +181,34 @@ def test_export_grades_and_no_pdfs(store, tmp_path):
     assert book["Grades"]["F2"].value == letters[book["Grades"]["A2"].value]
 
 
+def test_export_removes_old_pdfs(store, tmp_path, monkeypatch):
+    """The PDFs of an earlier export go (one under a student's old name too), other files stay;
+    with the PDFs off the folder goes when empty. A PDF that can't be moved (open in another
+    program on Windows) stops the export with nothing deleted."""
+    from pathlib import Path
+    from omr.export import export_all
+    pdf_dir = tmp_path / "correction-pdf"
+    pdf_dir.mkdir()
+    (pdf_dir / "Old_Name_c001.pdf").write_bytes(b"old")
+    (pdf_dir / "notes.txt").write_text("mine")
+    summary = export_all(store, tmp_path)
+    assert sorted(pdf_dir.glob("*.pdf")) == sorted(summary.pdfs) and (pdf_dir / "notes.txt").exists()
+    (pdf_dir / "notes.txt").unlink()
+    export_all(store, tmp_path, pdfs=False)
+    assert not pdf_dir.exists()
+    summary = export_all(store, tmp_path)
+    locked, rename = summary.pdfs[1], Path.rename
+
+    def fail_on_locked(self, target):
+        if self == locked:
+            raise PermissionError("in use")
+        return rename(self, target)
+    monkeypatch.setattr(Path, "rename", fail_on_locked)
+    with pytest.raises(ValueError, match=locked.name):
+        export_all(store, tmp_path)
+    assert sorted(pdf_dir.iterdir()) == sorted(summary.pdfs)   # the first one put back
+
+
 def test_export_fingerprint_covers_what_the_export_reads(store, tmp_path):
     """Every table the export reads is in the fingerprint (export.EXPORTED; pages through
     page_images, meta for the layout and the fingerprint itself): a table read by the export
@@ -207,6 +235,13 @@ def test_export_fingerprint_covers_what_the_export_reads(store, tmp_path):
     assert export_state(store) == "changed"
     g.delete_mark(store, mid)
     assert export_state(store) == "current"
+    # the options made outside the store (grading, export choices): a change shows too
+    from omr import grades
+    options = {**grades.DEFAULT_SPEC, "export_format": "xlsx", "export_pdfs": True}
+    export_all(store, tmp_path, options=options)
+    assert export_state(store, options) == "current"
+    assert export_state(store, {**options, "grade_scale": grades.DEFAULT}) == "changed"
+    assert export_state(store, {**options, "export_pdfs": False}) == "changed"
 
 
 def test_confirm_student(store):

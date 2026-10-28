@@ -25,6 +25,14 @@ DEFAULT_SPEC = {"grade_method": "scale", "grade_scale": PRESETS["A–F"], "grade
 Scale = list[tuple[str, float]]
 
 
+def exam_spec(exam: dict, settings: dict) -> tuple[dict, bool]:
+    """The grading of an exam (SPEC_KEYS): its own (`exam`, its exam.toml), else the default of the
+    user settings; and whether it is the exam's own."""
+    if exam.get("grade_method") in METHODS:
+        return {k: exam.get(k, DEFAULT_SPEC[k]) for k in SPEC_KEYS}, True
+    return {k: settings[k] for k in SPEC_KEYS}, False
+
+
 def parse(text: str) -> Scale:
     """The scale written as text, highest threshold first; entries that don't read are skipped."""
     return sorted(parse_pairs(text), key=lambda s: -s[1])

@@ -71,14 +71,14 @@ def query(work, sql, *args):
 def test_pages_open(work):
     async def scenario(user):
         await user.open("/overview")
-        await user.should_see("AI tools")
+        await user.should_see("Local model")
         await user.should_see("Q10")
         await user.open("/flags")
         await user.should_see("Problems with the scanned pages")
         await user.open("/grade?item=10")            # students not confirmed yet: grading waits
         await user.should_see("Confirm every student first")
         await user.open("/scan")                     # no working folder chosen in the test settings
-        await user.should_see("Scan the sheets on the copier")
+        await user.should_see("How to scan")
         await user.should_see("Choose the working folder to continue.")
     run_gui(work, scenario)
 
@@ -95,8 +95,8 @@ def test_home_and_shared_working_folder(tmp_path):
         await user.should_see("Exam Generation")
         await user.should_see("Initialize")
         await user.open("/scan")
-        (path,) = [e for e in user.find(ui.input).elements if e.props.get("label") == "Working folder"]
-        assert path.value == str(tmp_path)
+        await user.should_see("Working folder:")      # the folder line: chosen, the same as generation's
+        await user.should_see(tmp_path.name)
         await user.open("/")
         user.find(kind=ui.button, content="Calibrate").click()
         await user.should_see("Read the scan")
@@ -250,7 +250,7 @@ def test_grading_clicks(work):
         UserInteraction(user, {images[0]}, None).trigger("mouse", {"type": "click", "image_x": 300, "image_y": 60})
         await user.should_see("1 / 8 errors")         # the X counts as one error
         await user.should_see("Open page")
-        user.find("Press H to show keyboard shortcuts").click()
+        user.find(marker="shortcuts").click()              # the keyboard button
         await user.should_see("Keyboard shortcuts")
         await user.should_see("next question")
         UserInteraction(user, set(user.find(ui.keyboard).elements), None).trigger(
@@ -416,25 +416,25 @@ def test_overview_edits_flags_and_export(work):
 
 
 def test_exam_info(tmp_path):
-    from omr.gui.scanread import exam_info
+    from omr.gui.scanread import exam_info, scans_info
     data = Path(__file__).with_name("data")
     for f in data.glob("midterm_CP1-Fall2026.*"):
         shutil.copy(f, tmp_path)
     (tmp_path / "scans").mkdir()
+    assert scans_info(tmp_path) == ""
     shutil.copy(data / "midterm_CP1-Fall2026.pdf", tmp_path / "scans" / "copier.pdf")
-    rows = dict(exam_info(tmp_path))
-    assert rows["Exam"] == "CP1 — Computer Programming 1 — Midterm Exam · Fall 2026"
-    assert rows["As printed"].startswith("no snapshot")
-    assert rows["Scans"] == "1 files, 7 pages"
-    assert "Already read" not in rows
+    info = exam_info(tmp_path)
+    assert info["heading"] == "CP1 — Computer Programming 1 — Midterm Exam · Fall 2026"
+    assert info["contents"] == info["printed"] == ""   # no snapshot: not printed yet
+    assert scans_info(tmp_path) == "1 file, 7 pages in scans/"
     from omr import snapshot
     from omr.layout import load_layout
     source = tmp_path / "midterm_CP1-Fall2026.typ"
     snap = snapshot.make(tmp_path, source, load_layout(source.with_suffix(".omr.csv")), tmp_path / "print.pdf", 4, 0,
                          None)
-    rows = dict(exam_info(tmp_path))
-    assert rows["As printed"].startswith(snap.name) and "24 graded items" in rows["As printed"]
-    assert rows["Copies"] == "4"
+    info = exam_info(tmp_path)
+    assert info["printed"].startswith(snap.name)
+    assert "24 graded items" in info["contents"] and info["contents"].endswith("4 copies")
 
 
 def test_initialize_form(tmp_path):
@@ -811,7 +811,7 @@ def test_scan_page_class_list_choice(work, tmp_path):
         app.CTX.settings["exam_dir"] = str(tmp_path)          # in memory only: not saved
         try:
             await user.open("/scan")
-            # card 5 comes after card 3, which is filled in a thread
+            # the class list card comes after the Exam card, which is filled in a thread
             await user.should_see("differs from the one the copies were printed with", retries=100)
             radio = user.find(kind=ui.radio).elements.pop()
             assert radio.value == "printed"

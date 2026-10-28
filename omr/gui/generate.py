@@ -10,6 +10,7 @@ copy, for the correction section).
 The settings and the working folder are those of app.py: one for every section.
 """
 
+import shutil
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
@@ -20,7 +21,7 @@ from . import app as A, settings, theme
 from .. import items, printconfig, snapshot
 from .common import (ROSTER_EXT, build, class_list_dialog, open_once, open_path, pick_path, process_rows, run_step,
                      settings_button, step_status)
-from ..examfolder import (BUILD, EXAM_KINDS, EXPORT, TERMS, ExamInfo, config as exam_config, copies_file,
+from ..examfolder import (BUILD, EXAM_KINDS, EXPORT, STYLE, STYLE_SOURCE, TERMS, ExamInfo, config as exam_config, copies_file,
                           exam_source, id_label, init_exam, init_problem, items_file, layout_file as layout_file_of,
                           print_pdf as print_name, roster_path, save_class_list, save_config)
 from ..layout import load_layout
@@ -45,6 +46,22 @@ def made_pdfs(folder: Path, source: Path | None) -> list[Path]:
     if snap:
         pdfs.append(folder / snapshot.info(snap)["print_pdf"])
     return list(dict.fromkeys(pdfs))
+
+
+def reset_pdfs(folder: Path, source: Path | None, stale: list[Path]) -> None:
+    """Delete the PDFs `stale` (from made_pdfs), the list of who got which copy and copies_made:
+    they must be made again (a new class list, a new style)."""
+    for p in stale:
+        p.unlink(missing_ok=True)
+    if source:
+        copies_file(source).unlink(missing_ok=True)
+    save_config(folder, {k: v for k, v in exam_config(folder).items() if k != "copies_made"})
+
+
+def old_style(folder: Path) -> bool:
+    """The folder's style (build/omr.typ) differs from the package's (e.g. made by an older omr)."""
+    style = folder / BUILD / STYLE
+    return style.exists() and style.read_bytes() != STYLE_SOURCE.read_bytes()
 
 
 def default_term(today: date) -> str:
@@ -230,6 +247,12 @@ def generate_page() -> None:
             with ui.row().classes("items-center gap-4"):
                 color_select()
                 ui.label("Edit the questions in your editor, then build.").classes("text-sm text-grey-8")
+            if old_style(folder):
+                with ui.row().classes("items-center gap-2"):
+                    theme.status("warning", "This folder's style (build/omr.typ) differs from omr's: "
+                                 "positions and colours may differ.")
+                    ui.button("Update the style", icon="update", on_click=lambda: update_style()) \
+                        .props("outline dense")
         elif not init_problem(folder):
             ui.label("No exam source in this folder: initialize it with a new exam.").classes("text-sm text-grey-8")
             today = date.today()
@@ -272,6 +295,31 @@ def generate_page() -> None:
         # enabled once both are built (here or by omr build: the timer's check)
         seen["open_pdfs"] = lambda: open_pdfs.set_enabled(bool(built) and all(p.exists() for p in built))
         seen["open_pdfs"]()
+
+    def update_style() -> None:
+        """The package's style over the folder's: the PDFs made with the old one are deleted (a new
+        style can move positions); refused once scans were read."""
+        if snapshot.read_with(folder) is not None:
+            ui.notify("Scans were already read with this exam: its style can't change any more.",
+                      type="negative", multi_line=True)
+            return
+        stale = [p for p in made_pdfs(folder, source) if p.exists()]
+
+        def apply() -> None:
+            reset_pdfs(folder, source, stale)
+            shutil.copy2(STYLE_SOURCE, folder / BUILD / STYLE)
+            ui.notify("Style updated: build again.")
+            ui.navigate.to("/generate")
+
+        with theme.dialog("Update the style?", "md", ("Update", "update", apply, "negative")) as dialog:
+            ui.label(f"build/{STYLE} is replaced by omr's style.").classes("text-sm")
+            if stale:
+                ui.label("These PDFs were made with the old style: they are deleted, and must be made again "
+                         "(Build, then Make exam copies PDF):").classes("text-sm")
+                for p in stale:
+                    ui.label(p.relative_to(folder).as_posix()).classes("text-sm font-mono")
+            theme.status("warning", "If copies were already printed, cancel and keep the current style.")
+        open_once(dialog)
 
     def choose_source(value: str) -> None:
         save_config(folder, exam_config(folder) | {"source": value})
@@ -323,11 +371,7 @@ def generate_page() -> None:
         stale = [p for p in made_pdfs(folder, source) if p.exists()]
 
         def apply() -> None:
-            for p in stale:
-                p.unlink()
-            if source:
-                copies_file(source).unlink(missing_ok=True)
-            save_config(folder, {k: v for k, v in exam_config(folder).items() if k != "copies_made"})
+            reset_pdfs(folder, source, stale)
             save_class_list(folder, new, label)
             ui.notify(f"Class list saved: {len(new)} students" if new else "No class list")
             ui.navigate.to("/generate")
