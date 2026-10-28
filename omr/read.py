@@ -178,7 +178,7 @@ def make_crops(store: Store, layout: Layout, summary: ReadSummary,
 
 def read_copy(store: Store, layout: Layout, copy: int, thresholds: dict | None = None) -> None:
     """Read one copy at once (bubbles, answer crops), after one of its pages was filed, kept or
-    taken back in Flags; the identification of page 1 waits for the next Read (the model)."""
+    taken back in Flags; the identification of page 1 is `identify_again` (the model)."""
     summary = ReadSummary()
     read_bubbles(store, layout, Reference(layout), summary, thresholds=thresholds, copies=[copy])
     make_crops(store, layout, summary, copies=[copy])
@@ -288,6 +288,24 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, sour
         return summary
     finally:
         store.close()
+
+
+def identify_again(store: Store, layout: Layout, copies: list[int], ollama: Ollama | None, fast: str, strong: str,
+                   id_dpi: int = 150, ident_transcriber: Transcriber | None = None) -> IdSummary:
+    """The identification alone, with the class list of the last Read (the students table), after a
+    first page was filed or chosen in Flags: the readings of `copies` are forgotten (another scan
+    of their first page), the other sheets keep theirs (no model call)."""
+    with store.db:
+        store.db.executemany("DELETE FROM id_readings WHERE copy = ?", [(c,) for c in copies])
+    students = [Student(r["first_name"], r["last_name"], r["identifier"], r["row"]) for r in store.db.execute(
+        "SELECT * FROM students WHERE row IS NOT NULL ORDER BY row")]
+    summary = identify(store, layout, students,
+                       transcribe=ident_transcriber or (
+                           lambda copy, image, model: ollama.chat_image(model, IDENT_PROMPT, image, IDENT_SCHEMA)),
+                       read_image=read_png, fast=fast, strong=strong, low_dpi=id_dpi,
+                       unload=ollama.unload if ollama else lambda model: None, log=lambda message: None)
+    export_identification(store, store.work / "identification.csv")
+    return summary
 
 
 def report_read(summary: ReadSummary, store: Store, log: Callable[[str], None] = print) -> None:

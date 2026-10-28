@@ -11,10 +11,14 @@ import os
 import tomllib
 from pathlib import Path
 
+from .. import grades
+
 # image display size: pixels per mm of the page
 DISPLAY = {"small": 4.0, "normal": 5.5, "big": 7.5}
 # image quality for the model: scale applied before sending the image
 QUALITY = {"original": 1.0, "1/2": 1 / 2, "1/3": 1 / 3}
+# grading: seconds the Done button is seen filled before the next answer opens
+DONE_DELAY = {"0 s": 0.0, "0.2 s": 0.2, "0.4 s": 0.4, "0.7 s": 0.7, "1 s": 1.0, "1.5 s": 1.5}
 # the main colour of the exam PDFs (titles, numbers, the heading band), a light and a dark version
 # of each; the style writes in a darker shade of a light colour, and in black on it (white on a dark one)
 EXAM_COLORS = {
@@ -30,6 +34,7 @@ EXAM_COLORS = {
     "#B08968": "Brown (light)", "#7C4A1E": "Brown (dark)",
     "#9CA3AF": "Grey (light)", "#374151": "Grey (dark)",
 }
+EXPORT_FORMATS = {"csv": "CSV", "xlsx": "Excel"}
 DEFAULTS = {"display": "normal", "quality": "original",
             "transcribe_model": "qwen3.5:4b", "transcribe_timeout": 120, "transcribe_tokens": 1024,
             "comment_model": "qwen2.5-coder:3b", "comment_timeout": 10, "comment_tokens": 200,
@@ -41,10 +46,22 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "exams_root": "",  # where the file dialogs start when nothing else is known ("": the home folder)
             "tex": "",         # exam source in the project folder, chosen in Process
             "exam_color": "#1E40AF",   # the main colour of the exam PDFs (EXAM_COLORS)
-            "auto_next": True}  # grading: the next answer opens when one is marked done
+            "auto_next": True,  # grading: the next answer opens when one is marked done
+            "done_delay": "0.4 s",   # grading: after Done, before the next answer opens (DONE_DELAY)
+            "show_confirmed": True,   # identification: confirmed sheets listed too
+            "grading_open": False,    # results: the Grading card unfolded
+            "distribution_open": True,   # results: the Score distribution card unfolded
+            # letter grades (grades.py): the method, scale or distribution, and the settings of both;
+            # an exam's own in its exam.toml
+            **grades.DEFAULT_SPEC,
+            "export_format": "xlsx",     # export: the scores file, CSV or Excel (EXPORT_FORMATS)
+            "export_grade_sheet": True,  # export: the letter grades in a sheet of the Excel file
+            "export_pdfs": True,         # export: the annotated PDFs
+            "export_grade_pdfs": False}  # export: the grade on the annotated PDFs
 
 
-CHOICES = {"display": DISPLAY, "quality": QUALITY, "exam_color": EXAM_COLORS}
+CHOICES = {"display": DISPLAY, "quality": QUALITY, "done_delay": DONE_DELAY, "exam_color": EXAM_COLORS,
+           "grade_method": grades.METHODS, "export_format": EXPORT_FORMATS}
 BOOLS = {k for k, v in DEFAULTS.items() if isinstance(v, bool)}
 NUMBERS = {k for k, v in DEFAULTS.items() if isinstance(v, int)} - BOOLS
 FRACTIONS = {k for k, v in DEFAULTS.items() if isinstance(v, float)}   # from 0 to 1

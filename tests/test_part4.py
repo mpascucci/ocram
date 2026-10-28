@@ -128,6 +128,50 @@ def test_exports(store, tmp_path):
     assert len(pymupdf.open(copy3)) == 7                       # no numbered comment: no feedback sheet
 
 
+def test_grade_scale():
+    from omr import grades
+    scale = grades.parse(grades.DEFAULT)
+    assert scale[0] == ("A", 93) and scale[-1] == ("F", 0)
+    assert [grades.letter(p, scale) for p in (100, 93, 92.9, 75, 60, 12)] == ["A", "A", "A-", "C", "D", "F"]
+    assert grades.parse("B=80 junk A=90") == [("A", 90), ("B", 80)]      # sorted, unreadable entries skipped
+    assert grades.letter(50, grades.parse("A=90 B=80")) == "B"            # below the last: the last letter
+    assert grades.format_scale(grades.parse("B=80 A=90")) == "A=90 B=80"
+
+
+def test_grades_on_a_curve():
+    """Hard thresholds first (A from 95, F below 50, left out of the curve), then the shares of the
+    others, best first; equal scores get the better letter; F only from its threshold."""
+    from omr import grades
+    percents = {1: 99, 2: 40, 3: 90, 4: 85, 5: 85, 6: 70, 7: 60, 8: 55}
+    shares = [("A", 20), ("B", 40), ("C", 40)]               # of the 6 between the thresholds
+    letters = grades.by_distribution(percents, shares, a_from=95, f_below=50)
+    assert letters == {1: "A", 2: "F", 3: "A", 4: "B", 5: "B", 6: "B", 7: "C", 8: "C"}
+    # 20% of 6 = 1.2 -> 1 A (copy 3); B up to 60% -> 3.6 -> rank 4: 85, 85, 70; copy 5 ties copy 4
+    spec = dict(grades.DEFAULT_SPEC, grade_method="distribution", grade_shares="A=20 B=40 C=40",
+                grade_a_from="95", grade_f_below="50")
+    assert grades.assign(spec, percents) == letters
+    assert grades.assign(dict(grades.DEFAULT_SPEC), {1: 94, 2: 59})  == {1: "A", 2: "F"}   # the scale
+
+
+def test_export_grades_and_no_pdfs(store, tmp_path):
+    """With letters: a grade column in the scores CSV (left out with grade_in_csv=False), the grade
+    on the annotated PDFs only when asked; pdfs=False: the scores CSV alone."""
+    from omr import grades
+    from omr.export import export_all
+    scale = grades.parse(grades.DEFAULT)
+    letters = {c: grades.letter(g.sheet_score(store, c).percent, scale) for c in store.copies()}
+    summary = export_all(store, tmp_path / "a", letters=letters, pdfs=False)
+    with open(summary.scores, encoding="utf-8-sig") as f:
+        rows = list(csv.DictReader(f))
+    assert summary.pdfs == [] and not (tmp_path / "a" / "correction-pdf").exists()
+    assert rows[0]["grade"] == grades.letter(float(rows[0]["percent"]), scale)
+    assert rows[-1]["grade"] == ""                                      # a student with no sheet
+    summary = export_all(store, tmp_path / "b", letters=letters, grade_in_csv=False, grade_in_pdfs=True)
+    with open(summary.scores, encoding="utf-8-sig") as f:
+        assert "grade" not in next(csv.reader(f))
+    assert "Grade:" in pymupdf.open(summary.pdfs[0])[0].get_text()
+
+
 def test_export_fingerprint_covers_what_the_export_reads(store, tmp_path):
     """Every table the export reads is in the fingerprint (export.EXPORTED; pages through
     page_images, meta for the layout and the fingerprint itself): a table read by the export

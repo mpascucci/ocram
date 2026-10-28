@@ -1,6 +1,6 @@
 """The app: one local web app (NiceGUI) on 127.0.0.1 with three sections (plan/GUI_REDESIGN.md):
 exam generation (generate.py, orange, /generate), exam correction (app.py and scanread.py, blue,
-/scan, /overview, /ident, /flags, /grade, /results) and printer and scanner calibration
+/scan, /flags, /overview, /ident, /grade, /results, /export) and printer and scanner calibration
 (calibration.py, teal, /calibration); the models and display in /settings. The home screen (/)
 leads to them. omr gui, or a section directly: omr generate-gui, correct-gui, calibrate-gui.
 """

@@ -160,7 +160,7 @@ def generate_page() -> None:
     folder = Path(current) if current and Path(current).is_dir() else None
 
     # the process, beside the cards and always in view (hidden on narrow windows: the header button)
-    with ui.right_drawer(value=True, fixed=True).props("width=320 bordered").classes("bg-grey-1") as drawer:
+    with ui.right_drawer(value=None, fixed=True).props("width=320 bordered").classes("bg-grey-1") as drawer:
         process_list(folder)
         if folder:
             ui.separator().classes("my-2")

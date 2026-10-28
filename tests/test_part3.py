@@ -333,6 +333,26 @@ def test_personalized_copies(read_run, tmp_path):
         store.close()
 
 
+def test_identify_again(read_run, tmp_path):
+    """A first page filed or chosen in Flags: only that copy is read again by the model, with the
+    class list of the last Read; the others keep their readings and proposals."""
+    from omr.read import identify_again
+    layout, work, *_ = read_run
+    shutil.copytree(work, tmp_path / "work")
+    store = Store(tmp_path / "work")
+    with store.db:   # copy 2 not confirmed (another test may have confirmed it)
+        store.db.execute("UPDATE sheets SET status = 'proposed' WHERE copy = 2")
+    before = {r["copy"]: r["identifier"] for r in query(tmp_path / "work", "SELECT * FROM sheets")}
+    model = FakeModel()
+    try:
+        identify_again(store, layout, [2], None, FAST, STRONG, ident_transcriber=model)
+    finally:
+        store.close()
+    assert model.calls == [(2, FAST, 150), (2, FAST, 300)]   # copy 2 reads only at full resolution
+    after = {r["copy"]: r["identifier"] for r in query(tmp_path / "work", "SELECT * FROM sheets")}
+    assert after == before
+
+
 def test_identification_without_class_list(read_run, tmp_path):
     """No class list: Read proposes what the model read; the corrector types the student in,
     the ID optional (then the sheet is keyed by its copy, and the ID cell stays empty)."""

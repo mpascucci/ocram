@@ -10,20 +10,26 @@ local models, their timeouts and answer lengths, the display).
 """
 
 import asyncio
+import colorsys
 import html
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from statistics import NormalDist
 
+import cv2
 from nicegui import app, background_tasks, events, run, ui
+from nicegui.element import Element
 
-from .. import grading as g
+from .. import grades, grading as g
 from ..align import PX_PER_MM, crop_mm
 from ..assist import suggest_comment, suggest_sketch_comment, transcribe
 from .. import snapshot
-from ..examfolder import CORRECTION_PDF, EXPORT, exam_folder_of, id_label, read_dir, results_db
+from ..examfolder import CORRECTION_PDF, EXPORT, config, exam_folder_of, id_label, read_dir, results_db, \
+    save_config
 from ..export import export_all, layout_of
-from ..read import read_copy
+from ..read import identify_again, read_copy
 from ..footer import PROMPT as FOOTER_PROMPT, SCHEMA as FOOTER_SCHEMA, footer_crop, has_footer, parse, save_footer
 from ..ident import id_crop, sheet_note
 from ..layout import Layout
@@ -34,20 +40,19 @@ from . import settings
 from .common import STEP, check_folder, home_button, open_once, open_path, pick_path, settings_button
 from .settings import DISPLAY, QUALITY
 
-STATUS_COLOR = {"done": "positive", "auto": "teal", "started": "orange", "todo": "grey", "absent": "red-3"}
 ID_COLOR = {"confirmed": "positive", "proposed": "orange", "unidentified": "negative"}
 # no points for the whole answer (blank or entirely wrong): the 0 points button, next to Done
 TOOLS = {"X": "X  (1 error)", "~": "~  (½ error)", "comment": "Comment", "erase": "Erase"}
-TOOL_KEYS = {"1": "X", "x": "X", "2": "~", "c": "comment", "e": "erase"}
+TOOL_KEYS = {"1": "X", "x": "X", "2": "~", "m": "comment", "e": "erase"}
 LINE_GAP_MM = 9   # omr.typ's line-gap: a written answer area is struck through once per line
-DONE_DELAY = 0.4  # seconds the Done switch is seen on before the next answer opens
 FADE_MS = 250     # a new answer fades in
 # the grading page's shortcuts, as listed by H (not while typing in a text box)
-SHORTCUTS = [("1 or x", "X tool: one error"), ("2", "~ tool: half an error"), ("c", "comment tool"),
-             ("e", "erase tool"), ("0", "0 points on / off"), ("Enter or d", "Done on / off"),
+SHORTCUTS = [("1 or x", "X tool: one error"), ("2", "~ tool: half an error"), ("m", "comment tool"),
+             ("e", "erase tool"), ("0", "0 points on / off"), ("Enter or c", "Confirm on / off"),
              ("→ or n", "next answer"), ("← or p", "previous answer"),
              ("↓", "next question"), ("↑", "previous question"),
-             ("h", "this list")]
+             ("Enter", "next question to grade (once this one is fully confirmed)"),
+             ("v", "compare view on / off"), ("h", "this list")]
 # answers are shown at a fixed scale (settings.DISPLAY, pixels per mm), not stretched
 # to the page width, so that handwriting has the same size in every image
 
@@ -141,10 +146,20 @@ def need_work() -> bool:
     """For the pages that need the results store: False (and a pointer to Load) without one."""
     if has_work():
         return True
-    with ui.column().classes("items-start gap-2"):
-        ui.label("No exam loaded yet, or its scans have not been processed.").classes("text-lg")
-        ui.link("Choose the working folder and run Read in Scan and read", "/scan")
+    blocked_card("folder_open", "No exam loaded yet",
+                 "Choose the working folder and run Read in Scan and read: its scans have not been processed.",
+                 "Go to Scan and read", "/scan")
     return False
+
+
+def blocked_card(icon: str, title: str, text: str, button: str, url: str) -> None:
+    """A page that can't open yet: a centred card saying why, with a button to the step to do."""
+    with ui.column().classes("w-full items-center mt-16"), \
+            ui.card().classes("w-[26rem] max-w-full items-center text-center gap-2 p-6"):
+        ui.icon(icon, size="xl", color="primary")
+        ui.label(title).classes("text-lg font-bold")
+        ui.label(text).classes("text-grey-8")
+        ui.button(button, icon_right="arrow_forward", on_click=lambda: ui.navigate.to(url)).classes("mt-2")
 
 
 def media(path: Path | str) -> str:
@@ -168,6 +183,12 @@ def blocked() -> str:
     return g.grading_blocked(db()) if has_work() else ""
 
 
+def overview_blocked() -> str:
+    """Why Overview must wait (flags to resolve), "" if it needn't."""
+    n = len(g.open_flags(db())) if has_work() else 0
+    return f"{n} flag{'s' * (n > 1)} to resolve first (Flags)" if n else ""
+
+
 def results_blocked() -> str:
     """Why Results must wait (students to confirm), "" if it needn't."""
     return g.ident_blocked(db()) if has_work() else ""
@@ -177,20 +198,24 @@ def results_blocked() -> str:
 def tabs(active: str) -> None:
     """The section title and the tabs; before any Read (no results store), only Scan and read;
     Grading only once no flag is left to resolve and every student is confirmed; Results
-    only once every student is confirmed."""
+    only once every student is confirmed; Overview only once no flag is left to resolve."""
     ui.label("Exam Correction").classes("text-lg font-bold")
     why = blocked()
     why_results = results_blocked()
-    for path, name in (("/scan", "Scan and read"), ("/overview", "Overview"),
-                       ("/ident", "Identification"), ("/flags", "Flags"), ("/grade", "Grading"),
-                       ("/results", "Results")):
+    why_overview = overview_blocked()
+    for path, name in (("/scan", "Scan and read"), ("/flags", "Flags"), ("/overview", "Overview"),
+                       ("/ident", "Identification"), ("/grade", "Grading"),
+                       ("/results", "Results"), ("/export", "Export")):
         if path != "/scan" and not has_work():
             ui.label(name).classes("text-blue-3 cursor-not-allowed").tooltip("Read the scans first (Scan and read)")
             continue
         if path == "/grade" and why:
             ui.label(name).classes("text-blue-3 cursor-not-allowed").tooltip(why)
             continue
-        if path == "/results" and why_results:
+        if path == "/overview" and why_overview:
+            ui.label(name).classes("text-blue-3 cursor-not-allowed").tooltip(why_overview)
+            continue
+        if path in ("/results", "/export") and why_results:
             ui.label(name).classes("text-blue-3 cursor-not-allowed").tooltip(why_results)
             continue
         ui.link(name, path).classes("text-white " + ("underline font-bold" if name == active else "no-underline"))
@@ -202,10 +227,10 @@ def header(active: str) -> None:
     with ui.header().classes("items-center gap-4 bg-blue-8"):
         home_button()
         tabs(active)
-        seen = {"state": (has_work(), blocked(), results_blocked())}
+        seen = {"state": (has_work(), blocked(), results_blocked(), overview_blocked())}
 
         def check() -> None:   # a Read loads the exam, flags get resolved: the tabs change without reloading
-            now = (has_work(), blocked(), results_blocked())
+            now = (has_work(), blocked(), results_blocked(), overview_blocked())
             if now != seen["state"]:
                 seen["state"] = now
                 tabs.refresh()
@@ -220,6 +245,9 @@ def settings_header() -> None:
     """Settings is shared by the three sections: a grey header of its own, no tabs."""
     with ui.header().classes("items-center gap-4 bg-grey-7"):
         home_button()
+        # back to the page Settings was opened from (any section)
+        ui.button(icon="arrow_back", on_click=lambda: ui.run_javascript("history.back()")) \
+            .props("flat round dense color=white").tooltip("Back")
         ui.label("Settings").classes("text-lg font-bold")
         ui.label("shared by generation, correction and calibration").classes("text-sm")
         ui.space()
@@ -242,21 +270,24 @@ def claim_model(what: str, label: str, total: int = 0, batch: bool = False) -> d
 
 
 VERBS = {"transcribe": "Transcribing", "comment": "Commenting", "benchmark": "Benchmarking",
-         "footer": "Reading the footer of"}
+         "footer": "Reading the footer of", "ident": "Identifying the student of"}
 
 
 def model_indicator() -> None:
-    """In the header, right of the tab names: what the local model is doing, the same on
-    every tab, with a progress bar and Cancel (a job over many answers stops after the
-    answer in progress); once done, its outcome until it is hidden or another starts."""
-    with ui.row().classes("items-center gap-2 no-wrap") as row:
-        spinner = ui.spinner(color="white", size="sm")
+    """In the header, right of the tab names: a chip with what the local model is doing, the
+    same on every tab: a short verb, the count, a small progress bar and Cancel (a job over
+    many answers stops after the answer in progress), the whole text as tooltip; once done,
+    its outcome until it is hidden or another starts."""
+    with ui.row().classes("items-center gap-1 no-wrap rounded-full border border-white px-2") as row:
+        spinner = ui.spinner(color="white", size="xs")
+        icon = ui.icon("check", size="xs")
         text = ui.label().classes("text-sm text-white")
-        bar = ui.linear_progress(value=0, show_value=False, color="white").classes("w-32")
+        bar = ui.linear_progress(value=0, show_value=False, color="white").classes("w-12")
         cancel = ui.button(icon="stop", on_click=lambda: CTX.job and CTX.job.update(cancel=True)
-                           ).props("flat dense round color=white size=sm").tooltip("Cancel")
+                           ).props("flat dense round color=white size=xs").tooltip("Cancel")
         hide = ui.button(icon="close", on_click=lambda: setattr(CTX, "job", None)
-                         ).props("flat dense round color=white size=sm").tooltip("Hide")
+                         ).props("flat dense round color=white size=xs").tooltip("Hide")
+        full = ui.tooltip()   # the whole text
 
     def tick() -> None:
         job = CTX.job
@@ -270,13 +301,22 @@ def model_indicator() -> None:
         if job is None:
             return
         spinner.set_visibility(job["running"])
-        bar.set_visibility(job["total"] > 1)
+        bar.set_visibility(job["running"] and job["total"] > 1)
         bar.set_value(job["done"] / job["total"] if job["total"] else 0)
         end = (f" – stopped: {job['error']}" if job["error"] else " – cancelled" if job["cancel"]
                else "" if job["running"] else " – done")
         count = f": {job['done']} / {job['total'] or '…'}" if job["batch"] or job["total"] > 1 else ""
         skipped = f" ({job['timeouts']} timed out, skipped)" if job["timeouts"] else ""
-        text.set_text(f"{what}{count}{skipped}{end}")
+        full.set_text(f"{what}{count}{skipped}{end}")
+        # in the chip: the verb and the count while running, then the outcome
+        verb = what.split()[0].rstrip(":")
+        short = f"{verb} {job['done']}/{job['total'] or '…'}" if count else verb
+        outcome = ("warning", "orange", "Stopped") if job["error"] else ("block", "grey-4", "Cancelled") \
+            if job["cancel"] else ("check", "white", "Done")
+        icon.set_visibility(not job["running"])
+        if not job["running"]:
+            icon.props(f"name={outcome[0]} color={outcome[1]}")
+        text.set_text(short if job["running"] else outcome[2])
         cancel.set_visibility(job["running"] and job["batch"] and not job["cancel"])
         hide.set_visibility(not job["running"] and job is CTX.job)
 
@@ -294,7 +334,7 @@ def model_buttons(buttons: list) -> None:
 
 
 def on_job_end(callback) -> None:
-    """Call `callback` when a model job over many answers ends."""
+    """Call `callback` when a model job over many answers, or an identification, ends."""
     seen = {"job": None}
 
     def tick() -> None:
@@ -302,7 +342,7 @@ def on_job_end(callback) -> None:
         if seen["job"] is not None and (job is not seen["job"] or not job["running"]):
             seen["job"] = None
             callback()
-        if job and job["batch"] and job["running"]:
+        if job and (job["batch"] or job["what"] == "ident") and job["running"]:
             seen["job"] = job
     ui.timer(1.0, tick)
 
@@ -315,43 +355,17 @@ def overview_page() -> None:
         ui.navigate.to("/scan")   # the start page until an exam is loaded
         return
     header("Overview")
+    why = overview_blocked()
+    if why:   # a link or bookmark to /overview while the tab is greyed
+        blocked_card("flag", "The overview isn't open yet", f"{why}: it opens once they are resolved.",
+                     "Go to Flags", "/flags")
+        return
     store = db()
     items = g.items(store)
     copies = store.copies()
     scores = {c: g.sheet_score(store, c, items) for c in copies}
-    sheets = {c: g.sheet(store, c) for c in copies}
-    confirmed = sum(1 for s in sheets.values() if s and s["status"] == "confirmed")
-    answers = [(c, i.key) for c in copies for i in items]
-    graded = sum(1 for c, k in answers if scores[c].status[k] in ("done", "auto"))
-    flags = g.open_flags(store)
     why = g.grading_blocked(store)
 
-    with ui.row().classes("gap-6 items-stretch"):
-        for title, value, link in (("Sheets", len(copies), None),
-                                   ("Identified (confirmed)", f"{confirmed} / {len(copies)}", "/ident"),
-                                   ("Answers graded", f"{graded} / {len(answers)}", None if why else "/grade"),
-                                   ("Open flags", len(flags), "/flags")):
-            with ui.card().classes("min-w-48"):
-                ui.label(title).classes("text-grey-7")
-                lbl = ui.label(str(value)).classes("text-2xl font-bold")
-                if link:
-                    lbl.classes("cursor-pointer text-primary").on("click", lambda link=link: ui.navigate.to(link))
-
-
-    # local model over all items and students, in the background (written answers only)
-    with ui.row().classes("items-center gap-3 mt-4 w-full"):
-        buttons = [ui.button("Transcribe all", icon="subject",
-                             on_click=lambda: start_job("transcribe", g.items(db()), "all items")).props("outline"),
-                   ui.button("Comment all", icon="auto_awesome",
-                             on_click=lambda: start_job("comment", g.items(db()), "all items")).props("outline")]
-        model_buttons(buttons)
-        on_job_end(lambda: update_progress())
-
-    ui.label("Items").classes("text-xl mt-6")
-    ui.label("Max = number of errors that gives 0 points; weight = points of the item. Changes apply at once.") \
-        .classes("text-sm text-grey-7")
-    total = sum(i.weight for i in items if not i.bonus)
-    total_label = ui.label(f"Total weight (without bonus): {total:g}").classes("font-bold")
     # a compact table: inputs as small as text, every cell filling its row so the borders line up
     ui.add_css(""".compact .q-field--dense .q-field__control, .compact .q-field--dense .q-field__marginal,
                   .compact .q-field--dense .q-field__native { height: 24px; min-height: 24px; padding: 0; }""")
@@ -375,9 +389,10 @@ def overview_page() -> None:
     # while a job runs, its progress shows in the table too
     ui.timer(3.0, lambda: CTX.job and CTX.job["running"] and update_progress())
     with ui.grid().classes("compact items-stretch gap-0 w-full border border-grey-4").style(
-            "grid-template-columns: repeat(6, auto) 1fr"):
-        # Transcribed: answers transcribed by the local model (or by hand)
-        for h in ("Item", "Max", "Weight", "Graded", "Transcribed", "", "Question"):
+            "grid-template-columns: repeat(7, auto) 1fr"):
+        # Graded shaded green by the share graded; Average (over the graded answers) from red to
+        # green; Transcribed: answers transcribed by the local model (or by hand)
+        for h in ("Item", "Points", "Weight", "Graded", "Average", "Transcribed", "", "Question"):
             ui.label(h).classes("px-2 py-1 text-sm font-bold bg-grey-3 border-b border-grey-4")
         question, section, n = None, None, 0
         for item in items:
@@ -390,7 +405,7 @@ def overview_page() -> None:
             if sub and item.question != question:
                 head = base + " bg-blue-1 py-1 font-bold"
                 ui.label(f"Q{item.question}").classes(head + " whitespace-nowrap")
-                for _ in range(5):
+                for _ in range(6):
                     ui.element("div").classes(head)
                 ui.label(item.title).classes(head)
             question = item.question
@@ -414,8 +429,17 @@ def overview_page() -> None:
                 ui.number(value=item.weight, min=0, step=0.5,
                           on_change=lambda e, item=item: e.value is not None and save(item, "weight", e.value)
                           ).classes("w-12").props(dense)
-            ui.label("✅" if copies and done == len(copies) else f"{done} / {len(copies)}"
-                     ).classes(cell + " whitespace-nowrap")
+            share = done / len(copies) if copies else 0
+            ui.label(f"{done} / {len(copies)}").classes(cell + " whitespace-nowrap").style(
+                f"background: rgba(34, 197, 94, {0.12 + 0.4 * share:.2f}) !important" if share else "")
+            points = [scores[c].items[item.key] for c in copies if scores[c].status[item.key] in ("done", "auto")]
+            average = sum(points) / len(points) if points else None
+            ratio = average / item.weight if average is not None and item.weight else None
+            average_label = ui.label("–" if average is None else f"{average:.2f} / {item.weight:g}").classes(
+                cell + " whitespace-nowrap").style(
+                f"background: hsl({120 * ratio:.0f}, 70%, 85%) !important" if ratio is not None else "")
+            average_label.tooltip(f"average over {len(points)} graded answer{'s' * (len(points) != 1)}" if points
+                                  else "nothing graded yet")
             with ui.element("div").classes(cell):
                 progress_labels[item.key] = ui.label().classes("whitespace-nowrap")
             with ui.element("div").classes(cell):
@@ -429,6 +453,21 @@ def overview_page() -> None:
                     ui.label(item.title).classes("inline font-bold mr-2")
                 ui.label(item.description.replace("`", "")).classes("inline text-grey-8")
 
+    ui.label("Points: errors that bring the score to 0. Weight: the item's share of the total. "
+             "Score = (points − errors) / points × weight.").classes("text-sm text-grey-7")
+    total = sum(i.weight for i in items if not i.bonus)
+    total_label = ui.label(f"Total weight (without bonus): {total:g}").classes("font-bold")
+
+    # local model over all items and students, in the background (written answers only)
+    with ui.card().classes("mt-4"):
+        ui.label("AI tools").classes("font-bold")
+        with ui.row().classes("items-center gap-3"):
+            buttons = [ui.button("Transcribe all", icon="subject",
+                                 on_click=lambda: start_job("transcribe", g.items(db()), "all items")).props("outline"),
+                       ui.button("Comment all", icon="auto_awesome",
+                                 on_click=lambda: start_job("comment", g.items(db()), "all items")).props("outline")]
+            model_buttons(buttons)
+    on_job_end(lambda: update_progress())
     update_progress()
 
 
@@ -469,11 +508,17 @@ def ident_page() -> None:
         if listed:
             ui.label("Check each name against the proposed student, then confirm. Sheets needing attention come "
                      "first.")
-            ui.button("Confirm all clear proposals", icon="done_all", on_click=confirm_clear).props("outline")
         else:
             ui.label("No class list: type each student's name as written, starting from what the model read (the "
                      "ID only if the student wrote one), then confirm.").classes("text-orange-9")
-        show_confirmed = ui.switch("Show confirmed", value=False, on_change=lambda: sheet_list.refresh())
+        show_confirmed = ui.switch("Show confirmed", value=CTX.settings["show_confirmed"],
+                                   on_change=lambda e: set_show_confirmed(e.value))
+
+    def set_show_confirmed(value: bool) -> None:
+        """Remembered in the user settings."""
+        CTX.settings["show_confirmed"] = value
+        settings.save(CTX.settings)
+        sheet_list.refresh()
 
     options = {s["identifier"]: f"{s['last_name']}, {s['first_name']}  ({s['identifier']})" for s in students}
     shown: set[int] = set()   # confirmed sheets opened in full (Show)
@@ -492,63 +537,91 @@ def ident_page() -> None:
                           on_click=lambda: (shown.add(copy), sheet_list.refresh())).props("flat dense")
                 ui.button("Undo", on_click=lambda: undo(copy)).props("flat dense")
 
+    def group_of(s, note: str) -> str:
+        """The group of a sheet: no name read (or page 1 missing), a match to check (unclear, or
+        the same student as another sheet; without a class list: a reading to type in), a good
+        match, confirmed."""
+        status = s["status"] if s else "unidentified"
+        if status in ("confirmed", "unidentified"):
+            return status
+        return "good" if listed and s["clear"] and not note else "unclear"
+
+    # group: heading, colour; in this order
+    groups = {"unidentified": ("Missing identification data", "negative"),
+              "unclear": ("Unclear match" if listed else "To type in", "orange"),
+              "good": ("Good match", "positive"), "confirmed": ("Confirmed", "grey-7")}
+
     @ui.refreshable
     def sheet_list() -> None:
         store = db()
-        # why a sheet needs a look (unreadable, unclear match, same student as another sheet): first
+        # why a sheet needs a look (unreadable, unclear match, same student as another sheet)
         notes = {c: sheet_note(store, g.sheet(store, c)) for c in store.copies()}
-        copies = sorted(notes, key=lambda c: (not notes[c], c))
+        members = {k: [] for k in groups}
+        for c in store.copies():
+            members[group_of(g.sheet(store, c), notes[c])].append(c)
         # students already confirmed on a sheet are not offered for the others
         taken = {r["identifier"]: r["copy"] for r in store.db.execute(
             "SELECT copy, identifier FROM sheets WHERE status = 'confirmed' AND identifier IS NOT NULL")}
-        for copy in copies:
-            s = g.sheet(store, copy)
-            status = s["status"] if s else "unidentified"
-            if status == "confirmed" and not show_confirmed.value:
+        for group, (title, color) in groups.items():
+            if not members[group] or (group == "confirmed" and not show_confirmed.value):
                 continue
-            if status == "confirmed" and copy not in shown:
-                confirmed_row(store, copy, s)
-                continue
-            with ui.card().classes("w-full"):
-                with ui.row().classes("w-full items-start gap-6 no-wrap"):
-                    src = id_image(copy)
-                    if src:
-                        ui.image(src).classes("w-[640px] border")
-                    else:
-                        ui.label("page 1 missing").classes("w-[640px] text-negative")
-                    with ui.column().classes("gap-1"):
-                        with ui.row().classes("items-center gap-2"):
-                            ui.label(f"Copy {copy}").classes("text-lg font-bold")
-                            ui.badge(status, color=ID_COLOR.get(status, "grey"))
-                            if status == "confirmed":
-                                ui.button("Hide", icon="expand_less", on_click=lambda copy=copy: (
-                                    shown.discard(copy), sheet_list.refresh())).props("flat dense")
-                        if notes[copy]:
-                            ui.label(notes[copy]).classes("text-sm text-orange-9")
-                        reading = store.db.execute("SELECT * FROM id_readings WHERE id = ?",
-                                                   (s["reading_id"],)).fetchone() if s and s["reading_id"] else None
-                        if reading:
-                            ui.label(f"Read: {reading['first_name']} {reading['last_name']} · {reading['identifier']}"
-                                     ).classes("text-sm text-grey-8")
-                        if not listed:
-                            typed_student(store, copy, s, reading, status)
-                            continue
-                        cands = g.candidates(store, copy)
-                        free = lambda identifier: taken.get(identifier, copy) == copy
-                        cand_opts = {c["identifier"]: f"{c['last_name']}, {c['first_name']}  (distance {c['distance']:.2f})"
-                                     for c in cands if free(c["identifier"])}
-                        current = s["identifier"] if s and s["identifier"] else None
-                        if current and current not in cand_opts and current not in options:
-                            current = None
-                        select = ui.select({**cand_opts, **{k: v for k, v in options.items()
-                                                            if k not in cand_opts and free(k)}},
-                                           value=current if current and free(current) else None, with_input=True,
-                                           label="Student").classes("w-[28rem]")
-                        with ui.row():
-                            ui.button("Confirm", icon="check", on_click=lambda copy=copy, select=select:
-                                      confirm(copy, select.value)).props("color=positive")
-                            if status == "confirmed":
-                                ui.button("Undo", on_click=lambda copy=copy: undo(copy)).props("flat")
+            with ui.row().classes("items-center gap-3 mt-3"):
+                ui.icon("circle", color=color, size="xs")
+                ui.label(f"{title} ({len(members[group])})").classes("text-lg font-bold")
+                if group == "good":
+                    ui.button(f"Confirm all {len(members[group])}", icon="done_all", on_click=confirm_clear) \
+                        .props("outline color=positive dense").tooltip("Confirm every good match")
+            for copy in members[group]:
+                sheet_card(store, copy, notes[copy], taken)
+
+    def sheet_card(store, copy: int, note: str, taken: dict) -> None:
+        """One sheet: the name crop, what the model read, the student to confirm (a confirmed
+        sheet: one line, unless opened with Show)."""
+        s = g.sheet(store, copy)
+        status = s["status"] if s else "unidentified"
+        if status == "confirmed" and copy not in shown:
+            confirmed_row(store, copy, s)
+            return
+        with ui.card().classes("w-full"):
+            with ui.row().classes("w-full items-start gap-6 no-wrap"):
+                src = id_image(copy)
+                if src:
+                    ui.image(src).classes("w-[640px] border")
+                else:
+                    ui.label("page 1 missing").classes("w-[640px] text-negative")
+                with ui.column().classes("gap-1"):
+                    with ui.row().classes("items-center gap-2"):
+                        ui.label(f"Copy {copy}").classes("text-lg font-bold")
+                        ui.badge(status, color=ID_COLOR.get(status, "grey"))
+                        if status == "confirmed":
+                            ui.button("Hide", icon="expand_less", on_click=lambda copy=copy: (
+                                shown.discard(copy), sheet_list.refresh())).props("flat dense")
+                    if note:
+                        ui.label(note).classes("text-sm text-orange-9")
+                    reading = store.db.execute("SELECT * FROM id_readings WHERE id = ?",
+                                               (s["reading_id"],)).fetchone() if s and s["reading_id"] else None
+                    if reading:
+                        ui.label(f"Read: {reading['first_name']} {reading['last_name']} · {reading['identifier']}"
+                                 ).classes("text-sm text-grey-8")
+                    if not listed:
+                        typed_student(store, copy, s, reading, status)
+                        return
+                    cands = g.candidates(store, copy)
+                    free = lambda identifier: taken.get(identifier, copy) == copy
+                    cand_opts = {c["identifier"]: f"{c['last_name']}, {c['first_name']}  (distance {c['distance']:.2f})"
+                                 for c in cands if free(c["identifier"])}
+                    current = s["identifier"] if s and s["identifier"] else None
+                    if current and current not in cand_opts and current not in options:
+                        current = None
+                    select = ui.select({**cand_opts, **{k: v for k, v in options.items()
+                                                        if k not in cand_opts and free(k)}},
+                                       value=current if current and free(current) else None, with_input=True,
+                                       label="Student").classes("w-[28rem]")
+                    with ui.row():
+                        ui.button("Confirm", icon="check", on_click=lambda copy=copy, select=select:
+                                  confirm(copy, select.value)).props("color=positive")
+                        if status == "confirmed":
+                            ui.button("Undo", on_click=lambda copy=copy: undo(copy)).props("flat")
 
     def typed_student(store, copy: int, s, reading, status: str) -> None:
         """Without a class list: first name, last name and ID to type, filled with the confirmed
@@ -601,6 +674,7 @@ def ident_page() -> None:
         g.unconfirm_student(db(), copy)
         sheet_list.refresh()
 
+    on_job_end(lambda: sheet_list.refresh())   # a first page filed in Flags, identified meanwhile
     sheet_list()
 
 
@@ -644,9 +718,39 @@ def read_now(copy: int | None) -> None:
 
 
 def read_note(copy: int, page: int) -> str:
-    """What the confirmation says about reading a page just filed under (copy, page)."""
-    return f"Copy {copy} read again." + (" Its student is identified at the next Read (Scan and read)."
-                                         if page == 1 else "")
+    """What the confirmation says about reading a page just filed under (copy, page); a first
+    page: its student is identified at once, by the local model in the background."""
+    if page != 1:
+        return f"Copy {copy} read again."
+    if g.sheet(db(), copy) and g.sheet(db(), copy)["status"] == "confirmed":
+        return f"Copy {copy} read again (its student was already confirmed)."
+    job = claim_model("ident", f"copy {copy}", 1)
+    if not job:
+        return f"Copy {copy} read again. Its student is identified at the next Read (Scan and read)."
+    background_tasks.create(identify_now(job, copy))
+    return f"Copy {copy} read again. Its student is being identified (local model: see the header)."
+
+
+async def identify_now(job: dict, copy: int) -> None:
+    """The identification alone (`read.identify_again`) after `copy`'s first page changed, in a
+    thread with its own store connection."""
+    work, layout, s = CTX.work, CTX.layout, CTX.settings
+
+    def task() -> None:
+        store = Store(work)
+        try:
+            identify_again(store, layout, [copy], ollama("ident"), s["ident_model"], s["ident_model2"])
+        finally:
+            store.close()
+    try:
+        await run.io_bound(task)
+        job["done"] = 1
+    except OllamaTimeout:
+        job["error"] = "timed out"
+    except (OllamaError, ValueError):
+        job["error"] = "model not available"
+    finally:
+        job["running"] = False
 
 
 def assign_dialog(page_id: int, done) -> None:
@@ -776,6 +880,20 @@ FLAG_INFO = {
 }
 
 
+THUMB_PX = 140   # width of the page thumbnails in Flags (shown at half: sharp on high-density screens)
+
+
+def thumbnail(image: Path) -> str:
+    """URL of a small copy of a page image (made once, in the work folder's gui/thumbs/)."""
+    rel = image.resolve().relative_to(CTX.work.resolve()).as_posix().replace("/", "_")
+    out = CTX.work / "gui" / "thumbs" / rel
+    if not out.exists() or out.stat().st_mtime < image.stat().st_mtime:
+        img = read_png(image)
+        h = round(img.shape[0] * THUMB_PX / img.shape[1])
+        write_png(out, cv2.resize(img, (THUMB_PX, h), interpolation=cv2.INTER_AREA))
+    return media(out)
+
+
 @ui.page("/flags")
 def flags_page() -> None:
     header("Flags")
@@ -794,13 +912,24 @@ def flags_page() -> None:
         dialog.close()
         flag_list.refresh()
 
+    def flag_image(flag) -> Path | None:
+        """The scanned page a flag is about: its own page, else the scan used for its copy and
+        page (a duplicate: the one suggested or kept); None if there is none (a missing page)."""
+        store = db()
+        if flag["page_id"]:
+            row = store.db.execute("SELECT image FROM pages WHERE id = ?", (flag["page_id"],)).fetchone()
+            path = CTX.work / row["image"] if row and row["image"] else None
+        else:
+            path = store.page_images().get((flag["copy"], flag["page"]))
+        return path if path and path.exists() else None
+
     def open_scan(flag) -> None:
         """The page opened in the system's viewer."""
-        row = db().db.execute("SELECT image FROM pages WHERE id = ?", (flag["page_id"],)).fetchone()
-        if not row or not row["image"] or not (CTX.work / row["image"]).exists():
+        path = flag_image(flag)
+        if path is None:
             ui.notify("No image of this page")
             return
-        open_path(CTX.work / row["image"])
+        open_path(path)
 
     def resolve_duplicate(flag) -> None:
         """Which scan of the page to keep: the one kept, or else the one suggested, selected;
@@ -864,6 +993,14 @@ def flags_page() -> None:
         warning = f["kind"] in WARNINGS
         with ui.card().classes("w-full max-w-5xl"):
             with ui.row().classes("items-center w-full no-wrap gap-3"):
+                # the page at a glance (blank, upside down...); a click opens it in the system's viewer
+                image = flag_image(f)
+                if image:
+                    ui.image(thumbnail(image)).classes("w-[70px] shrink-0 border cursor-pointer") \
+                        .on("click", lambda: open_scan(f)).tooltip("Open the page")
+                else:
+                    ui.label("not scanned").classes("w-[70px] h-[99px] shrink-0 border bg-grey-3 text-xs "
+                                                    "text-grey-7 flex items-center justify-center")
                 if f["resolved"]:
                     ui.icon("check_circle", color="positive", size="sm")
                 elif warning:
@@ -1010,6 +1147,13 @@ def svg_overlay(view: View, marks: list, comments: list) -> str:
 @ui.page("/grade")
 def grade_page(item: str = "", copy: int = 0) -> None:
     header("Grading")
+    # a textarea filling its column's height (the transcription box)
+    ui.add_css(""".omr-fill { display: flex; flex-direction: column; min-height: 5rem; }
+                  .omr-fill .q-field__inner, .omr-fill .q-field__control { flex-grow: 1; height: 100%; }
+                  .omr-fill .q-field__native { height: 100%; resize: none; }""")
+    # the answer header never squeezed: nothing shrinks or wraps, the page scrolls sideways instead
+    ui.add_css(""".omr-answer-head { min-width: max-content; }
+                  .omr-answer-head > * { flex-shrink: 0; white-space: nowrap; }""")
     if not need_work():
         return
     store = db()
@@ -1020,26 +1164,34 @@ def grade_page(item: str = "", copy: int = 0) -> None:
     why = g.grading_blocked(store)
     if why:   # a link or bookmark to /grade while the tab is greyed
         flags = bool(g.open_flags(store))
-        with ui.row().classes("items-center gap-2"):
-            ui.icon("cancel", color="negative")
-            ui.label(f"{why}: grading opens once that is done.")
-            ui.link("Go to Flags" if flags else "Go to Identification", "/flags" if flags else "/ident")
+        blocked_card("flag" if flags else "badge", "Grading isn't open yet", f"{why}: it opens once that is done.",
+                     "Go to Flags" if flags else "Go to Identification", "/flags" if flags else "/ident")
         return
     client = ui.context.client
     state = {"item": next((i for i in items if i.key == item), items[0]), "copy": copy or None,
-             "tool": "X", "only_todo": False, "names": False}
+             "tool": "X", "only_todo": False, "names": False, "compare": False}
+
+    def to_grade(store, c: int, it: g.Item) -> bool:
+        """Not confirmed yet (multiple choice read automatically included), and on a scanned page."""
+        st = g.answer_status(store, c, it)
+        return st != "done" and (st != "absent" or scanned(store, c, it))
 
     def item_copies() -> list[int]:
+        # every copy is shown, even with the page missing from the scan (nothing to grade there)
         store = db()
-        out = []
-        for c in store.copies():
-            st = g.answer_status(store, c, state["item"])
-            # every copy is shown, even with the page missing from the scan (nothing to grade there)
-            to_grade = st in ("todo", "started") or (st == "absent" and scanned(store, c, state["item"]))
-            if state["only_todo"] and not to_grade:
-                continue
-            out.append(c)
-        return out
+        return [c for c in store.copies() if not state["only_todo"] or to_grade(store, c, state["item"])]
+
+    def next_to_grade() -> g.Item | None:
+        """The next item in exam order (after the current one, then from the start) with an answer
+        left to grade."""
+        store = db()
+        its = g.items(store)
+        k = next(n for n, i in enumerate(its) if i.key == state["item"].key)
+        return next((i for i in its[k + 1:] + its[:k] if any(to_grade(store, c, i) for c in store.copies())),
+                    None)
+
+    def jump(it: g.Item) -> None:
+        selector.set_value(it.key)   # its on_change switches the item
 
     def go(delta: int) -> None:
         before = (state["copy"], state["item"].key)
@@ -1055,10 +1207,17 @@ def grade_page(item: str = "", copy: int = 0) -> None:
             return
         answer.refresh()
         if moved:
-            # the answer images fade in (not the controls around them); the page's client: the
-            # element that called (the Done switch) may be gone with the refresh
-            client.run_javascript(f"document.querySelectorAll('.omr-answer-image').forEach(e => e.animate("
-                                  f"[{{opacity: 0}}, {{opacity: 1}}], {{duration: {FADE_MS}, easing: 'ease-out'}}))")
+            # the answer images fade in (not the controls around them), once loaded: an image not
+            # seen before (the next answer after Done) loads after a fade started at once would end;
+            # the page's client: the element that called (the Done button) may be gone with the refresh
+            client.run_javascript(f"""document.querySelectorAll('.omr-answer-image').forEach(e => {{
+              const fade = () => {{ e.style.opacity = '';
+                e.animate([{{opacity: 0}}, {{opacity: 1}}], {{duration: {FADE_MS}, easing: 'ease-out'}}); }};
+              const img = e.querySelector('img');
+              if (img && !img.complete) {{ e.style.opacity = 0; img.addEventListener('load', fade, {{once: true}});
+                img.addEventListener('error', fade, {{once: true}}); }}
+              else fade();
+            }})""")
 
     def set_item(key: str) -> None:
         state["item"] = next(i for i in g.items(db()) if i.key == key)
@@ -1073,6 +1232,28 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         else:
             open_path(pdf)
 
+    def set_item_param(field: str, value) -> None:
+        """The Points and Question weight boxes of the answer header: the item's max (errors
+        giving 0 points) or weight changes for every copy, at each change; the bar and the score
+        follow (not redrawn: the box keeps the focus)."""
+        it = state["item"]
+        old = it.max if field == "max" else it.weight
+        if value is None or value < (0.5 if field == "max" else 0) or value == old:
+            return
+        g.set_item_params(db(), it, float(value) if field == "max" else it.max,
+                          float(value) if field == "weight" else it.weight)
+        state["item"] = it = next(i for i in g.items(db()) if i.key == it.key)
+        info.refresh()
+        if state["copy"] is not None and state.get("points"):
+            score_bar(g.sheet_score(db(), state["copy"], [it]), it)
+
+    def score_bar(score, it: g.Item) -> None:
+        """The life bar and the score of the answer header, for this score."""
+        points = score.items[it.key]
+        state["kept"].style(f"width: {100 * points / it.weight if it.weight else 100:.1f}%")
+        state["errors"].set_text(f"{score.errors[it.key]:g} / {it.max:g} errors")
+        state["points"].set_text(f"{points:.2f} / {it.weight:g} w.pts")
+
     def set_zero(on: bool) -> None:
         """The 0 points button (or `0`): pressed, red, until clicked again."""
         if state["copy"] is None:
@@ -1081,23 +1262,25 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         g.set_zero(db(), state["copy"], state["item"], on)
         answer.refresh()
 
+    def done_look(button: ui.button, done: bool) -> None:
+        """The Confirm button: filled green once the answer is confirmed (done), outlined before."""
+        button.props(remove="outline unelevated").props("unelevated" if done else "outline")
+
     async def set_done(done: bool) -> None:
-        """The Done switch (or `d`): marked done, the next answer opens if the footer's
-        setting says so, after a short pause that shows the switch on."""
+        """The Confirm button (or Enter or `c`): marked done, the next answer opens if the footer's
+        setting says so, after a short pause that shows the button filled."""
         if state["copy"] is None:
             return
-        # a switch clicked keeps the focus, and would toggle again on Enter
+        # a button clicked keeps the focus, and would be pressed again on Enter
         ui.run_javascript("document.activeElement && document.activeElement.blur()")
         g.set_done(db(), state["copy"], state["item"], done)
         if not done or not CTX.settings["auto_next"]:
             answer.refresh()
             return
-        # not redrawn during the pause: the switch, seen on, is the element this handler runs in;
-        # the status badge shows done at once too
-        state["badge"].set_text("done")
-        state["badge"].props(f"color={STATUS_COLOR['done']}")
+        # not redrawn during the pause: the button (the element this handler runs in) shows done at once
+        done_look(state["done_button"], True)
         shown = (state["copy"], state["item"].key)
-        await asyncio.sleep(DONE_DELAY)
+        await asyncio.sleep(settings.DONE_DELAY[CTX.settings["done_delay"]])
         # meanwhile another answer was opened, or Done switched off again: stay
         if (state["copy"], state["item"].key) != shown or \
                 g.answer_status(db(), state["copy"], state["item"]) != "done":
@@ -1110,22 +1293,45 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         else:
             answer.refresh()
 
+    def set_compare(on: bool) -> None:
+        """Compare shows every answer: Hide confirmed is greyed meanwhile."""
+        state["compare"] = on
+        state["hide_switch"].set_enabled(not on)
+        answer.refresh()
+
     def step_item(delta: int) -> None:
         keys = [i.key for i in items]
         k = keys.index(state["item"].key) + delta
         if 0 <= k < len(keys):
             selector.set_value(keys[k])   # its on_change switches the item
 
-    # top bar: item, filters, tools
+    @ui.refreshable
+    def progress() -> None:
+        """Answers of the item graded (done, or multiple choice graded automatically), out of
+        those that can be graded (not on a page missing from the scan)."""
+        store = db()
+        it = state["item"]
+        statuses = [st for c in store.copies()
+                    if (st := g.answer_status(store, c, it)) != "absent" or scanned(store, c, it)]
+        graded = sum(st == "done" for st in statuses)
+        complete = bool(statuses) and graded == len(statuses)
+        with ui.row().classes("items-center gap-2 no-wrap"):
+            if complete:
+                ui.icon("check_circle", color="positive")
+            ui.label(f"{graded} / {len(statuses)} confirmed").classes("text-sm")
+            ui.linear_progress(value=graded / len(statuses) if statuses else 0, show_value=False, size="6px",
+                               color="positive" if complete else "grey-6").classes("w-32")
+
+    # top bar: item, progress, tools
     with ui.row().classes("items-center gap-4 w-full"):
         with ui.row().classes("items-center gap-0 no-wrap"):
             ui.button(icon="keyboard_arrow_up", on_click=lambda: step_item(-1)).props("flat dense").tooltip("Previous item (↑)")
             selector = ui.select({i.key: f"{i.label}  {i.caption}" for i in items}, value=state["item"].key,
                                  label="Item", on_change=lambda e: set_item(e.value)).classes("w-80")
             ui.button(icon="keyboard_arrow_down", on_click=lambda: step_item(1)).props("flat dense").tooltip("Next item (↓)")
-        ui.switch("Only answers to grade", value=False,
-                  on_change=lambda e: (state.update(only_todo=e.value), go(0)))
-        ui.switch("Show names", value=False, on_change=lambda e: (state.update(names=e.value), answer.refresh()))
+        progress()
+        compare = ui.switch("Compare", value=False, on_change=lambda e: set_compare(e.value)) \
+            .tooltip("Every copy's answer to this item, one below the other; click one to grade it (v)")
         tool = ui.toggle(TOOLS, value="X", on_change=lambda e: state.update(tool=e.value))
         ui.label("Press H to show keyboard shortcuts").classes(
             "text-xs text-primary underline cursor-pointer").on("click", lambda: shortcuts_dialog())
@@ -1133,7 +1339,7 @@ def grade_page(item: str = "", copy: int = 0) -> None:
     @ui.refreshable
     def info() -> None:
         it = state["item"]
-        with ui.expansion(f"{it.label}: question and solution   (max {it.max:g} errors, weight {it.weight:g})",
+        with ui.expansion(f"{it.label}: question and solution   (points {it.max:g}, weight {it.weight:g})",
                           value=False).classes("w-full bg-grey-1").props("switch-toggle-side"):   # arrow first
             with ui.row().classes("w-full no-wrap gap-6"):
                 ui.markdown(question_markdown(it)).classes("w-1/2 text-sm")
@@ -1161,19 +1367,42 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         store = db()
         it = state["item"]
         cs = item_copies()
-        state["done_switch"] = None   # set below, if this answer can be graded
+        progress.refresh()   # an answer done or undone, another item
+        state["done_button"] = None   # set below, if this answer can be graded
         if state["copy"] not in cs:
             state["copy"] = cs[0] if cs else None
         copy = state["copy"]
-        if copy is None:
-            ui.label("No answers to show for this item." + (" All graded." if state["only_todo"] else ""))
+        state["next_item"] = None   # offered below (Enter) once the item is fully confirmed
+        if state["compare"]:   # every copy, whatever Hide confirmed says
+            compare_view(store, it, store.copies())
+            return
+        if copy is None and not state["only_todo"]:
+            ui.label("No answers to show for this item.")
+        elif copy is None:
+            nxt = next_to_grade()
+            with ui.row().classes("items-center gap-3"):
+                ui.icon("check_circle", color="positive", size="sm")
+                if nxt is None:
+                    ui.label("Every answer is confirmed.")
+                    ui.link("Go to Results", "/results")
+                else:
+                    ui.label(f"{it.label} is fully confirmed.")
+                    state["next_item"] = nxt
+                    ui.button(f"Next item to grade: {nxt.label}", icon="arrow_forward",
+                              on_click=lambda: jump(nxt)).tooltip("Enter")
         if copy is None:
             return
+        def copy_nav(st=None) -> None:
+            """The left of the answer header: previous / next copy, which copy, the student's name."""
+            ui.button(icon="arrow_back", on_click=lambda: go(-1)).props("flat dense")
+            ui.label(f"Copy {copy} · {cs.index(copy) + 1} / {len(cs)}").classes("text-lg font-bold")
+            ui.button(icon="arrow_forward", on_click=lambda: go(1)).props("flat dense")
+            if st:
+                ui.label(f"{st['first_name']} {st['last_name']}").classes("text-grey-8 ml-2")
+
         if not scanned(store, copy, it):   # nothing to grade
-            with ui.row().classes("items-center gap-3 w-full"):
-                ui.button(icon="arrow_back", on_click=lambda: go(-1)).props("flat dense")
-                ui.label(f"Copy {copy}   ({cs.index(copy) + 1} / {len(cs)})").classes("text-lg font-bold")
-                ui.button(icon="arrow_forward", on_click=lambda: go(1)).props("flat dense")
+            with ui.row().classes("omr-answer-head items-center gap-1 w-full max-w-7xl no-wrap"):
+                copy_nav()
             ui.label("The answer should be on a page that is missing from the scan.").classes("text-negative")
             return
         if not views_of(copy, it):   # scanned but not read yet (e.g. filed in Flags): read it now
@@ -1185,26 +1414,39 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         sh = g.sheet(store, copy)
         st = g.student(store, sh["identifier"]) if sh and state["names"] else None
         views = views_of(copy, it)
-        with ui.row().classes("items-center gap-3 w-full"):
-            ui.button(icon="arrow_back", on_click=lambda: go(-1)).props("flat dense")
-            ui.label(f"Copy {copy}   ({cs.index(copy) + 1} / {len(cs)})").classes("text-lg font-bold")
-            ui.button(icon="arrow_forward", on_click=lambda: go(1)).props("flat dense")
-            if st:
-                ui.label(f"{st['first_name']} {st['last_name']}").classes("text-grey-8")
-            state["badge"] = ui.badge(status, color=STATUS_COLOR.get(status, "grey"))
-            ui.label(f"errors {score.errors[it.key]:g} / {it.max:g}  →  {score.items[it.key]:.2f} / {it.weight:g} pts"
-                     ).classes("text-lg text-red-9")
+        # navigation on the left, the score in the middle, the actions on the right
+        with ui.row().classes("omr-answer-head items-center gap-1 w-full max-w-7xl no-wrap"):
+            copy_nav(st)
+            ui.space()
+            # the points as a life bar: green while kept, red where lost; the errors in its tooltip
+            with ui.element("div").classes("w-48 h-3 rounded-full bg-red-5 overflow-hidden"):
+                state["kept"] = ui.element("div").classes("h-full bg-positive")
+                state["errors"] = ui.tooltip()
+            state["points"] = ui.label().classes("text-sm font-bold ml-2") \
+                .tooltip("weighted points = points × weight")
+            score_bar(score, it)
+            ui.space()
+            # the item's points and weight, for every copy (as in Overview)
+            ui.number("Points", value=it.max, min=0.5, step=0.5,
+                      on_change=lambda e: set_item_param("max", e.value)) \
+                .props("dense").classes("w-14").tooltip("The number of errors that gives 0 points, for every copy")
+            ui.number("Weight", value=it.weight, min=0, step=0.5,
+                      on_change=lambda e: set_item_param("weight", e.value)) \
+                .props("dense").classes("w-14").tooltip("The weight of this item in the total, for every copy")
             pages = sorted({v.page for v in views}) or item_pages(it)
             for page in pages:
-                ui.button("Open page" if len(pages) == 1 else f"Open page {page}",
+                ui.button("" if len(pages) == 1 else f"p. {page}",
                           icon="open_in_new", on_click=lambda page=page: open_page(copy, page)) \
-                    .props("flat dense").tooltip("The whole page as scanned, in your PDF viewer")
+                    .props("flat dense").tooltip(f"Open page {page}: the whole page as scanned, in your PDF viewer")
             zero = g.is_zero(store, copy, it)
             ui.button("0 points", icon="block", on_click=lambda: set_zero(not zero)) \
                 .props("unelevated color=negative" if zero else "outline color=grey-8") \
                 .tooltip("No points for this answer: struck through (0)")
-            state["done_switch"] = ui.switch("Done", value=status == "done", on_change=lambda e: set_done(e.value)) \
-                .props("color=positive").tooltip("This answer is graded (Enter or d)")
+            done = status == "done"
+            state["done_button"] = ui.button("Confirm", icon="check", on_click=lambda: set_done(not done)) \
+                .props("color=positive").tooltip("This answer is checked: confirm its marks (Enter or c)")
+            done_look(state["done_button"], done)
+        ui.separator()   # the controls above, the answer below
         if not views:
             ui.label("The answer couldn't be cut out of the scan: open the page to grade it.") \
                 .classes("text-negative")
@@ -1256,27 +1498,81 @@ def grade_page(item: str = "", copy: int = 0) -> None:
                         ui.markdown(solution or "_no solution_").classes("w-48 shrink-0 text-sm text-red-9")
                     tbox = None
                     if not view.sketch:   # a drawing: commented from its image, not transcribed
-                        with ui.column().classes("w-72 shrink-0 gap-1"):
+                        # as tall as the comment column: the box fills it, Transcribe level with Auto comment
+                        with ui.column().classes("w-72 shrink-0 gap-1 self-stretch"):
                             ui.label("Transcription (model, may be wrong: editable)").classes("text-xs text-grey-7")
                             # corrected by hand: Comment then comments on the corrected text
                             tbox = ui.textarea(value=g.transcription(store, copy, it, view.n) or "",
                                                on_change=lambda e, view=view: g.edit_transcription(
                                                    db(), copy, it, view.n, e.value or "")
-                                               ).classes("w-full text-sm font-mono").props("outlined dense autogrow")
+                                               ).classes("w-full grow omr-fill text-sm font-mono").props("outlined dense")
                             buttons.append(ui.button("Transcribe", icon="subject",
                                                      on_click=lambda view=view: transcribe_one(copy, it, view)
                                                      ).props("flat dense"))
                     with ui.column().classes("w-72 shrink-0 gap-1"):
                         ui.label("Comment (placed with the comment tool)").classes("text-xs text-grey-7")
-                        box = ui.textarea(value=g.draft(store, copy, it, view.n)["text"],
-                                          on_change=lambda e, view=view: g.set_draft(db(), copy, it, view.n,
-                                                                                    e.value or "")
-                                          ).classes("w-full text-sm").props("outlined dense autogrow")
-                        gen = ui.button("Comment", icon="auto_awesome").props("flat dense")
+                        with ui.row().classes("w-full no-wrap items-start gap-1"):
+                            box = ui.textarea(value=g.draft(store, copy, it, view.n)["text"],
+                                              on_change=lambda e, view=view: g.set_draft(db(), copy, it, view.n,
+                                                                                        e.value or "")
+                                              ).classes("grow text-sm").props("outlined dense autogrow")
+                            ui.button(icon="add_comment", on_click=lambda view=view, box=box:
+                                      place_inline(copy, it, view, box.value)
+                                      ).props("flat dense round").tooltip("Place inline (top left of the answer)")
+                        saved_comment_select(it, box)
+                        gen = ui.button("Auto comment", icon="auto_awesome").props("flat dense")
                         buttons.append(gen)
                     gen.on_click(lambda view=view, box=box, tbox=tbox, gen=gen:
                                  auto_generate(copy, it, view, box, tbox, gen))
         model_buttons(buttons)
+
+    def compare_view(store, it: g.Item, cs: list[int]) -> None:
+        """Compare: the item's answer in every copy shown (Hide confirmed applies), one below the
+        other, read-only, with marks and comments; a click opens that copy in the grading view.
+        The images load as they scroll into view."""
+        px_per_mm = DISPLAY[CTX.settings["display"]]
+
+        def open_copy(c: int) -> None:
+            state["copy"] = c
+            if c not in item_copies():   # a confirmed answer, hidden in the grading view: shown
+                state["hide_switch"].set_value(False)
+            compare.set_value(False)   # its on_change redraws
+
+        for c in cs:
+            sh = g.sheet(store, c)
+            st = g.student(store, sh["identifier"]) if sh and state["names"] else None
+            with ui.column().classes("w-full max-w-7xl gap-1 pb-3 border-b cursor-pointer").mark(f"compare-{c}") \
+                    .on("click", lambda c=c: open_copy(c)):
+                with ui.row().classes("omr-answer-head items-center gap-2 no-wrap"):
+                    ui.label(f"Copy {c}").classes("font-bold")
+                    if st:
+                        ui.label(f"{st['first_name']} {st['last_name']}").classes("text-grey-8")
+                    if not scanned(store, c, it):
+                        ui.label("page missing from the scan").classes("text-sm text-negative")
+                        continue
+                    score = g.sheet_score(store, c, [it])
+                    points = score.items[it.key]
+                    with ui.element("div").classes("w-32 h-2 rounded-full bg-red-5 overflow-hidden ml-4"):
+                        ui.element("div").classes("h-full bg-positive").style(
+                            f"width: {100 * points / it.weight if it.weight else 100:.1f}%")
+                        ui.tooltip(f"{score.errors[it.key]:g} / {it.max:g} errors")
+                    ui.label(f"{points:.2f} / {it.weight:g} w.pts").classes("text-sm")
+                    if score.status[it.key] == "done":
+                        ui.icon("check_circle", color="positive").tooltip("Confirmed")
+                views = views_of(c, it)
+                if not views:
+                    ui.label("Not read yet: click to open it.").classes("text-sm text-grey-7")
+                marks, comments = g.marks_of(store, c, it), g.comments_of(store, c, it)
+                for view in views:
+                    # the overlay in the grading view's coordinates (PX_PER_MM), over a lazy image
+                    w, h = view.w * PX_PER_MM, view.h * PX_PER_MM
+                    with ui.element("div").classes("relative border").style(
+                            f"width: {view.w * px_per_mm:.0f}px; max-width: 100%; aspect-ratio: {w:.0f} / {h:.0f}"):
+                        ui.element("img").props(f'src="{media(view.image)}" loading="lazy"') \
+                            .classes("absolute inset-0 w-full h-full")
+                        ui.html(f'<svg viewBox="0 0 {w:.0f} {h:.0f}" preserveAspectRatio="none" '
+                                f'class="absolute inset-0 w-full h-full">{svg_overlay(view, marks, comments)}</svg>',
+                                sanitize=False).classes("absolute inset-0 w-full h-full")
 
     def erase_near(copy: int, it: g.Item, page: int, x: float, y: float) -> None:
         store = db()
@@ -1292,6 +1588,39 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         (g.delete_mark if kind == "mark" else g.delete_comment)(store, ident)
         answer.refresh()
 
+    def place_inline(copy: int, it: g.Item, view: View, text: str) -> None:
+        """The comment box as an inline comment, without the dialog: at the top left of the
+        answer area, below the comments already there."""
+        if not (text or "").strip():
+            ui.notify("Empty comment", timeout=800)
+            return
+        store = db()
+        inside = [c for c in g.comments_of(store, copy, it) if c["page"] == view.page
+                  and view.x <= c["x"] <= view.x + view.w and view.y <= c["y"] <= view.y + view.h]
+        x, y = view.x + 4, min(view.y + 4 + 8 * len(inside), view.y + view.h - 2)
+        draft = g.draft(store, copy, it, view.n)
+        # still the generated text (maybe edited): record the model and its raw output
+        sug = (draft["model"], draft["raw"]) if draft["model"] else None
+        g.add_comment(store, copy, it, view.page, x, y, text, "inline", suggestion=sug, save=False)
+        g.set_draft(store, copy, it, view.n, "")
+        answer.refresh()
+
+    def saved_comment_select(it: g.Item, box) -> None:
+        """The item's saved comments ("Add and save"), most used first: picking one writes it into `box`.
+        Each exam starts with none (they live in its store)."""
+        library = g.comment_library(db(), it)
+        options = {t: t[:60] + ("…" if len(t) > 60 else "") for t in library}
+
+        def pick(e) -> None:
+            if e.value:
+                box.set_value(e.value)
+                select.set_value(None)
+
+        select = ui.select(options, value=None, on_change=pick,
+                           label="Saved comments" if library else "No saved comments yet"
+                           ).classes("w-full text-sm").props("outlined dense options-dense")
+        select.set_enabled(bool(library))
+
     def comment_dialog(copy: int, it: g.Item, view: View, x: float, y: float, existing=None) -> None:
         draft = g.draft(db(), copy, it, view.n) if view.n else {"text": "", "model": None, "raw": None}
         with ui.dialog() as dialog, ui.card().classes("w-[40rem]"):
@@ -1300,13 +1629,7 @@ def grade_page(item: str = "", copy: int = 0) -> None:
                                ).classes("w-full").props("autofocus")
             mode = ui.toggle({"inline": "inline (on the page)", "numbered": "numbered [n] + feedback sheet"},
                              value=existing["mode"] if existing else it.comment_mode)
-            library = g.comment_library(db(), it)
-            if library:
-                ui.label("Saved comments for this item:").classes("text-xs text-grey-7")
-                with ui.row().classes("gap-1"):
-                    for t in library[:12]:
-                        ui.chip(t[:60] + ("…" if len(t) > 60 else ""), on_click=lambda t=t: text.set_value(t)
-                                ).props("clickable outline")
+            saved_comment_select(it, text)
 
             def add(save: bool) -> None:
                 """Add the comment to this answer; `save` also keeps it in the saved comments."""
@@ -1401,17 +1724,19 @@ def grade_page(item: str = "", copy: int = 0) -> None:
             return   # the browser's own shortcuts (copy, reload...)
         elif key in ("h", "H"):
             shortcuts_dialog()
+        elif key == "v":
+            compare.set_value(not state["compare"])
         elif key in ("ArrowDown", "ArrowUp"):
             step_item(1 if key == "ArrowDown" else -1)
         elif key in TOOL_KEYS:
             tool.set_value(TOOL_KEYS[key])
         elif key == "0" and state["copy"] is not None:
             set_zero(not g.is_zero(db(), state["copy"], state["item"]))
-        elif (key == "d" or e.key.enter) and state.get("done_switch"):
+        elif (key == "c" or e.key.enter) and state.get("done_button"):
             # (ignored while typing in a comment or transcription box: ui.keyboard's default)
-            # through the switch: it changes on screen first, then its handler (set_done) runs
-            switch = state["done_switch"]
-            switch.set_value(not switch.value)
+            await set_done(g.answer_status(db(), state["copy"], state["item"]) != "done")
+        elif e.key.enter and state.get("next_item"):   # the item is fully confirmed: the next one to grade
+            jump(state["next_item"])
         elif key in ("ArrowRight", "n"):
             go(1)
         elif key in ("ArrowLeft", "p"):
@@ -1431,7 +1756,14 @@ def grade_page(item: str = "", copy: int = 0) -> None:
       if (b) setTimeout(() => b.blur(), 0);
     });</script>""")
     answer()
-    settings_footer(on_display=answer.refresh, grading=True)
+    def filters() -> None:
+        """In the footer: which answers, and whether names are shown."""
+        state["hide_switch"] = ui.switch("Hide confirmed", value=state["only_todo"],
+                                         on_change=lambda e: (state.update(only_todo=e.value), go(0)))
+        ui.switch("Show names", value=state["names"],
+                  on_change=lambda e: (state.update(names=e.value), answer.refresh()))
+
+    settings_footer(on_display=answer.refresh, grading=True, extra=filters)
 
 
 def question_markdown(it: g.Item) -> str:
@@ -1538,20 +1870,490 @@ def settings_select(key: str, label: str, on_change=None) -> ui.select:
                      on_change=lambda e: change(e.value)).props("dense")
 
 
-def settings_footer(on_display, grading: bool = False) -> None:
+def settings_footer(on_display, grading: bool = False, extra: Callable | None = None) -> None:
     """Footer with the image display size (the model settings are in Settings); in
-    grading, whether marking an answer done opens the next one."""
+    grading, the page's own switches (`extra`), whether marking an answer done opens the
+    next one, and after how long."""
     def auto_next(value: bool) -> None:
         CTX.settings["auto_next"] = value
         settings.save(CTX.settings)
+        delay.set_enabled(value)
     with ui.footer().classes("bg-grey-2 text-black items-center gap-6 py-1"):
         settings_select("display", "Image size", on_display).classes("w-32")
+        if extra:
+            extra()
         if grading:
-            ui.checkbox("Open the next answer when done", value=CTX.settings["auto_next"],
+            ui.checkbox("Open the next answer when confirmed", value=CTX.settings["auto_next"],
                         on_change=lambda e: auto_next(e.value))
+            delay = settings_select("done_delay", "After").classes("w-24") \
+                .tooltip("The pause before the next answer opens")
+            delay.set_enabled(CTX.settings["auto_next"])
 
 
 # -- results ---------------------------------------------------------------------
+
+def distribution(percents: list[float], n_sheets: int) -> None:
+    """Results: mean, median, min, max and a histogram of the final scores (bands of 10%, one
+    above 100% if bonus points put someone there), of the sheets fully graded."""
+    with ui.card().classes("w-full max-w-4xl mt-4"), \
+            ui.expansion(value=CTX.settings["distribution_open"],
+                         on_value_change=lambda e: remember("distribution_open", e.value)).classes("w-full") \
+            .props("dense switch-toggle-side header-class='px-0'") as fold:
+        with fold.add_slot("header"), ui.row().classes("w-full items-center"):
+            ui.label("Score distribution").classes("font-bold")
+            ui.space()
+            ui.label(f"{len(percents)} of {n_sheets} sheets fully graded").classes("text-sm text-grey-7")
+        if not percents:
+            ui.label("No sheet is fully graded yet.").classes("text-sm text-grey-7")
+            return
+        ordered = sorted(percents)
+        mid = len(ordered) // 2
+        median = ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
+        with ui.row().classes("gap-6"):
+            for name, value in (("Mean", sum(ordered) / len(ordered)), ("Median", median),
+                                ("Min", ordered[0]), ("Max", ordered[-1])):
+                with ui.row().classes("items-baseline gap-1"):
+                    ui.label(name).classes("text-sm text-grey-7")
+                    ui.label(f"{value:.1f}%").classes("font-bold")
+        bands = [(f"{k * 10}–{k * 10 + 10}", sum(1 for p in percents if k * 10 <= p < k * 10 + 10 or
+                                                  (k == 9 and p == 100))) for k in range(10)]
+        above = sum(1 for p in percents if p > 100)
+        if above:
+            bands.append((">100", above))
+        top = max(n for _, n in bands)
+        # one series: one colour, thin bars with rounded ends, the count beside each bar (text colour)
+        with ui.grid().classes("w-full items-center gap-x-2 gap-y-1").style("grid-template-columns: auto 1fr"):
+            for label, n in bands:
+                ui.label(label).classes("text-xs text-grey-7 text-right font-mono")
+                with ui.row().classes("items-center gap-2 no-wrap"):
+                    if n:
+                        ui.element("div").classes("h-3 bg-primary").style(
+                            f"width: {70 * n / top:.1f}%; border-radius: 0 4px 4px 0") \
+                            .tooltip(f"{n} sheet{'s' * (n > 1)} scored {label}%")
+                        ui.label(str(n)).classes("text-xs")
+
+
+def exam_grading() -> tuple[dict, bool]:
+    """The grading of the open exam (grades.SPEC_KEYS): its own (exam.toml, set in Results), else
+    the default of the user settings (Settings); and whether it is the exam's own."""
+    values = config(exam_folder_of(CTX.work))
+    if values.get("grade_method") in grades.METHODS:
+        return {k: values.get(k, grades.DEFAULT_SPEC[k]) for k in grades.SPEC_KEYS}, True
+    return {k: CTX.settings[k] for k in grades.SPEC_KEYS}, False
+
+
+def save_exam_grading(spec: dict | None) -> None:
+    """The exam's own grading in its exam.toml; None: back to the default of Settings."""
+    folder = exam_folder_of(CTX.work)
+    values = {k: v for k, v in config(folder).items() if k not in grades.SPEC_KEYS}
+    save_config(folder, values | (spec or {}))
+
+
+def sheet_letters(spec: dict, scores: dict) -> dict:
+    """{copy: letter}: by a scale every sheet; on a curve the sheets fully graded only (the curve
+    depends on all of them)."""
+    curve = spec["grade_method"] == "distribution"
+    return grades.assign(spec, {c: s.percent for c, s in scores.items() if not (curve and s.to_grade)})
+
+
+def pairs_editor(text: str, on_change: Callable[[str], None], shares: bool) -> None:
+    """A grade scale (letter, lowest percentage) or a curve (letter, the percentile where it starts:
+    the share of the students below it, as on the plot): one row per letter, best first;
+    `on_change(text)` at each change. A curve is kept as shares (best first), so they always add up
+    to 100%: each letter starts between the letters below and above it, the last one at 0."""
+    if shares:
+        pairs_in = grades.parse_pairs(text)
+        # where each letter starts: the shares of the letters below it
+        rows = [[name, round(sum(s for _, s in pairs_in[k + 1:]), 1)] for k, (name, _) in enumerate(pairs_in)]
+    else:
+        rows = [[name, n] for name, n in grades.parse(text)]
+    numbers: list = []        # the boxes of a curve, to show a value kept within its limits
+    syncing = {"on": False}   # a box set by the code: its on_change is not an edit
+
+    def pairs() -> list[tuple[str, float]]:
+        named = [(name.strip(), float(n or 0)) for name, n in rows if name and name.strip() and n is not None]
+        if not shares:
+            return named
+        # back to shares: from where a letter starts to where the one above starts (100 for the first)
+        return [(name, round((named[k - 1][1] if k else 100.0) - start, 1)) for k, (name, start) in enumerate(named)]
+
+    def show(k: int) -> None:
+        if k < len(numbers):
+            syncing["on"] = True
+            numbers[k].set_value(rows[k][1])
+            syncing["on"] = False
+
+    def changed() -> None:
+        on_change(grades.format_pairs(pairs()) if shares else grades.format_scale(pairs()))
+
+    def edit(k: int, field: int, value) -> None:
+        if syncing["on"]:
+            return
+        if shares and field == 1:
+            # between where the letter below starts and where the one above does; the last one at 0
+            low = float(rows[k + 1][1] or 0) if k + 1 < len(rows) else 0.0
+            high = float(rows[k - 1][1] or 0) if k else 100.0
+            value = 0.0 if k == len(rows) - 1 else round(max(low, min(high, float(value or 0))), 1)
+        rows[k][field] = value
+        if shares and field == 1:
+            show(k)   # the value kept, when it was outside its limits
+        changed()
+
+    def preset(name: str | None) -> None:
+        if name:
+            rows[:] = [[n, low] for n, low in grades.parse(grades.PRESETS[name])]
+            table.refresh()
+
+    def add() -> None:
+        rows.append(["", 0])
+        table.refresh()
+
+    def remove(k: int) -> None:
+        """A letter removed; on a curve the letter above takes its place (it starts where the removed
+        one did), the last one starting at 0."""
+        if shares and 0 < k:
+            rows[k - 1][1] = rows[k][1]
+        del rows[k]
+        if shares and rows:
+            rows[-1][1] = 0.0
+        table.refresh()
+
+    if not shares:
+        ui.select(list(grades.PRESETS), label="Preset", on_change=lambda e: preset(e.value)) \
+            .props("dense").classes("w-56")
+
+    @ui.refreshable
+    def table() -> None:
+        numbers.clear()
+        # a scale: each letter from its lowest percentage up; below the last: the last letter.
+        # A curve: each letter from the percentile of the students where it starts, the last one at 0
+        with ui.grid().classes("items-center gap-x-3 gap-y-0").style(
+                "grid-template-columns: repeat(3, auto)"):
+            for k, (name, n) in enumerate(rows):
+                ui.input(value=name, on_change=lambda e, k=k: edit(k, 0, e.value)).props("dense").classes("w-16")
+                box = ui.number(value=n, min=0, max=100 if shares else None, step=1, prefix="from", suffix="%",
+                                on_change=lambda e, k=k: edit(k, 1, e.value)).props("dense").classes("w-28")
+                if shares:
+                    numbers.append(box)
+                    box.tooltip("The percentile of the students where this letter starts")
+                    if k == len(rows) - 1:   # the lowest letter (F only below its own threshold)
+                        box.props("readonly").tooltip("The lowest letter starts at 0")
+                ui.button(icon="close", on_click=lambda k=k: remove(k)).props("flat dense round size=sm") \
+                    .tooltip("Remove this grade")
+        ui.button("Add a grade", icon="add", on_click=add).props("flat dense")
+        changed()
+
+    table()
+
+
+class DragPlot(Element, component="drag_plot.js"):
+    """An SVG plot drawn in Python whose tagged lines are dragged in the browser (drag_plot.js);
+    `on_moved(key, value)` when one is released."""
+
+    def __init__(self, svg: str, on_moved: Callable[[str, float], None]) -> None:
+        super().__init__()
+        self._props["svg"] = svg
+        self.on("moved", lambda e: on_moved(e.args["key"], float(e.args["value"])))
+
+    def set_svg(self, svg: str) -> None:
+        self._props["svg"] = svg
+        self.update()
+
+
+PLOT_W, PLOT_H = 420, 230              # the grading plot, in px
+PLOT_INK, PLOT_MUTED, PLOT_BAR = "#37474f", "#90a4ae", "#1565c0"   # text and lines; the data (section blue)
+
+
+def staggered(labels: list[tuple[float, str]], gap: float = 18) -> list[tuple[float, str, int]]:
+    """Labels at x positions, each on the first row (0, 1, 2) where it doesn't touch the previous one."""
+    last: dict[int, float] = {}
+    out = []
+    for x, text in sorted(labels):
+        row = next((r for r in range(3) if x - last.get(r, -1e9) >= gap), 2)
+        last[row] = x + 6 * max(0, len(text) - 2)
+        out.append((x, text, row))
+    return out
+
+
+def grade_color(rank: float, lightness: float = 0.6) -> str:
+    """From red (rank 0, the lowest letter) to green (1, the highest), as hex (every SVG reader knows it)."""
+    r, g_, b = colorsys.hls_to_rgb(rank / 3, lightness, 0.65)   # hue 0 (red) to 1/3 (green)
+    return f"#{round(r * 255):02x}{round(g_ * 255):02x}{round(b * 255):02x}"
+
+
+def grading_svg(spec: dict, scores: dict | None) -> str:
+    """A grade scale as a picture: a colour bar from 0 to 100%, red (the lowest letter) to green, the
+    sheets' scores as ticks below, its boundaries to drag (the plot of a curve: to rebuild, TO_DO)."""
+    percents = [s.percent for s in scores.values() if not s.to_grade] if scores else []
+    top = max([100.0] + [p for p in percents if p > 100])
+    left, right, base = 28, PLOT_W - 10, PLOT_H - 28
+
+    def x(p: float) -> float:
+        return left + (right - left) * p / top
+
+    # the axis for the lines dragged in the browser (drag_plot.js): pixels of 0 and of `top`
+    # as wide as its place, keeping its proportions (up to a height)
+    out = [f'<svg width="100%" viewBox="0 0 {PLOT_W} {PLOT_H}" style="display: block; max-height: 360px" '
+           f'font-family="sans-serif" font-size="11" data-x0="{left}" data-x1="{right}" data-top="{top:g}">']
+
+    def draggable(key: str, value: float, low: float, high: float, y_top: float, y_bottom: float,
+                  drawn: str) -> str:
+        """`drawn` (a line, its label) to drag sideways between `low` and `high`, with a wider
+        invisible line to catch the pointer."""
+        return (f'<g data-drag="{key}" data-value="{value:g}" data-min="{low:g}" data-max="{high:g}" '
+                f'style="cursor: ew-resize">{drawn}<line x1="{x(value):.1f}" y1="{y_top}" x2="{x(value):.1f}" '
+                f'y2="{y_bottom}" stroke="#000" stroke-opacity="0" stroke-width="12"/>'
+                f'<title>drag to move</title></g>')
+    for p in range(0, int(top) + 1, 10):   # the axis: 0 to 100 %
+        out.append(f'<line x1="{x(p):.1f}" y1="{base}" x2="{x(p):.1f}" y2="{base + 4}" stroke="{PLOT_MUTED}"/>'
+                   f'<text x="{x(p):.1f}" y="{base + 16}" text-anchor="middle" fill="{PLOT_MUTED}">{p}</text>')
+    out.append(f'<line x1="{left}" y1="{base}" x2="{right}" y2="{base}" stroke="{PLOT_MUTED}"/>'
+               f'<text x="{right}" y="{base + 27}" text-anchor="end" fill="{PLOT_MUTED}">score %</text>')
+    scale = grades.parse(spec["grade_scale"])
+    y0, y1 = base - 125, base - 70
+    labels = []
+    for k, (name, low) in enumerate(scale):
+        high = top if k == 0 else scale[k - 1][1]
+        low = max(0.0, min(low, top)) if k < len(scale) - 1 else 0.0
+        if high <= low:
+            continue
+        # from red (the lowest letter) to green (the highest)
+        out.append(f'<rect x="{x(low):.1f}" y="{y0}" width="{max(0.0, x(high) - x(low) - 1):.1f}" '
+                   f'height="{y1 - y0}" fill="{grade_color(1 - k / max(1, len(scale) - 1))}">'
+                   f'<title>{html.escape(name)}: from {low:g}%</title></rect>')
+        labels.append(((x(low) + x(high)) / 2, name))
+    for lx, name, row in staggered(labels):   # above the bar, on more rows where they are close
+        out.append(f'<text x="{lx:.1f}" y="{y0 - 6 - 13 * row}" text-anchor="middle" fill="{PLOT_INK}" '
+                   f'font-weight="bold">{html.escape(name)}</text>')
+    # each boundary between two letters, to drag between its neighbours (the last letter starts at 0)
+    for k, (name, low) in enumerate(scale[:-1]):
+        if 0 < low < top:
+            high = scale[k - 1][1] if k else top
+            out.append(draggable(f"scale:{k}", low, scale[k + 1][1] + 0.1, high - 0.1, y0 - 4, y1 + 4,
+                                 f'<line x1="{x(low):.1f}" y1="{y0 - 4}" x2="{x(low):.1f}" y2="{y1 + 4}" '
+                                 f'stroke="{PLOT_INK}" stroke-width="2"/>'))
+    for p in percents:   # each sheet fully graded, under the bar
+        out.append(f'<line x1="{x(p):.1f}" y1="{y1 + 4}" x2="{x(p):.1f}" y2="{y1 + 14}" stroke="{PLOT_INK}"/>')
+    out.append("</svg>")
+    return "".join(out)
+
+
+CURVE_H, HIST_H = 150, 190   # the two plots of a curve, in px (PLOT_W wide), scaled to their place
+
+
+def letter_ranks(spec: dict) -> dict[str, float]:
+    """Each letter of a curve, best first then F, from 1 (green) to 0 (red)."""
+    order = [name for name, _ in grades.parse_pairs(spec["grade_shares"])] + [grades.FAIL]
+    return {name: 1 - k / max(1, len(order) - 1) for k, name in enumerate(order)}
+
+
+def svg_open(height: int) -> str:
+    """An SVG as wide as its place, keeping its proportions."""
+    return (f'<svg width="100%" viewBox="0 0 {PLOT_W} {height}" style="display: block" '
+            f'font-family="sans-serif" font-size="11">')
+
+
+def curve_svg(spec: dict) -> str:
+    """A curve's shares as a picture (not the class's scores): a Gaussian, the area under it split
+    into the letters' shares, worst on the left, red to green, the cumulative percentile under each
+    boundary. Each boundary is dragged (drag_plot.js, its axis in standard deviations from -3 to 3,
+    the value given the cumulative percentile there) between the boundaries next to it."""
+    shares = grades.parse_pairs(spec["grade_shares"])
+    ranks = letter_ranks(spec)
+    left, right, base, top_y = 10, PLOT_W - 10, CURVE_H - 34, 14
+    z_max = 3.0
+    normal = NormalDist()
+    peak = normal.pdf(0)
+
+    def x(z: float) -> float:
+        return left + (right - left) * (z + z_max) / (2 * z_max)
+
+    def y(z: float) -> float:
+        return base - (base - top_y) * normal.pdf(z) / peak
+
+    def z_at(cumulative: float) -> float:   # the z of a cumulative share (%), within the plot
+        return max(-z_max, min(z_max, normal.inv_cdf(min(max(cumulative / 100, 1e-6), 1 - 1e-6))))
+
+    out = [svg_open(CURVE_H).replace(
+        "<svg ", f'<svg data-x0="{left}" data-x1="{right}" data-top="{2 * z_max:g}" data-normal="1" ', 1)]
+    labels, ticks = [], []
+    total = sum(s for _, s in shares) or 100
+    cumulative = 0.0
+    for k in range(len(shares) - 1, -1, -1):   # worst first, from the left
+        name, share = shares[k]
+        z0, z1 = z_at(cumulative * 100 / total), z_at((cumulative + share) * 100 / total)
+        cumulative += share
+        if z1 > z0:
+            steps = [z0 + (z1 - z0) * i / 40 for i in range(41)]
+            points = " ".join(f"{x(z):.1f},{y(z):.1f}" for z in steps)
+            out.append(f'<polygon points="{x(z0):.1f},{base} {points} {x(z1):.1f},{base}" '
+                       f'fill="{grade_color(ranks.get(name, 0), 0.62)}">'
+                       f'<title>{html.escape(name)}: {share:g}% of the students</title></polygon>')
+            labels.append((x((z0 + z1) / 2), name))
+        if k > 0:   # the boundary with the letter above: between the boundaries next to it
+            low = z_at((cumulative - share) * 100 / total) + z_max
+            high = z_at((cumulative + shares[k - 1][1]) * 100 / total) + z_max
+            ticks.append((z1, cumulative * 100 / total, k, low, high))
+    for z, _, k, low, high in ticks:   # each boundary, dragged (its cumulative percentile below)
+        out.append(f'<g data-drag="share:{k}" data-value="{z + z_max:.4f}" data-min="{low:.4f}" '
+                   f'data-max="{high:.4f}" style="cursor: ew-resize">'
+                   f'<line x1="{x(z):.1f}" y1="{y(z):.1f}" x2="{x(z):.1f}" y2="{base + 3}" stroke="#000"/>'
+                   f'<line x1="{x(z):.1f}" y1="{top_y}" x2="{x(z):.1f}" y2="{base + 3}" stroke="#000" '
+                   f'stroke-opacity="0" stroke-width="12"/><title>drag to move</title></g>')
+    for tx, text, row in staggered([(x(t[0]), f"{t[1]:g}%") for t in ticks], gap=26):
+        out.append(f'<text x="{tx:.1f}" y="{base + 14 + 11 * row}" text-anchor="middle" fill="{PLOT_MUTED}" '
+                   f'font-size="9">{text}</text>')
+    points = " ".join(f"{x(z_max * (i / 50 - 1)):.1f},{y(z_max * (i / 50 - 1)):.1f}" for i in range(101))
+    out.append(f'<polyline points="{points}" fill="none" stroke="#000" stroke-width="2"/>'
+               f'<line x1="{left}" y1="{base}" x2="{right}" y2="{base}" stroke="#000"/>')
+    for lx, name, row in staggered(labels):   # above the curve where they are close
+        out.append(f'<text x="{lx:.1f}" y="{base - 6 - 12 * row}" text-anchor="middle" fill="{PLOT_INK}" '
+                   f'font-weight="bold">{html.escape(name)}</text>')
+    out.append("</svg>")
+    return "".join(out)
+
+
+def histogram_svg(spec: dict, scores: dict | None) -> str:
+    """The class's scores on a curve (fully graded sheets): bars of 5%, each stacked by letter in the
+    letter's colour, the Gaussian of the same mean and standard deviation, the hard thresholds."""
+    percents = {c: s.percent for c, s in scores.items() if not s.to_grade} if scores else {}
+    letters = sheet_letters(spec, scores) if scores else {}
+    ranks = letter_ranks(spec)
+    top = max([100.0] + list(percents.values()))
+    left, right, base, top_y = 28, PLOT_W - 10, HIST_H - 28, 16
+    width = 5
+
+    def x(p: float) -> float:
+        return left + (right - left) * p / top
+
+    out = [svg_open(HIST_H)]
+    for p in range(0, int(top) + 1, 10):   # the axis: 0 to 100 %
+        out.append(f'<line x1="{x(p):.1f}" y1="{base}" x2="{x(p):.1f}" y2="{base + 4}" stroke="{PLOT_MUTED}"/>'
+                   f'<text x="{x(p):.1f}" y="{base + 16}" text-anchor="middle" fill="{PLOT_MUTED}">{p}</text>')
+    out.append(f'<text x="{right}" y="{base + 27}" text-anchor="end" fill="{PLOT_MUTED}">score %</text>')
+    if not percents:
+        note = "no sheet fully graded yet" if scores is not None else "each exam's scores show in its Results"
+        out.append(f'<line x1="{left}" y1="{base}" x2="{right}" y2="{base}" stroke="#000"/>'
+                   f'<text x="{(left + right) / 2}" y="{base / 2}" text-anchor="middle" fill="{PLOT_MUTED}">'
+                   f'{note}</text></svg>')
+        return "".join(out)
+    bins: dict[int, list[str]] = {}
+    for c, p in percents.items():
+        bins.setdefault(min(int(p // width), int(top // width) - 1), []).append(letters.get(c, ""))
+    n = len(percents)
+    values = list(percents.values())
+    fit = NormalDist.from_samples(values) if n > 1 and len(set(values)) > 1 else None
+    peak = max([len(v) for v in bins.values()] + ([n * width * fit.pdf(fit.mean)] if fit else []))
+
+    def y(count: float) -> float:
+        return base - (base - top_y) * count / peak
+
+    for k, names in sorted(bins.items()):
+        level = 0
+        # stacked, the worst letter at the bottom
+        for name in sorted(set(names), key=lambda m: ranks.get(m, 0)):
+            count = names.count(name)
+            out.append(f'<rect x="{x(k * width) + 1:.1f}" y="{y(level + count):.1f}" '
+                       f'width="{x(width) - x(0) - 2:.1f}" height="{y(level) - y(level + count):.1f}" '
+                       f'fill="{grade_color(ranks.get(name, 0), 0.62)}" stroke="#fff" stroke-width="1">'
+                       f'<title>{k * width}–{k * width + width}%: {count} {html.escape(name or "?")}</title></rect>')
+            level += count
+    if fit:   # the Gaussian of the same mean and standard deviation, scaled to the counts
+        points = " ".join(f"{x(top * i / 100):.1f},{y(n * width * fit.pdf(top * i / 100)):.1f}" for i in range(101))
+        out.append(f'<polyline points="{points}" fill="none" stroke="#000" stroke-width="2">'
+                   f'<title>Gaussian fit: mean {fit.mean:.1f}%, standard deviation {fit.stdev:.1f}</title></polyline>')
+    out.append(f'<line x1="{left}" y1="{base}" x2="{right}" y2="{base}" stroke="#000"/>')
+    for p, label in ((grades.number(spec["grade_f_below"], 0), "F below"),
+                     (grades.number(spec["grade_a_from"], 101), "A from")):
+        if 0 <= p <= top:
+            out.append(f'<line x1="{x(p):.1f}" y1="{base}" x2="{x(p):.1f}" y2="{top_y - 2}" stroke="#000" '
+                       f'stroke-dasharray="4 3"/><text x="{x(p):.1f}" y="{top_y - 5}" text-anchor="middle" '
+                       f'fill="{PLOT_INK}" font-size="10">{label} {p:g}</text>')
+    out.append("</svg>")
+    return "".join(out)
+
+
+def grading_editor(spec: dict, on_change: Callable[[dict], None], scores: dict | None = None) -> None:
+    """The grading method, exclusive: a scale (fixed thresholds) or the distribution (hard thresholds
+    for A and F, then shares of the other students); `on_change(spec)` at each change. Given the
+    sheets' `scores`, the plots show them (a scale: its colour bar; a curve: its shares on a Gaussian,
+    then the histogram of the scores)."""
+    spec = dict(spec)
+    drawn: dict = {}   # the plot beside the settings, drawn again at each change
+
+    def set_value(key: str, value) -> None:
+        spec[key] = value
+        on_change(dict(spec))
+        if "plot" in drawn:
+            drawn["plot"].set_svg(grading_svg(spec, scores))
+        if "curve" in drawn:
+            drawn["curve"].set_svg(curve_svg(spec))
+            drawn["histogram"].set_content(histogram_svg(spec, scores))
+
+    @ui.refreshable
+    def body() -> None:
+        """The method's explanation, then its settings on the left and the plot taking the rest of the
+        width (a scale: its colour bar, its boundaries to drag; a curve: two plots, not interactive)."""
+        scale = spec["grade_method"] == "scale"
+        drawn.clear()
+        ui.label("Fixed thresholds: each letter from its lowest percentage up." if scale else
+                 "On a curve: the hard thresholds first, then each letter takes its share of the other "
+                 "students, best first (equal scores: the same letter). F only below its threshold.") \
+            .classes("text-sm text-grey-7")
+        with ui.row().classes("w-full items-start gap-8 no-wrap"):
+            with ui.column().classes("gap-2 shrink-0"):
+                if scale:
+                    pairs_editor(spec["grade_scale"], lambda text: set_value("grade_scale", text), False)
+                else:
+                    with ui.row().classes("items-center gap-4"):
+                        ui.number("A from", value=grades.number(spec["grade_a_from"], 95), min=0, step=1,
+                                  suffix="%", on_change=lambda e: e.value is not None
+                                  and set_value("grade_a_from", f"{e.value:g}")).props("dense").classes("w-28")
+                        ui.number("F below", value=grades.number(spec["grade_f_below"], 50), min=0, step=1,
+                                  suffix="%", on_change=lambda e: e.value is not None
+                                  and set_value("grade_f_below", f"{e.value:g}")).props("dense").classes("w-28")
+                    pairs_editor(spec["grade_shares"], lambda text: set_value("grade_shares", text), True)
+            if scale:
+                drawn["plot"] = DragPlot(grading_svg(spec, scores), moved).classes("grow min-w-0")
+            else:
+                with ui.column().classes("grow min-w-0 gap-1"):
+                    ui.label("The shares on a Gaussian").classes("text-xs text-grey-7")
+                    drawn["curve"] = DragPlot(curve_svg(spec), moved).classes("w-full")
+                    ui.label("The scores of the sheets fully graded, by letter, and their Gaussian fit") \
+                        .classes("text-xs text-grey-7 mt-2")
+                    drawn["histogram"] = ui.html(histogram_svg(spec, scores), sanitize=False).classes("w-full")
+
+    def moved(key: str, value: float) -> None:
+        """A boundary dragged on a plot and released: of the scale (its letter's lowest percentage), or
+        of the curve (the cumulative percentile up to its letter: the share of that letter and of the
+        letter above change, the total stays 100%); the settings shown again."""
+        if key.startswith("scale:"):
+            scale = grades.parse(spec["grade_scale"])
+            k = int(key.split(":")[1])
+            scale[k] = (scale[k][0], value)
+            set_value("grade_scale", grades.format_scale(scale))
+        elif key.startswith("share:"):
+            shares = grades.parse_pairs(spec["grade_shares"])
+            k = int(key.split(":")[1])
+            if 0 < k < len(shares):
+                below = sum(s for _, s in shares[k:])   # the cumulative percentile at the boundary now
+                delta = max(-shares[k][1], min(shares[k - 1][1], value - below))
+                shares[k] = (shares[k][0], round(shares[k][1] + delta, 1))
+                shares[k - 1] = (shares[k - 1][0], round(shares[k - 1][1] - delta, 1))
+                set_value("grade_shares", grades.format_pairs(shares))
+        # drawn again once this event is over (the plot that sent it is replaced)
+        ui.timer(0.05, body.refresh, once=True)
+
+    ui.toggle(grades.METHODS, value=spec["grade_method"],
+              on_change=lambda e: (set_value("grade_method", e.value), body.refresh()))
+    body()
+
+
+def remember(key: str, value) -> None:
+    """A display choice, remembered in the user settings."""
+    CTX.settings[key] = value
+    settings.save(CTX.settings)
+
 
 @ui.page("/results")
 def results_page() -> None:
@@ -1561,23 +2363,98 @@ def results_page() -> None:
     store = db()
     why = g.ident_blocked(store)
     if why:   # a link or bookmark to /results while the tab is greyed
-        with ui.row().classes("items-center gap-2"):
-            ui.icon("cancel", color="negative")
-            ui.label(f"{why}: results open once that is done.")
-            ui.link("Go to Identification", "/ident")
+        blocked_card("badge", "Results aren't open yet", f"{why}: they open once that is done.",
+                     "Go to Identification", "/ident")
         return
     items = g.items(store)
     copies = store.copies()
     scores = {c: g.sheet_score(store, c, items) for c in copies}
     sheets = {c: g.sheet(store, c) for c in copies}
+
+    distribution([scores[c].percent for c in copies if not scores[c].to_grade], len(copies))
+
+    ui.label("Sheets").classes("text-xl mt-6")
+
+    @ui.refreshable
+    def sheet_table() -> None:
+        letters = sheet_letters(exam_grading()[0], scores)
+        rows = []
+        for c in copies:
+            s = sheets[c]
+            st = g.student(store, s["identifier"]) if s else None
+            answers = sum(1 for status in scores[c].status.values() if status != "absent")   # pages scanned
+            rows.append({"copy": c, "student": f"{st['last_name']}, {st['first_name']}" if st else "",
+                         "graded": f"{answers - scores[c].to_grade}/{answers}",
+                         "score": f"{scores[c].percent:.1f}%", "grade": letters.get(c, "")})
+        ui.table(columns=[{"name": k, "label": k.title(), "field": k, "sortable": True,
+                           "align": "left"} for k in ("copy", "student", "graded", "score", "grade")],
+                 rows=rows, row_key="copy", pagination=50).classes("w-full max-w-4xl").props("dense flat bordered")
+
+    sheet_table()
+
+    # the grading of this exam (remembered in its exam.toml), from the default of Settings
+    spec, own = exam_grading()
+    with ui.card().classes("w-full max-w-4xl mt-4"), \
+            ui.expansion(value=CTX.settings["grading_open"],
+                         on_value_change=lambda e: remember("grading_open", e.value)).classes("w-full").props("dense switch-toggle-side header-class='px-0'") as fold:
+        with fold.add_slot("header"), ui.row().classes("w-full items-center"):
+            ui.label("Grading").classes("font-bold")
+            ui.space()
+            origin = ui.label().classes("text-sm text-grey-7")
+
+        def show_origin(own: bool) -> None:
+            origin.set_text("this exam's own grading" if own else "the default grading (Settings)")
+
+        def on_grading(new: dict) -> None:
+            if new != exam_grading()[0]:
+                save_exam_grading(new)
+                show_origin(True)
+                sheet_table.refresh()
+
+        def use_default() -> None:
+            save_exam_grading(None)
+            ui.navigate.reload()
+
+        def make_default() -> None:
+            CTX.settings.update(exam_grading()[0])
+            settings.save(CTX.settings)
+            ui.notify("This grading is now the default for the other exams")
+
+        show_origin(own)
+        grading_editor(spec, on_grading, scores)
+        with ui.row().classes("gap-2"):
+            ui.button("Use the default grading", icon="restart_alt", on_click=use_default).props("flat dense") \
+                .tooltip("Forget this exam's own grading: the one of Settings")
+            ui.button("Make it the default", icon="star", on_click=make_default).props("flat dense") \
+                .tooltip("This grading for the other exams too (Settings)")
+
+
+@ui.page("/export")
+def export_page() -> None:
+    header("Export")
+    if not need_work():
+        return
+    store = db()
+    why = g.ident_blocked(store)
+    if why:   # a link or bookmark to /export while the tab is greyed
+        blocked_card("badge", "The export isn't open yet", f"{why}: it opens once that is done.",
+                     "Go to Identification", "/ident")
+        return
     out = exam_folder_of(CTX.work) / EXPORT   # with exam.toml and the exam copies PDF
 
     async def do_export() -> None:
         n = ui.notification("Exporting...", spinner=True, timeout=None)
         folder = exam_folder_of(CTX.work)
+        s = CTX.settings
+        items = g.items(db())
+        letters = sheet_letters(exam_grading()[0], {c: g.sheet_score(db(), c, items) for c in db().copies()})
+
+        excel = s["export_format"] == "xlsx"   # the letter grades in a sheet: Excel only
 
         def work():
-            summary = export_all(Store(CTX.work), out, CTX.layout, id_label(folder))
+            summary = export_all(Store(CTX.work), out, CTX.layout, id_label(folder), letters=letters,
+                                 grade_in_scores=excel and s["export_grade_sheet"], pdfs=s["export_pdfs"],
+                                 grade_in_pdfs=s["export_grade_pdfs"], excel=excel)
             # the results also go into the snapshot, next to the exam as printed (never changed)
             snap = snapshot.add_results(folder, CTX.work, summary.scores, summary.pdfs) \
                 if snapshot.current(folder) else None
@@ -1588,7 +2465,8 @@ def results_page() -> None:
             n.dismiss()
         with ui.dialog() as dialog, ui.card().classes("max-w-3xl"):
             ui.label(f"Exported to {out}").classes("font-bold")
-            ui.label(f"{summary.scores.name} and {len(summary.pdfs)} annotated PDFs (folder {CORRECTION_PDF})")
+            ui.label(summary.scores.name + (f" and {len(summary.pdfs)} annotated PDFs (folder {CORRECTION_PDF})"
+                                            if summary.pdfs else ""))
             ui.label(f"Results added to {snap.name} (archive it with the scans)" if snap else
                      "No snapshot of the exam in this folder: the results are only in export/").classes("text-sm")
             if summary.warnings:
@@ -1602,33 +2480,46 @@ def results_page() -> None:
                 ui.button("Close", on_click=dialog.close)
         open_once(dialog)
 
+    def option(key: str, value: bool) -> None:
+        """An export choice, remembered in the user settings."""
+        CTX.settings[key] = value
+        settings.save(CTX.settings)
+        if key == "export_pdfs":
+            grade_pdfs.set_enabled(value)
+        if key == "export_format":
+            grade_sheet.set_enabled(value == "xlsx")
+
+    with ui.card().classes("w-full max-w-4xl"):
+        ui.label("What to export").classes("font-bold")
+        with ui.row().classes("items-center gap-2"):
+            ui.checkbox("The scores file, for the gradebook", value=True).disable()   # always
+            ui.toggle(settings.EXPORT_FORMATS, value=CTX.settings["export_format"],
+                      on_change=lambda e: option("export_format", e.value)).props("dense no-caps")
+        grade_sheet = ui.checkbox("The letter grades in a separate sheet", value=CTX.settings["export_grade_sheet"],
+                                  on_change=lambda e: option("export_grade_sheet", e.value)).classes("ml-6") \
+            .tooltip("Excel only")
+        grade_sheet.set_enabled(CTX.settings["export_format"] == "xlsx")
+        ui.checkbox("The annotated PDFs, one per student", value=CTX.settings["export_pdfs"],
+                    on_change=lambda e: option("export_pdfs", e.value))
+        grade_pdfs = ui.checkbox("The letter grades on them", value=CTX.settings["export_grade_pdfs"],
+                                 on_change=lambda e: option("export_grade_pdfs", e.value)).classes("ml-6")
+        grade_pdfs.set_enabled(CTX.settings["export_pdfs"])
+
     why = g.export_blocked(store)
-    with ui.row().classes("items-center gap-4"):
-        export_button = ui.button("Export scores and annotated PDFs", icon="download", on_click=do_export)
+    with ui.row().classes("items-center gap-4 mt-4"):
+        export_button = ui.button("Export", icon="download", on_click=do_export)
         if why:
             export_button.disable()
             export_button.tooltip(why)
         ui.button("Open export folder", icon="folder_open",
                   on_click=lambda: open_path(out) if out.exists() else ui.notify("Nothing exported yet")
                   ).props("outline")
-    ui.label(f"To {out}: the scores (CSV, for the gradebook) and one annotated PDF per student.") \
+    ui.label(f"To {out}. Each export also adds the results to the snapshot of the exam.") \
         .classes("text-sm text-grey-7")
     if why:
         with ui.row().classes("items-center gap-2"):
             ui.icon("cancel", color="negative")
             ui.label(f"{why}: the export opens once that is done.").classes("text-sm")
-
-    ui.label("Sheets").classes("text-xl mt-6")
-    rows = []
-    for c in copies:
-        s = sheets[c]
-        st = g.student(store, s["identifier"]) if s else None
-        rows.append({"copy": c, "student": f"{st['last_name']}, {st['first_name']}" if st else "",
-                     "identification": s["status"] if s else "unidentified",
-                     "score": f"{scores[c].percent:.1f}%", "to_grade": scores[c].to_grade})
-    ui.table(columns=[{"name": k, "label": k.replace("_", " ").title(), "field": k, "sortable": True, "align": "left"}
-                      for k in ("copy", "student", "identification", "score", "to_grade")],
-             rows=rows, row_key="copy", pagination=50).classes("w-full max-w-4xl").props("dense flat bordered")
 
 
 # -- settings --------------------------------------------------------------------
@@ -1684,6 +2575,13 @@ def settings_page() -> None:
             ui.button("Browse", icon="folder_open", on_click=lambda: pick_path(
                 root.value, lambda p: (root.set_value(p), use_root(p)))).props("outline")
             ui.button("Use", icon="check", on_click=lambda: use_root(root.value))
+
+    with ui.card().classes("w-full max-w-4xl"):
+        ui.label("Grades").classes("text-lg font-bold")
+        ui.label("The letter grades of every exam, unless an exam has its own grading (set in its Results tab).") \
+            .classes("text-sm text-grey-8")
+        grading_editor({k: CTX.settings[k] for k in grades.SPEC_KEYS},
+                       lambda spec: [save(k, v) for k, v in spec.items()])
 
     if problem:
         with ui.row().classes("items-center gap-2 no-wrap"):

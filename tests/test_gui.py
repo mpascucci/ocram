@@ -71,7 +71,7 @@ def query(work, sql, *args):
 def test_pages_open(work):
     async def scenario(user):
         await user.open("/overview")
-        await user.should_see("Answers graded")
+        await user.should_see("AI tools")
         await user.should_see("Q10")
         await user.open("/flags")
         await user.should_see("Problems with the scanned pages")
@@ -185,7 +185,8 @@ def test_confirm_clear_proposals(work):
     async def scenario(user):
         await user.open("/ident")
         await user.should_see("Copy 1")
-        user.find("Confirm all clear proposals").click()
+        await user.should_see("Good match (")
+        user.find(kind=ui.button, content="Confirm all").click()
         # one sheet back to proposed: its list must not offer the students confirmed on the others
         s = Store(work)
         g.unconfirm_student(s, 1)
@@ -247,7 +248,7 @@ def test_grading_clicks(work):
         images = sorted(user.find(ui.interactive_image).elements, key=lambda e: e.id)
         assert len(images) == 8
         UserInteraction(user, {images[0]}, None).trigger("mouse", {"type": "click", "image_x": 300, "image_y": 60})
-        await user.should_see("errors 1 / 8")         # the X counts as one error
+        await user.should_see("1 / 8 errors")         # the X counts as one error
         await user.should_see("Open page")
         user.find("Press H to show keyboard shortcuts").click()
         await user.should_see("Keyboard shortcuts")
@@ -257,8 +258,8 @@ def test_grading_clicks(work):
                     "shiftKey": False, "key": "e", "code": "KeyE", "location": 0})
         assert user.find(ui.toggle).elements.pop().value == "X"   # shortcuts off while the list is shown
         user.find(kind=ui.button, content="Close").click()
-        user.find(kind=ui.switch, content="Done").click()   # the next answer opens (footer setting)
-        await user.should_see("Copy 3", retries=30)        # after a short pause showing Done on
+        user.find(kind=ui.button, content="Confirm").click()   # the next answer opens (footer setting)
+        await user.should_see("Copy 3", retries=30)        # after a short pause showing Confirm filled
     run_gui(work, scenario)
     marks = query(work, "SELECT * FROM marks WHERE copy = 2 AND question = '2' AND source = 'manual'")
     assert len(marks) == 1 and marks[0]["kind"] == "X"
@@ -325,7 +326,7 @@ def test_comment_button_fills_the_transcription(work, tmp_path, monkeypatch):
         await user.should_see("Copy 1")
         async def comment(expected: str) -> list[str]:
             # the answer's button, not the one "For all students" above it
-            button = max((b for b in user.find(kind=ui.button).elements if b.props.get("label") == "Comment"),
+            button = max((b for b in user.find(kind=ui.button).elements if b.props.get("label") == "Auto comment"),
                          key=lambda b: b.id)
             UserInteraction(user, {button}, None).click()
             for _ in range(20):   # the model runs in the background
@@ -367,7 +368,7 @@ def test_sketch_comment_from_the_image(work, tmp_path, monkeypatch):
         assert [b.props.get("label") for b in user.find(kind=ui.button).elements].count("Transcribe") == 0
         from omr.gui import app as gui_app
         model = gui_app.CTX.settings["transcribe_model"]
-        button = max((b for b in user.find(kind=ui.button).elements if b.props.get("label") == "Comment"),
+        button = max((b for b in user.find(kind=ui.button).elements if b.props.get("label") == "Auto comment"),
                      key=lambda b: b.id)
         UserInteraction(user, {button}, None).click()
         expected = seen["comment"] = f"Sketch comment by {model}, image {w}x{h}"
@@ -393,6 +394,7 @@ def test_overview_edits_flags_and_export(work):
         await user.should_see("Also to check:")
         await user.open("/results")
         await user.should_see("Sheets")                # the sheets table
+        await user.open("/export")
         await user.should_see("Finish grading first")  # answers left: the export waits
         s = Store(work)                                # every answer graded
         try:
@@ -402,8 +404,8 @@ def test_overview_edits_flags_and_export(work):
                         g.set_done(s, c, it)
         finally:
             s.close()
-        await user.open("/results")
-        user.find("Export scores and annotated PDFs").click()
+        await user.open("/export")
+        user.find(kind=ui.button, content="Export").click()
         await user.should_see("Exported to", retries=50)
     run_gui(work, scenario)
     q1 = query(work, "SELECT max, edited FROM items WHERE question = '1'")[0]
@@ -573,8 +575,99 @@ def test_grading_a_missing_page(work, tmp_path):
     async def scenario(user):
         await user.open("/grade?item=5b&copy=2")
         await user.should_see("The answer should be on a page that is missing from the scan.")
-        await user.should_not_see("Done")
+        await user.should_not_see("Confirm")
     run_gui(own, scenario)
+
+
+def test_next_item_to_grade(work, tmp_path):
+    """Confirmed answers hidden, an item fully confirmed: a button opens the next item with answers to confirm."""
+    own = tmp_path / "build" / "read"
+    shutil.copytree(work, own)
+    s = Store(own)
+    for item in g.items(s):   # every answer confirmed (multiple choice too), but one of 5b
+        for c in s.copies():
+            g.set_done(s, c, item, True)
+    g.set_done(s, 1, next(i for i in g.items(s) if i.key == "5b"), False)
+    s.close()
+
+    async def scenario(user):
+        await user.open("/grade?item=2")
+        user.find(kind=ui.switch, content="Hide confirmed").click()
+        await user.should_see("Q2 is fully confirmed")
+        user.find(kind=ui.button, content="Next item to grade").click()
+        await user.should_not_see("is fully confirmed")
+        (selector,) = [e for e in user.find(ui.select).elements if e.props.get("label") == "Item"]
+        assert selector.value == "5b"
+    run_gui(own, scenario)
+
+
+def test_compare_view(work):
+    """Compare shows the item in every copy (no Confirm there); a click on one opens it in the grading view."""
+    copies = Store(work).copies()
+
+    def confirm_button(user) -> bool:
+        return any(b.props.get("label") == "Confirm" for b in user.find(kind=ui.button).elements)
+
+    async def scenario(user):
+        await user.open("/grade?item=10&copy=1")
+        await user.should_see("Copy 1 · ")
+        assert confirm_button(user)
+        user.find(kind=ui.switch, content="Compare").click()
+        for c in copies:
+            await user.should_see(f"Copy {c}", kind=ui.label)
+        assert not confirm_button(user)
+        user.find(marker="compare-2").click()
+        await user.should_see("Copy 2 · ")
+        assert confirm_button(user)
+    run_gui(work, scenario)
+
+
+def test_grade_scale_and_export_tab(work):
+    """Results: the grade scale (the default of Settings), a change saved in the exam's exam.toml and
+    shown in the Grade column; Export: the choices, remembered in the user settings."""
+    from omr.examfolder import config, exam_folder_of
+    folder = exam_folder_of(work)
+
+    async def scenario(user):
+        await user.open("/results")
+        await user.should_see("Grades")
+        await user.should_see("the default grading (Settings)")
+        letters = [e for e in user.find(ui.input).elements if e.value == "A"]
+        letters[0].set_value("A+")
+        await user.should_see("this exam's own grading")
+        assert config(folder)["grade_scale"].startswith("A+=93 A-=90") and config(folder)["grade_method"] == "scale"
+        # a boundary of the scale dragged on the plot and released (drag_plot.js's event): A- from 89.5
+        from omr.gui.app import DragPlot
+        plot = user.find(kind=DragPlot).elements.pop()
+        UserInteraction(user, {plot}, None).trigger("moved", {"key": "scale:1", "value": 89.5})
+        assert "A-=89.5" in config(folder)["grade_scale"]
+        user.find(kind=ui.toggle).elements.pop().set_value("distribution")   # on a curve: the shares
+        await user.should_see("F below")
+        assert config(folder)["grade_method"] == "distribution"
+        # each letter from the percentile where it starts, between the letters below and above; the last at 0
+        boxes = sorted((e for e in user.find(ui.number).elements if not e.props.get("label")), key=lambda e: e.id)
+        assert [b.value for b in boxes] == [85, 75, 60, 40, 25, 15, 10, 5, 0] and "readonly" in boxes[-1].props
+        boxes[2].set_value(70)                                   # B+ from 60 to 70: B+ 5, B 30
+        assert config(folder)["grade_shares"].startswith("A=15 A-=10 B+=5 B=30 ")
+        boxes[2].set_value(85)                                   # above A-'s 75: kept at 75, B+ empty
+        assert boxes[2].value == 75 and config(folder)["grade_shares"].startswith("A=15 A-=10 B+=0 B=35 ")
+        # the boundary between B and B+ dragged on the Gaussian from 75% to 70%: B+ 5, B 30
+        await asyncio.sleep(0.1)
+        curve = next(e for e in user.find(kind=DragPlot).elements if not e.is_deleted)
+        UserInteraction(user, {curve}, None).trigger("moved", {"key": "share:3", "value": 70})
+        assert config(folder)["grade_shares"].startswith("A=15 A-=10 B+=5 B=30 ")
+        await asyncio.sleep(0.2)   # the settings drawn again
+        boxes = sorted((e for e in user.find(ui.number).elements if not e.props.get("label")), key=lambda e: e.id)
+        assert [b.value for b in boxes[:3]] == [85, 75, 70]
+        await user.open("/export")
+        await user.should_see("What to export")
+        await user.should_see("Grades from this exam grading, on a curve")
+        pdfs = user.find(kind=ui.checkbox, content="The annotated PDFs").elements.pop()
+        pdfs.set_value(False)
+        from omr.gui import settings
+        assert settings.load()["export_pdfs"] is False
+        pdfs.set_value(True)
+    run_gui(work, scenario)
 
 
 def test_import_class_list(tmp_path):

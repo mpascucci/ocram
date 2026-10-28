@@ -36,5 +36,6 @@ omr-calibrate-gui = "omr.run:calibrate_gui"
 include = ["omr*"]
 
 [tool.setuptools.package-data]
-# the Typst style and exam template copied into new working folders, the model prompts, the calibration sheet
-omr = ["typst/*.typ", "templates/*", "prompts.toml", "calibration/*"]
+# the Typst style and exam template copied into new working folders, the model prompts, the calibration sheet,
+# the GUI's own browser components
+omr = ["typst/*.typ", "templates/*", "prompts.toml", "calibration/*", "gui/*.js"]

@@ -1,4 +1,4 @@
-"""Exports (part 4): the scores (<course>_<title>_scores.csv) and one annotated PDF per sheet.
+"""Exports (part 4): the scores (<course>_<title>_scores.csv or .xlsx) and one annotated PDF per sheet.
 
 The annotated PDF is made of the aligned page images (straightened, so upside-
 down scans come out right), with the corrector's marks in red where they were
@@ -67,10 +67,14 @@ def _fmt(x: float) -> str:
 
 # -- scores.csv ----------------------------------------------------------------
 
-def export_scores(store: Store, path: Path, id_label: str = DEFAULT_LABEL) -> list[str]:
+def export_scores(store: Store, path: Path, id_label: str = DEFAULT_LABEL, letters: dict | None = None) -> list[str]:
     """One row per sheet (sorted by student name), then roster students with no sheet.
-    The identifier column is headed with the label printed on the sheet.
-    Returns warnings (unconfirmed identifications, answers still to grade)."""
+    The identifier column is headed with the label printed on the sheet. A CSV, or an Excel
+    workbook if `path` ends in .xlsx. With `letters` ({copy: letter grade}): in a CSV a grade
+    column after the percent, in a workbook a second sheet "Grades". Returns warnings
+    (unconfirmed identifications, answers still to grade)."""
+    excel = path.suffix == ".xlsx"
+    column = letters is not None and not excel
     items = g.items(store)
     warnings = []
     rows = []
@@ -87,19 +91,54 @@ def export_scores(store: Store, path: Path, id_label: str = DEFAULT_LABEL) -> li
             warnings.append(f"copy {copy}: {score.to_grade} answer(s) not graded yet")
         rows.append([copy, status, st["first_name"] if st else "", st["last_name"] if st else "",
                      g.shown_identifier(st["identifier"]) if st else ""] + [_fmt(score.items[i.key]) for i in items]
-                    + [_fmt(score.raw), _fmt(score.total_weight), f"{score.percent:.2f}", score.to_grade])
+                    + [_fmt(score.raw), _fmt(score.total_weight), f"{score.percent:.2f}"]
+                    + ([letters.get(copy, "")] if column else []) + [score.to_grade])
     rows.sort(key=lambda r: (r[3] == "", r[3].lower(), r[2].lower(), r[0]))
     for st in g.students(store):
         if st["identifier"] not in taken:
             rows.append(["", "no sheet", st["first_name"], st["last_name"], g.shown_identifier(st["identifier"])]
-                        + [""] * (len(items) + 4))
-    with open(path, "w", newline="", encoding="utf-8-sig") as f:
-        w = csv.writer(f)
-        w.writerow(["copy", "identification", "first_name", "last_name", id_label]
-                   + [f"Q{i.key}" + (" (bonus)" if i.bonus else "") for i in items]
-                   + ["points", "total_weight", "percent", "to_grade"])
-        w.writerows(rows)
+                        + [""] * (len(items) + 4 + column))
+    head = (["copy", "identification", "first_name", "last_name", id_label]
+            + [f"Q{i.key}" + (" (bonus)" if i.bonus else "") for i in items]
+            + ["points", "total_weight", "percent"] + (["grade"] if column else []) + ["to_grade"])
+    if excel:
+        grades = None if letters is None else \
+            [["copy", "first_name", "last_name", id_label, "percent", "grade"]] + \
+            [r[:1] + r[2:5] + [r[-2], letters.get(r[0], "")] for r in rows if r[0] != ""]
+        _write_xlsx(path, [head] + rows, grades)
+    else:
+        with open(path, "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            w.writerow(head)
+            w.writerows(rows)
     return warnings
+
+
+def _number(value):
+    """A cell of the workbook: numbers as numbers, the rest as text."""
+    if isinstance(value, str):
+        try:
+            return float(value) if value else value
+        except ValueError:
+            return value
+    return value
+
+
+def _write_xlsx(path: Path, scores: list[list], grades: list[list] | None) -> None:
+    """The scores workbook: a sheet "Scores", and "Grades" if given (first rows the headers)."""
+    import openpyxl
+    from openpyxl.styles import Font
+    wb = openpyxl.Workbook()
+    sheets = [("Scores", scores)] + ([("Grades", grades)] if grades is not None else [])
+    for n, (title, rows) in enumerate(sheets):
+        ws = wb.active if n == 0 else wb.create_sheet()
+        ws.title = title
+        for row in rows:
+            ws.append([_number(v) for v in row])
+        for cell in ws[1]:
+            cell.font = Font(bold=True)
+        ws.freeze_panes = "A2"
+    wb.save(path)
 
 
 # -- annotated PDF -------------------------------------------------------------
@@ -158,9 +197,13 @@ def _note_rect(layout: Layout, x: float, y: float, text: str) -> pymupdf.Rect:
     return pymupdf.Rect(x * PT, y * PT, (x + width) * PT, (y + height) * PT)
 
 
-def annotated_pdf(store: Store, layout: Layout, copy: int, out: Path, items: list[g.Item] | None = None) -> None:
+def annotated_pdf(store: Store, layout: Layout, copy: int, out: Path, items: list[g.Item] | None = None,
+                  grade_letter: str = "") -> None:
+    """The scanned pages with the marks, the points of each item, the total (and the letter grade,
+    if given) and the comments."""
     items = items if items is not None else g.items(store)
     score = g.sheet_score(store, copy, items)
+    grade = f"  Grade: {grade_letter}" if grade_letter else ""
     images = store.page_images()
     doc = pymupdf.open()
     for n in range(1, layout.n_pages + 1):
@@ -191,11 +234,14 @@ def annotated_pdf(store: Store, layout: Layout, copy: int, out: Path, items: lis
         rect = pymupdf.Rect((layout.width - 22) * PT, (box.y - 1) * PT, (layout.width - 11) * PT, (box.y + 5) * PT)
         page.insert_textbox(rect, text, fontsize=8, fontname="hebo", color=RED, align=pymupdf.TEXT_ALIGN_RIGHT)
 
-    # total on page 1, in the top margin
-    doc[0].insert_text((25 * PT, 7.5 * PT),
-                       f"Score: {score.percent:.1f}%  ({_fmt(score.raw)} / {_fmt(score.total_weight)} points; "
-                       f"points of each question in the right margin)",
-                       fontsize=10, fontname="hebo", color=RED)
+    # total on page 1, between the two top markers (printable; page 1 has no running header),
+    # smaller if it doesn't fit there
+    marks = layout.markers(1)
+    left, right = marks[0].x + marks[0].w + 3, marks[1].x - 3
+    total = f"Score: {score.percent:.1f}%{grade}  ({_fmt(score.raw)} / {_fmt(score.total_weight)} points)"
+    size = min(10.0, 10 * (right - left) * PT / pymupdf.get_text_length(total, fontname="hebo", fontsize=10))
+    doc[0].insert_text((left * PT, (marks[0].y + marks[0].h / 2) * PT + size * 0.35), total,
+                       fontsize=size, fontname="hebo", color=RED)
 
     # comments: inline as annotations, numbered as [n] + feedback sheet
     numbered: list[tuple[int, g.Item, str]] = []
@@ -212,12 +258,12 @@ def annotated_pdf(store: Store, layout: Layout, copy: int, out: Path, items: lis
             annot.update()
 
     if numbered:
-        _feedback_sheet(doc, layout, store, copy, score, numbered, items)
+        _feedback_sheet(doc, layout, store, copy, score, numbered, items, grade)
     doc.save(out, garbage=3, deflate=True)
 
 
 def _feedback_sheet(doc, layout: Layout, store: Store, copy: int, score: g.SheetScore,
-                    numbered: list[tuple[int, g.Item, str]], items: list[g.Item]) -> None:
+                    numbered: list[tuple[int, g.Item, str]], items: list[g.Item], grade: str = "") -> None:
     sh = g.sheet(store, copy)
     st = g.student(store, sh["identifier"]) if sh else None
     page = doc.new_page(width=layout.width * PT, height=layout.height * PT)
@@ -225,7 +271,7 @@ def _feedback_sheet(doc, layout: Layout, store: Store, copy: int, score: g.Sheet
     title = f"Feedback  {st['first_name']} {st['last_name']}" if st else f"Feedback  copy {copy}"
     page.insert_text((22 * PT, y * PT), title, fontsize=15, fontname="hebo")
     y += 6
-    page.insert_text((22 * PT, y * PT), f"Score: {score.percent:.1f}%  ({_fmt(score.raw)} / "
+    page.insert_text((22 * PT, y * PT), f"Score: {score.percent:.1f}%{grade}  ({_fmt(score.raw)} / "
                      f"{_fmt(score.total_weight)} points)", fontsize=10, fontname="helv")
     y += 10
     for item in items:
@@ -250,10 +296,10 @@ def _safe(name: str) -> str:
     return re.sub(r"[^\w\-]+", "_", name).strip("_") or "x"
 
 
-def scores_name(layout: Layout) -> str:
+def scores_name(layout: Layout, ext: str = ".csv") -> str:
     """Name of the scores file, from the exam's course and title (the snapshot's exam.json
     next to the layout file, else the items file there): course code, title
-    and term, e.g. CP1_Midterm_Fall_2026_scores.csv (scores.csv without them). The course
+    and term, e.g. CP1_Midterm_Fall_2026_scores.csv (scores.csv without them; `ext` .xlsx: a workbook). The course
     code is the one of the Initialize form; older exams: the first word of the course."""
     code = ""
     try:
@@ -262,23 +308,30 @@ def scores_name(layout: Layout) -> str:
     except (OSError, ValueError):
         course, title = heading(layout.path.with_name(layout.path.name.removesuffix(".omr.csv") + ".items.json"))
     code = code or (course.split()[0] if course else "")
-    return f"{_safe(f'{code} {title}')}_scores.csv" if code or title else "scores.csv"
+    return f"{_safe(f'{code} {title}')}_scores{ext}" if code or title else f"scores{ext}"
 
 
-def export_all(store: Store, out_dir: Path, layout: Layout | None = None,
-               id_label: str = DEFAULT_LABEL) -> ExportSummary:
+def export_all(store: Store, out_dir: Path, layout: Layout | None = None, id_label: str = DEFAULT_LABEL,
+               letters: dict | None = None, grade_in_scores: bool = True, pdfs: bool = True,
+               grade_in_pdfs: bool = False, excel: bool = False) -> ExportSummary:
+    """The scores, a CSV or with `excel` a workbook (the letter grades given `letters`, {copy: letter
+    grade}, and `grade_in_scores`: a column of the CSV, a sheet of the workbook), and, with `pdfs`,
+    one annotated PDF per sheet (with the grade given `letters` and `grade_in_pdfs`). The scores
+    file of the other format, from an earlier export, is removed."""
     layout = layout or layout_of(store)
     out_dir.mkdir(parents=True, exist_ok=True)
-    summary = ExportSummary(scores=out_dir / scores_name(layout))
-    summary.warnings = export_scores(store, summary.scores, id_label)
+    summary = ExportSummary(scores=out_dir / scores_name(layout, ".xlsx" if excel else ".csv"))
+    (out_dir / scores_name(layout, ".csv" if excel else ".xlsx")).unlink(missing_ok=True)
+    summary.warnings = export_scores(store, summary.scores, id_label, letters if grade_in_scores else None)
     items = g.items(store)
-    (out_dir / CORRECTION_PDF).mkdir(exist_ok=True)
-    for copy in store.copies():
+    if pdfs:
+        (out_dir / CORRECTION_PDF).mkdir(exist_ok=True)
+    for copy in store.copies() if pdfs else []:
         sh = g.sheet(store, copy)
         st = g.student(store, sh["identifier"]) if sh else None
         name = f"{_safe(st['last_name'])}_{_safe(st['first_name'])}_c{copy:03d}" if st else f"copy{copy:03d}"
         path = out_dir / CORRECTION_PDF / f"{name}.pdf"
-        annotated_pdf(store, layout, copy, path, items)
+        annotated_pdf(store, layout, copy, path, items, (letters or {}).get(copy, "") if grade_in_pdfs else "")
         summary.pdfs.append(path)
     with store.db:
         store.db.execute("INSERT OR REPLACE INTO meta VALUES ('export_hash', ?)", (results_hash(store),))

@@ -158,7 +158,7 @@ def add_results(folder: Path, work: Path, scores: Path, pdfs: list[Path]) -> Pat
     def exported(name: str) -> bool:
         """An entry of a previous export (replaced now)."""
         return name == RESULTS or name.startswith(f"{EXPORT}/{CORRECTION_PDF}/") or (
-            name.startswith(f"{EXPORT}/") and name.endswith("_scores.csv") and name not in generation)
+            name.startswith(f"{EXPORT}/") and name.endswith(("_scores.csv", "_scores.xlsx")) and name not in generation)
 
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
         # a consistent copy of the store, even while the app has it open
