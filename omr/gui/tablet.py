@@ -1,10 +1,12 @@
 """Grading on a tablet paired with the app on the corrector's PC (no_git/TABLET_NOTES.md; plan 10,
-scenario 1). With --tablet the app listens on the local network, not only on 127.0.0.1; the PC's
-own browser (localhost) keeps everything, another device gets in only once paired:
+scenario 1). The app listens on the local network, not only on 127.0.0.1 (unless --local-only);
+the PC's own browser (localhost) keeps everything, another device gets in only once paired:
 
 - the PC shows a one-time code (Tablet button in the Grading header), as a QR code of
-  http://<PC address>:<port>/pair?code=... and as text to type at /pair; valid CODE_MINUTES,
-  once; MAX_ATTEMPTS wrong codes cancel it;
+  http://<PC address>:<port>/pair?code=... and that address as text; valid CODE_MINUTES, once,
+  and only while the dialog is open (closing it cancels the code); MAX_ATTEMPTS wrong codes
+  cancel it. Without a valid code the network is closed: an unpaired device gets nothing, /pair
+  included;
 - /pair checks it and gives the device a session cookie (a random token, kept in memory: a
   restart of the app forgets every device); Revoke on the PC ends that session at once;
 - a paired device sees Grading only (/grade, its images, the page PDFs): every other page
@@ -40,7 +42,7 @@ class Device:
 
 @dataclass
 class Pairing:
-    enabled: bool = False        # --tablet: the app listens on the network
+    enabled: bool = False        # the app listens on the network (not --local-only)
     port: int = 8080
     code: str = ""               # the current one-time code ("" once used, cancelled or never made)
     expires: float = 0.0
@@ -84,11 +86,16 @@ def pair(code: str, user_agent: str, address: str, now: float | None = None) -> 
     return token
 
 
+def cancel_code() -> None:
+    """The pairing dialog closed: no code, the network closed to unpaired devices again."""
+    STATE.code = ""
+
+
 def revoke(token: str) -> None:
     STATE.devices.pop(token, None)
 
 
-# one grader: Grading is open on one page at a time (with --tablet), the last one opened; the
+# one grader: Grading is open on one page at a time (on the network), the last one opened; the
 # others are locked until "Grade here" (no two devices marking the same answers at once)
 GRADING = {"holder": None, "where": ""}
 
@@ -175,6 +182,12 @@ button{{font-size:1.2rem;margin-top:1rem;padding:.6rem 1.2rem;background:#1565c0
 or scan its QR code.</p><input name="code" autocomplete="off" autofocus>
 <button type="submit">Pair</button></form></body></html>"""
 
+CLOSED_PAGE = """<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>omr</title></head>
+<body style="font-family:system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem">
+<p>Not available. To pair this tablet, open the tablet button in Grading on the PC, then scan its
+QR code.</p></body></html>"""
+
 
 def _headers(scope) -> dict[str, str]:
     return {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
@@ -195,8 +208,9 @@ async def _send(send, status: int, body: str = "", headers: list[tuple[str, str]
 
 
 class Gate:
-    """In front of the app (main.start, with --tablet): the PC (localhost) passes; another device
-    may open /pair, and once paired (the cookie) Grading only; the rest is refused."""
+    """In front of the app (main.start, unless --local-only): the PC (localhost) passes; another
+    device may open /pair while the PC's pairing dialog shows a code, and once paired (the cookie)
+    Grading only; the rest is refused."""
 
     def __init__(self, app) -> None:
         self.app = app
@@ -215,6 +229,8 @@ class Gate:
                 return await self.app(scope, receive, send)
             await send({"type": "websocket.close", "code": 1008})
             return
+        if not paired and not code_valid():   # no pairing dialog open on the PC: closed
+            return await _send(send, 403, CLOSED_PAGE)
         if path == "/pair":
             return await self.pair(scope, send, headers, client)
         if not paired:
@@ -263,9 +279,10 @@ def pairing_dialog() -> None:
     with ui.dialog() as dialog, ui.card().classes("w-[34rem] max-w-full"):
         ui.label("Grade on a tablet").classes("text-lg font-bold")
         if not STATE.enabled:
-            ui.label("The app only accepts this computer's browser. To pair a tablet, start it with --tablet "
-                     "(the tablet and this computer on the same network, the port open):").classes("text-sm")
-            ui.label("python -m omr gui --tablet").classes("font-mono text-sm bg-grey-2 px-2 py-1")
+            ui.label("The app was started with --local-only: it accepts this computer's browser only. To pair "
+                     "a tablet, start it without that option (the tablet and this computer on the same "
+                     "network, the port open):").classes("text-sm")
+            ui.label("python -m omr gui").classes("font-mono text-sm bg-grey-2 px-2 py-1")
             ui.label("The tablet then opens Grading only, after scanning a one-time code shown here. The "
                      "connection is plain HTTP: use it on a trusted network (the university's, at home), "
                      "not on a public Wi-Fi.").classes("text-sm text-grey-8")
@@ -288,10 +305,9 @@ def pairing_dialog() -> None:
             with ui.row().classes("items-center gap-4 no-wrap"):
                 ui.html(segno.make(url, error="m").svg_inline(scale=5, dark="#000"), sanitize=False).mark("pair-qr")
                 with ui.column().classes("gap-1"):
-                    ui.label("Scan with the tablet's camera, or open on the tablet:").classes("text-sm")
-                    ui.label(f"http://{choice['address']}:{STATE.port}/pair").classes("font-mono text-sm")
-                    ui.label("and type the code").classes("text-sm")
-                    ui.label(f"{STATE.code[:4]} {STATE.code[4:]}").classes("font-mono text-2xl font-bold")
+                    ui.label("Scan it with the tablet's camera.").classes("text-sm")
+                    ui.label("Can't scan the QR code? Use this address on the tablet:").classes("text-sm")
+                    ui.label(url).classes("font-mono text-sm break-all")
                     left = max(0, int(STATE.expires - time.time()))
                     ui.label(f"Valid once, {left // 60}:{left % 60:02d} min left").classes("text-xs text-grey-7")
 
@@ -324,8 +340,11 @@ def pairing_dialog() -> None:
                 device_list.refresh()
             code_view.refresh()
         ui.timer(1.0, tick)
-        ui.label("Plain HTTP: on a trusted network only.").classes("text-xs text-grey-7")
+        ui.label("Unpaired devices can reach the app only while this dialog shows a code. Plain HTTP: on a "
+                 "trusted network only. If the tablet can't connect, the firewall must let Python in on this "
+                 "network (Windows asks at the first start: allow private networks).").classes("text-xs text-grey-7")
         with ui.row().classes("w-full"):
             ui.space()
             ui.button("Close", on_click=dialog.close).props("flat")
+    dialog.on_value_change(lambda e: None if e.value else cancel_code())   # closed: the network too
     open_once(dialog)

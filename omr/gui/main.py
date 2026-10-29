@@ -94,9 +94,10 @@ class _DroppedConnection(logging.Filter):
 
 
 def start(page: str = "/", work: Path | None = None, port: int = 8080, model: str | None = None,
-          ollama_url: str = "http://127.0.0.1:11434", show: bool = True, tablet_grading: bool = False) -> None:
-    """Run the app; the browser opens on `page` (the home screen, or a section). `tablet_grading`:
-    also on the local network, for paired tablets (tablet.py), behind its gate."""
+          ollama_url: str = "http://127.0.0.1:11434", show: bool = True, tablet_grading: bool = True) -> None:
+    """Run the app; the browser opens on `page` (the home screen, or a section). `tablet_grading`
+    (off with --local-only): also on the local network, for paired tablets (tablet.py), behind its
+    gate, closed to unpaired devices until the pairing dialog is opened."""
     if sys.platform == "win32":
         logging.getLogger("asyncio").addFilter(_DroppedConnection())
     A.setup(work, model, ollama_url)
@@ -104,6 +105,6 @@ def start(page: str = "/", work: Path | None = None, port: int = 8080, model: st
         tablet.enable(port)
         app.add_middleware(tablet.Gate)
         print(f"Tablet grading: pair a tablet with the tablet button in Grading "
-              f"(this computer: {', '.join(tablet.addresses())}, port {port})")
+              f"(this computer: {', '.join(tablet.addresses())}, port {port}; --local-only to turn it off)")
     ui.run(host="0.0.0.0" if tablet_grading else "127.0.0.1", port=port, title="omr", reload=False, show=page if show else False,
            show_welcome_message=True, favicon="📝")

@@ -1880,7 +1880,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
 
 
 def grading_lock(client, state: dict, refresh_answer: Callable[[], None]) -> None:
-    """With --tablet, one grader: this page takes Grading (tablet.GRADING), and is locked once another
+    """On the network (not --local-only), one grader: this page takes Grading (tablet.GRADING), and is locked once another
     page (the tablet, the PC, another tab) opens it, until "Grade here"; taking it back shows the
     marks made there meanwhile."""
     tablet.claim_grading(client.id, tablet.where_is(client.request))

@@ -292,14 +292,19 @@ def test_tablet_pairing_dialog(work):
         await user.open("/overview")
         await user.should_not_see(marker="tablet")      # only in Grading
         await user.open("/grade?item=2&copy=2")
-        tablet.STATE.__init__()                          # started without --tablet: how to
+        tablet.STATE.__init__()                          # started with --local-only: how to
         user.find(marker="tablet").click()
-        await user.should_see("python -m omr gui --tablet")
+        await user.should_see("started with --local-only")
         user.find(kind=ui.button, content="Close").click()
-        tablet.enable(8080)                              # with --tablet: a code and its QR code
+        tablet.enable(8080)                              # on the network: a code and its QR code
         user.find(marker="tablet").click()
         await user.should_see("Valid once")
         await user.should_see(marker="pair-qr")
+        await user.should_see(f"/pair?code={tablet.STATE.code}")   # the fallback address
+        user.find(kind=ui.button, content="Close").click()
+        assert not tablet.code_valid()                   # closed: the code with it
+        user.find(marker="tablet").click()
+        await user.should_see("Valid once")
         await user.should_see("No device paired yet")
         assert tablet.pair(tablet.STATE.code, "Mozilla (iPad)", "10.0.0.5")   # the tablet scans it
         await user.should_see("Paired devices", retries=30)   # the dialog's timer
