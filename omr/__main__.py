@@ -60,7 +60,8 @@ def cmd_gui(args: argparse.Namespace) -> None:
         if not results_db(work).exists():
             raise SystemExit(f"error: no results store in {work}: open the exam folder in the app and run Read first")
         check_data_location(work, "work folder", args.allow_synced, lambda msg: print(msg, file=sys.stderr))
-    start(args.page, work, port=args.port, model=args.model, ollama_url=args.ollama_url, show=not args.no_browser)
+    start(args.page, work, port=args.port, model=args.model, ollama_url=args.ollama_url, show=not args.no_browser,
+          tablet_grading=args.tablet)
 
 
 def main(argv: list[str] | None = None, command: str | None = None) -> None:
@@ -106,6 +107,8 @@ def main(argv: list[str] | None = None, command: str | None = None) -> None:
         p.add_argument("--ollama-url", default="http://127.0.0.1:11434", help="local Ollama server")
         p.add_argument("--no-browser", action="store_true", help="don't open the browser")
         p.add_argument("--allow-synced", action="store_true", help="don't warn about OneDrive folders")
+        p.add_argument("--tablet", action="store_true", help="also listen on the local network, for grading "
+                       "on a paired tablet (plain HTTP: a trusted network only)")
         p.set_defaults(func=cmd_gui, page=page)
 
     if command:

@@ -266,6 +266,73 @@ def test_grading_clicks(work):
     assert query(work, "SELECT * FROM answers_done WHERE copy = 2 AND question = '2'")
 
 
+def test_grading_tablet_view(work):
+    sql = "SELECT * FROM marks WHERE copy = 2 AND question = '2' AND source = 'manual'"
+    before = len(query(work, sql))
+
+    async def scenario(user):
+        await user.open("/grade?item=2&copy=2&touch=1")   # the tablet layout, previewed on the PC
+        await user.should_see("Leave tablet view")
+        await user.should_see("Copy 2")
+        await user.should_not_see(marker="shortcuts")       # no keyboard on a tablet
+        await user.should_not_see("Points")                 # the item's points and weight: on the PC
+        links = [b for b in user.find(ui.button).elements if "href" in b.props]
+        assert links and links[0].props["href"].startswith("/grade/page/2/")
+        click_image(user, 500, 60)                          # a tap places a mark as a click does
+        user.find(kind=ui.button, content="Leave tablet view").click()
+        await user.should_see(marker="shortcuts")
+    run_gui(work, scenario)
+    assert len(query(work, sql)) == before + 1
+
+
+def test_tablet_pairing_dialog(work):
+    from omr.gui import tablet
+
+    async def scenario(user):
+        await user.open("/overview")
+        await user.should_not_see(marker="tablet")      # only in Grading
+        await user.open("/grade?item=2&copy=2")
+        tablet.STATE.__init__()                          # started without --tablet: how to
+        user.find(marker="tablet").click()
+        await user.should_see("python -m omr gui --tablet")
+        user.find(kind=ui.button, content="Close").click()
+        tablet.enable(8080)                              # with --tablet: a code and its QR code
+        user.find(marker="tablet").click()
+        await user.should_see("Valid once")
+        await user.should_see(marker="pair-qr")
+        await user.should_see("No device paired yet")
+        assert tablet.pair(tablet.STATE.code, "Mozilla (iPad)", "10.0.0.5")   # the tablet scans it
+        await user.should_see("Paired devices", retries=30)   # the dialog's timer
+        await user.should_see("New code")                     # the code is used up
+        user.find(kind=ui.button, content="Revoke").click()
+        await user.should_see("No device paired yet")
+    try:
+        run_gui(work, scenario)
+    finally:
+        tablet.STATE.__init__()
+    assert not tablet.STATE.devices
+
+
+def test_grading_one_device_at_a_time(work):
+    from omr.gui import tablet
+
+    async def scenario(user):
+        await user.open("/grade?item=2&copy=2")
+        await user.should_see("Copy 2")
+        assert tablet.GRADING["where"] == "the PC"         # this page took Grading
+        tablet.claim_grading("tablet-page", "the tablet (iPad · 10.0.0.5)")   # the tablet opens it
+        await user.should_see("Grading continues on the tablet (iPad · 10.0.0.5)", retries=30)
+        user.find(kind=ui.button, content="Grade here").click()
+        assert tablet.GRADING["holder"] != "tablet-page"   # taken back: the lock closed
+        assert not any(d.value for d in user.find(ui.dialog).elements)
+    tablet.enable(8080)
+    try:
+        run_gui(work, scenario)
+    finally:
+        tablet.STATE.__init__()
+        tablet.GRADING.update(holder=None, where="")
+
+
 def click_image(user, x, y):
     image = sorted(user.find(ui.interactive_image).elements, key=lambda e: e.id)[0]
     UserInteraction(user, {image}, None).trigger("mouse", {"type": "click", "image_x": x, "image_y": y})

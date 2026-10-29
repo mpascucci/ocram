@@ -19,6 +19,8 @@ from pathlib import Path
 from statistics import NormalDist
 
 import cv2
+from fastapi import HTTPException
+from fastapi.responses import FileResponse
 from nicegui import app, background_tasks, events, run, ui
 from nicegui.element import Element
 
@@ -36,7 +38,8 @@ from ..layout import Layout
 from ..ollama import Ollama, OllamaError, OllamaTimeout
 from ..scanio import read_png, write_png
 from ..store import WARNINGS, Store
-from . import settings, theme
+from . import settings, tablet, theme
+from .tablet import tablet_button
 from .common import STEP, check_folder, home_button, open_once, open_path, pick_path, settings_button
 from .settings import DISPLAY, QUALITY
 
@@ -221,7 +224,19 @@ def tabs(active: str) -> None:
         ui.link(name, path).classes("text-white " + ("underline font-bold" if name == active else "no-underline"))
 
 
-def header(active: str) -> None:
+def header(active: str, touch: str = "") -> None:
+    """`touch`: Grading on a tablet ("tablet": a paired device) or its preview on the PC ("preview"):
+    no tabs, Process panel or settings, only Grading (tablet.py)."""
+    if touch:
+        with ui.header().classes("items-center gap-3 bg-blue-8"):
+            ui.icon("tablet_mac", size="sm")
+            ui.label("Exam Correction · Grading").classes("text-lg font-bold")
+            ui.space()
+            model_indicator()
+            if touch == "preview":   # the PC's browser: back to the full page
+                ui.button("Leave tablet view", icon="close", on_click=lambda: ui.navigate.to("/grade")) \
+                    .props("flat dense no-caps color=white")
+        return
     from .scanread import process_panel   # it uses this module
     drawer = process_panel(active)
     with ui.header().classes("items-center gap-4 bg-blue-8"):
@@ -238,6 +253,8 @@ def header(active: str) -> None:
         ui.space()
         model_indicator()
         ui.button(icon="checklist", on_click=drawer.toggle).props("flat round dense color=white").tooltip("Process")
+        if active == "Grading":   # pairing a tablet is about grading
+            tablet_button()
         settings_button()
 
 
@@ -1160,10 +1177,34 @@ def svg_overlay(view: View, marks: list, comments: list) -> str:
     return "".join(out)
 
 
+def page_pdf_file(copy: int, page: int) -> Path | None:
+    """A page as scanned, as a one-page PDF (made once): None if it wasn't scanned."""
+    return g.page_pdf(db(), copy, page, CTX.work / "gui" / "pages" / f"c{copy:03d}-p{page:02d}.pdf")
+
+
+@app.get("/grade/page/{copy}/{page}.pdf")
+def page_pdf_route(copy: int, page: int):
+    """The page in the browser (Grading on a tablet: Open page)."""
+    pdf = page_pdf_file(copy, page) if has_work() else None
+    if pdf is None:
+        raise HTTPException(404, f"copy {copy} page {page} wasn't scanned")
+    return FileResponse(pdf, media_type="application/pdf")
+
+
 @ui.page("/grade")
-def grade_page(item: str = "", copy: int = 0) -> None:
+def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     theme.apply("correct")
-    header("Grading")
+    client = ui.context.client
+    # on a paired tablet, or its preview on the PC (/grade?touch=1): larger buttons, the answer
+    # header and the comment boxes wrapping below the image, pages opened in the browser
+    mode = "tablet" if tablet.is_tablet(client.request) else "preview" if touch else ""
+    header("Grading", touch=mode)
+    big = " size=lg" if mode else ""
+    # the answer header: on one line (scrolling sideways if needed), on a tablet wrapping
+    head_classes = "items-center gap-2 w-full" if mode else "omr-answer-head items-center gap-1 w-full no-wrap"
+    if mode:
+        ui.add_css(""".omr-answer-image { touch-action: manipulation; }
+                      .q-toggle__inner, .q-btn-toggle .q-btn { min-height: 44px; }""")
     # a textarea filling its column's height (the transcription box)
     ui.add_css(""".omr-fill { display: flex; flex-direction: column; min-height: 3rem; }
                   .omr-fill .q-field__inner, .omr-fill .q-field__control,
@@ -1173,6 +1214,12 @@ def grade_page(item: str = "", copy: int = 0) -> None:
     # the answer header never squeezed: nothing shrinks or wraps, the page scrolls sideways instead
     ui.add_css(""".omr-answer-head { min-width: max-content; }
                   .omr-answer-head > * { flex-shrink: 0; white-space: nowrap; }""")
+    if mode == "tablet" and (not has_work() or g.grading_blocked(db())):
+        # the steps before Grading are done on the PC: this page shows them when they are
+        why = g.grading_blocked(db()) if has_work() else "Choose the working folder and read the scans"
+        blocked_card("tablet_mac", "Grading isn't open yet", f"{why}, on the PC: then reload this page.",
+                     "Reload", "/grade")
+        return
     if not need_work():
         return
     store = db()
@@ -1186,7 +1233,6 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         blocked_card("flag" if flags else "badge", "Grading isn't open yet", f"{why}: it opens once that is done.",
                      "Go to Flags" if flags else "Go to Identification", "/flags" if flags else "/ident")
         return
-    client = ui.context.client
     state = {"item": next((i for i in items if i.key == item), items[0]), "copy": copy or None,
              "tool": "X", "only_todo": False, "names": False, "compare": False}
 
@@ -1245,7 +1291,7 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         go(0)
 
     def open_page(copy: int, page: int) -> None:
-        pdf = g.page_pdf(db(), copy, page, CTX.work / "gui" / "pages" / f"c{copy:03d}-p{page:02d}.pdf")
+        pdf = page_pdf_file(copy, page)
         if pdf is None:
             ui.notify(f"Copy {copy} page {page} wasn't scanned", type="warning")
         else:
@@ -1355,9 +1401,9 @@ def grade_page(item: str = "", copy: int = 0) -> None:
 
     def copy_nav(copy: int, cs: list[int], st=None) -> None:
         """The left of the answer header: previous / next copy, which copy, the student's name."""
-        ui.button(icon="arrow_back", on_click=lambda: go(-1)).props("flat dense")
+        ui.button(icon="arrow_back", on_click=lambda: go(-1)).props("flat dense" + big)
         ui.label(f"Copy {copy} · {cs.index(copy) + 1} / {len(cs)}").classes("text-lg font-bold")
-        ui.button(icon="arrow_forward", on_click=lambda: go(1)).props("flat dense")
+        ui.button(icon="arrow_forward", on_click=lambda: go(1)).props("flat dense" + big)
         if st:
             ui.label(f"{st['first_name']} {st['last_name']}").classes("text-grey-8 ml-2")
 
@@ -1371,7 +1417,7 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         if state["compare"] or copy is None:
             return
         if not scanned(store, copy, it):   # nothing to grade
-            with ui.row().classes("omr-answer-head items-center gap-1 w-full no-wrap"):
+            with ui.row().classes(head_classes):
                 copy_nav(copy, cs)
             return
         if not views_of(copy, it):   # scanned but not read yet (e.g. filed in Flags): read it now
@@ -1380,7 +1426,7 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         sh = g.sheet(store, copy)
         st = g.student(store, sh["identifier"]) if sh and state["names"] else None
         views = views_of(copy, it)
-        with ui.row().classes("omr-answer-head items-center gap-1 w-full no-wrap"):
+        with ui.row().classes(head_classes):
             copy_nav(copy, cs, st)
             ui.space()
             # the points as a life bar: green while kept, red where lost; the errors in its tooltip
@@ -1391,25 +1437,31 @@ def grade_page(item: str = "", copy: int = 0) -> None:
                 .tooltip("weighted points = points × weight")
             score_bar(score, it)
             ui.space()
-            # the item's points and weight, for every copy (as in Overview)
-            ui.number("Points", value=it.max, min=0.5, step=0.5,
-                      on_change=lambda e: set_item_param("max", e.value)) \
-                .props("dense").classes("w-14").tooltip("The number of errors that gives 0 points, for every copy")
-            ui.number("Weight", value=it.weight, min=0, step=0.5,
-                      on_change=lambda e: set_item_param("weight", e.value)) \
-                .props("dense").classes("w-14").tooltip("The weight of this item in the total, for every copy")
+            if not mode:   # on the tablet: changed on the PC (Overview, or here)
+                # the item's points and weight, for every copy (as in Overview)
+                ui.number("Points", value=it.max, min=0.5, step=0.5,
+                          on_change=lambda e: set_item_param("max", e.value)) \
+                    .props("dense").classes("w-14").tooltip("The number of errors that gives 0 points, for every copy")
+                ui.number("Weight", value=it.weight, min=0, step=0.5,
+                          on_change=lambda e: set_item_param("weight", e.value)) \
+                    .props("dense").classes("w-14").tooltip("The weight of this item in the total, for every copy")
             pages = sorted({v.page for v in views}) or item_pages(it)
             for page in pages:
-                ui.button("" if len(pages) == 1 else f"p. {page}",
-                          icon="open_in_new", on_click=lambda page=page: open_page(copy, page)) \
-                    .props("flat dense").tooltip(f"Open page {page}: the whole page as scanned, in your PDF viewer")
+                label = "" if len(pages) == 1 else f"p. {page}"
+                if mode:   # on the tablet: a link (a tab opened from the server would be blocked as a pop-up)
+                    ui.button(label, icon="open_in_new").props(
+                        f'flat dense{big} href="/grade/page/{copy}/{page}.pdf" target="_blank"') \
+                        .tooltip(f"Open page {page}: the whole page as scanned, in a new tab")
+                else:
+                    ui.button(label, icon="open_in_new", on_click=lambda page=page: open_page(copy, page)) \
+                        .props("flat dense").tooltip(f"Open page {page}: the whole page as scanned, in your PDF viewer")
             zero = g.is_zero(store, copy, it)
             ui.button("0 points", icon="block", on_click=lambda: set_zero(not zero)) \
-                .props("unelevated color=negative" if zero else "outline color=grey-8") \
+                .props(("unelevated color=negative" if zero else "outline color=grey-8") + big) \
                 .tooltip("No points for this answer: struck through (0)")
             done = score.status[it.key] == "done"
             state["done_button"] = ui.button("Confirm", icon="check", on_click=lambda: set_done(not done)) \
-                .props("color=positive").tooltip("This answer is checked: confirm its marks (Enter or c)")
+                .props("color=positive" + big).tooltip("This answer is checked: confirm its marks (Enter or c)")
             done_look(state["done_button"], done)
 
     # the bar that stays under the header while the answer scrolls: item, progress, tools; then
@@ -1419,19 +1471,23 @@ def grade_page(item: str = "", copy: int = 0) -> None:
       if (h) new ResizeObserver(() => document.documentElement.style.setProperty('--omr-header',
         h.offsetHeight + 'px')).observe(h);"""))
     with ui.column().classes("omr-sticky w-full gap-1 bg-white border-b shadow-sm px-2 py-1"):
-        with ui.row().classes("items-center gap-4 w-full"):
+        with ui.row().classes("items-center w-full " + ("gap-2" if mode else "gap-4")):
             with ui.row().classes("items-center gap-0 no-wrap"):
-                ui.button(icon="keyboard_arrow_up", on_click=lambda: step_item(-1)).props("flat dense").tooltip("Previous item (↑)")
+                ui.button(icon="keyboard_arrow_up", on_click=lambda: step_item(-1)).props("flat dense" + big).tooltip("Previous item (↑)")
                 selector = ui.select({i.key: f"{i.label}  {i.caption}" for i in items}, value=state["item"].key,
-                                     label="Item", on_change=lambda e: set_item(e.value)).classes("w-80")
-                ui.button(icon="keyboard_arrow_down", on_click=lambda: step_item(1)).props("flat dense").tooltip("Next item (↓)")
+                                     label="Item", on_change=lambda e: set_item(e.value)) \
+                    .classes("w-64" if mode else "w-80")
+                ui.button(icon="keyboard_arrow_down", on_click=lambda: step_item(1)).props("flat dense" + big).tooltip("Next item (↓)")
             progress()
             compare = ui.switch("Compare", value=False, on_change=lambda e: set_compare(e.value)) \
                 .tooltip("Every copy's answer to this item, one below the other; click one to grade it (v)")
-            tool = ui.toggle(TOOLS, value="X", on_change=lambda e: state.update(tool=e.value))
+            # on the tablet: large buttons for the finger or the pen
+            tool = ui.toggle(TOOLS, value="X", on_change=lambda e: state.update(tool=e.value)) \
+                .props("size=lg" if mode else "")
             ui.space()
-            ui.button(icon="keyboard", on_click=lambda: shortcuts_dialog()).props("flat round dense").mark("shortcuts") \
-                .tooltip("Keyboard shortcuts (H)")
+            if not mode:
+                ui.button(icon="keyboard", on_click=lambda: shortcuts_dialog()).props("flat round dense") \
+                    .mark("shortcuts").tooltip("Keyboard shortcuts (H)")
         answer_head()
 
     @ui.refreshable
@@ -1477,7 +1533,8 @@ def grade_page(item: str = "", copy: int = 0) -> None:
                 ui.icon("check_circle", color="positive", size="sm")
                 if nxt is None:
                     ui.label("Every answer is confirmed.")
-                    ui.link("Go to Results", "/results")
+                    if mode != "tablet":   # a tablet sees Grading only
+                        ui.link("Go to Results", "/results")
                 else:
                     ui.label(f"{it.label} is fully confirmed.")
                     state["next_item"] = nxt
@@ -1532,7 +1589,9 @@ def grade_page(item: str = "", copy: int = 0) -> None:
                 else:
                     erase_near(copy, it, view.page, x, y)
             prompt, solution = it.areas[view.n - 1] if rows else ("", "")
-            with ui.row().classes("w-full no-wrap items-start" + (" gap-2 border-b pb-1" if rows else " gap-4")):
+            # on a tablet, the transcription and comment boxes go below the image when it is wide
+            with ui.row().classes("w-full items-start" + ("" if mode else " no-wrap")
+                                  + (" gap-2 border-b pb-1" if rows else " gap-4")):
                 if rows:
                     ui.markdown(prompt or "_(no text)_").classes("shrink-0 text-sm").style(prompt_w)
                 with ui.element("div").classes("shrink-0" if rows else "min-w-0").style(
@@ -1769,7 +1828,7 @@ def grade_page(item: str = "", copy: int = 0) -> None:
         open_once(dialog)
 
     async def on_key(e: events.KeyEventArguments) -> None:
-        if not e.action.keydown or state.get("shortcuts_open"):
+        if not e.action.keydown or state.get("shortcuts_open") or state.get("locked"):
             return
         key = str(e.key.name if hasattr(e.key, "name") else e.key)
         if e.modifiers.ctrl or e.modifiers.meta or e.modifiers.alt:
@@ -1808,6 +1867,8 @@ def grade_page(item: str = "", copy: int = 0) -> None:
       if (b) setTimeout(() => b.blur(), 0);
     });</script>""")
     answer()
+    if tablet.STATE.enabled:
+        grading_lock(client, state, refresh_answer)
     def filters() -> None:
         """In the footer: which answers, and whether names are shown."""
         state["hide_switch"] = ui.switch("Hide confirmed", value=state["only_todo"],
@@ -1816,6 +1877,32 @@ def grade_page(item: str = "", copy: int = 0) -> None:
                   on_change=lambda e: (state.update(names=e.value), refresh_answer()))
 
     settings_footer(on_display=refresh_answer, grading=True, extra=filters)
+
+
+def grading_lock(client, state: dict, refresh_answer: Callable[[], None]) -> None:
+    """With --tablet, one grader: this page takes Grading (tablet.GRADING), and is locked once another
+    page (the tablet, the PC, another tab) opens it, until "Grade here"; taking it back shows the
+    marks made there meanwhile."""
+    tablet.claim_grading(client.id, tablet.where_is(client.request))
+    with ui.dialog().props("persistent") as dialog, ui.card().classes("w-[30rem] max-w-full items-center text-center"):
+        ui.icon("lock", size="xl", color="primary")
+        where = ui.label().classes("text-lg font-bold")
+        ui.label("One grader, one device at a time: grade here and the other device is locked; the marks "
+                 "made there are shown here.").classes("text-sm text-grey-8")
+
+        def take() -> None:
+            tablet.claim_grading(client.id, tablet.where_is(client.request))
+            state["locked"] = False
+            dialog.close()
+            refresh_answer()
+        ui.button("Grade here", icon="edit", on_click=take).props("size=lg")
+
+    def check() -> None:
+        if not tablet.holds_grading(client.id) and not state.get("locked"):
+            state["locked"] = True
+            where.set_text(f"Grading continues on {tablet.GRADING['where']}")
+            dialog.open()
+    ui.timer(1.0, check)
 
 
 def question_markdown(it: g.Item) -> str:
@@ -1930,7 +2017,7 @@ def settings_footer(on_display, grading: bool = False, extra: Callable | None = 
         CTX.settings["auto_next"] = value
         settings.save(CTX.settings)
         delay.set_enabled(value)
-    with ui.footer().classes("bg-grey-2 text-black items-center gap-6 py-1"):
+    with ui.footer().classes("bg-grey-2 text-black items-center gap-x-6 gap-y-1 py-1 flex-wrap"):
         settings_select("display", "Image size", on_display).classes("w-32")
         if extra:
             extra()

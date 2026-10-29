@@ -9,11 +9,11 @@ import logging
 import sys
 from pathlib import Path
 
-from nicegui import ui
+from nicegui import app, ui
 
 from .. import printconfig
 from . import app as A
-from . import calibration, generate   # their pages register on import
+from . import calibration, generate, tablet   # their pages register on import
 from .common import open_once, settings_button
 from .theme import BLUE, ORANGE, TEAL
 
@@ -94,10 +94,16 @@ class _DroppedConnection(logging.Filter):
 
 
 def start(page: str = "/", work: Path | None = None, port: int = 8080, model: str | None = None,
-          ollama_url: str = "http://127.0.0.1:11434", show: bool = True) -> None:
-    """Run the app; the browser opens on `page` (the home screen, or a section)."""
+          ollama_url: str = "http://127.0.0.1:11434", show: bool = True, tablet_grading: bool = False) -> None:
+    """Run the app; the browser opens on `page` (the home screen, or a section). `tablet_grading`:
+    also on the local network, for paired tablets (tablet.py), behind its gate."""
     if sys.platform == "win32":
         logging.getLogger("asyncio").addFilter(_DroppedConnection())
     A.setup(work, model, ollama_url)
-    ui.run(host="127.0.0.1", port=port, title="omr", reload=False, show=page if show else False,
+    if tablet_grading:
+        tablet.enable(port)
+        app.add_middleware(tablet.Gate)
+        print(f"Tablet grading: pair a tablet with the tablet button in Grading "
+              f"(this computer: {', '.join(tablet.addresses())}, port {port})")
+    ui.run(host="0.0.0.0" if tablet_grading else "127.0.0.1", port=port, title="omr", reload=False, show=page if show else False,
            show_welcome_message=True, favicon="📝")

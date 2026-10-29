@@ -1,0 +1,331 @@
+"""Grading on a tablet paired with the app on the corrector's PC (no_git/TABLET_NOTES.md; plan 10,
+scenario 1). With --tablet the app listens on the local network, not only on 127.0.0.1; the PC's
+own browser (localhost) keeps everything, another device gets in only once paired:
+
+- the PC shows a one-time code (Tablet button in the Grading header), as a QR code of
+  http://<PC address>:<port>/pair?code=... and as text to type at /pair; valid CODE_MINUTES,
+  once; MAX_ATTEMPTS wrong codes cancel it;
+- /pair checks it and gives the device a session cookie (a random token, kept in memory: a
+  restart of the app forgets every device); Revoke on the PC ends that session at once;
+- a paired device sees Grading only (/grade, its images, the page PDFs): every other page
+  leads back there. The gate (Gate, an ASGI middleware) refuses the rest, the websocket too.
+
+Plain HTTP on a trusted network: the code and the cookie keep strangers out, but the traffic is
+not encrypted (HTTPS with a certificate made by the app: later).
+"""
+
+import html
+import secrets
+import socket
+import time
+from dataclasses import dataclass, field
+from http.cookies import SimpleCookie
+
+COOKIE = "omr_tablet"
+CODE_MINUTES = 5
+MAX_ATTEMPTS = 10
+CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O, 1/I: easy to type
+LOCAL = {"127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"}
+# what a paired device may load: Grading, NiceGUI's own files and websocket, the work folder's files
+TABLET_PATHS = ("/grade", "/_nicegui", "/work", "/favicon.ico")
+
+
+@dataclass
+class Device:
+    token: str
+    name: str      # from the browser's user agent: iPad, Android...
+    address: str
+    paired: float  # time.time()
+
+
+@dataclass
+class Pairing:
+    enabled: bool = False        # --tablet: the app listens on the network
+    port: int = 8080
+    code: str = ""               # the current one-time code ("" once used, cancelled or never made)
+    expires: float = 0.0
+    attempts: int = 0            # wrong codes typed since the current one was made
+    devices: dict[str, Device] = field(default_factory=dict)   # by token
+
+
+STATE = Pairing()
+
+
+def enable(port: int) -> None:
+    STATE.enabled, STATE.port = True, port
+
+
+def new_code(now: float | None = None) -> str:
+    """A new one-time code (the previous one no longer works)."""
+    STATE.code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(8))
+    STATE.expires = (time.time() if now is None else now) + CODE_MINUTES * 60
+    STATE.attempts = 0
+    return STATE.code
+
+
+def code_valid(now: float | None = None) -> bool:
+    return bool(STATE.code) and (time.time() if now is None else now) < STATE.expires
+
+
+def pair(code: str, user_agent: str, address: str, now: float | None = None) -> str | None:
+    """A device sends a code: its session token if the code is the current one (then used up),
+    else None (a wrong code counts as an attempt; too many cancel the code)."""
+    typed = (code or "").strip().upper().replace(" ", "").replace("-", "")
+    if not code_valid(now):
+        return None
+    if not secrets.compare_digest(typed.encode(), STATE.code.encode()):
+        STATE.attempts += 1
+        if STATE.attempts >= MAX_ATTEMPTS:
+            STATE.code = ""
+        return None
+    STATE.code = ""
+    token = secrets.token_urlsafe(32)
+    STATE.devices[token] = Device(token, device_name(user_agent), address, time.time() if now is None else now)
+    return token
+
+
+def revoke(token: str) -> None:
+    STATE.devices.pop(token, None)
+
+
+# one grader: Grading is open on one page at a time (with --tablet), the last one opened; the
+# others are locked until "Grade here" (no two devices marking the same answers at once)
+GRADING = {"holder": None, "where": ""}
+
+
+def claim_grading(client_id: str, where: str) -> None:
+    GRADING.update(holder=client_id, where=where)
+
+
+def holds_grading(client_id: str) -> bool:
+    return GRADING["holder"] in (None, client_id)
+
+
+def where_is(request) -> str:
+    """The device of a page, as the lock names it: "the PC", or "the tablet (iPad · 10.0.0.5)"."""
+    if not is_tablet(request):
+        return "the PC"
+    device = STATE.devices.get(request.cookies.get(COOKIE, ""))
+    return f"the tablet ({device.name} · {device.address})" if device else "the tablet"
+
+
+def device_name(user_agent: str) -> str:
+    ua = user_agent or ""
+    for key, name in (("iPad", "iPad"), ("iPhone", "iPhone"), ("Android", "Android"), ("CrOS", "Chromebook"),
+                      ("Windows", "Windows"), ("Macintosh", "Mac"), ("Linux", "Linux")):
+        if key in ua:
+            return name
+    return "Device"
+
+
+def is_local(address: str | None) -> bool:
+    return address in LOCAL
+
+
+def addresses() -> list[str]:
+    """The PC's addresses on the local network, the most likely first: the one of the default
+    route (a UDP socket only picks the route: nothing is sent), then the host name's."""
+    found = []
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.254.254.254", 1))
+            found.append(s.getsockname()[0])
+    except OSError:
+        pass
+    try:
+        found += socket.gethostbyname_ex(socket.gethostname())[2]
+    except OSError:
+        pass
+    return list(dict.fromkeys(a for a in found if not a.startswith("127."))) or ["127.0.0.1"]
+
+
+def pair_url(address: str, code: str) -> str:
+    return f"http://{address}:{STATE.port}/pair?code={code}"
+
+
+def token_of(cookie_header: str) -> str | None:
+    """The session token of a request's Cookie header, if it belongs to a paired device."""
+    cookie = SimpleCookie()
+    try:
+        cookie.load(cookie_header or "")
+    except Exception:   # a malformed header: no token
+        return None
+    token = cookie[COOKIE].value if COOKIE in cookie else None
+    return token if token in STATE.devices else None
+
+
+def is_tablet(request) -> bool:
+    """The page is opened by a paired device (not the PC's own browser)."""
+    if request is None or not STATE.enabled:
+        return False
+    client = getattr(request, "client", None)
+    return not is_local(client.host if client else None)
+
+
+# -- the gate: an ASGI middleware in front of the whole app ----------------------------
+
+PAIR_PAGE = """<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>omr: pair this tablet</title>
+<style>body{{font-family:system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem;color:#1f2937}}
+h1{{font-size:1.4rem}} input{{font-size:1.6rem;letter-spacing:.2em;width:100%;padding:.4rem;text-transform:uppercase}}
+button{{font-size:1.2rem;margin-top:1rem;padding:.6rem 1.2rem;background:#1565c0;color:#fff;border:0;border-radius:6px}}
+.error{{color:#b91c1c;font-weight:bold}}</style></head><body>
+<h1>Grade on this tablet</h1>{message}
+<form method="get" action="/pair"><p>Type the code shown in omr on the PC (Grading, tablet button),
+or scan its QR code.</p><input name="code" autocomplete="off" autofocus>
+<button type="submit">Pair</button></form></body></html>"""
+
+
+def _headers(scope) -> dict[str, str]:
+    return {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers", [])}
+
+
+def _query(scope) -> dict[str, str]:
+    from urllib.parse import parse_qs
+    return {k: v[0] for k, v in parse_qs(scope.get("query_string", b"").decode("latin-1")).items()}
+
+
+async def _send(send, status: int, body: str = "", headers: list[tuple[str, str]] = ()) -> None:
+    data = body.encode()
+    await send({"type": "http.response.start", "status": status,
+                "headers": [(b"content-type", b"text/html; charset=utf-8"),
+                            (b"content-length", str(len(data)).encode()), (b"cache-control", b"no-store")]
+                + [(k.encode(), v.encode()) for k, v in headers]})
+    await send({"type": "http.response.body", "body": data})
+
+
+class Gate:
+    """In front of the app (main.start, with --tablet): the PC (localhost) passes; another device
+    may open /pair, and once paired (the cookie) Grading only; the rest is refused."""
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] not in ("http", "websocket") or not STATE.enabled:
+            return await self.app(scope, receive, send)
+        client = scope.get("client")
+        if is_local(client[0] if client else None):
+            return await self.app(scope, receive, send)
+        path = scope.get("path", "")
+        headers = _headers(scope)
+        paired = token_of(headers.get("cookie", "")) is not None
+        if scope["type"] == "websocket":
+            if paired and path.startswith("/_nicegui"):
+                return await self.app(scope, receive, send)
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        if path == "/pair":
+            return await self.pair(scope, send, headers, client)
+        if not paired:
+            return await _send(send, 403, PAIR_PAGE.format(
+                message='<p class="error">This device isn\'t paired with omr.</p>'))
+        if path.startswith(TABLET_PATHS):
+            return await self.app(scope, receive, send)
+        await _send(send, 303, headers=[("location", "/grade")])   # any other page: Grading
+
+    async def pair(self, scope, send, headers, client) -> None:
+        code = _query(scope).get("code")
+        if code is None:
+            return await _send(send, 200, PAIR_PAGE.format(message=""))
+        token = pair(code, headers.get("user-agent", ""), client[0] if client else "")
+        if token is None:
+            return await _send(send, 403, PAIR_PAGE.format(message=(
+                f'<p class="error">The code {html.escape(code[:16])} is wrong, used or expired: '
+                "show a new one on the PC.</p>")))
+        await _send(send, 303, headers=[
+            ("location", "/grade"),
+            ("set-cookie", f"{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax")])
+
+
+# -- the PC's side: the Tablet button and its dialog ------------------------------------
+
+def disconnect(token: str) -> None:
+    """The pages a revoked device has open reload: the gate then refuses them."""
+    from nicegui import Client
+    for client in list(Client.instances.values()):
+        request = getattr(client, "request", None)
+        if request is not None and request.cookies.get(COOKIE) == token:
+            client.run_javascript("location.reload()")
+
+
+def tablet_button() -> None:
+    """In the Grading header, on the PC: pair a tablet for grading."""
+    from nicegui import ui
+    ui.button(icon="tablet_mac", on_click=pairing_dialog).props("flat round dense color=white").mark("tablet") \
+        .tooltip("Grade on a tablet: pair it with this app")
+
+
+def pairing_dialog() -> None:
+    from nicegui import ui
+    from .common import open_once
+    choice = {"address": None}
+    with ui.dialog() as dialog, ui.card().classes("w-[34rem] max-w-full"):
+        ui.label("Grade on a tablet").classes("text-lg font-bold")
+        if not STATE.enabled:
+            ui.label("The app only accepts this computer's browser. To pair a tablet, start it with --tablet "
+                     "(the tablet and this computer on the same network, the port open):").classes("text-sm")
+            ui.label("python -m omr gui --tablet").classes("font-mono text-sm bg-grey-2 px-2 py-1")
+            ui.label("The tablet then opens Grading only, after scanning a one-time code shown here. The "
+                     "connection is plain HTTP: use it on a trusted network (the university's, at home), "
+                     "not on a public Wi-Fi.").classes("text-sm text-grey-8")
+            with ui.row().classes("w-full"):
+                ui.space()
+                ui.button("Close", on_click=dialog.close).props("flat")
+            open_once(dialog)
+            return
+        found = addresses()
+        choice["address"] = found[0]
+
+        @ui.refreshable
+        def code_view() -> None:
+            import segno
+            if not code_valid():
+                ui.label("No valid code: the last one was used, cancelled or has expired.").classes("text-sm")
+                ui.button("New code", icon="qr_code", on_click=lambda: (new_code(), code_view.refresh()))
+                return
+            url = pair_url(choice["address"], STATE.code)
+            with ui.row().classes("items-center gap-4 no-wrap"):
+                ui.html(segno.make(url, error="m").svg_inline(scale=5, dark="#000"), sanitize=False).mark("pair-qr")
+                with ui.column().classes("gap-1"):
+                    ui.label("Scan with the tablet's camera, or open on the tablet:").classes("text-sm")
+                    ui.label(f"http://{choice['address']}:{STATE.port}/pair").classes("font-mono text-sm")
+                    ui.label("and type the code").classes("text-sm")
+                    ui.label(f"{STATE.code[:4]} {STATE.code[4:]}").classes("font-mono text-2xl font-bold")
+                    left = max(0, int(STATE.expires - time.time()))
+                    ui.label(f"Valid once, {left // 60}:{left % 60:02d} min left").classes("text-xs text-grey-7")
+
+        @ui.refreshable
+        def device_list() -> None:
+            ui.label("Paired devices" if STATE.devices else "No device paired yet").classes("font-bold mt-2")
+            for d in list(STATE.devices.values()):
+                with ui.row().classes("items-center gap-3 w-full"):
+                    ui.icon("tablet_mac")
+                    ui.label(f"{d.name} · {d.address} · since {time.strftime('%H:%M', time.localtime(d.paired))}")
+                    ui.space()
+                    ui.button("Revoke", icon="link_off",
+                              on_click=lambda d=d: (revoke(d.token), disconnect(d.token), device_list.refresh())) \
+                        .props("flat dense color=negative")
+            ui.label("Pairing lasts until the app stops: after a restart, pair again.").classes("text-xs text-grey-7")
+
+        if len(found) > 1:
+            ui.select(found, value=found[0], label="This computer's address (the tablet's network)",
+                      on_change=lambda e: (choice.update(address=e.value), code_view.refresh())).classes("w-72")
+        if not code_valid():
+            new_code()
+        code_view()
+        device_list()
+        seen = {"state": (STATE.code, len(STATE.devices))}
+
+        def tick() -> None:   # a device paired (the code used), the countdown
+            now = (STATE.code, len(STATE.devices))
+            if now != seen["state"]:
+                seen["state"] = now
+                device_list.refresh()
+            code_view.refresh()
+        ui.timer(1.0, tick)
+        ui.label("Plain HTTP: on a trusted network only.").classes("text-xs text-grey-7")
+        with ui.row().classes("w-full"):
+            ui.space()
+            ui.button("Close", on_click=dialog.close).props("flat")
+    open_once(dialog)
