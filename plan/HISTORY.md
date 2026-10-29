@@ -121,3 +121,32 @@
 2026-10-29 16:19 — Tablet pairing: the dialog lists only addresses this computer has (the router's name lookup kept an old one, unreachable); a test
 2026-10-29 16:38 — Grading on the tablet: tool buttons with short labels and icons (eraser), a pen tool for handwriting (not yet working), a zoom tool (the answer in a full-width dialog, pinch or +/− to enlarge), 0 points and Confirm as icons, no tooltips; undo the last mark (button and z, also on the PC); the footer's next-answer setting kept on one line; a test
 2026-10-29 16:44 — dev_gui.py (development only, not in the package): the app reloading on code changes, tablet pairings kept on disk across reloads (any normal start deletes them); tests that no command option turns it on
+2026-10-29 17:00 — Grading on the tablet: tool buttons spaced apart, their icons shown (IconToggle; eraser from Material Symbols), swiping sideways with a finger changes the answer; previous/next item as arrows (also on the PC)
+2026-10-29 17:02 — Grading on the tablet: two fingers swiping up/down change the item; no pinch zoom or pull-to-refresh on the page (zoom only in the zoom dialog)
+2026-10-29 17:13 — Grading, lists of blanks (PC and tablet): one line per blank (question, solution in red parentheses, answer), below it Transcribe (the transcription in a dialog, editable), Auto comment (silent transcription), the comment on one line with an edit dialog, Place inline; no transcription box or saved comments there
+2026-10-29 17:14 — Grading on the tablet: a finger tool, first of the tools, a tap with it does nothing
+2026-10-29 17:30 — Handwriting (plan/10-tablet.md T3): the pen tool opens the answer in a dialog to write over it with the stylus (red, 0.5 mm on the page, fingers pan and zoom, a fine eraser and undo until Save); saved as a PNG in the store (table handwriting), served at /grade/handwriting/<id>.png, drawn in Grading, Compare, zoom and the annotated PDFs; Grading's eraser removes it whole on its ink; undo the last action (mark or handwriting); tests
+2026-10-29 17:37 — Grading on the tablet: the finger and zoom tools at the right, after undo; the pen opens the handwriting dialog at once on an answer of one crop (a hint to tap one when there are several); a test
+2026-10-29 17:44 — Grading (PC and tablet): every answer shown with half a line of the page more above and below its crop (gui/shown/, display only: the model still gets the crop), so the handwriting dialog has that room and its ink shows everywhere; on the tablet the comment tool as a text-box icon; a test
+2026-10-29 17:50 — Grading (PC and tablet): the item selector without its label, the student's name on its own line below the copy bar in a larger font, "Copy 2/3"; a footer switch to show or hide the half line around answers (gui.toml shown_pad); tests
+2026-10-29 17:52 — Grading on the tablet: every swipe with two fingers (sideways: the answer, up/down: the item); one finger only scrolls
+2026-10-29 17:55 — Grading: the footer switch renamed Larger crops; the handwriting dialog always shows the larger crop; a test
+2026-10-29 18:02 — Grading's Compare view (PC and tablet): graded there with the same tools (a tap places the tool's mark, comment, handwriting, eraser, zoom; only that copy redrawn), each copy's line with an open button and, at the right, 0 points and Confirm as switches; the pen there always waits for a tap on an answer (a hint); tests
+2026-10-29 18:06 — Fix: a new handwriting could show a cached old one (SQLite reuses a deleted row's id): its address carries the PNG's checksum; a test
+2026-10-29 18:09 — Handwriting dialog: a Bold button (strokes 0.5 mm on the page; off, the default, 0.25 mm), each stroke keeping its width; a test
+2026-10-29 18:10 — Handwriting dialog: opens zoomed x2, scrolled to the left
+2026-10-29 18:12 — Handwriting dialog: the x2 zoom only in portrait; landscape opens at the dialog's width
+2026-10-29 18:14 — Grading's footer: a Full screen switch (the browser's full screen, asked from the tap; off again when left otherwise)
+2026-10-29 18:17 — Grading's footer: the checkbox reworded Open next on confirm
+2026-10-29 18:19 — Handwriting dialog: strokes drawn as curves through the pen's points (smooth circles whatever the sampling)
+2026-10-29 18:21 — Handwriting dialog: smooth curves optional, a Smooth button (off by default: straight segments, faster)
+2026-10-29 18:21 — Handwriting dialog: a stroke with the stylus's side button (or eraser end) held erases; a temporary readout of what the pen reports
+2026-10-29 18:27 — Handwriting dialog: strokes always smooth curves, the live end to the pen tip drawn straight on a canvas above (no lag, not saved); the Smooth button removed
+2026-10-29 18:33 — Handwriting dialog: the stylus side-button eraser and its readout removed (the button doesn't reach the browser on the test tablet, Chrome)
+2026-10-29 18:35 — Grading and Compare: the X or ~ tool previewed at half opacity under a hovering mouse or stylus, at the mark's size
+2026-10-29 18:36 — Grading: the comment tool previewed as "text" under the pointer; inline comments drawn as their text alone (no numbered circle), numbered ones numbered among themselves
+2026-10-29 18:39 — Annotated PDFs: numbered comments in one sequence per copy, in their order on the pages, and listed in that order on the feedback sheet (no longer grouped by question)
+2026-10-29 18:54 — Grading's footer on the tablet: no image size (answers at most the screen's width), icon toggle buttons for Hide confirmed (visibility_off), Show names (person), Full screen (fullscreen / fullscreen_exit), Larger crops (height), Open next on confirm (fast_forward, its pause set on the PC); tests
+2026-10-29 18:55 — Grading's footer on the tablet: a short label after each icon (confirmed, names, screen, images, auto next)
+2026-10-29 18:56 — Grading: Larger crops also on the multiple-choice images
+2026-10-29 19:00 — Grading: a grid button after the confirmed bar opens a dialog with every question (row) of every copy (column) as a square, green confirmed, red not, grey page missing; a click opens that question at that copy; on the tablet the bar's label without "confirmed"; a test

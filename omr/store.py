@@ -130,6 +130,14 @@ CREATE TABLE IF NOT EXISTS marks (
     source   TEXT NOT NULL,              -- auto | manual
     comment  TEXT
 );
+CREATE TABLE IF NOT EXISTS handwriting (  -- ink written over an answer with a stylus (Grading's pen tool)
+    id       INTEGER PRIMARY KEY,
+    copy     INTEGER NOT NULL,
+    question TEXT NOT NULL, part TEXT NOT NULL,
+    page     INTEGER NOT NULL,
+    x REAL, y REAL, w REAL, h REAL,       -- where the PNG goes, page coordinates (mm)
+    png      BLOB NOT NULL                -- red ink on transparency, cropped to the ink
+);
 CREATE TABLE IF NOT EXISTS crops (
     copy     INTEGER NOT NULL,
     question TEXT NOT NULL, part TEXT NOT NULL,

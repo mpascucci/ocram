@@ -199,7 +199,7 @@ def _note_rect(layout: Layout, x: float, y: float, text: str) -> pymupdf.Rect:
 
 def annotated_pdf(store: Store, layout: Layout, copy: int, out: Path, items: list[g.Item] | None = None,
                   grade_letter: str = "") -> None:
-    """The scanned pages with the marks, the points of each item, the total (and the letter grade,
+    """The scanned pages with the handwriting and the marks, the points of each item, the total (and the letter grade,
     if given) and the comments."""
     items = items if items is not None else g.items(store)
     score = g.sheet_score(store, copy, items)
@@ -213,6 +213,13 @@ def annotated_pdf(store: Store, layout: Layout, copy: int, out: Path, items: lis
             page.insert_image(page.rect, stream=jpg.tobytes())
         else:
             page.insert_text((25 * PT, 40 * PT), f"Page {n} was not scanned.", fontsize=14, color=RED)
+
+    # handwriting, under the marks
+    for h in g.handwriting_of(store, copy):
+        if (h["question"], h["part"]) not in {(i.question, i.part) for i in items}:
+            continue
+        doc[h["page"] - 1].insert_image(pymupdf.Rect(h["x"] * PT, h["y"] * PT, (h["x"] + h["w"]) * PT,
+                                                     (h["y"] + h["h"]) * PT), stream=h["png"])
 
     # marks
     for item in items:
@@ -243,7 +250,8 @@ def annotated_pdf(store: Store, layout: Layout, copy: int, out: Path, items: lis
     doc[0].insert_text((left * PT, (marks[0].y + marks[0].h / 2) * PT + size * 0.35), total,
                        fontsize=size, fontname="hebo", color=RED)
 
-    # comments: inline as annotations, numbered as [n] + feedback sheet
+    # comments: inline as annotations, numbered as [n] + feedback sheet (one sequence in the copy,
+    # in the order they appear on the pages)
     numbered: list[tuple[int, g.Item, str]] = []
     by_item = {(i.question, i.part): i for i in items}
     for c in g.comments_of(store, copy):
@@ -274,22 +282,16 @@ def _feedback_sheet(doc, layout: Layout, store: Store, copy: int, score: g.Sheet
     page.insert_text((22 * PT, y * PT), f"Score: {score.percent:.1f}%{grade}  ({_fmt(score.raw)} / "
                      f"{_fmt(score.total_weight)} points)", fontsize=10, fontname="helv")
     y += 10
-    for item in items:
-        notes = [(n, t) for n, i, t in numbered if i == item]
-        if not notes:
-            continue
-        lines = [f"{item.label}   {_fmt(score.items[item.key])} / {_fmt(item.weight)} points"] + \
-                [f"[{n}]  {t}" for n, t in notes]
-        for k, line in enumerate(lines):
-            height = 5.0 * max(1, math.ceil(len(line) / 95)) + 1
-            if y + height > layout.height - 20:
-                page = doc.new_page(width=layout.width * PT, height=layout.height * PT)
-                y = 25.0
-            rect = pymupdf.Rect(22 * PT, (y - 4) * PT, (layout.width - 22) * PT, (y - 4 + height + 2) * PT)
-            page.insert_textbox(rect, line, fontsize=10 if k else 11, fontname="helv" if k else "hebo",
-                                color=(0, 0, 0) if k == 0 else RED)
-            y += height
-        y += 4
+    # the comments in their order on the pages, as numbered there: easy to find
+    for n, _, text in numbered:
+        line = f"[{n}]  {text}"
+        height = 5.0 * max(1, math.ceil(len(line) / 95)) + 1
+        if y + height > layout.height - 20:
+            page = doc.new_page(width=layout.width * PT, height=layout.height * PT)
+            y = 25.0
+        rect = pymupdf.Rect(22 * PT, (y - 4) * PT, (layout.width - 22) * PT, (y - 4 + height + 2) * PT)
+        page.insert_textbox(rect, line, fontsize=10, fontname="helv", color=RED)
+        y += height
 
 
 def _safe(name: str) -> str:
@@ -364,7 +366,7 @@ def export_all(store: Store, out_dir: Path, layout: Layout | None = None, id_lab
 # comment library are left out: they don't reach the export)
 EXPORTED = ("SELECT * FROM items", "SELECT * FROM students", "SELECT * FROM sheets", "SELECT * FROM marks",
             "SELECT * FROM comments", "SELECT * FROM answers_done", "SELECT * FROM bubbles",
-            "SELECT DISTINCT copy, question, part FROM crops")
+            "SELECT DISTINCT copy, question, part FROM crops", "SELECT * FROM handwriting")
 # the Export tab's choices (gui.toml), in the fingerprint's options with the grading (grades.SPEC_KEYS)
 EXPORT_KEYS = ("export_format", "export_grade_sheet", "export_pdfs", "export_grade_pdfs")
 

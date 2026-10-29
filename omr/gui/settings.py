@@ -49,6 +49,7 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "tex": "",         # exam source in the project folder, chosen in Process
             "exam_color": "#1E40AF",   # the main colour of the exam PDFs (EXAM_COLORS)
             "auto_next": True,  # grading: the next answer opens when one is marked done
+            "shown_pad": True,  # grading: answers shown with half a line of the page more above and below
             "done_delay": "0.4 s",   # grading: after Done, before the next answer opens (DONE_DELAY)
             "scan_advice_open": True,  # scan and read: the How to scan card unfolded
             "ident_filter": "all",    # identification: the sheets listed (IDENT_FILTERS)

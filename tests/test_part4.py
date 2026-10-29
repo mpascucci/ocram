@@ -244,6 +244,39 @@ def test_export_fingerprint_covers_what_the_export_reads(store, tmp_path):
     assert export_state(store, {**options, "export_pdfs": False}) == "changed"
 
 
+def test_handwriting(store, tmp_path):
+    """The pen tool's ink: cropped to the ink and placed in page mm, found by Grading's eraser only
+    on its ink, drawn in the annotated PDF, in the export fingerprint."""
+    import cv2
+    import numpy as np
+    from omr.export import annotated_pdf, export_state, layout_of
+    q = item(store, "2")
+    canvas = np.zeros((200, 400, 4), np.uint8)                    # 10 px per mm: 40 x 20 mm
+    cv2.line(canvas, (100, 50), (300, 50), (0, 0, 208, 255), 5)   # ink from (10, 5) to (30, 5) mm
+    ok, png = cv2.imencode(".png", canvas)
+    assert g.add_handwriting(store, 1, q, 1, 0, 0, cv2.imencode(".png", np.zeros((5, 5, 4), np.uint8))[1].tobytes(),
+                             10) is None                          # no ink: nothing kept
+    before = export_state(store)
+    hand = g.add_handwriting(store, 1, q, 1, 100, 150, png.tobytes(), 10)
+    (h,) = g.handwriting_of(store, 1, q)
+    # the line 0.5 mm thick, its caps past the ends
+    assert h["x"] == pytest.approx(109.75, abs=0.1) and h["y"] == pytest.approx(154.75, abs=0.1)
+    assert h["w"] == pytest.approx(20.5, abs=0.2) and h["h"] == pytest.approx(0.5, abs=0.2)
+    assert g.handwriting_at(store, 1, q, 1, 120, 155) == hand     # on the ink
+    assert g.handwriting_at(store, 1, q, 1, 120, 156.5) == hand   # within 2 mm of it
+    assert g.handwriting_at(store, 1, q, 1, 120, 160) is None     # beside it
+    assert g.handwriting_at(store, 1, q, 2, 120, 155) is None     # another page
+    if before == "current":
+        assert export_state(store) == "changed"
+    out = tmp_path / "c1.pdf"
+    annotated_pdf(store, layout_of(store), 1, out)
+    plain = tmp_path / "plain.pdf"
+    g.delete_handwriting(store, hand)
+    annotated_pdf(store, layout_of(store), 1, plain)
+    assert len(pymupdf.open(out)[0].get_images()) == len(pymupdf.open(plain)[0].get_images()) + 1
+    assert g.handwriting_of(store, 1, q) == []
+
+
 def test_confirm_student(store):
     assert g.sheet(store, 2)["status"] == "proposed"
     g.confirm_student(store, 2, ROSTER[1][2])

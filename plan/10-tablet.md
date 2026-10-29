@@ -1,6 +1,6 @@
 # Part 10: grading on a tablet
 
-**Status: scenario 1 done (2026-10-29, Windows PC), on by default; not yet tried on a real tablet.** Done: pairing, the gate, touch Grading (T1, without stylus/finger separation), Open page from the tablet (T2), one grader at a time (in place of T4). Not done: T3 (ink strokes), HTTPS, scenario 2. Implementation notes: `no_git/TABLET_NOTES.md`.
+**Status: scenario 1 done (2026-10-29, Windows PC), on by default; not yet tried on a real tablet.** Done: pairing, the gate, touch Grading (T1, without stylus/finger separation), Open page from the tablet (T2), one grader at a time (in place of T4). T3 (handwriting over the answer): done, to check on the tablet. Not done: HTTPS, scenario 2. Implementation notes: `no_git/TABLET_NOTES.md`.
 
 Discussed with the user on 2026-10-29. Two scenarios: **1**, the app runs on the corrector's PC and a tablet connects to it; **2**, the server of `plan/8-server.md` exists, and a PC or a tablet connect to it alike. Both share the touch interface and the handwriting.
 
@@ -29,12 +29,16 @@ Not done:
 ### T2. Open page from the tablet — done (Grading only)
 On the tablet, Open page is a link to `/grade/page/<copy>/<page>.pdf` (a route of `app.py`), opened by the browser in a new tab: Safari blocks tabs opened from the server. The general version (every Open on a remote client: PDFs and images in a tab, other files and folders downloaded) is still for `plan/8-server.md` step 3.
 
-### T3. Handwriting: ink strokes (large, after T1 has been used) — not started
-1. A pen tool: freehand strokes on the answer image, a few colours, an eraser by stroke.
-2. A table `strokes` in the store (copy, item, page, colour, the points in mm of the page); added to `export.EXPORTED` (the export fingerprint).
-3. Drawn in the GUI overlay (`svg_overlay`, one SVG path per stroke) and in the annotated PDFs (`export`).
-4. Strokes are feedback, not points: the score still comes from X / ~ marks and 0 points.
-5. Later, maybe: a handwritten comment turned into text by the local model (the transcription model, on the strokes drawn as an image).
+### T3. Handwriting over the answer — done 2026-10-29, to check on the tablet
+Decisions (the user, 2026-10-29; tested on Android, Firefox):
+1. **A dialog of its own**: the pen tool opens the answer at full width with a canvas over it; no stroke options. The stylus writes (`pointerType == "pen"`), fingers never write: one finger pans, two fingers zoom (as in the zoom dialog).
+2. **Ink**: always red, a constant width fixed in page mm, 0.5 mm (about the stem of a bold letter of the question text, 11 pt): it keeps its size on paper whatever the zoom.
+3. **In the dialog, until Save**: a fine eraser (pixels), undo stroke by stroke (the strokes kept and replayed, not canvas copies: memory), earlier handwriting of the answer shown under the canvas (not editable).
+4. **Saved as one object**, a transparent PNG cropped to the ink, at twice the scan resolution, with its place and size in page mm: table `handwriting` in the store, **the PNG as a BLOB** (the snapshot, its restore and the export fingerprint cover it with no change); served by a route `/grade/handwriting/<id>.png` (cached by the browser, not sent again at each redraw).
+4b. **Half a line more** (4.5 mm, half the line gap) of the page above and below every answer, in Grading on the PC and the tablet (and so in the dialog): room to write, and the ink always shown (the user, 2026-10-29; display only, the model still gets the crop).
+5. **Grading's eraser removes a handwriting whole** when the tap touches its ink (within 2 mm); undo removes the last action on the answer, a mark or a handwriting.
+6. Drawn in the GUI overlay (`svg_overlay`: Grading, Compare, the zoom dialog) and in the annotated PDFs. Feedback, not points.
+7. Later, maybe: a handwritten comment turned into text by the local model.
 
 ### T4. Two devices on the same answer — replaced by one grader at a time (done)
 Grading is open on one page at a time (`tablet.GRADING`): the last page opened takes it, PC, tablet or another tab. The others show a dialog that stays open, "Grading continues on the tablet (iPad · address)", with the keyboard shortcuts off, until **Grade here**, which takes it back and redraws the answer from the store, so the marks made on the other device show. Chosen over a hard lock: a tablet forgotten or switched off can't block the PC. Live sync between devices (a broadcast when the store changes an answer) is not needed for one grader.

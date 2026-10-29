@@ -286,18 +286,32 @@ def test_grading_tablet_view(work):
 
 
 def test_grading_tablet_tools(work):
-    """The tablet's tools: the pen (not yet), zoom (the answer in a dialog), and undo (also on the PC)."""
+    """The tablet's tools: the pen (its dialog), zoom (the answer in a dialog), and undo (also on the PC)."""
     sql = "SELECT * FROM marks WHERE copy = 2 AND question = '2' AND source = 'manual'"
     before = len(query(work, sql))
 
     async def scenario(user):
         await user.open("/grade?item=2&copy=2&touch=1")
         await user.should_see("Copy 2")
+        await user.should_not_see("Image size")          # the footer: no image size, icons for the switches
+        (names,) = user.find(marker="show-names").elements
+        assert "flat" in names.props
+        user.find(marker="show-names").click()
+        assert "unelevated" in names.props
+        user.find(marker="show-names").click()
+        await user.should_see(marker="hide-confirmed")
         await user.should_see(marker="zero")             # icons only, still there
         await user.should_see(marker="confirm")
-        set_tool(user, "pen")
+        icons = {tuple(o.get("icon") for o in t.props["options"]) for t in user.find(ui.toggle).elements}
+        assert icons == {(None, None, "format_shapes", "draw", "sym_o_ink_eraser"), ("touch_app", "zoom_in")}
+        set_tool(user, "finger")                          # a tap does nothing
         click_image(user, 500, 60)
-        await user.should_see("Handwriting: not yet available")
+        set_tool(user, "pen")                             # several crops: a tap on one opens the dialog
+        await user.should_see("Tap the answer to write on")
+        click_image(user, 500, 60)
+        await user.should_see(kind=ui.button, content="Save")   # (drawing: on the tablet)
+        user.find(kind=ui.button, content="Cancel").click()
+        await user.should_not_see(kind=ui.button, content="Save")
         set_tool(user, "zoom")
         click_image(user, 500, 60)
         await user.should_see(kind=ui.button, content="close")   # the zoom dialog
@@ -307,6 +321,40 @@ def test_grading_tablet_tools(work):
         user.find(marker="undo").click()                  # the newest of the two
     run_gui(work, scenario)
     assert len(query(work, sql)) == before + 1
+
+
+def test_pen_on_one_crop(work):
+    """One crop: the pen opens the handwriting dialog at once, and the tool before it comes back."""
+    assert len(query(work, "SELECT * FROM crops WHERE copy = 1 AND question = '10'")) == 1
+
+    async def scenario(user):
+        await user.open("/grade?item=10&copy=1&touch=1")
+        await user.should_see("Copy 1")
+        (image,) = user.find(ui.interactive_image).elements   # half a line more of the page above and below
+        assert "/gui/shown/" in image.source
+        from omr.align import PX_PER_MM
+        from omr.scanio import read_png
+        crop = query(work, "SELECT * FROM crops WHERE copy = 1 AND question = '10'")[0]
+        shown = read_png(work / "gui" / "shown" / "q10" / "c001-1.png")
+        assert shown.shape[0] > read_png(work / crop["image"]).shape[0] + 8 * PX_PER_MM
+        user.find(marker="larger-crops").click()   # off: the crop alone...
+        await asyncio.sleep(0.2)
+        (image,) = user.find(ui.interactive_image).elements
+        assert "/gui/shown/" not in image.source
+        set_tool(user, "pen")
+        await user.should_see(kind=ui.button, content="Save")
+        canvas, _ = sorted((e for e in user.find(ui.element).elements if e.tag == "canvas"),   # ...not when
+                           key=lambda e: e.id)                                               # writing (+ the tip)
+        assert int(canvas.props["height"]) == round(shown.shape[0] / PX_PER_MM * 2 * PX_PER_MM)
+        (bold,) = user.find(marker="bold").elements                # off at first: half the width
+        assert "flat" in bold.props
+        user.find(marker="bold").click()
+        assert "unelevated" in bold.props and "flat" not in bold.props
+        user.find(marker="larger-crops").click()
+        (toggle,) = [t for t in user.find(ui.toggle).elements if "pen" in t.options and "X" in t.options]
+        assert toggle.value == "X"
+        user.find(kind=ui.button, content="Cancel").click()
+    run_gui(work, scenario)
 
 
 def test_tablet_pairing_dialog(work):
@@ -368,7 +416,7 @@ def click_image(user, x, y):
 
 
 def set_tool(user, tool):
-    (toggle,) = [t for t in user.find(ui.toggle).elements if "erase" in t.options]
+    (toggle,) = [t for t in user.find(ui.toggle).elements if tool in t.options]   # the tablet has two groups
     toggle.set_value(tool)
 
 
@@ -692,30 +740,44 @@ def test_next_item_to_grade(work, tmp_path):
         await user.should_see("Q2 is fully confirmed")
         user.find(kind=ui.button, content="Next item to grade").click()
         await user.should_not_see("is fully confirmed")
-        (selector,) = [e for e in user.find(ui.select).elements if e.props.get("label") == "Item"]
+        (selector,) = user.find(marker="item").elements
         assert selector.value == "5b"
     run_gui(own, scenario)
 
 
-def test_compare_view(work):
-    """Compare shows the item in every copy (no Confirm there); a click on one opens it in the grading view."""
-    copies = Store(work).copies()
+def test_compare_view(work, tmp_path):
+    """Compare shows the item in every copy, graded there: a tap places the tool's mark, the Confirm
+    switch confirms (only that copy redrawn); its open button opens it alone in the grading view."""
+    own = tmp_path / "build" / "read"
+    shutil.copytree(work, own)
+    copies = Store(own).copies()
+    sql = "SELECT * FROM marks WHERE copy = 2 AND question = '10' AND source = 'manual'"
+    before = len(query(own, sql))
 
     def confirm_button(user) -> bool:
         return any(b.props.get("label") == "Confirm" for b in user.find(kind=ui.button).elements)
 
     async def scenario(user):
         await user.open("/grade?item=10&copy=1")
-        await user.should_see("Copy 1 · ")
+        await user.should_see("Copy 1/")
         assert confirm_button(user)
         user.find(kind=ui.switch, content="Compare").click()
         for c in copies:
             await user.should_see(f"Copy {c}", kind=ui.label)
         assert not confirm_button(user)
-        user.find(marker="compare-2").click()
-        await user.should_see("Copy 2 · ")
+        (figure,) = user.find(marker="figure-2").elements
+        UserInteraction(user, {figure}, None).trigger("click", [0.5, 0.5])   # the X tool, mid-answer
+        await asyncio.sleep(0.2)
+        assert len(query(own, sql)) == before + 1
+        (confirm,) = [e for e in user.find(kind=ui.switch, content="Confirm").elements   # copy 2's
+                      if any("compare-2" in a._markers for a in e.ancestors())]
+        confirm.set_value(True)
+        await asyncio.sleep(0.2)
+        assert query(own, "SELECT * FROM answers_done WHERE copy = 2 AND question = '10'")
+        user.find(marker="open-2").click()
+        await user.should_see("Copy 2/")
         assert confirm_button(user)
-    run_gui(work, scenario)
+    run_gui(own, scenario)
 
 
 def test_grade_scale_and_export_tab(work):
@@ -918,3 +980,32 @@ def test_scan_page_class_list_choice(work, tmp_path):
 
     run_gui(work, scenario)
     assert config(tmp_path)["read_class_list"] == "folder"
+
+
+def test_handwriting_address_changes_with_its_png():
+    """SQLite gives a deleted row's id to the next one: the address carries the PNG's checksum, so
+    the browser never shows a cached old handwriting in place of a new one."""
+    from omr.gui.app import View, svg_overlay
+    view = View(Path("crop.png"), 1, 0, 0, 50, 20, 1)
+    old, new = ({"id": 1, "page": 1, "x": 5, "y": 5, "w": 10, "h": 5, "png": png} for png in (b"first", b"second"))
+    assert 'href="/grade/handwriting/1.png?v=' in svg_overlay(view, [], [], [old])
+    assert svg_overlay(view, [], [], [old]) != svg_overlay(view, [], [], [new])
+
+
+def test_status_grid(work):
+    """The grid button: a square per item and copy, green when confirmed; a click on one opens
+    that item at that copy."""
+    copies = Store(work).copies()
+
+    async def scenario(user):
+        await user.open("/grade?item=2&copy=1")
+        await user.should_see("Copy 1/")
+        user.find(marker="status-grid").click()
+        await user.should_see("a row per question, a column per copy")
+        grid = next(e for e in user.find(ui.html).elements if "omr-grid" in e.content)
+        assert grid.content.count("<td ") == len(g.items(Store(work))) * len(copies)
+        UserInteraction(user, {grid}, None).trigger("click", ["10", copies[-1]])
+        await user.should_see(f"Copy {copies[-1]}/")
+        (selector,) = user.find(marker="item").elements
+        assert selector.value == "10"
+    run_gui(work, scenario)

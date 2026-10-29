@@ -10,17 +10,20 @@ local models, their timeouts and answer lengths, the display).
 """
 
 import asyncio
+import base64
 import colorsys
 import html
 import threading
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from statistics import NormalDist
+from types import SimpleNamespace
 
 import cv2
 from fastapi import HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from nicegui import app, background_tasks, events, run, ui
 from nicegui.element import Element
 
@@ -46,21 +49,59 @@ from .settings import DISPLAY, QUALITY
 ID_COLOR = {"confirmed": "positive", "proposed": "orange", "unidentified": "negative"}
 # no points for the whole answer (blank or entirely wrong): the 0 points button, next to Done
 TOOLS = {"X": "X  (1 error)", "~": "~  (½ error)", "comment": "Comment", "erase": "Erase"}
-# on a tablet: short labels and icons (label, icon); the pen (handwriting) not yet, zoom opens the answer in a dialog
-TOUCH_TOOLS = {"X": ("X", None), "~": ("~", None), "comment": ("Comment", None), "pen": ("", "draw"),
-               "erase": ("", "ink_eraser"), "zoom": ("", "zoom_in")}
+# on a tablet: short labels and icons (label, icon); the pen opens the handwriting dialog. Then, at
+# the right, the tools that only look: the finger does nothing (a tap to look, not to mark), zoom
+# opens the answer in a dialog
+TOUCH_TOOLS = {"X": ("X", None), "~": ("~", None), "comment": ("", "format_shapes"), "pen": ("", "draw"),
+               "erase": ("", "sym_o_ink_eraser")}
+LOOK_TOOLS = {"finger": ("", "touch_app"), "zoom": ("", "zoom_in")}
 TOOL_KEYS = {"1": "X", "x": "X", "2": "~", "m": "comment", "e": "erase"}
 LINE_GAP_MM = 9   # omr.typ's line-gap: a written answer area is struck through once per line
 FADE_MS = 250     # a new answer fades in
 # the grading page's shortcuts, as listed by H (not while typing in a text box)
 SHORTCUTS = [("1 or x", "X tool: one error"), ("2", "~ tool: half an error"), ("m", "comment tool"),
-             ("e", "erase tool"), ("z", "undo the last mark"), ("0", "0 points on / off"), ("Enter or c", "Confirm on / off"),
+             ("e", "erase tool"), ("z", "undo the last mark or handwriting"), ("0", "0 points on / off"), ("Enter or c", "Confirm on / off"),
              ("→ or n", "next answer"), ("← or p", "previous answer"),
              ("↓", "next question"), ("↑", "previous question"),
              ("Enter", "next question to grade (once this one is fully confirmed)"),
              ("v", "compare view on / off"), ("h", "this list")]
 # answers are shown at a fixed scale (settings.DISPLAY, pixels per mm), not stretched
 # to the page width, so that handwriting has the same size in every image
+
+
+class IconToggle(ui.toggle):
+    """A toggle whose options may have an icon: {value: (label, icon or None)}. NiceGUI rebuilds
+    the options at every update, so the icons are added each time."""
+    def __init__(self, options: dict, **kwargs) -> None:
+        self._icons = [icon for _, icon in options.values()]
+        super().__init__({value: label for value, (label, _) in options.items()}, **kwargs)
+
+    def _update_options(self) -> None:
+        super()._update_options()
+        self._props["options"] = [{**option, "icon": icon} if icon else option
+                                  for option, icon in zip(self._props["options"], self._icons)]
+
+
+class ToggleButton(ui.button):
+    """An on/off button, an icon and a short label, filled when on: a switch on the tablet (the
+    footer). `value`, `set_value` and `on_change` (given e.value) as a switch has them."""
+    def __init__(self, icon: str, label: str, value: bool, on_change: Callable, tip: str = "") -> None:
+        super().__init__(label, icon=icon, on_click=lambda: self.set_value(not self.value))
+        self._on_change, self.value = on_change, value
+        self.props("rounded no-caps size=md padding='4px 10px'")
+        self._look()
+        if tip:
+            self.tooltip(tip)
+
+    def _look(self) -> None:
+        self.props(remove="flat unelevated").props("unelevated color=primary" if self.value else "flat color=grey-8")
+
+    def set_value(self, value: bool) -> None:
+        if value == self.value:
+            return
+        self.value = value
+        self._look()
+        self._on_change(SimpleNamespace(value=value))
 
 
 @dataclass
@@ -1076,7 +1117,15 @@ def flags_page() -> None:
 
 # -- grading ---------------------------------------------------------------------
 
+# the pen tool's handwriting (plan/10-tablet.md T3): the canvas at twice the scan resolution, the ink
+# red and HAND_PEN_MM wide on the page (about a bold letter of the question text) with Bold, half without;
+# the dialog's eraser wider
+HAND_PX_PER_MM = 2 * PX_PER_MM
+HAND_PEN_MM, HAND_ERASER_MM = 0.5, 2.5
 ROW_MAX_MM = 100   # Grading, one row per answer area (blanks): images longer than this scaled down
+# an answer is shown with half a line of the page more above and below its crop: room for the
+# handwriting, and what the student wrote past it (display only: the model gets the crop)
+SHOWN_PAD_MM = LINE_GAP_MM / 2
 
 
 @dataclass
@@ -1090,12 +1139,21 @@ class View:
     h: float
     n: int  # answer area number (0 for bubbles)
     sketch: bool = False   # a sketch area: a drawing, commented from its image, not transcribed
+    # what is shown: `shown`, the page from `sy` to `sy + sh` mm (the crop and SHOWN_PAD_MM above and
+    # below it); by default the image itself. `image` is still what the model gets
+    shown: Path | None = None
+    sy: float | None = None
+    sh: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.shown is None:
+            self.shown, self.sy, self.sh = self.image, self.y, self.h
 
     def to_page(self, px: float, py: float) -> tuple[float, float]:
-        return self.x + px / PX_PER_MM, self.y + py / PX_PER_MM
+        return self.x + px / PX_PER_MM, self.sy + py / PX_PER_MM
 
     def to_px(self, x: float, y: float) -> tuple[float, float]:
-        return (x - self.x) * PX_PER_MM, (y - self.y) * PX_PER_MM
+        return (x - self.x) * PX_PER_MM, (y - self.sy) * PX_PER_MM
 
 
 def item_pages(item: g.Item) -> list[int]:
@@ -1112,7 +1170,8 @@ def scanned(store, copy: int, item: g.Item) -> bool:
 
 def views_of(copy: int, item: g.Item) -> list[View]:
     store = db()
-    views = [View(CTX.work / c["image"], c["page"], c["x"], c["y"], c["w"], c["h"], c["n"], bool(c["sketch"]))
+    views = [shown_taller(store, View(CTX.work / c["image"], c["page"], c["x"], c["y"], c["w"], c["h"], c["n"],
+                                      bool(c["sketch"])), copy, item)
              for c in g.crops_of(store, copy, item)]
     if views:
         return views
@@ -1131,33 +1190,56 @@ def views_of(copy: int, item: g.Item) -> list[View]:
         if aligned is None:
             return []
         write_png(path, crop_mm(read_png(aligned), x0, y0, x1 - x0, y1 - y0))
-    return [View(path, page, x0, y0, x1 - x0, y1 - y0, 0)]
+    return [shown_taller(store, View(path, page, x0, y0, x1 - x0, y1 - y0, 0), copy, item)]
+
+
+def shown_taller(store, view: View, copy: int, item: g.Item, always: bool = False) -> View:
+    """The crop (or the bubbles of a multiple choice) with SHOWN_PAD_MM of the page above and below (within the page), cut from the
+    aligned page once (made again if the page image is newer); the crop alone without it, or with
+    the footer's switch Larger crops off (settings shown_pad), unless `always` (the handwriting dialog)."""
+    aligned = g.page_image(store, copy, view.page)
+    if not (always or CTX.settings["shown_pad"]) or aligned is None or not Path(aligned).exists():
+        return view
+    sy = max(0.0, view.y - SHOWN_PAD_MM)
+    sh = min(CTX.layout.height, view.y + view.h + SHOWN_PAD_MM) - sy
+    path = CTX.work / "gui" / "shown" / f"q{item.key}" / f"c{copy:03d}-{view.n}.png"
+    if not path.exists() or path.stat().st_mtime < Path(aligned).stat().st_mtime:
+        write_png(path, crop_mm(read_png(aligned), view.x, sy, view.w, sh))
+    return replace(view, shown=path, sy=sy, sh=sh)
 
 
 def zero_overlay(view: View) -> str:
     """0 points: a written answer struck through line by line, a sketch crossed out; multiple
     choice (the bubbles, n = 0): only "0 points" written at the right."""
     w, h = view.w * PX_PER_MM, view.h * PX_PER_MM
+    top = (view.y - view.sy) * PX_PER_MM   # the crop's top in the image shown
     stroke = 'stroke="#d00" stroke-width="6"'
     if view.n == 0:
-        return (f'<text x="{w - 20}" y="{h / 2 + 18}" fill="#d00" font-size="50" font-weight="bold" '
+        return (f'<text x="{w - 20}" y="{top + h / 2 + 18}" fill="#d00" font-size="50" font-weight="bold" '
                 f'text-anchor="end">0 points</text>')
     if view.sketch:
-        return f'<path d="M0,0 L{w},{h} M0,{h} L{w},0" {stroke} />'
+        return f'<path d="M0,{top} L{w},{top + h} M0,{top + h} L{w},{top}" {stroke} />'
     n = max(1, round(view.h / LINE_GAP_MM))
-    return "".join(f'<line x1="0" y1="{(k + 0.5) * h / n:.0f}" x2="{w}" y2="{(k + 0.5) * h / n:.0f}" {stroke} />'
-                   for k in range(n))
+    return "".join(f'<line x1="0" y1="{top + (k + 0.5) * h / n:.0f}" x2="{w}" y2="{top + (k + 0.5) * h / n:.0f}" '
+                   f'{stroke} />' for k in range(n))
 
 
-def svg_overlay(view: View, marks: list, comments: list) -> str:
+def svg_overlay(view: View, marks: list, comments: list, hands: list = ()) -> str:
+    """The answer's handwriting (under the rest), marks and comments, in the image's pixels."""
     out = []
+    for h in hands:   # served by hand_route, cached by the browser: the PNG's checksum in the address,
+        if h["page"] == view.page:   # as SQLite gives a deleted row's id to the next one
+            hx, hy = view.to_px(h["x"], h["y"])
+            out.append(f'<image href="/grade/handwriting/{h["id"]}.png?v={zlib.crc32(h["png"]):08x}" '
+                       f'x="{hx:.1f}" y="{hy:.1f}" '
+                       f'width="{h["w"] * PX_PER_MM:.1f}" height="{h["h"] * PX_PER_MM:.1f}" preserveAspectRatio="none" />')
     if any(m["kind"] == g.ZERO for m in marks):
         out.append(zero_overlay(view))
     for m in marks:
         if m["page"] != view.page or m["kind"] == g.ZERO:   # 0 points: drawn above, over the whole answer
             continue
         cx, cy = view.to_px(m["x"], m["y"])
-        if not (0 <= cx <= view.w * PX_PER_MM and 0 <= cy <= view.h * PX_PER_MM):
+        if not (0 <= cx <= view.w * PX_PER_MM and 0 <= cy <= view.sh * PX_PER_MM):
             continue
         if m["kind"] == "X":
             d = 1.8 * PX_PER_MM
@@ -1166,18 +1248,32 @@ def svg_overlay(view: View, marks: list, comments: list) -> str:
         elif m["kind"] == "~":
             out.append(f'<text x="{cx}" y="{cy + 20}" fill="#d00" font-size="90" font-weight="bold" '
                        f'text-anchor="middle">~</text>')
-    for i, c in enumerate(comments, 1):
+    # numbered as in the annotated PDF: from 1 in the item, in reading order (page, top to bottom)
+    number = {c["id"]: n for n, c in enumerate(sorted((c for c in comments if c["mode"] == "numbered"),
+                                                      key=lambda c: (c["page"], c["y"], c["x"])), 1)}
+    for c in comments:
         if c["page"] != view.page:
             continue
         cx, cy = view.to_px(c["x"], c["y"])
-        # numbered marker, with the start of the comment beside it (the overlay gets no
-        # mouse events, so no hover text: clicks must reach the image to edit or erase)
-        short = c["text"] if len(c["text"]) <= 60 else c["text"][:59] + "…"
-        out.append(f'<circle cx="{cx}" cy="{cy}" r="22" fill="#f90" stroke="#d00" stroke-width="3" />'
-                   f'<text x="{cx}" y="{cy + 11}" font-size="32" text-anchor="middle" fill="#000">{i}</text>'
-                   f'<text x="{cx + 32}" y="{cy + 10}" font-size="30" fill="#b45309" stroke="#fff" stroke-width="6" '
-                   f'paint-order="stroke">{html.escape(short)}</text>')
+        # (the overlay gets no mouse events, so no hover text: clicks must reach the image to edit or erase)
+        short = html.escape(c["text"] if len(c["text"]) <= 60 else c["text"][:59] + "…")
+        text = 'font-size="30" fill="#b45309" stroke="#fff" stroke-width="6" paint-order="stroke"'
+        if c["mode"] == "numbered":   # its number, the start of the comment beside it
+            out.append(f'<circle cx="{cx}" cy="{cy}" r="22" fill="#f90" stroke="#d00" stroke-width="3" />'
+                       f'<text x="{cx}" y="{cy + 11}" font-size="32" text-anchor="middle" fill="#000">{number[c["id"]]}</text>'
+                       f'<text x="{cx + 32}" y="{cy + 10}" {text}>{short}</text>')
+        else:   # inline: the text alone, from where it was placed (its top left, as in the PDF)
+            out.append(f'<text x="{cx}" y="{cy + 26}" {text}>{short}</text>')
     return "".join(out)
+
+
+@app.get("/grade/handwriting/{hand_id}.png")
+def hand_route(hand_id: int):
+    """A handwriting's PNG (svg_overlay), cached: its address carries the PNG's checksum."""
+    png = g.handwriting_png(db(), hand_id) if has_work() else None
+    if png is None:
+        raise HTTPException(404, f"no handwriting {hand_id}")
+    return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
 def page_pdf_file(copy: int, page: int) -> Path | None:
@@ -1206,9 +1302,13 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     # the answer header: on one line (scrolling sideways if needed), on a tablet wrapping
     head_classes = "items-center gap-2 w-full" if mode else "omr-answer-head items-center gap-1 w-full no-wrap"
     if mode:   # no hover on a tablet: a tooltip would stay after a tap
-        ui.add_css(""".omr-answer-image { touch-action: manipulation; }
+        # no pinch zoom and no pull-to-refresh on the page (two fingers change the item; zoom: its dialog)
+        ui.add_css("""html, body { touch-action: pan-x pan-y; overscroll-behavior-y: none; }
+                      .omr-answer-image { touch-action: pan-x pan-y; }
                       .q-toggle__inner, .q-btn-toggle .q-btn { min-height: 44px; }
-                      .q-tooltip { display: none !important; }""")
+                      .q-tooltip { display: none !important; }
+                      .omr-tools { gap: 8px; box-shadow: none; }
+                      .omr-tools .q-btn { border-radius: 4px !important; box-shadow: 0 1px 3px rgba(0,0,0,.25); }""")
     # a textarea filling its column's height (the transcription box)
     ui.add_css(""".omr-fill { display: flex; flex-direction: column; min-height: 3rem; }
                   .omr-fill .q-field__inner, .omr-fill .q-field__control,
@@ -1387,9 +1487,58 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         with ui.row().classes("items-center gap-2 no-wrap"):
             if complete:
                 ui.icon("check_circle", color="positive")
-            ui.label(f"{graded} / {len(statuses)} confirmed").classes("text-sm")
+            ui.label(f"{graded} / {len(statuses)}" + ("" if mode else " confirmed")).classes("text-sm")
             ui.linear_progress(value=graded / len(statuses) if statuses else 0, show_value=False, size="6px",
                                color="positive" if complete else "grey-6").classes("w-32")
+            ui.button(icon="grid_view", on_click=lambda: status_grid()).props("flat dense" + big) \
+                .mark("status-grid").tooltip("Every question of every copy: confirmed or not")
+
+    def status_grid() -> None:
+        """Every item (a row) of every copy (a column), a square each: green confirmed, red not,
+        grey on a page missing from the scan (nothing to grade, as the bar above counts it). A
+        click on one opens that item at that copy."""
+        store = db()
+        copies = store.copies()
+        colour = {"done": "#21ba45", "missing": "#d1d5db"}
+        rows = []
+        for it in items:
+            cells = []
+            for c in copies:
+                st = g.answer_status(store, c, it)
+                st = "missing" if st == "absent" and not scanned(store, c, it) else st
+                what = {"done": "confirmed", "missing": "page missing"}.get(st, "not confirmed")
+                cells.append(f'<td data-k="{html.escape(it.key)}" data-c="{c}" title="{html.escape(it.label)}, '
+                             f'copy {c}: {what}" style="background: {colour.get(st, "#c10015")}"></td>')
+            rows.append(f'<tr><th>{html.escape(it.label)}</th>{"".join(cells)}</tr>')
+        head = "".join(f"<th>{c}</th>" for c in copies)
+        table = (f'<table class="omr-grid"><tr><th></th>{head}</tr>{"".join(rows)}</table>')
+        with ui.dialog() as dialog, ui.card().classes("max-w-full"):
+            ui.label("Confirmed answers: a row per question, a column per copy").classes("font-bold")
+            ui.add_css(""".omr-grid { border-collapse: separate; border-spacing: 2px; }
+                          .omr-grid td { width: 18px; height: 18px; cursor: pointer; border-radius: 2px; }
+                          .omr-grid th { font-size: 11px; font-weight: normal; color: #555; padding: 0 4px; }
+                          .omr-grid tr > th:first-child { text-align: right; }""")
+            with ui.element("div").classes("overflow-auto").style("max-height: 75vh"):
+                ui.html(table, sanitize=False).on(
+                    "click", lambda e: open_cell(dialog, *e.args),
+                    js_handler="(e) => { const t = e.target.closest('[data-k]'); if (t) emit(t.dataset.k, +t.dataset.c); }")
+            with ui.row().classes("w-full"):
+                ui.space()
+                ui.button("Close", on_click=dialog.close).props("flat")
+        open_once(dialog)
+
+    def open_cell(dialog, key: str, copy: int) -> None:
+        """A square of the grid: that item at that copy, in the grading view."""
+        dialog.close()
+        if state["compare"]:
+            compare.set_value(False)
+        it = next(i for i in items if i.key == key)
+        if state["only_todo"] and g.answer_status(db(), copy, it) == "done":   # hidden otherwise
+            state["hide_switch"].set_value(False)
+        if key != state["item"].key:
+            selector.set_value(key)   # its on_change switches the item
+        state["copy"] = copy
+        refresh_answer()
 
     def current() -> tuple[g.Item, list[int], int | None]:
         """The item, its copies shown, and the copy open (the first one if the open one isn't shown)."""
@@ -1403,13 +1552,11 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         answer_head.refresh()
         answer.refresh()
 
-    def copy_nav(copy: int, cs: list[int], st=None) -> None:
-        """The left of the answer header: previous / next copy, which copy, the student's name."""
+    def copy_nav(copy: int) -> None:
+        """The left of the answer header: previous / next copy, which copy of how many."""
         ui.button(icon="arrow_back", on_click=lambda: go(-1)).props("flat dense" + big)
-        ui.label(f"Copy {copy} · {cs.index(copy) + 1} / {len(cs)}").classes("text-lg font-bold")
+        ui.label(f"Copy {copy}/{len(db().copies())}").classes("text-lg font-bold")
         ui.button(icon="arrow_forward", on_click=lambda: go(1)).props("flat dense" + big)
-        if st:
-            ui.label(f"{st['first_name']} {st['last_name']}").classes("text-grey-8 ml-2")
 
     @ui.refreshable
     def answer_head() -> None:
@@ -1422,7 +1569,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             return
         if not scanned(store, copy, it):   # nothing to grade
             with ui.row().classes(head_classes):
-                copy_nav(copy, cs)
+                copy_nav(copy)
             return
         if not views_of(copy, it):   # scanned but not read yet (e.g. filed in Flags): read it now
             read_now(copy)
@@ -1431,7 +1578,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         st = g.student(store, sh["identifier"]) if sh and state["names"] else None
         views = views_of(copy, it)
         with ui.row().classes(head_classes):
-            copy_nav(copy, cs, st)
+            copy_nav(copy)
             ui.space()
             # the points as a life bar: green while kept, red where lost; the errors in its tooltip
             with ui.element("div").classes("w-48 h-3 rounded-full bg-red-5 overflow-hidden"):
@@ -1470,6 +1617,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 .mark("confirm") \
                 .props("color=positive" + big).tooltip("This answer is checked: confirm its marks (Enter or c)")
             done_look(state["done_button"], done)
+        if st:   # the student, on a line of their own below
+            ui.label(f"{st['first_name']} {st['last_name']}").classes("text-xl font-bold text-grey-9 px-2")
 
     # the bar that stays under the header while the answer scrolls: item, progress, tools; then
     # the answer header (its top: the header's height, set in the browser)
@@ -1480,28 +1629,51 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     with ui.column().classes("omr-sticky w-full gap-1 bg-white border-b shadow-sm px-2 py-1"):
         with ui.row().classes("items-center w-full " + ("gap-2" if mode else "gap-4")):
             with ui.row().classes("items-center gap-0 no-wrap"):
-                ui.button(icon="keyboard_arrow_up", on_click=lambda: step_item(-1)).props("flat dense" + big).tooltip("Previous item (↑)")
+                ui.button(icon="arrow_upward", on_click=lambda: step_item(-1)).props("flat dense" + big).tooltip("Previous item (↑)")
                 selector = ui.select({i.key: f"{i.label}  {i.caption}" for i in items}, value=state["item"].key,
-                                     label="Item", on_change=lambda e: set_item(e.value)) \
+                                     on_change=lambda e: set_item(e.value)).mark("item") \
                     .classes("w-64" if mode else "w-80")
-                ui.button(icon="keyboard_arrow_down", on_click=lambda: step_item(1)).props("flat dense" + big).tooltip("Next item (↓)")
+                ui.button(icon="arrow_downward", on_click=lambda: step_item(1)).props("flat dense" + big).tooltip("Next item (↓)")
             progress()
             compare = ui.switch("Compare", value=False, on_change=lambda e: set_compare(e.value)) \
                 .tooltip("Every copy's answer to this item, one below the other; click one to grade it (v)")
             # on the tablet: large buttons for the finger or the pen, short labels and icons
-            tool = ui.toggle({k: label for k, (label, _) in TOUCH_TOOLS.items()} if mode else TOOLS, value="X",
-                             on_change=lambda e: state.update(tool=e.value)).props("size=lg" if mode else "")
-            if mode:
-                for option, (_, icon) in zip(tool.props["options"], TOUCH_TOOLS.values()):
-                    if icon:
-                        option["icon"] = icon
+            tool = (IconToggle(TOUCH_TOOLS, value="X", on_change=lambda e: pick_tool(e.value, look))
+                    .props("size=lg").classes("omr-tools") if mode   # apart, not one bar (CSS above)
+                    else ui.toggle(TOOLS, value="X", on_change=lambda e: (state.update(tool=e.value),
+                                                                           tell_tool(e.value))))
+            look = None
             ui.button(icon="undo", on_click=lambda: undo_mark()).props("flat dense" + big) \
-                .mark("undo").tooltip("Undo the last mark (z)")
+                .mark("undo").tooltip("Undo the last mark or handwriting (z)")
             ui.space()
+            if mode:   # one tool at a time over the two groups
+                look = IconToggle(LOOK_TOOLS, value=None, on_change=lambda e: pick_tool(e.value, tool)) \
+                    .props("size=lg").classes("omr-tools")
             if not mode:
                 ui.button(icon="keyboard", on_click=lambda: shortcuts_dialog()).props("flat round dense") \
                     .mark("shortcuts").tooltip("Keyboard shortcuts (H)")
         answer_head()
+
+    def pick_tool(value, other) -> None:
+        """A tool chosen on the tablet, in one of its two groups (the other one emptied). The pen
+        opens the handwriting dialog at once on an answer of one crop, then the tool before it
+        comes back; on several crops, or in Compare (several answers), a tap on one opens it."""
+        if value is None:   # emptied by the other group
+            return
+        if other is not None and other.value is not None:
+            other.set_value(None)
+        before, state["tool"] = state["tool"], value
+        tell_tool(value)
+        if value != "pen" or state["copy"] is None:
+            return
+        views = [] if state["compare"] else views_of(state["copy"], state["item"])
+        if state["compare"]:
+            ui.notify("Tap the answer to write on", timeout=2000)
+        elif len(views) == 1:
+            handwriting_dialog(state["copy"], state["item"], views[0])
+            (tool if before in TOUCH_TOOLS else look).set_value(before)
+        elif views:
+            ui.notify("Tap the answer to write on", timeout=2000)
 
     @ui.refreshable
     def info() -> None:
@@ -1560,6 +1732,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             return
         marks = g.marks_of(store, copy, it)
         comments = g.comments_of(store, copy, it)
+        hands = g.handwriting_of(store, copy, it)
         views = views_of(copy, it)   # read by answer_head if it wasn't yet
         if not views:
             ui.label("The answer couldn't be cut out of the scan: open the page to grade it.") \
@@ -1583,44 +1756,24 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         px_per_mm = DISPLAY[CTX.settings["display"]]
         # one row per area: the images in a column of one width, the longer ones scaled down to fit
         column_mm = min(max(v.w for v in views), ROW_MAX_MM) if rows else None
-        # prompt and solution columns as wide as their longest text (at most 16rem and 12rem)
+        # the prompt and its solution as wide as the longest of them (at most 24rem; at least
+        # "(no text)"), so that the answers line up
         if rows:
-            # (at least the width of "(no text)", "no solution")
-            prompt_w = f"width: min(16rem, {max(10, *(len(p) for p, _ in it.areas)) + 2}ch)"
-            solution_w = f"width: min(12rem, {max(12, *(len(s) for _, s in it.areas)) + 2}ch)"
+            prompt_w = f"width: min(24rem, {max(10, *(len(p) + len(s) + 3 for p, s in it.areas)) + 2}ch)"
         for view in views:
             def on_click(e: events.MouseEventArguments, view=view) -> None:
-                x, y = view.to_page(e.image_x, e.image_y)
-                if state["tool"] in ("X", "~"):
-                    g.add_mark(db(), copy, it, view.page, x, y, state["tool"])
-                    refresh_answer()
-                elif state["tool"] == "comment":
-                    near = [c for c in g.comments_of(db(), copy, it)
-                            if c["page"] == view.page and abs(c["x"] - x) + abs(c["y"] - y) < 6]
-                    # on an existing comment: edit it; elsewhere: a new one
-                    comment_dialog(copy, it, view, x, y, near[0] if near else None)
-                elif state["tool"] == "pen":
-                    ui.notify("Handwriting: not yet available", timeout=1500)
-                elif state["tool"] == "zoom":
-                    zoom_dialog(view, marks, comments)
-                else:
-                    erase_near(copy, it, view.page, x, y)
-            prompt, solution = it.areas[view.n - 1] if rows else ("", "")
+                use_tool(copy, it, view, e.image_x, e.image_y)
+            if rows:
+                blank_row(view, on_click, buttons, column_mm, prompt_w)
+                continue
             # on a tablet, the transcription and comment boxes go below the image when it is wide
-            with ui.row().classes("w-full items-start" + ("" if mode else " no-wrap")
-                                  + (" gap-2 border-b pb-1" if rows else " gap-4")):
-                if rows:
-                    ui.markdown(prompt or "_(no text)_").classes("shrink-0 text-sm").style(prompt_w)
-                with ui.element("div").classes("shrink-0" if rows else "min-w-0").style(
-                        f"width: {column_mm * px_per_mm:.0f}px" if rows else "max-width: 100%"):
-                    ui.interactive_image(media(view.image), content=svg_overlay(view, marks, comments),
+            with ui.row().classes("w-full items-start gap-4" + ("" if mode else " no-wrap")):
+                with ui.element("div").classes("min-w-0").style("max-width: 100%"):
+                    ui.interactive_image(media(view.shown), content=svg_overlay(view, marks, comments, hands),
                                          on_mouse=on_click, events=["click"], cross="red", sanitize=False
                                          ).classes("omr-answer-image border cursor-crosshair").style(
-                                             f"width: {min(view.w, column_mm or view.w) * px_per_mm:.0f}px; "
-                                             "max-width: 100%")
+                                             f"width: {view.w * px_per_mm:.0f}px; max-width: 100%")
                 if view.n:
-                    if rows:
-                        ui.markdown(solution or "_no solution_").classes("shrink-0 text-sm text-red-9").style(solution_w)
                     tbox = None
                     # transcription and comment in a row of their own: the transcription column as tall
                     # as the comment column (not the image), its box filling it, Transcribe level with Auto comment
@@ -1654,11 +1807,114 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                                  auto_generate(copy, it, view, box, tbox, gen))
         model_buttons(buttons)
 
-    def compare_view(store, it: g.Item, cs: list[int]) -> None:
-        """Compare: the item's answer in every copy shown (Hide confirmed applies), one below the
-        other, read-only, with marks and comments; a click opens that copy in the grading view.
-        The images load as they scroll into view."""
+    def blank_row(view: View, on_click, buttons: list, column_mm: float, prompt_w: str) -> None:
+        """One blank of a list of them (row_mode), compact: the prompt, its solution in red
+        parentheses and the answer on one line, never wrapped; below the answer, Transcribe and
+        Auto comment (icons only), the comment on one line and its Place inline button. No
+        transcription box: Transcribe shows it in a dialog (made first if missing), Auto comment
+        uses it silently; the comment is edited on its line, or in a dialog (the edit button)."""
+        store = db()
+        it, _, copy = current()
+        marks, comments = g.marks_of(store, copy, it), g.comments_of(store, copy, it)
+        hands = g.handwriting_of(store, copy, it)
+        prompt, solution = it.areas[view.n - 1]
         px_per_mm = DISPLAY[CTX.settings["display"]]
+        with ui.column().classes("w-full gap-1 border-b pb-1"):
+            with ui.row().classes("w-full items-center no-wrap gap-2"):
+                with ui.row().classes("shrink-0 items-baseline gap-1 text-sm").style(prompt_w):
+                    ui.markdown(prompt or "_(no text)_")
+                    ui.markdown(f"({solution or '_no solution_'})").classes("text-red-9")
+                with ui.element("div").classes("min-w-0 grow"):   # the rest of the line: a long answer shrinks
+                    ui.interactive_image(media(view.shown), content=svg_overlay(view, marks, comments, hands),
+                                         on_mouse=on_click, events=["click"], cross="red", sanitize=False
+                                         ).classes("omr-answer-image border cursor-crosshair").style(
+                                             f"width: {min(view.w, column_mm) * px_per_mm:.0f}px; max-width: 100%")
+            with ui.row().classes("w-full items-center no-wrap gap-1"):   # the whole width, the comment growing
+                if not view.sketch:
+                    shown = ui.button(icon="subject").props("flat dense round" + big) \
+                        .tooltip("The transcription (made if missing; used by Auto comment)")
+                    shown.on_click(lambda: transcription_dialog(copy, it, view, shown))
+                    buttons.append(shown)
+                gen = ui.button(icon="auto_awesome").props("flat dense round" + big).tooltip("Auto comment")
+                buttons.append(gen)
+                # the draft on one line, or in a dialog for a longer one; g.set_draft as the comment box does
+                box = ui.input(value=g.draft(store, copy, it, view.n)["text"], placeholder="Comment",
+                               on_change=lambda e: g.set_draft(db(), copy, it, view.n, e.value or "")) \
+                    .classes("text-sm").style("flex: 1 1 0; min-width: 0").props("outlined dense")
+                ui.button(icon="edit", on_click=lambda: comment_text_dialog(it, box)) \
+                    .props("flat dense round" + big).tooltip("Edit the comment in a larger box")
+                ui.button(icon="add_comment", on_click=lambda: place_inline(copy, it, view, box.value)) \
+                    .props("flat dense round" + big).tooltip("Place inline (top left of the answer)")
+                gen.on_click(lambda: auto_generate(copy, it, view, box, None, gen))
+
+    async def transcription_dialog(copy: int, it: g.Item, view: View, button) -> None:
+        """A blank's transcription in a dialog, editable (Auto comment comments on it), made first
+        if missing; Transcribe again asks the model anew."""
+        if g.transcription(db(), copy, it, view.n) is None:
+            button.props("loading")
+            try:
+                await transcribe_one(copy, it, view, redraw=False)
+            finally:
+                button.props(remove="loading")
+        with ui.dialog() as dialog, ui.card().classes("w-[40rem] max-w-full"):
+            ui.label(f"Transcription of {it.label}, copy {copy} (model, may be wrong: editable)").classes("font-bold")
+            text = ui.textarea(value=g.transcription(db(), copy, it, view.n) or "",
+                               on_change=lambda e: g.edit_transcription(db(), copy, it, view.n, e.value or "")) \
+                .classes("w-full font-mono").props("outlined autogrow")
+
+            async def again() -> None:
+                await transcribe_one(copy, it, view, redraw=False)
+                text.set_value(g.transcription(db(), copy, it, view.n) or "")
+            with ui.row().classes("w-full"):
+                model_buttons([ui.button("Transcribe again", icon="subject", on_click=again).props("flat")])
+                ui.space()
+                ui.button("Close", on_click=dialog.close).props("flat")
+        open_once(dialog)
+
+    def comment_text_dialog(it: g.Item, box) -> None:
+        """A blank's comment line, edited in a dialog: Save writes it back to the line (and the draft)."""
+        with ui.dialog() as dialog, ui.card().classes("w-[40rem] max-w-full"):
+            ui.label(f"Comment on {it.label}").classes("font-bold")
+            text = ui.textarea(value=box.value or "").classes("w-full").props("outlined autogrow autofocus")
+            with ui.row().classes("w-full"):
+                ui.space()
+                ui.button("Cancel", on_click=dialog.close).props("flat")
+                ui.button("Save", on_click=lambda: (box.set_value(text.value or ""), dialog.close()))
+        open_once(dialog)
+
+    def use_tool(copy: int, it: g.Item, view: View, px: float, py: float) -> None:
+        """A tap on an answer at (px, py) of its image, in Grading or Compare: the chosen tool."""
+        x, y = view.to_page(px, py)
+        if state["tool"] in ("X", "~"):
+            done(("mark", g.add_mark(db(), copy, it, view.page, x, y, state["tool"])))
+            redraw(copy)
+        elif state["tool"] == "comment":
+            near = [c for c in g.comments_of(db(), copy, it)
+                    if c["page"] == view.page and abs(c["x"] - x) + abs(c["y"] - y) < 6]
+            # on an existing comment: edit it; elsewhere: a new one
+            comment_dialog(copy, it, view, x, y, near[0] if near else None)
+        elif state["tool"] == "pen":
+            handwriting_dialog(copy, it, view)
+        elif state["tool"] == "zoom":
+            store = db()
+            zoom_dialog(view, g.marks_of(store, copy, it), g.comments_of(store, copy, it),
+                        g.handwriting_of(store, copy, it))
+        elif state["tool"] == "erase":
+            erase_near(copy, it, view.page, x, y)
+        # the finger: nothing
+
+    def redraw(copy: int) -> None:
+        """After a change on `copy`: in Compare only its row, else the answer and its header."""
+        row = state.get("compare_rows", {}).get(copy) if state["compare"] else None
+        (row.refresh if row else refresh_answer)()
+
+    def compare_view(store, it: g.Item, cs: list[int]) -> None:
+        """Compare: the item's answer in every copy (Hide confirmed doesn't apply), one below the
+        other, graded there with the same tools; each copy's line: open it alone, its life bar,
+        and at the right 0 points and Confirm as switches. A change redraws only that copy's row.
+        The images load as they scroll into view (the tap's place computed in the browser)."""
+        px_per_mm = DISPLAY[CTX.settings["display"]]
+        state["compare_rows"] = {}
 
         def open_copy(c: int) -> None:
             state["copy"] = c
@@ -1666,48 +1922,73 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 state["hide_switch"].set_value(False)
             compare.set_value(False)   # its on_change redraws
 
-        for c in cs:
-            sh = g.sheet(store, c)
-            st = g.student(store, sh["identifier"]) if sh and state["names"] else None
-            with ui.column().classes("w-full max-w-7xl gap-1 pb-3 border-b cursor-pointer").mark(f"compare-{c}") \
-                    .on("click", lambda c=c: open_copy(c)):
-                with ui.row().classes("omr-answer-head items-center gap-2 no-wrap"):
-                    ui.label(f"Copy {c}").classes("font-bold")
-                    if st:
-                        ui.label(f"{st['first_name']} {st['last_name']}").classes("text-grey-8")
-                    if not scanned(store, c, it):
-                        ui.label("page missing from the scan").classes("text-sm text-negative")
-                        continue
-                    score = g.sheet_score(store, c, [it])
-                    points = score.items[it.key]
-                    with ui.element("div").classes("w-32 h-2 rounded-full bg-red-5 overflow-hidden ml-4"):
-                        ui.element("div").classes("h-full bg-positive").style(
-                            f"width: {100 * points / it.weight if it.weight else 100:.1f}%")
-                        ui.tooltip(f"{score.errors[it.key]:g} / {it.max:g} errors")
-                    ui.label(f"{points:.2f} / {it.weight:g} w.pts").classes("text-sm")
-                    if score.status[it.key] == "done":
-                        ui.icon("check_circle", color="positive").tooltip("Confirmed")
-                views = views_of(c, it)
-                if not views:
-                    ui.label("Not read yet: click to open it.").classes("text-sm text-grey-7")
-                marks, comments = g.marks_of(store, c, it), g.comments_of(store, c, it)
-                for view in views:
-                    # the overlay in the grading view's coordinates (PX_PER_MM), over a lazy image
-                    answer_figure(view, marks, comments, f"{view.w * px_per_mm:.0f}px").style("max-width: 100%")
+        def tapped(c: int, view: View, e) -> None:
+            state["copy"] = c   # the copy worked on: undo, and the one shown on leaving Compare
+            fx, fy = e.args
+            use_tool(c, it, view, fx * view.w * PX_PER_MM, fy * view.sh * PX_PER_MM)
 
-    def answer_figure(view: View, marks, comments, width: str):
+        def switched(c: int, what: str, on: bool) -> None:
+            state["copy"] = c
+            (g.set_zero if what == "zero" else g.set_done)(db(), c, it, on)
+            redraw(c)
+
+        for c in cs:
+            @ui.refreshable
+            def row(c: int = c) -> None:
+                store = db()
+                sh = g.sheet(store, c)
+                st = g.student(store, sh["identifier"]) if sh and state["names"] else None
+                with ui.column().classes("w-full max-w-7xl gap-1 pb-3 border-b").mark(f"compare-{c}"):
+                    with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                        ui.button(icon="open_in_full", on_click=lambda: open_copy(c)) \
+                            .props("flat dense round" + big).mark(f"open-{c}").tooltip("Grade it alone")
+                        ui.label(f"Copy {c}").classes("font-bold")
+                        if st:
+                            ui.label(f"{st['first_name']} {st['last_name']}").classes("text-grey-8")
+                        if not scanned(store, c, it):
+                            ui.label("page missing from the scan").classes("text-sm text-negative")
+                            return
+                        score = g.sheet_score(store, c, [it])
+                        points = score.items[it.key]
+                        with ui.element("div").classes("w-32 h-2 rounded-full bg-red-5 overflow-hidden ml-4 shrink-0"):
+                            ui.element("div").classes("h-full bg-positive").style(
+                                f"width: {100 * points / it.weight if it.weight else 100:.1f}%")
+                            ui.tooltip(f"{score.errors[it.key]:g} / {it.max:g} errors")
+                        ui.label(f"{points:.2f} / {it.weight:g} w.pts").classes("text-sm")
+                        ui.space()
+                        ui.switch("0 points", value=g.is_zero(store, c, it),
+                                  on_change=lambda e: switched(c, "zero", e.value)).props("dense color=negative")
+                        ui.switch("Confirm", value=score.status[it.key] == "done",
+                                  on_change=lambda e: switched(c, "done", e.value)).props("dense color=positive")
+                    views = views_of(c, it)
+                    if not views:
+                        ui.label("Not read yet: open it to read it.").classes("text-sm text-grey-7")
+                    marks, comments = g.marks_of(store, c, it), g.comments_of(store, c, it)
+                    hands = g.handwriting_of(store, c, it)
+                    for view in views:
+                        # the overlay in the grading view's coordinates (PX_PER_MM), over a lazy image;
+                        # a tap sends its place as a share of the figure's size
+                        answer_figure(view, marks, comments, hands, f"{view.w * px_per_mm:.0f}px") \
+                            .style("max-width: 100%").classes("cursor-crosshair omr-answer-image").mark(f"figure-{c}") \
+                            .on("click", lambda e, view=view: tapped(c, view, e),
+                                js_handler="(e) => { const r = e.currentTarget.getBoundingClientRect(); "
+                                           "emit((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); }")
+            row()
+            state["compare_rows"][c] = row
+
+    def answer_figure(view: View, marks, comments, hands, width: str):
         """The answer image with its marks and comments drawn over it, read-only, `width` wide."""
-        w, h = view.w * PX_PER_MM, view.h * PX_PER_MM
+        w, h = view.w * PX_PER_MM, view.sh * PX_PER_MM
         with ui.element("div").classes("relative border").style(
                 f"width: {width}; aspect-ratio: {w:.0f} / {h:.0f}") as figure:
-            ui.element("img").props(f'src="{media(view.image)}" loading="lazy"') \
+            ui.element("img").props(f'src="{media(view.shown)}" loading="lazy"') \
                 .classes("absolute inset-0 w-full h-full")
             ui.html(f'<svg viewBox="0 0 {w:.0f} {h:.0f}" preserveAspectRatio="none" '
-                    f'class="absolute inset-0 w-full h-full">{svg_overlay(view, marks, comments)}</svg>',
+                    f'class="absolute inset-0 w-full h-full">{svg_overlay(view, marks, comments, hands)}</svg>',
                     sanitize=False).classes("absolute inset-0 w-full h-full")
         return figure
 
-    def zoom_dialog(view: View, marks, comments) -> None:
+    def zoom_dialog(view: View, marks, comments, hands) -> None:
         """The zoom tool: the answer at the dialog's full width, read-only; pinched with two
         fingers or enlarged with + / − (it then scrolls)."""
         with ui.dialog().props("full-width") as dialog, ui.card().classes("w-full gap-2"):
@@ -1719,7 +2000,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             # one finger scrolls, two fingers enlarge the answer (not the page): below
             with ui.element("div").classes("w-full overflow-auto").style(
                     "max-height: 80vh; touch-action: pan-x pan-y") as box:
-                figure = answer_figure(view, marks, comments, "100%")
+                figure = answer_figure(view, marks, comments, hands, "100%")
         # the width as a percentage of the box, 100–400 %
         size = f"(f, k) => f.style.width = Math.max(100, Math.min(400, (parseFloat(f.style.width) || 100) * k)) + '%'"
 
@@ -1739,16 +2020,152 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             box.addEventListener('touchend', e => {{ if (e.touches.length < 2) last = null; }});"""))
         open_once(dialog)
 
+    def done(action: tuple[str, int]) -> None:
+        """An action on the current answer, for undo: ("mark", id) or ("hand", id)."""
+        state.setdefault("actions", {}).setdefault((state["copy"], state["item"].key), []).append(action)
+
+    def handwriting_dialog(copy: int, it: g.Item, view: View) -> None:
+        """The pen tool: the answer at full width with a canvas over it. The stylus writes in red,
+        HAND_PEN_MM wide on the page whatever the zoom (the mouse too, on the PC); fingers never
+        write: one pans, two zoom. Until Save: a fine eraser, and undo stroke by stroke (the
+        strokes kept and replayed). Earlier handwriting shows under the canvas. It opens zoomed ×2
+        in portrait (scrolled to the left), at the dialog's width in landscape. Save: the ink as
+        one handwriting (g.add_handwriting), which Grading's eraser removes whole."""
+        store = db()
+        view = shown_taller(store, view, copy, it, always=True)   # room to write, whatever Larger crops says
+        marks, comments, hands = (g.marks_of(store, copy, it), g.comments_of(store, copy, it),
+                                  g.handwriting_of(store, copy, it))
+        width, height = round(view.w * HAND_PX_PER_MM), round(view.sh * HAND_PX_PER_MM)
+        with ui.dialog().props("full-width persistent") as dialog, ui.card().classes("w-full gap-2"):
+            with ui.row().classes("items-center w-full gap-1"):
+                IconToggle({"pen": ("", "edit"), "erase": ("", "sym_o_ink_eraser")}, value="pen",
+                           on_change=lambda e: call(f"set('{e.value}')")).props("size=lg").classes("omr-tools")
+                bold = ui.button(icon="format_bold", on_click=lambda: set_bold(not state.get("bold", False))) \
+                    .props("dense" + big).mark("bold")
+                ui.button(icon="undo", on_click=lambda: call("undo()")).props("flat dense" + big)
+                ui.button(icon="zoom_out", on_click=lambda: call("zoom(1 / 1.5)")).props("flat dense" + big)
+                ui.button(icon="zoom_in", on_click=lambda: call("zoom(1.5)")).props("flat dense" + big)
+                ui.space()
+                ui.button("Cancel", on_click=dialog.close).props("flat")
+                ui.button("Save", icon="check", on_click=lambda: save()).props("unelevated color=positive")
+            # touch-action none: the page neither scrolls nor zooms under the pen; fingers handled below
+            with ui.element("div").classes("w-full overflow-auto").style("max-height: 80vh; touch-action: none") as box:
+                figure = answer_figure(view, marks, comments, hands, "100%")
+                with figure:
+                    canvas = ui.element("canvas").props(f"width={width} height={height}") \
+                        .classes("absolute inset-0 w-full h-full")
+                    # above it, the live end of the stroke (to the pen tip), redrawn at each move; not saved
+                    tip = ui.element("canvas").props(f"width={width} height={height}") \
+                        .classes("absolute inset-0 w-full h-full").style("pointer-events: none")
+
+        def call(js: str) -> None:
+            ui.run_javascript(f"getHtmlElement({canvas.id}).omr.{js}")
+
+        def set_bold(on: bool, tell: bool = True) -> None:
+            """Bold: the next strokes HAND_PEN_MM wide, else half (remembered while the page is open)."""
+            state["bold"] = on
+            bold.props(remove="flat unelevated").props("unelevated color=primary" if on else "flat")
+            if tell:
+                call(f"bold({'true' if on else 'false'})")
+        set_bold(state.get("bold", False), tell=False)
+
+        async def save() -> None:
+            url = await ui.run_javascript(f"const c = getHtmlElement({canvas.id}); "
+                                          "return c.omr.empty() ? '' : c.toDataURL('image/png')", timeout=30)
+            if url:
+                hand = g.add_handwriting(db(), copy, it, view.page, view.x, view.sy,
+                                         base64.b64decode(url.split(",", 1)[1]), HAND_PX_PER_MM)
+                if hand is not None:
+                    done(("hand", hand))
+            dialog.close()
+            redraw(copy)
+        dialog.on("show", lambda: ui.run_javascript(f"""
+            const box = getHtmlElement({box.id}), fig = getHtmlElement({figure.id}), cv = getHtmlElement({canvas.id});
+            const tcv = getHtmlElement({tip.id}), tctx = tcv.getContext('2d');
+            const ctx = cv.getContext('2d'), ppm = {HAND_PX_PER_MM}, wide = {{pen: {HAND_PEN_MM} * ppm, erase: {HAND_ERASER_MM} * ppm}};
+            const S = {{mode: 'pen', bold: {'true' if state.get("bold", False) else 'false'}, strokes: [], cur: null,
+                       fingers: new Map(), gap: null}};
+            const at = e => {{ const r = cv.getBoundingClientRect();
+                               return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; }};
+            const ink = (st, c = ctx) => {{
+              c.globalCompositeOperation = st.erase ? 'destination-out' : 'source-over';
+              c.strokeStyle = '#d00000'; c.lineWidth = st.erase ? wide.erase : wide.pen * (st.bold ? 1 : 0.5);
+              c.lineCap = c.lineJoin = 'round';
+            }};
+            // smooth strokes whatever the pen's sampling: each point the control of a curve from the
+            // middle of the segment before it to the middle of the one after. A curve waits for the
+            // next point, so the rest, to the pen tip, is drawn straight on the canvas above (tip),
+            // replaced at each move: no lag, and nothing of it saved
+            const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+            const piece = (st, k) => {{   // the stroke's piece up to its point k
+              const p = st.pts; ink(st); ctx.beginPath();
+              if (k < 2) {{ ctx.moveTo(...p[0]); const m = mid(p[0], p[k]); ctx.lineTo(m[0] + 0.01, m[1]); }}
+              else {{ ctx.moveTo(...mid(p[k - 2], p[k - 1])); ctx.quadraticCurveTo(...p[k - 1], ...mid(p[k - 1], p[k])); }}
+              ctx.stroke();
+            }};
+            const end = (st, c) => {{   // from the last curve to the pen tip
+              const p = st.pts, n = p.length;
+              if (n > 1) {{ ink(st, c); c.beginPath(); c.moveTo(...mid(p[n - 2], p[n - 1])); c.lineTo(...p[n - 1]); c.stroke(); }}
+            }};
+            const live = st => {{ tctx.clearRect(0, 0, tcv.width, tcv.height); if (!st.erase) end(st, tctx); }};
+            const finish = st => {{ end(st, ctx); tctx.clearRect(0, 0, tcv.width, tcv.height); }};   // the pen lifts
+            const redraw = () => {{
+              ctx.clearRect(0, 0, cv.width, cv.height);
+              for (const st of S.strokes) {{ st.pts.forEach((_, k) => piece(st, k)); finish(st); }}
+            }};
+            const zoom = k => {{ fig.style.width = Math.max(100, Math.min(400, (parseFloat(fig.style.width) || 100) * k)) + '%'; }};
+            const gapOf = () => {{ const [a, b] = [...S.fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); }};
+            cv.addEventListener('pointerdown', e => {{
+              if (e.pointerType == 'touch') {{ S.fingers.set(e.pointerId, [e.clientX, e.clientY]);
+                                              S.gap = S.fingers.size == 2 ? gapOf() : null; return; }}
+              e.preventDefault(); cv.setPointerCapture(e.pointerId);   // the stylus (or the mouse) writes
+              S.cur = {{erase: S.mode == 'erase', bold: S.bold, pts: [at(e)]}}; S.strokes.push(S.cur);
+              piece(S.cur, 0);
+            }});
+            cv.addEventListener('pointermove', e => {{
+              if (e.pointerType == 'touch') {{
+                const last = S.fingers.get(e.pointerId); if (!last) return;
+                if (S.fingers.size == 1) {{ box.scrollLeft -= e.clientX - last[0]; box.scrollTop -= e.clientY - last[1]; }}
+                S.fingers.set(e.pointerId, [e.clientX, e.clientY]);
+                if (S.fingers.size == 2 && S.gap) {{ const now = gapOf(); zoom(now / S.gap); S.gap = now; }}
+                return;
+              }}
+              if (!S.cur) return;
+              for (const c of (e.getCoalescedEvents ? e.getCoalescedEvents() : [e])) {{
+                S.cur.pts.push(at(c)); piece(S.cur, S.cur.pts.length - 1);
+              }}
+              live(S.cur);
+            }});
+            const up = e => {{ if (e.pointerType == 'touch') {{ S.fingers.delete(e.pointerId); S.gap = null; }}
+                               else if (S.cur) {{ finish(S.cur); S.cur = null; }} }};
+            cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+            // in portrait, opens at twice the width, from the left; in landscape at the dialog's width
+            fig.style.width = matchMedia('(orientation: portrait)').matches ? '200%' : '100%'; box.scrollLeft = 0;
+            cv.omr = {{set: m => {{ S.mode = m; }}, bold: b => {{ S.bold = b; }}, undo: () => {{ S.strokes.pop(); redraw(); }}, zoom,
+                       empty: () => !S.strokes.some(st => !st.erase)}};"""))
+        open_once(dialog)
+
     def undo_mark() -> None:
-        """The answer's last X or ~ mark removed (the undo button, z)."""
+        """The answer's last action undone (the undo button, z): a mark or a handwriting added
+        here; with none, its last X or ~ mark."""
         if state["copy"] is None:
             return
-        made = [m for m in g.marks_of(db(), state["copy"], state["item"]) if m["kind"] in ("X", "~")]
+        copy, it = state["copy"], state["item"]
+        actions = state.setdefault("actions", {}).get((copy, it.key), [])
+        marks = {m["id"] for m in g.marks_of(db(), copy, it)}
+        hands = {h["id"] for h in g.handwriting_of(db(), copy, it)}
+        while actions:   # skipping those erased meanwhile
+            kind, ident = actions.pop()
+            if ident in (marks if kind == "mark" else hands):
+                (g.delete_mark if kind == "mark" else g.delete_handwriting)(db(), ident)
+                redraw(copy)
+                return
+        made = [m for m in g.marks_of(db(), copy, it) if m["kind"] in ("X", "~")]
         if not made:
-            ui.notify("No mark to undo", timeout=800)
+            ui.notify("Nothing to undo", timeout=800)
             return
         g.delete_mark(db(), made[-1]["id"])
-        refresh_answer()
+        redraw(copy)
 
     def erase_near(copy: int, it: g.Item, page: int, x: float, y: float) -> None:
         store = db()
@@ -1757,12 +2174,17 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         near += [(abs(c["x"] - x) + abs(c["y"] - y), "comment", c["id"]) for c in g.comments_of(store, copy, it)
                  if c["page"] == page]
         near = [n for n in near if n[0] < 6]
-        if not near:
-            ui.notify("Nothing to erase here", timeout=800)
+        if not near:   # a handwriting goes whole, when the tap touches its ink
+            hand = g.handwriting_at(store, copy, it, page, x, y)
+            if hand is None:
+                ui.notify("Nothing to erase here", timeout=800)
+            else:
+                g.delete_handwriting(store, hand)
+                redraw(copy)
             return
         _, kind, ident = min(near)
         (g.delete_mark if kind == "mark" else g.delete_comment)(store, ident)
-        refresh_answer()
+        redraw(copy)
 
     def place_inline(copy: int, it: g.Item, view: View, text: str) -> None:
         """The comment box as an inline comment, without the dialog: at the top left of the
@@ -1821,7 +2243,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     if view.n:
                         g.set_draft(db(), copy, it, view.n, "")
                 dialog.close()
-                refresh_answer()
+                redraw(copy)
 
             with ui.row().classes("items-center w-full"):
                 ui.space()
@@ -1835,20 +2257,21 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
 
     async def auto_generate(copy: int, it: g.Item, view: View, box, tbox, button) -> None:
         """Comment from the local model, written into the comment box: on the text of the
-        transcription box, or, if that is empty, on a transcription made now; a sketch (no
-        transcription box) from its image."""
+        transcription box, or, if that is empty, on a transcription made now; without a box (a
+        blank, blank_row), on the stored transcription (made if missing); a sketch from its image."""
         job = claim_model("comment", f"{it.label}, copy {copy}", 1)
         if not job:
             return
         button.props("loading")
         try:
-            if tbox is None:
+            if view.sketch:
                 sug, _ = await generate_comment(copy, it, view)
             else:
-                text = (tbox.value or "").strip()
+                text = (tbox.value or "").strip() if tbox else ""
                 sug, answer_text = await generate_comment(
-                    copy, it, view, text or await transcription_of(copy, it, view, again=True))
-                tbox.set_value(answer_text)
+                    copy, it, view, text or await transcription_of(copy, it, view, again=tbox is not None))
+                if tbox:
+                    tbox.set_value(answer_text)
             box.set_value(sug)
             job["done"] = 1
         except OllamaTimeout as e:
@@ -1861,7 +2284,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             job["running"] = False
             button.props(remove="loading")
 
-    async def transcribe_one(copy: int, it: g.Item, view: View) -> None:
+    async def transcribe_one(copy: int, it: g.Item, view: View, redraw: bool = True) -> None:
         job = claim_model("transcribe", f"{it.label}, copy {copy}", 1)
         if not job:
             return
@@ -1876,7 +2299,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             ui.notify(f"Model not available: {e}", type="negative")
         finally:
             job["running"] = False
-        refresh_answer()
+        if redraw:
+            refresh_answer()
 
     def shortcuts_dialog() -> None:
         with ui.dialog() as dialog, ui.card():
@@ -1921,6 +2345,79 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             go(-1)
 
     ui.keyboard(on_key=on_key)
+
+    def tell_tool(value: str) -> None:
+        ui.run_javascript(f"window.omrTool = {value!r}")
+
+    # X, ~ and a comment ("text") previewed at half opacity under a hovering mouse or stylus (a finger
+    # doesn't hover), as large as the mark will be: svg_overlay's shapes, in the image's own pixels (PX_PER_MM) scaled
+    # to the image as shown
+    ui.add_body_html(f"""<script>
+    (() => {{
+      window.omrTool = 'X';
+      const ghost = document.createElement('div');
+      ghost.style.cssText = 'position: fixed; pointer-events: none; opacity: 0.5; display: none; z-index: 9000';
+      document.addEventListener('DOMContentLoaded', () => document.body.appendChild(ghost));
+      const d = {1.8 * PX_PER_MM:.1f}, shapes = {{
+        'X': `<path d="M${{-d}},${{-d}} L${{d}},${{d}} M${{-d}},${{d}} L${{d}},${{-d}}" stroke="#d00" stroke-width="7" />`,
+        '~': '<text x="0" y="20" fill="#d00" font-size="90" font-weight="bold" text-anchor="middle">~</text>',
+        // a comment: where its text will start (an inline one's top left)
+        'comment': '<text x="0" y="26" font-size="30" fill="#b45309" stroke="#fff" stroke-width="6" paint-order="stroke">text</text>'}};
+      document.addEventListener('pointermove', e => {{
+        const area = e.pointerType != 'touch' && e.buttons == 0 && shapes[window.omrTool]
+                     && e.target.closest && e.target.closest('.omr-answer-image');
+        const img = area && area.querySelector('img');
+        if (!img || !img.naturalWidth) {{ ghost.style.display = 'none'; return; }}
+        const k = area.getBoundingClientRect().width / img.naturalWidth, half = 100 * k;
+        ghost.innerHTML = `<svg width="${{2 * half}}" height="${{2 * half}}" viewBox="-100 -100 200 200">${{shapes[window.omrTool]}}</svg>`;
+        Object.assign(ghost.style, {{display: 'block', left: (e.clientX - half) + 'px', top: (e.clientY - half) + 'px'}});
+      }});
+      document.addEventListener('pointerleave', () => {{ ghost.style.display = 'none'; }});
+    }})();
+    </script>""")
+
+    if mode:
+        # on the tablet: two fingers swiping sideways change the answer (left: the next one), up or
+        # down the item (up: the next one); one finger scrolls; not the pen (kept for marks and
+        # handwriting); a tap still places a mark. Touch events for the movement (pointer
+        # events are cancelled when the browser pans), the last pointerdown for finger or pen (iPad:
+        # touchType too); not in a dialog (the zoom dialog pinches) or a text box
+        def swipe(e) -> None:
+            if state.get("locked") or state["compare"]:
+                return
+            if e.args in ("left", "right"):
+                go(1 if e.args == "left" else -1)
+            else:
+                step_item(1 if e.args == "up" else -1)
+        ui.on("omr_swipe", swipe)
+        ui.add_body_html("""<script>
+        (() => {
+          let kind = 'touch', start = null;
+          const mid = ts => ({x: (ts[0].clientX + ts[1].clientX) / 2, y: (ts[0].clientY + ts[1].clientY) / 2,
+                              gap: Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY)});
+          const here = e => !e.target.closest('.q-dialog, textarea, input, .q-footer, .q-header')
+                            && e.target.closest('.q-page');
+          document.addEventListener('pointerdown', e => { kind = e.pointerType; }, true);
+          document.addEventListener('gesturestart', e => { if (here(e)) e.preventDefault(); });   // Safari's pinch
+          document.addEventListener('touchstart', e => {
+            const t = e.touches[0];
+            if (!here(e) || kind != 'touch' || t.touchType == 'stylus' || e.touches.length > 2) { start = null; return; }
+            start = e.touches.length == 2 ? {...mid(e.touches), time: Date.now()} : null;
+          }, {passive: true});
+          document.addEventListener('touchmove', e => {   // two fingers: neither scroll nor zoom the page
+            if (start && e.touches.length == 2) { start.last = mid(e.touches); e.preventDefault(); }
+          }, {passive: false});
+          document.addEventListener('touchend', e => {
+            if (!start || Date.now() - start.time > 800) { start = null; return; }
+            if (start.last && Math.abs(start.last.gap - start.gap) < 0.3 * start.gap) {   // not a pinch
+              const dx = start.last.x - start.x, dy = start.last.y - start.y;
+              if (Math.abs(dx) > 80 && Math.abs(dx) > 2 * Math.abs(dy)) emitEvent('omr_swipe', dx < 0 ? 'left' : 'right');
+              else if (Math.abs(dy) > 80 && Math.abs(dy) > 2 * Math.abs(dx)) emitEvent('omr_swipe', dy < 0 ? 'up' : 'down');
+            }
+            start = null;
+          }, {passive: true});
+        })();
+        </script>""")
     # ↑/↓ change the question here: they must not also scroll the page (except in a text box);
     # buttons don't keep the focus after a click
     ui.add_body_html("""<script>document.addEventListener('keydown', e => {
@@ -1937,13 +2434,22 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     if tablet.STATE.enabled:
         grading_lock(client, state, refresh_answer)
     def filters() -> None:
-        """In the footer: which answers, and whether names are shown."""
-        state["hide_switch"] = ui.switch("Hide confirmed", value=state["only_todo"],
-                                         on_change=lambda e: (state.update(only_todo=e.value), go(0)))
-        ui.switch("Show names", value=state["names"],
-                  on_change=lambda e: (state.update(names=e.value), refresh_answer()))
+        """In the footer: which answers, and whether names are shown (on the tablet as icons)."""
+        def hidden(e) -> None:
+            state.update(only_todo=e.value)
+            go(0)
 
-    settings_footer(on_display=refresh_answer, grading=True, extra=filters)
+        def names(e) -> None:
+            state.update(names=e.value)
+            refresh_answer()
+        if mode:
+            state["hide_switch"] = ToggleButton("visibility_off", "confirmed", state["only_todo"], hidden).mark("hide-confirmed")
+            ToggleButton("person", "names", state["names"], names).mark("show-names")
+        else:
+            state["hide_switch"] = ui.switch("Hide confirmed", value=state["only_todo"], on_change=hidden)
+            ui.switch("Show names", value=state["names"], on_change=names)
+
+    settings_footer(on_display=refresh_answer, grading=True, extra=filters, touch=bool(mode))
 
 
 def grading_lock(client, state: dict, refresh_answer: Callable[[], None]) -> None:
@@ -2076,21 +2582,55 @@ def settings_select(key: str, label: str, on_change=None) -> ui.select:
                      on_change=lambda e: change(e.value)).props("dense")
 
 
-def settings_footer(on_display, grading: bool = False, extra: Callable | None = None) -> None:
+def settings_footer(on_display, grading: bool = False, extra: Callable | None = None, touch: bool = False) -> None:
     """Footer with the image display size (the model settings are in Settings); in
     grading, the page's own switches (`extra`), whether marking an answer done opens the
     next one, and after how long."""
     def auto_next(value: bool) -> None:
         CTX.settings["auto_next"] = value
         settings.save(CTX.settings)
-        delay.set_enabled(value)
+        if delay:
+            delay.set_enabled(value)
+    delay = None
     with ui.footer().classes("bg-grey-2 text-black items-center gap-x-6 gap-y-1 py-1 flex-wrap"):
-        settings_select("display", "Image size", on_display).classes("w-32")
+        if not touch:   # on a tablet the answers take the width they need, at most the screen's
+            settings_select("display", "Image size", on_display).classes("w-32")
         if extra:
             extra()
         if grading:
+            # the browser allows it only in answer to a tap: asked from the switch's own click, in the
+            # browser; leaving full screen otherwise (Esc, Android's back) turns the switch off again
+            # (on the tablet a button, its icon showing what a tap does: enter, or leave)
+            full = (ui.button("screen", icon="fullscreen").props("flat rounded no-caps size=md padding='4px 10px' "
+                                                                 "color=grey-8").mark("fullscreen") if touch
+                    else ui.switch("Full screen", value=False))
+            full.on("click", js_handler="""() => {
+                const d = document, el = d.documentElement;
+                if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+                else Promise.resolve((el.requestFullscreen || el.webkitRequestFullscreen).call(el))
+                       .catch(() => emitEvent('omr_fullscreen', false));   // refused: the switch off again
+            }""")
+            ui.on("omr_fullscreen", lambda e: full.props(f"icon={'fullscreen_exit' if e.args else 'fullscreen'}")
+                  if touch else full.set_value(bool(e.args)))
+            ui.add_body_html("""<script>
+              for (const t of ['fullscreenchange', 'webkitfullscreenchange'])
+                document.addEventListener(t, () => emitEvent('omr_fullscreen',
+                  !!(document.fullscreenElement || document.webkitFullscreenElement)));
+            </script>""")
+            def larger(e) -> None:
+                CTX.settings["shown_pad"] = e.value
+                settings.save(CTX.settings)
+                on_display()
+            if touch:
+                ToggleButton("height", "images", CTX.settings["shown_pad"], larger).mark("larger-crops")
+            else:
+                ui.switch("Larger crops", value=CTX.settings["shown_pad"], on_change=larger) \
+                    .tooltip("Half a line of the page more above and below each answer: room for handwriting")
+            if touch:   # the pause set on the PC
+                ToggleButton("fast_forward", "auto next", CTX.settings["auto_next"], lambda e: auto_next(e.value)).mark("auto-next")
+                return
             with ui.row().classes("items-center gap-2 no-wrap"):   # one block: never split over two lines
-                ui.checkbox("Open the next answer when confirmed", value=CTX.settings["auto_next"],
+                ui.checkbox("Open next on confirm", value=CTX.settings["auto_next"],
                             on_change=lambda e: auto_next(e.value))
                 delay = settings_select("done_delay", "After").classes("w-24") \
                     .tooltip("The pause before the next answer opens")

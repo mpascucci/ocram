@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+import cv2
+import numpy as np
 import pymupdf
 
 from .store import Store
@@ -193,6 +195,63 @@ def set_zero(store: Store, copy: int, item: Item, on: bool) -> None:
                          "ORDER BY y, x LIMIT 1", (copy, item.question, item.part)).fetchone()
     if where:
         add_mark(store, copy, item, where["page"], where["x"], where["y"], ZERO)
+
+
+# -- handwriting -------------------------------------------------------------
+# ink written over an answer with a stylus (Grading's pen tool, plan/10-tablet.md T3): one PNG
+# each, red on transparency, kept in the store; feedback, not points
+
+def handwriting_of(store: Store, copy: int, item: Item | None = None) -> list:
+    if item is None:
+        return store.db.execute("SELECT * FROM handwriting WHERE copy = ? ORDER BY id", (copy,)).fetchall()
+    return store.db.execute("SELECT * FROM handwriting WHERE copy = ? AND question = ? AND part = ? ORDER BY id",
+                            (copy, item.question, item.part)).fetchall()
+
+
+def add_handwriting(store: Store, copy: int, item: Item, page: int, x: float, y: float, png: bytes,
+                    px_per_mm: float) -> int | None:
+    """The ink of a canvas (PNG, `px_per_mm`) whose top left is at page (x, y) mm, cropped to the
+    ink: its id, or None if there is no ink."""
+    image = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_UNCHANGED)
+    if image is None or image.ndim != 3 or image.shape[2] != 4:
+        raise ValueError("handwriting: not a PNG with transparency")
+    ys, xs = np.nonzero(image[:, :, 3])
+    if not len(xs):
+        return None
+    x0, y0, x1, y1 = xs.min(), ys.min(), xs.max() + 1, ys.max() + 1
+    ok, cropped = cv2.imencode(".png", image[y0:y1, x0:x1])
+    with store.db:
+        return store.db.execute(
+            "INSERT INTO handwriting (copy, question, part, page, x, y, w, h, png) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (copy, item.question, item.part, page, x + x0 / px_per_mm, y + y0 / px_per_mm,
+             (x1 - x0) / px_per_mm, (y1 - y0) / px_per_mm, cropped.tobytes())).lastrowid
+
+
+def handwriting_png(store: Store, hand_id: int) -> bytes | None:
+    row = store.db.execute("SELECT png FROM handwriting WHERE id = ?", (hand_id,)).fetchone()
+    return row["png"] if row else None
+
+
+def handwriting_at(store: Store, copy: int, item: Item, page: int, x: float, y: float,
+                   tolerance_mm: float = 2.0) -> int | None:
+    """The newest handwriting whose ink is within `tolerance_mm` of page (x, y) mm (Grading's
+    eraser), or None."""
+    for h in reversed(handwriting_of(store, copy, item)):
+        if h["page"] != page or not (h["x"] - tolerance_mm <= x <= h["x"] + h["w"] + tolerance_mm
+                                     and h["y"] - tolerance_mm <= y <= h["y"] + h["h"] + tolerance_mm):
+            continue
+        alpha = cv2.imdecode(np.frombuffer(h["png"], np.uint8), cv2.IMREAD_UNCHANGED)[:, :, 3]
+        sx, sy = alpha.shape[1] / h["w"], alpha.shape[0] / h["h"]   # pixels per mm
+        c0, c1 = int((x - tolerance_mm - h["x"]) * sx), int((x + tolerance_mm - h["x"]) * sx) + 1
+        r0, r1 = int((y - tolerance_mm - h["y"]) * sy), int((y + tolerance_mm - h["y"]) * sy) + 1
+        if alpha[max(0, r0):max(0, r1), max(0, c0):max(0, c1)].any():
+            return h["id"]
+    return None
+
+
+def delete_handwriting(store: Store, hand_id: int) -> None:
+    with store.db:
+        store.db.execute("DELETE FROM handwriting WHERE id = ?", (hand_id,))
 
 
 # -- comments ----------------------------------------------------------------
