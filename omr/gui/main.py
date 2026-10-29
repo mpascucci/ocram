@@ -94,17 +94,24 @@ class _DroppedConnection(logging.Filter):
 
 
 def start(page: str = "/", work: Path | None = None, port: int = 8080, model: str | None = None,
-          ollama_url: str = "http://127.0.0.1:11434", show: bool = True, tablet_grading: bool = True) -> None:
+          ollama_url: str = "http://127.0.0.1:11434", show: bool = True, tablet_grading: bool = True,
+          dev: bool = False) -> None:
     """Run the app; the browser opens on `page` (the home screen, or a section). `tablet_grading`
     (off with --local-only): also on the local network, for paired tablets (tablet.py), behind its
-    gate, closed to unpaired devices until the pairing dialog is opened."""
+    gate, closed to unpaired devices until the pairing dialog is opened. `dev`: only from dev_gui.py
+    (the project's, not installed): reloads when a file of the package changes, the tablet pairings
+    kept on disk meanwhile; every other start deletes them."""
     if sys.platform == "win32":
         logging.getLogger("asyncio").addFilter(_DroppedConnection())
     A.setup(work, model, ollama_url)
+    tablet.keep_pairings(dev and tablet_grading)
+    if dev:
+        print("Development mode: reloads on code changes, tablet pairings kept on disk; don't use it with real exams")
     if tablet_grading:
         tablet.enable(port)
         app.add_middleware(tablet.Gate)
         print(f"Tablet grading: pair a tablet with the tablet button in Grading "
               f"(this computer: {', '.join(tablet.addresses())}, port {port}; --local-only to turn it off)")
-    ui.run(host="0.0.0.0" if tablet_grading else "127.0.0.1", port=port, title="omr", reload=False, show=page if show else False,
-           show_welcome_message=True, favicon="📝")
+    ui.run(host="0.0.0.0" if tablet_grading else "127.0.0.1", port=port, title="omr", show=page if show else False,
+           show_welcome_message=True, favicon="📝",
+           reload=dev, uvicorn_reload_dirs=str(Path(__file__).resolve().parent.parent))

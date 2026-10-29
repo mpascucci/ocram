@@ -14,14 +14,20 @@ the PC's own browser (localhost) keeps everything, another device gets in only o
 
 Plain HTTP on a trusted network: the code and the cookie keep strangers out, but the traffic is
 not encrypted (HTTPS with a certificate made by the app: later).
+
+Development only (dev_gui.py at the project root, not installed): the pairings are also kept in a
+file (DEV_FILE), so that a paired tablet survives the app reloading on code changes. Any start
+without it deletes that file (keep_pairings).
 """
 
 import html
+import json
 import secrets
 import socket
 import time
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from http.cookies import SimpleCookie
+from pathlib import Path
 
 COOKIE = "omr_tablet"
 CODE_MINUTES = 5
@@ -48,6 +54,7 @@ class Pairing:
     expires: float = 0.0
     attempts: int = 0            # wrong codes typed since the current one was made
     devices: dict[str, Device] = field(default_factory=dict)   # by token
+    kept: Path | None = None     # development only: the file the devices are kept in (keep_pairings)
 
 
 STATE = Pairing()
@@ -55,6 +62,32 @@ STATE = Pairing()
 
 def enable(port: int) -> None:
     STATE.enabled, STATE.port = True, port
+
+
+def dev_file() -> Path:
+    from .settings import path
+    return path().parent / "dev_pairings.json"
+
+
+def keep_pairings(dev: bool, file: Path | None = None) -> None:
+    """In development (dev_gui.py): the devices paired so far read from `file`, and written to it
+    at each change. Otherwise (every normal start) the file is deleted: pairings in memory only."""
+    file = file or dev_file()
+    if not dev:
+        STATE.kept = None
+        file.unlink(missing_ok=True)
+        return
+    STATE.kept = file
+    try:
+        STATE.devices = {d["token"]: Device(**d) for d in json.loads(file.read_text(encoding="utf-8"))}
+    except (OSError, ValueError, TypeError):
+        STATE.devices = {}
+
+
+def _save_devices() -> None:
+    if STATE.kept is not None:
+        STATE.kept.parent.mkdir(parents=True, exist_ok=True)
+        STATE.kept.write_text(json.dumps([asdict(d) for d in STATE.devices.values()]), encoding="utf-8")
 
 
 def new_code(now: float | None = None) -> str:
@@ -83,6 +116,7 @@ def pair(code: str, user_agent: str, address: str, now: float | None = None) -> 
     STATE.code = ""
     token = secrets.token_urlsafe(32)
     STATE.devices[token] = Device(token, device_name(user_agent), address, time.time() if now is None else now)
+    _save_devices()
     return token
 
 
@@ -93,6 +127,7 @@ def cancel_code() -> None:
 
 def revoke(token: str) -> None:
     STATE.devices.pop(token, None)
+    _save_devices()
 
 
 # one grader: Grading is open on one page at a time (on the network), the last one opened; the
@@ -131,7 +166,8 @@ def is_local(address: str | None) -> bool:
 
 def addresses() -> list[str]:
     """The PC's addresses on the local network, the most likely first: the one of the default
-    route (a UDP socket only picks the route: nothing is sent), then the host name's."""
+    route (a UDP socket only picks the route: nothing is sent), then the host name's, if they
+    are still this computer's (the router's name lookup may keep an old one)."""
     found = []
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
@@ -143,7 +179,17 @@ def addresses() -> list[str]:
         found += socket.gethostbyname_ex(socket.gethostname())[2]
     except OSError:
         pass
-    return list(dict.fromkeys(a for a in found if not a.startswith("127."))) or ["127.0.0.1"]
+    return list(dict.fromkeys(a for a in found if not a.startswith("127.") and _own(a))) or ["127.0.0.1"]
+
+
+def _own(address: str) -> bool:
+    """Whether the address is this computer's: only those can be bound."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.bind((address, 0))
+        return True
+    except OSError:
+        return False
 
 
 def pair_url(address: str, code: str) -> str:

@@ -46,12 +46,15 @@ from .settings import DISPLAY, QUALITY
 ID_COLOR = {"confirmed": "positive", "proposed": "orange", "unidentified": "negative"}
 # no points for the whole answer (blank or entirely wrong): the 0 points button, next to Done
 TOOLS = {"X": "X  (1 error)", "~": "~  (½ error)", "comment": "Comment", "erase": "Erase"}
+# on a tablet: short labels and icons (label, icon); the pen (handwriting) not yet, zoom opens the answer in a dialog
+TOUCH_TOOLS = {"X": ("X", None), "~": ("~", None), "comment": ("Comment", None), "pen": ("", "draw"),
+               "erase": ("", "ink_eraser"), "zoom": ("", "zoom_in")}
 TOOL_KEYS = {"1": "X", "x": "X", "2": "~", "m": "comment", "e": "erase"}
 LINE_GAP_MM = 9   # omr.typ's line-gap: a written answer area is struck through once per line
 FADE_MS = 250     # a new answer fades in
 # the grading page's shortcuts, as listed by H (not while typing in a text box)
 SHORTCUTS = [("1 or x", "X tool: one error"), ("2", "~ tool: half an error"), ("m", "comment tool"),
-             ("e", "erase tool"), ("0", "0 points on / off"), ("Enter or c", "Confirm on / off"),
+             ("e", "erase tool"), ("z", "undo the last mark"), ("0", "0 points on / off"), ("Enter or c", "Confirm on / off"),
              ("→ or n", "next answer"), ("← or p", "previous answer"),
              ("↓", "next question"), ("↑", "previous question"),
              ("Enter", "next question to grade (once this one is fully confirmed)"),
@@ -1202,9 +1205,10 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     big = " size=lg" if mode else ""
     # the answer header: on one line (scrolling sideways if needed), on a tablet wrapping
     head_classes = "items-center gap-2 w-full" if mode else "omr-answer-head items-center gap-1 w-full no-wrap"
-    if mode:
+    if mode:   # no hover on a tablet: a tooltip would stay after a tap
         ui.add_css(""".omr-answer-image { touch-action: manipulation; }
-                      .q-toggle__inner, .q-btn-toggle .q-btn { min-height: 44px; }""")
+                      .q-toggle__inner, .q-btn-toggle .q-btn { min-height: 44px; }
+                      .q-tooltip { display: none !important; }""")
     # a textarea filling its column's height (the transcription box)
     ui.add_css(""".omr-fill { display: flex; flex-direction: column; min-height: 3rem; }
                   .omr-fill .q-field__inner, .omr-fill .q-field__control,
@@ -1456,11 +1460,14 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     ui.button(label, icon="open_in_new", on_click=lambda page=page: open_page(copy, page)) \
                         .props("flat dense").tooltip(f"Open page {page}: the whole page as scanned, in your PDF viewer")
             zero = g.is_zero(store, copy, it)
-            ui.button("0 points", icon="block", on_click=lambda: set_zero(not zero)) \
+            # on the tablet: icons only, to fit
+            ui.button("" if mode else "0 points", icon="block", on_click=lambda: set_zero(not zero)) \
                 .props(("unelevated color=negative" if zero else "outline color=grey-8") + big) \
-                .tooltip("No points for this answer: struck through (0)")
+                .mark("zero").tooltip("No points for this answer: struck through (0)")
             done = score.status[it.key] == "done"
-            state["done_button"] = ui.button("Confirm", icon="check", on_click=lambda: set_done(not done)) \
+            state["done_button"] = ui.button("" if mode else "Confirm", icon="check",
+                                             on_click=lambda: set_done(not done)) \
+                .mark("confirm") \
                 .props("color=positive" + big).tooltip("This answer is checked: confirm its marks (Enter or c)")
             done_look(state["done_button"], done)
 
@@ -1481,9 +1488,15 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             progress()
             compare = ui.switch("Compare", value=False, on_change=lambda e: set_compare(e.value)) \
                 .tooltip("Every copy's answer to this item, one below the other; click one to grade it (v)")
-            # on the tablet: large buttons for the finger or the pen
-            tool = ui.toggle(TOOLS, value="X", on_change=lambda e: state.update(tool=e.value)) \
-                .props("size=lg" if mode else "")
+            # on the tablet: large buttons for the finger or the pen, short labels and icons
+            tool = ui.toggle({k: label for k, (label, _) in TOUCH_TOOLS.items()} if mode else TOOLS, value="X",
+                             on_change=lambda e: state.update(tool=e.value)).props("size=lg" if mode else "")
+            if mode:
+                for option, (_, icon) in zip(tool.props["options"], TOUCH_TOOLS.values()):
+                    if icon:
+                        option["icon"] = icon
+            ui.button(icon="undo", on_click=lambda: undo_mark()).props("flat dense" + big) \
+                .mark("undo").tooltip("Undo the last mark (z)")
             ui.space()
             if not mode:
                 ui.button(icon="keyboard", on_click=lambda: shortcuts_dialog()).props("flat round dense") \
@@ -1586,6 +1599,10 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                             if c["page"] == view.page and abs(c["x"] - x) + abs(c["y"] - y) < 6]
                     # on an existing comment: edit it; elsewhere: a new one
                     comment_dialog(copy, it, view, x, y, near[0] if near else None)
+                elif state["tool"] == "pen":
+                    ui.notify("Handwriting: not yet available", timeout=1500)
+                elif state["tool"] == "zoom":
+                    zoom_dialog(view, marks, comments)
                 else:
                     erase_near(copy, it, view.page, x, y)
             prompt, solution = it.areas[view.n - 1] if rows else ("", "")
@@ -1676,14 +1693,62 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 marks, comments = g.marks_of(store, c, it), g.comments_of(store, c, it)
                 for view in views:
                     # the overlay in the grading view's coordinates (PX_PER_MM), over a lazy image
-                    w, h = view.w * PX_PER_MM, view.h * PX_PER_MM
-                    with ui.element("div").classes("relative border").style(
-                            f"width: {view.w * px_per_mm:.0f}px; max-width: 100%; aspect-ratio: {w:.0f} / {h:.0f}"):
-                        ui.element("img").props(f'src="{media(view.image)}" loading="lazy"') \
-                            .classes("absolute inset-0 w-full h-full")
-                        ui.html(f'<svg viewBox="0 0 {w:.0f} {h:.0f}" preserveAspectRatio="none" '
-                                f'class="absolute inset-0 w-full h-full">{svg_overlay(view, marks, comments)}</svg>',
-                                sanitize=False).classes("absolute inset-0 w-full h-full")
+                    answer_figure(view, marks, comments, f"{view.w * px_per_mm:.0f}px").style("max-width: 100%")
+
+    def answer_figure(view: View, marks, comments, width: str):
+        """The answer image with its marks and comments drawn over it, read-only, `width` wide."""
+        w, h = view.w * PX_PER_MM, view.h * PX_PER_MM
+        with ui.element("div").classes("relative border").style(
+                f"width: {width}; aspect-ratio: {w:.0f} / {h:.0f}") as figure:
+            ui.element("img").props(f'src="{media(view.image)}" loading="lazy"') \
+                .classes("absolute inset-0 w-full h-full")
+            ui.html(f'<svg viewBox="0 0 {w:.0f} {h:.0f}" preserveAspectRatio="none" '
+                    f'class="absolute inset-0 w-full h-full">{svg_overlay(view, marks, comments)}</svg>',
+                    sanitize=False).classes("absolute inset-0 w-full h-full")
+        return figure
+
+    def zoom_dialog(view: View, marks, comments) -> None:
+        """The zoom tool: the answer at the dialog's full width, read-only; pinched with two
+        fingers or enlarged with + / − (it then scrolls)."""
+        with ui.dialog().props("full-width") as dialog, ui.card().classes("w-full gap-2"):
+            with ui.row().classes("items-center w-full gap-1"):
+                ui.button(icon="zoom_out", on_click=lambda: resize(1 / 1.5)).props("flat dense" + big)
+                ui.button(icon="zoom_in", on_click=lambda: resize(1.5)).props("flat dense" + big)
+                ui.space()
+                ui.button(icon="close", on_click=dialog.close).props("flat dense" + big)
+            # one finger scrolls, two fingers enlarge the answer (not the page): below
+            with ui.element("div").classes("w-full overflow-auto").style(
+                    "max-height: 80vh; touch-action: pan-x pan-y") as box:
+                figure = answer_figure(view, marks, comments, "100%")
+        # the width as a percentage of the box, 100–400 %
+        size = f"(f, k) => f.style.width = Math.max(100, Math.min(400, (parseFloat(f.style.width) || 100) * k)) + '%'"
+
+        def resize(k: float) -> None:
+            ui.run_javascript(f"({size})(getHtmlElement({figure.id}), {k})")
+        dialog.on("show", lambda: ui.run_javascript(f"""
+            const box = getHtmlElement({box.id}), fig = getHtmlElement({figure.id}), size = {size};
+            const gap = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX,
+                                        e.touches[0].clientY - e.touches[1].clientY);
+            let last = null;
+            box.addEventListener('touchstart', e => {{ if (e.touches.length == 2) last = gap(e); }}, {{passive: true}});
+            box.addEventListener('touchmove', e => {{
+              if (e.touches.length != 2 || !last) return;
+              e.preventDefault();
+              const now = gap(e); size(fig, now / last); last = now;
+            }}, {{passive: false}});
+            box.addEventListener('touchend', e => {{ if (e.touches.length < 2) last = null; }});"""))
+        open_once(dialog)
+
+    def undo_mark() -> None:
+        """The answer's last X or ~ mark removed (the undo button, z)."""
+        if state["copy"] is None:
+            return
+        made = [m for m in g.marks_of(db(), state["copy"], state["item"]) if m["kind"] in ("X", "~")]
+        if not made:
+            ui.notify("No mark to undo", timeout=800)
+            return
+        g.delete_mark(db(), made[-1]["id"])
+        refresh_answer()
 
     def erase_near(copy: int, it: g.Item, page: int, x: float, y: float) -> None:
         store = db()
@@ -1841,6 +1906,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             step_item(1 if key == "ArrowDown" else -1)
         elif key in TOOL_KEYS:
             tool.set_value(TOOL_KEYS[key])
+        elif key == "z":
+            undo_mark()
         elif key == "0" and state["copy"] is not None:
             set_zero(not g.is_zero(db(), state["copy"], state["item"]))
         elif (key == "c" or e.key.enter) and state.get("done_button"):
@@ -2022,10 +2089,11 @@ def settings_footer(on_display, grading: bool = False, extra: Callable | None = 
         if extra:
             extra()
         if grading:
-            ui.checkbox("Open the next answer when confirmed", value=CTX.settings["auto_next"],
-                        on_change=lambda e: auto_next(e.value))
-            delay = settings_select("done_delay", "After").classes("w-24") \
-                .tooltip("The pause before the next answer opens")
+            with ui.row().classes("items-center gap-2 no-wrap"):   # one block: never split over two lines
+                ui.checkbox("Open the next answer when confirmed", value=CTX.settings["auto_next"],
+                            on_change=lambda e: auto_next(e.value))
+                delay = settings_select("done_delay", "After").classes("w-24") \
+                    .tooltip("The pause before the next answer opens")
             delay.set_enabled(CTX.settings["auto_next"])
 
 

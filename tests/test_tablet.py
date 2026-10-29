@@ -93,6 +93,12 @@ def test_gate_off_local_only():
     assert call("/results")["passed"]   # --local-only: not on the network, the gate lets all through
 
 
+def test_addresses_only_own(monkeypatch):
+    # the router's name lookup may keep an address the computer no longer has (192.0.2.1: never assigned)
+    monkeypatch.setattr(T.socket, "gethostbyname_ex", lambda name: (name, [], ["192.0.2.1"]))
+    assert "192.0.2.1" not in T.addresses()
+
+
 def test_one_grading_page():
     T.GRADING.update(holder=None, where="")
     assert T.holds_grading("pc")                 # nobody yet
@@ -100,3 +106,31 @@ def test_one_grading_page():
     T.claim_grading("tab", "the tablet")         # the last one opened takes it
     assert T.holds_grading("tab") and not T.holds_grading("pc")
     T.GRADING.update(holder=None, where="")
+
+
+def test_pairings_kept_only_in_dev(tmp_path):
+    kept = tmp_path / "dev_pairings.json"
+    T.keep_pairings(True, kept)                     # dev_gui.py: kept on disk
+    token = T.pair(T.new_code(), "Mozilla (iPad)", "10.0.0.5")
+    T.STATE.devices = {}                            # the app reloads...
+    T.keep_pairings(True, kept)
+    assert token in T.STATE.devices                 # ...the tablet still paired
+    T.revoke(token)
+    assert token not in kept.read_text()
+    T.pair(T.new_code(), "Mozilla (iPad)", "10.0.0.5")
+    T.keep_pairings(False, kept)                    # a normal start: the file deleted, nothing written
+    assert not kept.exists()
+    T.pair(T.new_code(), "Mozilla (iPad)", "10.0.0.6")
+    assert not kept.exists()
+
+
+def test_no_dev_option(monkeypatch):
+    """Development mode only from dev_gui.py: no option of the commands turns it on."""
+    import omr.gui.main
+    from omr.__main__ import main
+    seen = {}
+    monkeypatch.setattr(omr.gui.main, "start", lambda *a, **k: seen.update(k))
+    main(["gui", "--no-browser"])
+    assert seen["dev"] is False
+    with pytest.raises(SystemExit):
+        main(["gui", "--dev"])

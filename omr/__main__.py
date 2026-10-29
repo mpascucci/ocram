@@ -61,11 +61,12 @@ def cmd_gui(args: argparse.Namespace) -> None:
             raise SystemExit(f"error: no results store in {work}: open the exam folder in the app and run Read first")
         check_data_location(work, "work folder", args.allow_synced, lambda msg: print(msg, file=sys.stderr))
     start(args.page, work, port=args.port, model=args.model, ollama_url=args.ollama_url, show=not args.no_browser,
-          tablet_grading=not args.local_only)
+          tablet_grading=not args.local_only, dev=args.dev)
 
 
-def main(argv: list[str] | None = None, command: str | None = None) -> None:
-    """`command`: run only that one (omr-<command>, omr/run.py); argv are its arguments."""
+def main(argv: list[str] | None = None, command: str | None = None, dev: bool = False) -> None:
+    """`command`: run only that one (omr-<command>, omr/run.py); argv are its arguments. `dev`:
+    development mode of the gui commands, only from dev_gui.py (not an option: never in normal use)."""
     parser = argparse.ArgumentParser(prog="python -m omr", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -115,6 +116,7 @@ def main(argv: list[str] | None = None, command: str | None = None) -> None:
     if command:
         argv = [command] + list(sys.argv[1:] if argv is None else argv)
     args = parser.parse_args(argv)
+    args.dev = dev
     try:
         args.func(args)
     except (ValueError, FileNotFoundError) as e:

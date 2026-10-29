@@ -285,6 +285,30 @@ def test_grading_tablet_view(work):
     assert len(query(work, sql)) == before + 1
 
 
+def test_grading_tablet_tools(work):
+    """The tablet's tools: the pen (not yet), zoom (the answer in a dialog), and undo (also on the PC)."""
+    sql = "SELECT * FROM marks WHERE copy = 2 AND question = '2' AND source = 'manual'"
+    before = len(query(work, sql))
+
+    async def scenario(user):
+        await user.open("/grade?item=2&copy=2&touch=1")
+        await user.should_see("Copy 2")
+        await user.should_see(marker="zero")             # icons only, still there
+        await user.should_see(marker="confirm")
+        set_tool(user, "pen")
+        click_image(user, 500, 60)
+        await user.should_see("Handwriting: not yet available")
+        set_tool(user, "zoom")
+        click_image(user, 500, 60)
+        await user.should_see(kind=ui.button, content="close")   # the zoom dialog
+        set_tool(user, "X")
+        click_image(user, 500, 60)
+        click_image(user, 520, 60)
+        user.find(marker="undo").click()                  # the newest of the two
+    run_gui(work, scenario)
+    assert len(query(work, sql)) == before + 1
+
+
 def test_tablet_pairing_dialog(work):
     from omr.gui import tablet
 
