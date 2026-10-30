@@ -150,3 +150,67 @@
 2026-10-29 18:55 — Grading's footer on the tablet: a short label after each icon (confirmed, names, screen, images, auto next)
 2026-10-29 18:56 — Grading: Larger crops also on the multiple-choice images
 2026-10-29 19:00 — Grading: a grid button after the confirmed bar opens a dialog with every question (row) of every copy (column) as a square, green confirmed, red not, grey page missing; a click opens that question at that copy; on the tablet the bar's label without "confirmed"; a test
+2026-10-29 19:37 — Grading: numbered comments numbered in one sequence per copy from 1, in reading order across items, as in the annotated PDF (grading.comment_numbers, used by both); a test
+2026-10-29 20:11 — Exam editor (plan/11-editor.md, option A): omr/editor.py takes the exam source apart into blocks (header, sections, questions with their comments, other Typst code, blank lines) and writes it back unchanged where not edited; Edit questions in generation's card 2 opens /generate/edit: each question a card (title, max, weight, bonus, answer pages, the body as Typst), kinds added from the template, move, duplicate, remove, section headings edited; Save (the previous version in build/<name>.typ.bak; asks if the file changed on disk), Save and build (a Typst error shown on its question), Open PDF and a page button per question (no page preview); docs; tests
+2026-10-29 20:30 — Exam editor as a tab of the generation section: Steps and Exam editor in the header (the editor disabled without a source), in place of card 2's Edit questions button and the editor's back button; the browser asks before leaving the editor with unsaved edits
+2026-10-29 21:23 — Long question, a question kind of its own: #long-question("Title", max:, weight:, pages: 1, lines: true)[text][model answer], full answer pages after the question, ruled or (lines: false) empty frames read as sketches; answer-pages: removed from #question; an Essay example in the template; in the exam editor its card has Pages, Lines/Blank and the model answer, and no other card has Answer pages; docs; tests
+2026-10-29 21:24 — The template's long question example renamed Essay
+2026-10-29 21:32 — Exam editor's + menu: one example per kind of question (the kind: the template comment before its colon); the template's Function definition kept, as an open question whose model answer is a code block, so not a kind of its own; a test
+2026-10-29 21:38 — Exam editor: a folded question shows only its number, its kind (from its answer space: editor.kind) and its title, the start of its body on hover; opened, a toolbar with the grading fields and the buttons, then the title and the body; a test
+2026-10-29 21:42 — Exam editor: a folded question also shows the first line of its body after the title, in grey, cut at the card's width
+2026-10-29 21:48 — Exam editor: page breaks as blocks of their own (#if not solutions { pagebreak() }, or #pagebreak() with Also in the solutions PDF), added from the + menus or Add page break, moved and removed; tests
+2026-10-29 21:52 — Exam editor: cards dragged by a handle and dropped on another (before it moving up, after it moving down; a line shows where), every question folded as a drag starts (editor.move_to); the tablet noted as for grading only; tests
+2026-10-29 21:56 — Generation and correction remember their own working folder (gui.toml generate_dir, correct_dir, in place of exam_dir); each section's Start new forgets only its own
+2026-10-29 22:06 — Exam editor: the source card becomes a tool bar under the header that doesn't scroll (file name on the right); Open PDF disabled after an edit until built; no hover text on folded questions; "Show the last run" renamed "Show logs".
+2026-10-29 22:08 — Exam editor: cards 20% lower (vertical padding halved)
+2026-10-29 22:11 — Exam editor: a side panel with the last proof-reading exam PDF built (browser's PDF viewer, reloaded after each build), open by default, border dragged to resize (gui.toml editor_split, editor_preview); the page no longer scrolls, the cards and the preview scroll apart
+2026-10-29 22:15 — Exam editor: a Build on save switch in the tool bar, right of Show logs (gui.toml editor_build_on_save, off by default)
+2026-10-29 22:16 — Exam editor: cards shrink with a narrow panel (titles and text cut with an ellipsis), the fold arrow and the tools stay in the card
+2026-10-29 22:17 — Exam editor: Ctrl+S (⌘S) saves, also in a text field (builds too with Build on save)
+2026-10-29 22:19 — Background steps: what runs after a step succeeds (a notification) runs in the page that started it, skipped if that page was closed; it failed at times with "The current slot cannot be determined" after a build that had worked
+2026-10-29 22:19 — Exam editor: the drag handle centred vertically in its card
+2026-10-29 22:35 — Exam editor, option B started (forms per kind of question): the fields take light markup (`code`, *bold*, _italic_, $math$, lists), the rest escaped when written (editor.escape/unescape); a multiple-choice question is a form (the question, the options with the correct one by a radio, dragged by a handle, removed, added; one line or one per line; the note), Save refusing fewer than two options or none correct; a body in another shape stays Typst text; docs; tests
+2026-10-29 22:41 — Exam editor: the multiple-choice form more compact (fields 30 px high, labels as placeholders, Add option and the layout on one row, the markup hint as a tooltip)
+2026-10-29 22:41 — Exam editor: Open the source becomes a Visual / Source switch; Source edits the whole Typst file (CodeMirror, coloured by editor.highlight: comments, strings, raw, math, functions, keywords, parameters, numbers, headings), opens by itself when the cards can't show the file or the build fails (the error line marked), back to Visual only once the text can be taken apart; tests
+2026-10-29 22:42 — Exam editor: the Open PDF button removed from the tool bar (the preview shows the PDF; each question's page button still opens it)
+2026-10-29 22:48 — Exam editor: an opened question's title edited in its card's header (the Title field below removed); the Steps tab renamed Generate; the Visual switch labelled Visual Editor
+2026-10-29 22:57 — Generation card 2: Build and Open PDFs replaced by Open editor (building is done in the Exam editor); How to write an exam moved to the editor's tool bar, left of the Visual Editor / Source switch, shown in Source only
+2026-10-29 22:59 — Exam editor: a Student copy / Solutions switch right of Build on save, the PDF shown in the preview (gui.toml editor_solutions); switching saves and builds first when the edits aren't built
+2026-10-29 23:00 — Exam editor: the Student copy / Solutions switch drawn as a toggle like Visual Editor / Source
+2026-10-29 23:00 — Exam editor: twice the space between the tool bar's controls
+2026-10-29 23:01 — Exam editor: labels Editor: and Preview: before the tool bar's two selectors
+2026-10-29 23:01 — Exam editor: Visual Editor renamed Visual (the Editor: label before it)
+2026-10-29 23:03 — Generation: no second line (the working folder's name) under Exam Generation in the header
+2026-10-29 23:11 — Exam editor: the Save and build button removed; the Build on save switch moved right of Save
+2026-10-29 23:14 — Exam editor: How to write an exam renamed Syntax guide, moved left of the file name
+2026-10-29 23:15 — Exam editor: a mark-all-that-apply question is a form too (the multiple-choice form with a checkbox per option, any number correct, a Columns select 1–4); docs; tests
+2026-10-29 23:20 — skip: true on #question and #long-question leaves the question out of both PDFs (not numbered, nothing recorded); Exam editor: a skip button in each question card's tool row, skipped cards gray and unnumbered; sections blue, page breaks with a white border; docs; tests
+2026-10-29 23:29 — Exam editor: Show logs moved left of the file name
+2026-10-29 23:29 — Generation card 2: the exam's details (course, title, running header, exam identifier, from exam.with in the source; editor.header_fields) below the file name; the label "Write the questions and build in the Exam editor..." removed
+2026-10-29 23:30 — Exam editor: a form's markup ⓘ moved to the question card's tool row, left of the skip button
+2026-10-29 23:40 — Exam editor: a short-answers question is a form (the text, then a prompt and an answer per blank, one per numbered line; no width); docs; tests
+2026-10-29 23:55 — Build check: a question or part holds at most one #choices or #checkboxes, and then no other answer space (an error); docs; tests
+2026-10-30 00:00 — Exam editor: the exam colour selector moved from generation's card 3 to the tool bar, after the Preview switch; a new colour saves and builds again
+2026-10-30 00:06 — Exam colours: white text on every colour but the light yellow (black there), in the PDFs and the colour selector
+2026-10-30 00:07 — Exam editor: an opened question card hides its drag handle
+2026-10-30 00:10 — Exam editor: the element editor (a question is a list of elements: text, lines, short answers, drawing, multiple choice, mark all that apply, note, part with its own elements, Typst; Add follows the build's integrity rules; a first part takes the question's grading); Custom question in the menu of new questions; docs; tests
+2026-10-30 00:14 — Template (the presets of new questions): Lists renamed Question with parts, Flow chart renamed Drawing
+2026-10-30 00:15 — Exam editor: soft backgrounds on a question's elements (gray; parts light orange, their elements white)
+2026-10-30 00:16 — Exam editor: the text fields of the elements stay white on their background
+2026-10-30 00:18 — Exam editor: an element's remove button a bin; the options and blanks in a white frame with their own crosses
+2026-10-30 00:19 — Exam editor: the labelled number fields of the elements (Lines, Height, Max, Weight) no longer overlap their label
+2026-10-30 00:21 — Exam editor: the text areas of an opened card as tall as their text (they were one line when the card was folded at first)
+2026-10-30 00:25 — Exam editor: the text areas sized to their whole text by the page (on load, typing, opening a card, redraws, window resize) instead of Quasar's autogrow
+2026-10-30 00:43 — Exam editor: question groups (every question a group of sub-questions, each of one type with its own points, lettered when several; Add sub-question by type; one written as a plain question, several as parts); Custom question a title only; no question-with-parts preset; docs; tests
+2026-10-30 00:49 — Exam editor: a Discard button left of Save (asks, then reads the file again)
+2026-10-30 00:52 — Exam editor: an opened question's card keeps its height; its intro and sub-questions are shown under it, indented, each sub-question with a faint line on its left
+2026-10-30 00:55 — Exam editor: sub-questions on a soft orange background (their line on the left orange too), their elements white on it
+2026-10-30 00:58 — Exam editor: a question's buttons (ⓘ, skip, PDF, move, duplicate, add, remove) on its title's line, close together, shown only when opened; a non-group question's grading and an essay's pages under the card
+2026-10-30 00:59 — Exam editor: an opened question's title shown as a text field (outlined, white)
+2026-10-30 01:00 — Exam editor: sub-questions fold (letter, type, start of the text; opened: their points on that line, remembered), the drag handle only when folded; a single sub-question always open, no handle; a sub-question removed with the bin
+2026-10-30 01:04 — Exam editor: the build dialog closes 0.2 s after the build (was 1 s), checked every 0.2 s (was 0.5 s)
+2026-10-30 01:06 — Test: a bonus sub-question (a part with bonus: true, as the editor writes it) through the build and the grading
+2026-10-30 01:08 — Fix: a build started by the exam colour (its picker redrawn meanwhile) no longer ends with "The parent element this slot belongs to has been deleted"; the step's last message goes to the page
+2026-10-30 01:11 — Style: the Qn box a little taller (ascender to descender), the tail of the Q inside it
+2026-10-30 01:23 — Points never on a question group: the editor writes every sub-question as a #part; the style prints a question's only part without its letter and records it as the question's item (Q3); the build checks parts by an in-part flag; docs; tests
+2026-10-30 01:23 — Exam editor: a folded card's title shown whole, only the start of the text cut

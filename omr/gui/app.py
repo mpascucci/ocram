@@ -157,10 +157,19 @@ def load_work(work: Path) -> bool:
     return True
 
 
-def choose_exam_dir(value: str) -> Path | None:
-    """The working folder chosen in generation or in correction (one for both): checked,
-    remembered, and its results store loaded if its scans were read. None, with a notice,
-    if it can't be used."""
+FOLDERS = {"generate": "generate_dir", "correct": "correct_dir"}   # each section's working folder (gui.toml)
+
+
+def exam_dir(section: str) -> Path | None:
+    """The working folder remembered by a section ("generate" or "correct"), if it still exists."""
+    d = CTX.settings.get(FOLDERS[section], "")
+    return Path(d) if d and Path(d).is_dir() else None
+
+
+def choose_exam_dir(value: str, section: str) -> Path | None:
+    """The working folder chosen in a section ("generate" or "correct"; each remembers its own):
+    checked, remembered, and in correction its results store loaded if its scans were read.
+    None, with a notice, if it can't be used."""
     folder = Path(value).expanduser()
     result = check_folder(folder)
     if isinstance(result, str):
@@ -168,8 +177,10 @@ def choose_exam_dir(value: str) -> Path | None:
         return None
     for w in result:
         ui.notify(w, type="warning", multi_line=True, timeout=10000)
-    CTX.settings["exam_dir"] = str(folder)
+    CTX.settings[FOLDERS[section]] = str(folder)
     settings.save(CTX.settings)
+    if section != "correct":
+        return folder
     if snapshot.restore_results(folder):   # build/ deleted: the store of the last export
         ui.notify("Results store restored from the snapshot (last export)")
     work = read_dir(folder)
@@ -180,10 +191,12 @@ def choose_exam_dir(value: str) -> Path | None:
     return folder
 
 
-def clear_exam_dir() -> None:
-    """No working folder (Start new, in generation): none in correction either; no file is touched."""
-    CTX.settings["exam_dir"] = ""
+def clear_exam_dir(section: str) -> None:
+    """No working folder in that section (its Start new; the other keeps its own); no file is touched."""
+    CTX.settings[FOLDERS[section]] = ""
     settings.save(CTX.settings)
+    if section != "correct":
+        return
     CTX.work = CTX.layout = None
     CTX.problem = ""
     CTX.job = None
@@ -1248,9 +1261,9 @@ def svg_overlay(view: View, marks: list, comments: list, hands: list = ()) -> st
         elif m["kind"] == "~":
             out.append(f'<text x="{cx}" y="{cy + 20}" fill="#d00" font-size="90" font-weight="bold" '
                        f'text-anchor="middle">~</text>')
-    # numbered as in the annotated PDF: from 1 in the item, in reading order (page, top to bottom)
-    number = {c["id"]: n for n, c in enumerate(sorted((c for c in comments if c["mode"] == "numbered"),
-                                                      key=lambda c: (c["page"], c["y"], c["x"])), 1)}
+    # numbered as in the annotated PDF: one sequence in the copy, in reading order (page, top to bottom)
+    numbered = [c for c in comments if c["mode"] == "numbered"]
+    number = g.comment_numbers(db(), numbered[0]["copy"]) if numbered else {}
     for c in comments:
         if c["page"] != view.page:
             continue
@@ -3391,11 +3404,13 @@ def setup(work: Path | None = None, model: str | None = None, ollama_url: str = 
     Ollama(ollama_url)  # refuses a non-local address before starting
     from .scanread import register   # Scan and read page (it uses this module)
     register()
-    if CTX.settings["exam_dir"] and not Path(CTX.settings["exam_dir"]).is_dir():
-        clear_exam_dir()   # the remembered working folder is gone (deleted, moved): start new
-    if work is None and CTX.settings["exam_dir"]:
-        snapshot.restore_results(Path(CTX.settings["exam_dir"]))   # build/ deleted: the last export's store
-        work = read_dir(Path(CTX.settings["exam_dir"]))
+    for section, key in FOLDERS.items():
+        if CTX.settings.get(key) and not Path(CTX.settings[key]).is_dir():
+            clear_exam_dir(section)   # the remembered working folder is gone (deleted, moved): start new
+    folder = exam_dir("correct")
+    if work is None and folder:
+        snapshot.restore_results(folder)   # build/ deleted: the last export's store
+        work = read_dir(folder)
     CTX.work = CTX.layout = None
     CTX.problem = ""
     if work is not None and results_db(work).exists():

@@ -254,11 +254,12 @@ def annotated_pdf(store: Store, layout: Layout, copy: int, out: Path, items: lis
     # in the order they appear on the pages)
     numbered: list[tuple[int, g.Item, str]] = []
     by_item = {(i.question, i.part): i for i in items}
+    number = g.comment_numbers(store, copy)
     for c in g.comments_of(store, copy):
         page = doc[c["page"] - 1]
         if c["mode"] == "numbered":
-            numbered.append((len(numbered) + 1, by_item.get((c["question"], c["part"])), c["text"]))
-            page.insert_text((c["x"] * PT, c["y"] * PT), f"[{len(numbered)}]", fontsize=10, fontname="hebo", color=RED)
+            numbered.append((number[c["id"]], by_item.get((c["question"], c["part"])), c["text"]))
+            page.insert_text((c["x"] * PT, c["y"] * PT), f"[{number[c['id']]}]", fontsize=10, fontname="hebo", color=RED)
         else:
             annot = page.add_freetext_annot(_note_rect(layout, c["x"], c["y"], c["text"]), c["text"], fontsize=8,
                                             fontname="helv", text_color=RED, fill_color=NOTE_FILL, border_width=0.5)

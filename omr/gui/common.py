@@ -10,7 +10,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from nicegui import background_tasks, run, ui
+from nicegui import Client, background_tasks, context, run, ui
 
 from . import settings
 from ..build import BuildError, build as build_exam
@@ -341,11 +341,20 @@ def run_step(name: str, work: Callable[[Callable, Callable], None], after: Calla
             raise Stopped
         STEP.update(phase=phase, done=done, total=total)
 
+    slot, client = context.slot, context.client   # `after` builds UI: in the page that started the step
+
+    def place():
+        """Where `after` builds: the slot the step started from, or the page's layout if that was
+        redrawn meanwhile (the exam colour's picker, redrawn as it starts a build)."""
+        parent = slot._parent()
+        return slot if parent is not None and not parent.is_deleted else client.layout
+
     async def task() -> None:
         try:
             await run.io_bound(work, log, progress)
-            if after:
-                after()
+            if after and client.id in Client.instances:   # not if that page was closed or reloaded
+                with place():
+                    after()
         except Stopped:
             STEP["stopped"] = True
             log("stopped: what was done is kept; Read again to go on")
@@ -361,10 +370,11 @@ def step_state() -> str:
     return "running" if STEP["running"] else "stopped" if STEP["stopped"] else "failed" if STEP["error"] else "done"
 
 
-def step_dialog(buttons: list) -> ui.button:
+def step_dialog(buttons: list, close_after: float = 1.0, every: float = 0.5) -> ui.button:
     """The progress of the current step in a dialog, opened while it runs (also when coming back to
-    the page), with Stop; Close once it ended. `buttons` disabled while it runs. Returns a button
-    that opens it again (hidden before any step)."""
+    the page), with Stop; Close once it ended (by itself `close_after` seconds after a success;
+    checked every `every` seconds). `buttons` disabled while it runs. Returns a button that opens
+    it again (hidden before any step)."""
     with ui.dialog().props("persistent") as dialog, ui.card().classes("w-[48rem] max-w-full"):
         title = ui.label().classes("text-lg font-bold")
         with ui.row().classes("items-center gap-3 w-full no-wrap"):
@@ -378,7 +388,7 @@ def step_dialog(buttons: list) -> ui.button:
             stop = ui.button("Stop", icon="stop", on_click=lambda: request_stop()).props("color=negative outline") \
                 .tooltip("Stops after the current page or sheet; what is done is kept")
             close = ui.button("Close", on_click=dialog.close)
-    show = ui.button("Show the last run", icon="receipt_long", on_click=dialog.open).props("flat dense")
+    show = ui.button("Show logs", icon="receipt_long", on_click=dialog.open).props("flat dense")
     seen = {"lines": 0, "key": None, "running": False}
 
     def request_stop() -> None:
@@ -395,7 +405,7 @@ def step_dialog(buttons: list) -> ui.button:
         if STEP["running"] and not seen["running"]:
             dialog.open()   # a step started (here, or before coming back to the page)
         elif seen["running"] and state == "done":
-            ui.timer(1.0, dialog.close, once=True)   # failed or stopped: stays open, to read why
+            ui.timer(close_after, dialog.close, once=True)   # failed or stopped: stays open, to read why
         seen["running"] = STEP["running"]
         title.set_text(f"{STEP['name']}: {state}")
         title.classes(replace="text-lg font-bold" + (" text-negative" if state == "failed" else
@@ -419,7 +429,7 @@ def step_dialog(buttons: list) -> ui.button:
         seen["lines"] = len(STEP["log"])
 
     tick()
-    ui.timer(0.5, tick)
+    ui.timer(every, tick)
     return show
 
 

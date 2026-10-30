@@ -83,18 +83,46 @@ def _item(r: dict) -> str:
 
 def check(records: list[dict]) -> list[str]:
     """Warnings about the grading; raises BuildError where the items can't be graded."""
-    graded = {(r["question"], r["part"]) for r in records if r["kind"] == "grading"}
+    grading = [r for r in records if r["kind"] == "grading"]
+    graded = {(r["question"], r["part"]) for r in grading}
     answers = [r for r in records if r["kind"] in ANSWER_KINDS]
-    with_parts = {q for q, p in graded if p} | {r["question"] for r in answers if r["part"]}
-    errors = [f"question {q} has max and weight and also parts: give them to the parts only"
-              for q, p in sorted(graded) if not p and q in with_parts]
+    # in a part: lettered, or a question's only part (no letter, in-part)
+    with_parts = {r["question"] for r in grading + answers if r["part"] or r.get("in-part")}
+    lettered = {r["question"] for r in grading + answers if r["part"]}
+    own = sorted({r["question"] for r in grading if not r["part"] and not r.get("in-part")})   # the question's points
+    errors = [f"question {q} has max and weight and also parts: give them to the parts only" if q in lettered else
+              f"question {q} has max and weight and also its part: give them to the part only"
+              for q in own if q in with_parts]
     errors += [f"question {q} has parts and also answer space outside them: make that answer space a part "
                f"of its own, or turn the parts into a list if one answer covers them all"
-               for q in sorted({r["question"] for r in answers if not r["part"] and r["question"] in with_parts})]
+               for q in sorted({r["question"] for r in answers
+                                if not r["part"] and not r.get("in-part") and r["question"] in with_parts})]
+    errors += choice_errors(answers)
     if errors:
         raise BuildError("; ".join(errors))
     missing = sorted({_item(r) for r in answers if (r["question"], r["part"]) not in graded})
     return [f"question {item or '(none)'} has answer space but no max and weight" for item in missing]
+
+
+def choice_errors(answers: list[dict]) -> list[str]:
+    """Multiple choice is read item by item, one rule for all its bubbles: an item (a question,
+    or a part) holds one #choices or #checkboxes, and no other answer space."""
+    by_item: dict[tuple, list[dict]] = {}
+    for r in answers:
+        by_item.setdefault((r["question"], r["part"]), []).append(r)
+    errors = []
+    for (q, p), rs in sorted(by_item.items()):
+        bubbles = [r for r in rs if r["kind"] != "answer-area"]
+        if not bubbles:
+            continue
+        name = f"part {q}{p}" if p else f"question {q}"
+        labels = [r["label"] for r in bubbles]
+        if len({r["kind"] for r in bubbles}) > 1 or len(set(labels)) < len(labels):   # each group lettered from A
+            errors.append(f"{name} has more than one #choices or #checkboxes: give each its own question or part")
+        if len(bubbles) < len(rs):
+            errors.append(f"{name} has multiple choice and also other answer space (#answer, #blank, #sketch): "
+                          f"give each its own question or part")
+    return errors
 
 
 def check_margin(records: list[dict], pdf: Path) -> list[str]:
@@ -135,13 +163,30 @@ def write_layout(records: list[dict], pdf: Path, path: Path) -> None:
         w.writerows(rows)
 
 
+def merged_items(records: list[dict]) -> list[dict]:
+    """The items' texts, one per question and part: a question's only part (recorded without
+    its letter) joined to its question (its title and introduction, then the part's text)."""
+    keys = ("question", "part", "title", "text", "solutions", "areas", "sketches", "section")
+    out: dict[tuple, dict] = {}
+    for r in (r for r in records if r["kind"] == "item"):
+        item = {k: r[k] for k in keys}
+        old = out.get((r["question"], r["part"]))
+        if old is None:
+            out[(r["question"], r["part"])] = item
+            continue
+        old["title"] = old["title"] or item["title"]
+        old["text"] = "\n\n".join(t for t in (old["text"], item["text"]) if t)
+        for k in ("solutions", "areas", "sketches"):
+            old[k] = old[k] + item[k]
+    return list(out.values())
+
+
 def write_items(records: list[dict], path: Path, printing: dict[str, str]) -> None:
     """The items file: the exam's heading, the print settings it was built with, and every
     question and part, with its text and solutions (omr/items.py)."""
     exam = next((r for r in records if r["kind"] == "exam"), {})
     data = {"course": exam.get("course", ""), "title": exam.get("title", ""), "short": exam.get("short", ""),
             "exam": exam.get("exam-id", ""), "print": printing,
-            "items": [{k: r[k] for k in ("question", "part", "title", "text", "solutions", "areas", "sketches", "section")}
-                      for r in records if r["kind"] == "item"]}
+            "items": merged_items(records)}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")

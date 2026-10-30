@@ -15,12 +15,13 @@ from nicegui import ui
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import omr.gui.app as gui_app  # noqa: E402
 import omr.gui.calibration as gui_calibration  # noqa: E402
+import omr.gui.editor as gui_editor  # noqa: E402
 import omr.gui.generate as gui_generate  # noqa: E402
 import omr.gui.main as gui_main  # noqa: E402
 from omr.examfolder import results_db  # noqa: E402
 
 gui_app = importlib.reload(gui_app)
-for module in (gui_calibration, gui_generate, gui_main):
+for module in (gui_calibration, gui_generate, gui_editor, gui_main):
     importlib.reload(module)
 if os.environ.get("OMR_GUI_TEST_FAKE_MODEL"):   # fixed answers instead of the local model
     gui_app.transcribe = lambda *a, **k: ("x = input()", 0.1, "test")
@@ -32,5 +33,5 @@ if results_db(work).exists():
     gui_app.setup(work)
 else:
     gui_app.setup()
-    gui_app.CTX.settings["exam_dir"] = str(work)
+    gui_app.CTX.settings["generate_dir"] = gui_app.CTX.settings["correct_dir"] = str(work)
 ui.run(reload=False, show=False)

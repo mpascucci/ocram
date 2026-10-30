@@ -13,7 +13,7 @@ from nicegui import app, ui
 
 from .. import printconfig
 from . import app as A
-from . import calibration, generate, tablet   # their pages register on import
+from . import calibration, editor, generate, tablet   # their pages register on import
 from .common import open_once, settings_button
 from .theme import BLUE, ORANGE, TEAL
 

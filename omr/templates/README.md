@@ -15,11 +15,11 @@ build/                    the style, the layout file, the results store, page im
 
 ## 1. Write the exam
 
-Edit `@SOURCE@` (Typst; any text editor, or one with a Typst preview such as VS Code with the Tinymist extension): replace the example questions (each shows one kind of question). Every graded question or part has `max` and `weight`, and a question with parts has all its answer space inside the parts. The style is in `build/omr.typ`.
+Edit `@SOURCE@` (Typst): in the generation app (the Exam editor tab: each question as a card) or in any text editor (one with a Typst preview, such as VS Code with the Tinymist extension): replace the example questions (each shows one kind of question). Every graded question or part has `max` and `weight`, and a question with parts has all its answer space inside the parts. The style is in `build/omr.typ`.
 
 ## 2. Build
 
-**Build proof-reading and solutions PDFs** in the app's Generation (`omr generate-gui`), or `omr build` in this folder: `@STEM@.pdf` (proof-reading exam PDF), `@STEM@_solutions.pdf` (solutions PDF), and in `build/` the layout file and the question texts. Check both PDFs after each change.
+**Save** with **Build on save** on in the Exam editor of the app's Generation (`omr generate-gui`), or `omr build` in this folder: `@STEM@.pdf` (proof-reading exam PDF), `@STEM@_solutions.pdf` (solutions PDF), and in `build/` the layout file and the question texts. Check both PDFs after each change.
 
 ## 3. Class list and exam copies PDF
 

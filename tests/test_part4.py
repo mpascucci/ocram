@@ -104,6 +104,23 @@ def test_comments_and_library(store):
     assert not g.comments_of(store, 2, q)
 
 
+def test_comment_numbers_per_copy(store):
+    # one sequence from 1 in each copy, in reading order across items; inline comments not counted
+    a, b = item(store, "4a"), item(store, "6b")
+    late = g.add_comment(store, 2, a, 3, 40, 50, "On page 3.", "numbered")
+    g.add_comment(store, 2, b, 2, 40, 90, "Inline.", "inline")
+    early = g.add_comment(store, 2, b, 2, 40, 120, "On page 2.", "numbered")
+    other = g.add_comment(store, 1, a, 3, 40, 50, "Another copy.", "numbered")
+    try:
+        two, one = g.comment_numbers(store, 2), g.comment_numbers(store, 1)
+        assert sorted(two.values()) == list(range(1, len(two) + 1)) and two[early] < two[late]
+        assert sorted(one.values()) == list(range(1, len(one) + 1)) and other in one
+    finally:   # the store is shared with the export test
+        for c in (late, early, other):
+            g.delete_comment(store, c)
+        g.delete_comment(store, next(c["id"] for c in g.comments_of(store, 2, b) if c["text"] == "Inline."))
+
+
 def test_exports(store, tmp_path):
     from omr.export import export_all
     q = item(store, "6b")

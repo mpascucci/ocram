@@ -37,18 +37,26 @@
 #let question-counter = counter("omr-question")
 #let part-counter = counter("omr-part")
 #let in-part = state("omr-in-part", false)
+// question number -> how many parts it has (written at its end; read with .final())
+#let parts-count = state("omr-parts", (:))
 
-// The current question and part ("" outside a part), as text
+// Whether the current part is its question's only one: then it has no letter (in the PDF and
+// in the records: the item is the question's, "Q3", not "Q3a")
+#let alone-part() = parts-count.final().at(str(question-counter.get().first()), default: 0) == 1
+
+// The current question and part ("" outside a part, or in a question's only part), as text
 #let current-item() = {
   let q = question-counter.get().first()
   let p = part-counter.get().first()
   (question: if q > 0 { str(q) } else { "" },
-   part: if in-part.get() and p > 0 { numbering("a", p) } else { "" })
+   part: if in-part.get() and p > 0 and not alone-part() { numbering("a", p) } else { "" },
+   in-part: in-part.get())   // also in an only part (no letter): the build checks what is outside
 }
 
-#let entry(kind, page, x, y, w, h, label: "", correct: false, item: (question: "", part: "")) = {
+#let entry(kind, page, x, y, w, h, label: "", correct: false, item: (question: "", part: "", in-part: false)) = {
   [#metadata((kind: kind, page: page, x: x.mm(), y: y.mm(), w: w.mm(), h: h.mm(),
-              label: label, correct: correct, question: item.question, part: item.part)) <omr>]
+              label: label, correct: correct, question: item.question, part: item.part,
+              in-part: item.at("in-part", default: false))) <omr>]
 }
 
 // Records a box of size w × h whose top-left corner is here
@@ -218,14 +226,20 @@
   })
 }
 
-// Full pages of answer lines after a question: #question(..., answer-pages: 1)[...]
-// (not in the solutions PDF)
-#let full-pages(n) = if not solutions and n > 0 {
+// Full answer pages after a long question (#long-question): ruled lines, or (lines: false)
+// an empty frame, a sketch area (not transcribed); not in the solutions PDF
+#let full-pages(n, lines) = if not solutions and n > 0 {
   for i in range(n) {
     pagebreak(weak: true)
     context text(fill: accent-text, weight: "bold")[Answer page – Question #current-item().question]
     // at the top of a page: the page body less the title line
-    layout(size => ruled(size.width, calc.floor((size.height - 2em).to-absolute() / line-gap)))
+    layout(size => if lines {
+      ruled(size.width, calc.floor((size.height - 2em).to-absolute() / line-gap))
+    } else {
+      let h = (size.height - 2em).to-absolute()
+      block(breakable: false, width: 100%, height: h, stroke: 0.5pt + box-gray,
+        record("answer-area", size.width, h, label: "sketch"))
+    })
   }
   pagebreak(weak: true)
 }
@@ -309,23 +323,15 @@
   }
 }
 
-// #question("Title", max: 4, weight: 10)[text and answer space]
-// A question with parts has no max/weight: each part has its own. answer-pages: full
-// pages of answer lines after the question (a long proof, an essay).
-// A graded question never splits across pages: it moves to the next page whole,
-// with its answer space. A question with parts splits between parts.
-#let question(title, max: none, weight: none, bonus: false, answer-pages: 0, body) = {
-  question-counter.step()
-  part-counter.update(0)
+// The block of a question: the Qn box, the title, the grading, the body
+#let question-block(title, max, weight, bonus, body) = {
   let graded = max != none or weight != none
-  // the answer pages are answer areas of the question too
-  item-record(title, body + range(answer-pages).map(_ => text-mark(text: "\n" + area-mark + "\n",
-    solution: "(answer page)")).join())
   visual(block(above: 1.6em, breakable: not graded, {
     block-start
     block(sticky: true, below: 0.8em, {
-      context box(fill: accent, inset: (x: 3pt, y: 2pt), radius: 1.5pt,
-        text(fill: on-accent, weight: "bold", size: 0.85em)[Q#question-counter.get().first()])
+      // the box from the ascender to the descender: the tail of the Q inside it
+      context box(fill: accent, inset: (x: 3pt, y: 1.5pt), radius: 1.5pt,
+        text(fill: on-accent, weight: "bold", size: 0.85em, top-edge: "ascender", bottom-edge: "descender")[Q#question-counter.get().first()])
       h(0.5em)
       strong(title)
       if bonus { h(0.5em); bonus-tag }
@@ -333,7 +339,43 @@
     if graded { grading(max, weight, bonus) }
     body
   }))
-  full-pages(answer-pages)
+}
+
+// #question("Title", max: 4, weight: 10)[text and answer space]
+// A question with parts has no max/weight: each part has its own. A question's only part has
+// no letter: the question looks like a single one, its points on the part (the exam editor's way).
+// A graded question never splits across pages: it moves to the next page whole,
+// with its answer space. A question with parts splits between parts.
+// skip: true leaves the question out of both PDFs (not numbered, nothing recorded).
+#let question(title, max: none, weight: none, bonus: false, skip: false, body) = {
+  if skip { return }
+  question-counter.step()
+  part-counter.update(0)
+  item-record(title, body)
+  question-block(title, max, weight, bonus, body)
+  context {
+    let (q, n) = (str(question-counter.get().first()), part-counter.get().first())
+    parts-count.update(d => { d.insert(q, n); d })
+  }
+}
+
+// A question answered on full pages after it (a long proof, an essay):
+// #long-question("Title", max: 8, weight: 10, pages: 2, lines: true)[question text][model answer]
+// lines: false gives empty pages (a drawing: not transcribed). The model answer in the
+// solutions PDF, below the text (no answer pages there).
+#let long-question(title, max: none, weight: none, bonus: false, skip: false, pages: 1, lines: true, ..blocks) = {
+  if skip { return }
+  let (body, solution) = if blocks.pos().len() > 1 { blocks.pos() } else { (blocks.pos().first(), none) }
+  assert(max != none and weight != none, message: "a long question needs max and weight")
+  assert(type(pages) == int and pages > 0, message: "pages: a whole number of answer pages, at least 1")
+  question-counter.step()
+  part-counter.update(0)
+  let answer = plain(solution).trim()
+  // the answer pages are the question's answer areas, the model answer with the first
+  item-record(title, body + range(pages).map(i => text-mark(text: "\n" + area-mark + "\n",
+    solution: if i == 0 { answer } else { "(continued)" }, sketch: not lines)).join())
+  question-block(title, max, weight, bonus, body + if solutions and solution != none { solution-block(solution) })
+  full-pages(pages, lines)
 }
 
 // #part(max: 1, weight: 2)[text and answer space], inside a question; never split
@@ -341,13 +383,16 @@
   part-counter.step()
   in-part.update(true)
   item-record("", body)
-  visual(block(above: 1.1em, breakable: false, block-start + grid(columns: (auto, 1fr), column-gutter: 0.5em,
-    context text(fill: accent-text, weight: "bold", numbering("a)", part-counter.get().first())),
-    {
-      if bonus { bonus-tag; h(0.4em) }
-      if max != none or weight != none { grading(max, weight, bonus) }
-      body
-    })))
+  let content = {
+    if bonus { bonus-tag; h(0.4em) }
+    if max != none or weight != none { grading(max, weight, bonus) }
+    body
+  }
+  // a question's only part: no letter (the question's own text and answer, its points on the part)
+  visual(block(above: 1.1em, breakable: false, block-start + context if alone-part() { content } else {
+    grid(columns: (auto, 1fr), column-gutter: 0.5em,
+      text(fill: accent-text, weight: "bold", numbering("a)", part-counter.get().first())), content)
+  }))
   in-part.update(false)
 }
 

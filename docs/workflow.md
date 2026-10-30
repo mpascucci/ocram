@@ -21,7 +21,7 @@ my-exam/
 
 Archive an exam by keeping the snapshot zip and `scans/`: unzipped in the folder, the snapshot restores everything else.
 
-All the steps are done in one app in the browser, `omr gui`: its home screen leads to the three sections, Calibration, Generation and Correction (`omr calibrate-gui`, `omr generate-gui`, `omr correct-gui` open it on one of them). The working folder chosen in Generation is the one of Correction, and the other way round.
+All the steps are done in one app in the browser, `omr gui`: its home screen leads to the three sections, Calibration, Generation and Correction (`omr calibrate-gui`, `omr generate-gui`, `omr correct-gui` open it on one of them). Generation and Correction each remember their own working folder: you can prepare one exam while grading another.
 
 ## 0. Calibrate (once per printer and scanner)
 
@@ -32,7 +32,7 @@ Calibration (`omr calibrate-gui`, teal): download the one-page test sheet, print
 Generation (`omr generate-gui`, orange):
 
 1. Choose a folder with no exam source (empty, or with just the class list) and **Initialize** it: course code and title, exam, term. This writes the exam source from the template (one example question of each kind, in Typst), the folder's own copy of the style in `build/` and a `README.md`.
-2. Write the questions (see [Writing an exam](../omr/docs/writing-exams.md)), import the class list (a CSV or Excel export: choose its first name, last name and identifier columns, a student ID or an email address, and the label printed on the sheet), and **Build** the proof-reading exam PDF and the solutions PDF (or `omr build` in the folder).
+2. Write the questions, in the app (the **Exam editor** tab: the questions as cards, each a group of sub-questions with their own points (short answers, open question, drawing, multiple choice, mark all that apply), lettered when there are several; or the whole file in its Source view) or in any text editor (see [Writing an exam](../omr/docs/writing-exams.md)), import the class list (a CSV or Excel export: choose its first name, last name and identifier columns, a student ID or an email address, and the label printed on the sheet), and build the proof-reading exam PDF and the solutions PDF (**Save** with **Build on save** on in the Exam editor; card 2 has **Open editor**), or `omr build` in the folder.
 3. **Make exam copies PDF**: numbered copies, optionally one per student with the name and identifier already printed, plus copies without a name. Each page gets a QR code with the exam, copy and page numbers (the proof-reading exam PDF has only an empty square there). This also writes the snapshot of the exam as printed: grading uses it, so later edits to the source do no harm.
 
 ## 2. Print

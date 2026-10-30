@@ -31,15 +31,23 @@ def apply(section: str) -> None:
 
 
 @contextmanager
-def header(section: str, title: str, subtitle: str = "") -> Iterator[ui.header]:
-    """The header in the section's colour: home button, title (and a second line), then what the
-    page adds on the right."""
+def header(section: str, title: str, subtitle: str = "", tabs: list[tuple[str, str, str]] = (),
+           active: str = "") -> Iterator[ui.header]:
+    """The header in the section's colour: home button, title (and a second line), the section's
+    tabs (name, path, why it's disabled or ""; `active` the current one, bold and underlined), then
+    what the page adds on the right."""
     with ui.header().classes("items-center gap-4").style(f"background: {SECTIONS[section]}") as h:
         home_button()
         with ui.column().classes("gap-0"):
             ui.label(title).classes("text-lg font-bold leading-tight")
             if subtitle:
                 ui.label(subtitle).classes("text-xs opacity-90 leading-tight")
+        for name, path, why in tabs:
+            if why:
+                ui.label(name).classes("opacity-60 cursor-not-allowed").tooltip(why)
+            else:
+                ui.link(name, path).classes("text-white " + ("underline font-bold" if name == active
+                                                             else "no-underline"))
         ui.space()
         yield h
 

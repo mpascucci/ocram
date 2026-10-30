@@ -7,7 +7,7 @@ the exam copies PDF: with a class list, one copy per student with the name and i
 printed in the boxes, plus copies without name (copies.csv records who got which
 copy, for the correction section).
 
-The settings and the working folder are those of app.py: one for every section.
+The settings are those of app.py; the working folder is generation's own (settings `generate_dir`; correction remembers its own).
 """
 
 import shutil
@@ -18,7 +18,7 @@ from pathlib import Path
 from nicegui import ui
 
 from . import app as A, settings, theme
-from .. import items, printconfig, snapshot
+from .. import editor, items, printconfig, snapshot
 from .common import (ROSTER_EXT, build, class_list_dialog, open_once, open_path, pick_path, process_rows, run_step,
                      settings_button, step_status)
 from ..examfolder import (BUILD, EXAM_KINDS, EXPORT, STYLE, STYLE_SOURCE, TERMS, ExamInfo, config as exam_config, copies_file,
@@ -29,7 +29,13 @@ from ..printing import make_print_pdf, write_copies
 from ..roster import load_roster
 
 
-GUIDE = Path(__file__).resolve().parent.parent / "docs" / "writing-exams.md"   # card 2's guide
+GUIDE = Path(__file__).resolve().parent.parent / "docs" / "writing-exams.md"   # the editor's guide
+
+
+def tabs(source: Path | None) -> list[tuple[str, str, str]]:
+    """The generation section's tabs (theme.header): the steps, and the exam editor once there is a source."""
+    return [("Generate", "/generate", ""),
+            ("Exam editor", "/generate/edit", "" if source else "No exam source yet: start the exam in Generate")]
 
 
 def students_of(roster: str) -> tuple[list, list[str]]:
@@ -144,37 +150,57 @@ def process_list(folder: Path | None) -> None:
     process_rows(process(folder))
 
 
-def color_swatch(color: str) -> ui.element:
+def color_swatch(color: str, size: str = "w-8 h-8") -> ui.element:
     """A square of the colour with a T in the colour its text has in the PDFs."""
     text = "text-black" if settings.light_color(color) else "text-white"
-    with ui.element("div").classes(f"w-8 h-8 rounded cursor-pointer flex items-center justify-center "
+    with ui.element("div").classes(f"{size} rounded cursor-pointer flex items-center justify-center "
                                    f"font-bold {text}").style(f"background: {color}") as square:
         ui.label("T")
     return square
 
 
 @ui.refreshable
-def color_select() -> None:
+def color_select(rebuild) -> None:
     """The main colour of the exam PDFs, remembered in the user settings: a click on the square
-    opens the grid of colours (a hue per column, light above dark)."""
+    opens the grid of colours (a hue per column, light above dark); a new one calls `rebuild`
+    (the Exam editor's tool bar: save and build)."""
     def pick(color: str) -> None:
+        if color == A.CTX.settings["exam_color"]:
+            return
         A.CTX.settings["exam_color"] = color
         settings.save(A.CTX.settings)
         color_select.refresh()
-        ui.notify(f"Exam colour: {settings.EXAM_COLORS[color]}. Build again to apply it.")
+        rebuild()
 
-    with ui.row().classes("items-center gap-2"):
-        ui.label("Exam colour").classes("text-sm")
-        with color_swatch(A.CTX.settings["exam_color"]).classes("outline outline-1 outline-grey-5"):
+    with ui.row().classes("items-center gap-1 no-wrap"):
+        ui.label("Colour:").classes("text-sm text-grey-8")
+        with color_swatch(A.CTX.settings["exam_color"], "w-6 h-6").classes("outline outline-1 outline-grey-5") \
+                .tooltip(f"The exam's colour: {settings.EXAM_COLORS[A.CTX.settings['exam_color']]} "
+                         "(header, question boxes; changing it builds again)").mark("exam-color"):
             with ui.menu(), ui.element("div").classes("grid grid-rows-2 grid-flow-col gap-1 p-2"):
                 for color, name in settings.EXAM_COLORS.items():
                     color_swatch(color).on("click", lambda c=color: pick(c)).tooltip(name)
 
 
+def exam_details(source: Path) -> None:
+    """The exam's details from the source's header (exam.with): course, title, running header,
+    exam identifier; nothing if it has none."""
+    d = editor.header_fields(source.read_text(encoding="utf-8"))
+    if not d:
+        return
+    codes = [d.get(k) for k in ("course-code", "term-code", "exam-code")]
+    with ui.column().classes("gap-0").mark("exam-details"):
+        ui.label(" · ".join(v for v in (d.get("course"), d.get("title")) if v)).classes("font-medium")
+        rest = ([f"Running header: {d['short']}"] if d.get("short") else []) \
+            + ([f"Exam identifier: {'-'.join(codes)}"] if all(codes) else [])
+        if rest:
+            ui.label("  ·  ".join(rest)).classes("text-sm text-grey-8")
+
+
 @ui.page("/generate")
 def generate_page() -> None:
     theme.apply("generate")
-    current = A.CTX.settings.get("exam_dir", "")
+    current = A.CTX.settings.get("generate_dir", "")
     folder = Path(current) if current and Path(current).is_dir() else None
 
     # the process, beside the cards and always in view (hidden on narrow windows: the header button)
@@ -183,7 +209,7 @@ def generate_page() -> None:
         if folder:
             ui.separator().classes("my-2")
             ui.button("Start new", icon="restart_alt",
-                      on_click=lambda: (A.clear_exam_dir(), ui.navigate.to("/generate"))).props("outline") \
+                      on_click=lambda: (A.clear_exam_dir("generate"), ui.navigate.to("/generate"))).props("outline") \
                 .tooltip("Forget this working folder (its files stay) and start again from step 1")
     seen = {"signature": signature(folder)}
 
@@ -192,11 +218,10 @@ def generate_page() -> None:
         if now != seen["signature"]:
             seen["signature"] = now
             process_list.refresh()
-            if "open_pdfs" in seen:
-                seen["open_pdfs"]()
     ui.timer(2.0, check)
 
-    with theme.header("generate", "Exam Generation", folder.name if folder else ""):
+    source = exam_source(folder) if folder else None
+    with theme.header("generate", "Exam Generation", "", tabs(source), "Generate"):
         ui.button(icon="checklist", on_click=drawer.toggle).props("flat round dense color=white").tooltip("Process")
         settings_button()
 
@@ -216,7 +241,7 @@ def generate_page() -> None:
         chooser.set_visibility(folder is None)
 
     def use(value: str) -> None:
-        if A.choose_exam_dir(value) is not None:
+        if A.choose_exam_dir(value, "generate") is not None:
             ui.navigate.to("/generate")
 
     if folder is None:
@@ -238,7 +263,8 @@ def generate_page() -> None:
                     ("" if sources else "A new exam: the source from the template with example questions, "
                      "the style in build/, a README with the steps, exam.toml and the scans folder; files already "
                      "here are kept. ")
-                    + "Build makes the proof-reading exam PDF and the solutions PDF, next to the source; build/ "
+                    + "Build, in the Exam editor, makes the proof-reading exam PDF and the solutions PDF, next to "
+                    "the source; build/ "
                     "keeps the layout file (the positions of boxes, bubbles and answer areas) and the question "
                     "texts."):
         if sources:
@@ -246,10 +272,10 @@ def generate_page() -> None:
                 ui.select([p.name for p in sources], value=source.name if source else None, label="Exam source",
                           on_change=lambda e: choose_source(e.value)).classes("grow max-w-2xl")
                 if source:
-                    ui.button("Open", icon="edit", on_click=lambda: open_path(source)).props("outline")
-            with ui.row().classes("items-center gap-4"):
-                color_select()
-                ui.label("Edit the questions in your editor, then build.").classes("text-sm text-grey-8")
+                    ui.button("Open", icon="edit", on_click=lambda: open_path(source)).props("outline") \
+                        .tooltip("The source in your editor")
+            if source:
+                exam_details(source)
             if old_style(folder):
                 with ui.row().classes("items-center gap-2"):
                     theme.status("warning", "This folder's style (build/omr.typ) differs from omr's: "
@@ -288,27 +314,10 @@ def generate_page() -> None:
             default_name()
         else:
             theme.status("error", init_problem(folder))
-        ui.separator()
-        built = [source.with_suffix(".pdf"), source.with_name(source.stem + "_solutions.pdf")] if source else []
-        with ui.row().classes("items-center gap-2"):
-            step_button("Build proof-reading and solutions PDFs", "build",
-                        lambda: run_step("Build", build_both(source), refresh_files))
-            open_pdfs = ui.button("Open PDFs", icon="visibility", on_click=lambda: [open_path(p) for p in built]) \
-                .props("outline").tooltip("Open the proof-reading exam PDF and the solutions PDF")
-            ui.button("How to write an exam", icon="menu_book", on_click=lambda: guide_dialog()).props("flat")
-        # enabled once both are built (here or by omr build: the timer's check)
-        seen["open_pdfs"] = lambda: open_pdfs.set_enabled(bool(built) and all(p.exists() for p in built))
-        seen["open_pdfs"]()
-
-    def guide_dialog() -> None:
-        """The guide to writing exams (omr/docs/writing-exams.md, linked from the README)."""
-        text = GUIDE.read_text(encoding="utf-8").split("\n", 1)[1]   # without its title: the dialog's
-        with theme.dialog("How to write an exam", "xl") as dialog:
-            ui.markdown(text).classes("w-full max-h-[70vh] overflow-y-auto text-sm")
-            with ui.row().classes("w-full"):
-                ui.space()
-                ui.button("Close", on_click=dialog.close).props("flat")
-        open_once(dialog)
+        if source:   # writing the questions and building: the editor
+            ui.separator()
+            ui.button("Open editor", icon="edit_note", on_click=lambda: ui.navigate.to("/generate/edit")) \
+                .mark("open-editor").tooltip("The Exam editor tab: the questions, Save and build, the preview")
 
     def update_style() -> None:
         """The package's style over the folder's: the PDFs made with the old one are deleted (a new
@@ -428,8 +437,18 @@ def generate_page() -> None:
         seen["signature"] = signature(folder)
         process_list.refresh()
         snapshot_status.refresh()
-        if "open_pdfs" in seen:
-            seen["open_pdfs"]()
+
+
+def guide_dialog() -> None:
+    """The guide to writing exams (omr/docs/writing-exams.md, linked from the README): in the exam
+    editor's Source view."""
+    text = GUIDE.read_text(encoding="utf-8").split("\n", 1)[1]   # without its title: the dialog's
+    with theme.dialog("Syntax guide", "xl") as dialog:
+        ui.markdown(text).classes("w-full max-h-[70vh] overflow-y-auto text-sm")
+        with ui.row().classes("w-full"):
+            ui.space()
+            ui.button("Close", on_click=dialog.close).props("flat")
+    open_once(dialog)
 
 
 @ui.refreshable

@@ -47,7 +47,7 @@
 ]
 
 // A question with parts: each part graded on its own
-#question("Lists")[
+#question("Question with parts")[
   Consider the list `nums = [10, 20, 30]`.
   #part(max: 1, weight: 2)[
     What does `nums[-1]` return?
@@ -69,15 +69,8 @@
   `for` to go through a list or a range, `while` when the end depends on a condition.]
 ]
 
-// Drawing: a frame without lines, this high (at most one page); the solution in its place in
-// the solutions PDF (text, or an #image(...): the model comments from the text only)
-#question("Flow chart", max: 3, weight: 6)[
-  Draw the flow chart of a program that reads a number `n` and prints whether it is even or odd.
-  #sketch(height: 7cm)[Start → read `n` → decision `n % 2 == 0`: yes → print "even", no →
-  print "odd" → end.]
-]
-
-// Code answer: ruled lines for the student, the code in the solutions PDF
+// Open question: the model answer as a code block (ruled lines for the student, the code
+// in the solutions PDF)
 #question("Function definition", max: 4, weight: 10)[
   Define a function `double(x)` that returns twice its argument.
   #answer(lines: 6)[
@@ -86,4 +79,22 @@
         return 2 * x
     ```
   ]
+]
+
+// Drawing: a frame without lines, this high (at most one page); the solution in its place in
+// the solutions PDF (text, or an #image(...): the model comments from the text only)
+#question("Drawing", max: 3, weight: 6)[
+  Draw the flow chart of a program that reads a number `n` and prints whether it is even or odd.
+  #sketch(height: 7cm)[Start → read `n` → decision `n % 2 == 0`: yes → print "even", no →
+  print "odd" → end.]
+]
+
+// Essay: full answer pages after the question, ruled (or empty: lines: false)
+// pages: how many; the model answer in the second brackets, shown in the solutions PDF
+#long-question("Essay", max: 8, weight: 10, pages: 1, lines: true)[
+  Write a program that reads numbers until the user types 0, then prints how many were read,
+  their sum and their average. Explain the choices you made.
+][
+  A `while` loop reads the numbers and stops at 0, keeping a count and a running sum; the
+  average is the sum divided by the count, checked to be nonzero.
 ]

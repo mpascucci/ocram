@@ -49,8 +49,7 @@ SCAN_ADVICE = [
 
 
 def exam_dir() -> Path | None:
-    d = A.CTX.settings.get("exam_dir")
-    return Path(d) if d and Path(d).is_dir() else None
+    return A.exam_dir("correct")
 
 
 def class_lists(folder: Path) -> tuple[Path | None, Path | None]:
@@ -215,7 +214,7 @@ def process_panel(active: str):
         if folder:
             ui.separator().classes("my-2")
             ui.button("Start new", icon="restart_alt",
-                      on_click=lambda: (A.clear_exam_dir(), ui.navigate.to("/scan"))).props("outline") \
+                      on_click=lambda: (A.clear_exam_dir("correct"), ui.navigate.to("/scan"))).props("outline") \
                 .tooltip("Forget this working folder (its files stay) and start again")
     seen = {"signature": process_signature(folder)}
 
@@ -386,7 +385,7 @@ def register() -> None:
             else:
                 ui.label("Choose the working folder to continue.").classes("text-sm text-grey-8")
             with ui.row().classes("items-center gap-2 w-full no-wrap") as chooser:
-                path = ui.input("Working folder", value=A.CTX.settings.get("exam_dir", "")).classes("grow")
+                path = ui.input("Working folder", value=A.CTX.settings.get("correct_dir", "")).classes("grow")
                 ui.button("Browse", icon="folder_open",
                           on_click=lambda: pick_path(path.value, lambda p: (path.set_value(p), use(p)))
                           ).props("outline")
@@ -407,7 +406,7 @@ def register() -> None:
                     theme.status("warning", "Not printed yet: make the exam copies PDF in Generation (home screen).")
 
         def use(value: str) -> None:
-            folder = A.choose_exam_dir(value)
+            folder = A.choose_exam_dir(value, "correct")
             if folder is None:
                 return
             (folder / "scans").mkdir(exist_ok=True)

@@ -44,9 +44,14 @@ DEFAULTS = {"display": "normal", "quality": "original",
                                       # (transcription and identification stay at 0)
             "ident_model": "qwen3.5:2b", "ident_model2": "qwen3.5:4b",   # second model: "" for none
             "ident_timeout": 120, "ident_tokens": 200,
-            "exam_dir": "",    # exam data folder (scans, roster, work), chosen in Scan and read
+            "generate_dir": "",   # the working folder of the generation section
+            "correct_dir": "",    # the working folder of the correction section (Scan and read)
             "exams_root": "",  # where the file dialogs start when nothing else is known ("": the home folder)
             "tex": "",         # exam source in the project folder, chosen in Process
+            "editor_preview": True,   # exam editor: the preview of the last build shown beside the cards
+            "editor_build_on_save": False,   # exam editor: Save also builds
+            "editor_solutions": False,   # exam editor: the preview shows the solutions PDF (else the proof-reading exam PDF)
+            "editor_split": 0.55,     # exam editor: the cards' share of the width, the rest the preview
             "exam_color": "#1E40AF",   # the main colour of the exam PDFs (EXAM_COLORS)
             "auto_next": True,  # grading: the next answer opens when one is marked done
             "shown_pad": True,  # grading: answers shown with half a line of the page more above and below
@@ -73,8 +78,8 @@ FRACTIONS = {k for k, v in DEFAULTS.items() if isinstance(v, float)}   # from 0 
 
 
 def light_color(color: str) -> bool:
-    """Whether an exam colour is a light one: black text on it, not white."""
-    return EXAM_COLORS.get(color, "").endswith("(light)")
+    """Whether an exam colour takes black text on it, not white: only the light yellow."""
+    return EXAM_COLORS.get(color, "") == "Yellow (light)"
 
 
 def dark_color(color: str) -> str:

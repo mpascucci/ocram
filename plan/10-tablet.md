@@ -24,7 +24,7 @@ Done: Grading in touch mode on a paired device, or previewed on the PC at `/grad
 
 Not done:
 3. **Stylus and finger apart**: marks placed by the stylus (`pointerType == "pen"`), the finger scrolls and zooms; a setting "a finger also marks" for tablets without a stylus. Needs pointer events (a small JavaScript handler on the image), `interactive_image` gives mouse events only. Waits for a test on a real tablet: taps are clicks today, which may be enough.
-4. Other pages (Identification, Flags, Results) are not for the tablet: a paired device is led back to Grading.
+4. Other pages (Identification, Flags, Results) are not for the tablet: a paired device is led back to Grading. The tablet is only for grading (the user, 2026-10-29): the other pages, the exam editor included, needn't work by touch (the editor's drag and drop is mouse only).
 
 ### T2. Open page from the tablet — done (Grading only)
 On the tablet, Open page is a link to `/grade/page/<copy>/<page>.pdf` (a route of `app.py`), opened by the browser in a new tab: Safari blocks tabs opened from the server. The general version (every Open on a remote client: PDFs and images in a tab, other files and folders downloaded) is still for `plan/8-server.md` step 3.

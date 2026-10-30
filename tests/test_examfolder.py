@@ -62,16 +62,53 @@ def test_init_needs_a_folder_without_exam(tmp_path):
         init_exam(tmp_path / "fourth", "b.tex", QUIZ)   # not a Typst source
 
 
+def test_long_question_blank_pages(tmp_path):
+    """lines: false: empty answer pages, each a sketch area; no answer pages in the solutions PDF."""
+    source = init_exam(tmp_path, "exam.typ", QUIZ)
+    source.write_text(source.read_text(encoding="utf-8")
+                      + '\n#long-question("Drawing", max: 2, weight: 2, pages: 2, lines: false)[Draw it.][A tree.]\n',
+                      encoding="utf-8")
+    assert build(source).warnings == []
+    layout = load_layout(tmp_path / "build" / "exam.omr.csv")
+    pages = [b for b in layout.boxes if b.kind == "answer-area" and b.question == "9"]
+    assert [b.label for b in pages] == ["sketch", "sketch"] and [b.page for b in pages] == [layout.n_pages - 1,
+                                                                                          layout.n_pages]
+    item = parse_items(source)[("9", "")]
+    assert item.text.endswith("[sketch]\n\n[sketch]") and [a[1] for a in item.areas] == ["A tree.", "(continued)"]
+    import pymupdf
+    build(source, solutions=True)
+    solutions = "".join(p.get_text() for p in pymupdf.open(tmp_path / "exam_solutions.pdf"))
+    assert "A tree." in solutions and "Answer page" not in solutions
+
+
+def test_skipped_question(tmp_path):
+    """skip: true leaves a question out of both PDFs: not numbered, nothing recorded."""
+    source = init_exam(tmp_path, "exam.typ", QUIZ)
+    source.write_text(source.read_text(encoding="utf-8")
+                      + '\n#question("Left out", max: 1, weight: 1, skip: true)[Not asked. #answer(lines: 2)[No.]]\n'
+                      + '#long-question("Also out", max: 2, weight: 2, skip: true)[Nor this.][No.]\n'
+                      + '#question("Last", max: 1, weight: 1)[Asked. #answer(lines: 2)[Yes.]]\n',
+                      encoding="utf-8")
+    build(source)
+    items = parse_items(source)
+    assert items[("9", "")].title == "Last" and ("10", "") not in items
+    import pymupdf
+    build(source, solutions=True)
+    for pdf in ("exam.pdf", "exam_solutions.pdf"):
+        text = "".join(p.get_text() for p in pymupdf.open(tmp_path / pdf))
+        assert "Asked." in text and "Not asked" not in text and "Nor this" not in text
+
+
 def test_initialized_exam_builds(tmp_path):
     source = init_exam(tmp_path, "exam.typ", QUIZ)
     built = build(source)
-    assert built.pdf == tmp_path / "exam.pdf" and built.warnings == [] and built.total_weight == 34
+    assert built.pdf == tmp_path / "exam.pdf" and built.warnings == [] and built.total_weight == 44
     assert build(source, solutions=True).pdf == tmp_path / "exam_solutions.pdf"
     assert (tmp_path / "exam_solutions.pdf").exists() and not list((tmp_path / "build").glob("*.pdf"))
     layout = load_layout(tmp_path / "build" / "exam.omr.csv")
     assert layout.pdf_path() == tmp_path / "exam.pdf"
     assert layout.exam == "CS999-S27-Q2" and layout.n_pages >= 1 and not layout.legacy_qr
-    assert sum(g.weight for g in layout.grading if not g.bonus) == 34
+    assert sum(g.weight for g in layout.grading if not g.bonus) == 44
     # one box of each kind, the bubbles with their correct choice
     kinds = {b.kind for b in layout.boxes}
     assert {"firstname", "lastname", "identifier", "choice", "multichoice", "answer-area", "marker", "qr",
@@ -79,18 +116,24 @@ def test_initialized_exam_builds(tmp_path):
     assert [b.label for b in layout.boxes if b.kind == "choice" and b.correct] == ["C"]
     # the sketch: an answer area labelled sketch, as high as asked
     (sk,) = [b for b in layout.boxes if b.kind == "answer-area" and b.label == "sketch"]
-    assert (sk.question, sk.part) == ("6", "") and abs(sk.h - 70) < 0.01
+    assert (sk.question, sk.part) == ("7", "") and abs(sk.h - 70) < 0.01
     # question texts and solutions (omr/items.py)
+    import pymupdf
     assert heading(items_file(source)) == ("CS999 – Test", "Quiz 2 · Spring 2027")
     items = parse_items(source)
     assert items[("1", "")].text.startswith("Multiple choice. Which of the following") and \
         items[("1", "")].solution.startswith("Correct: C (`num`)")
     assert items[("3", "")].areas[1] == ('`"ab" * 2`', '`"abab"`')
-    assert items[("4", "b")].text.startswith("Lists. Consider the list") and "(b) How is a tuple" in items[("4", "b")].text
-    assert items[("6", "")].text.endswith("[sketch]") and items[("6", "")].solution.startswith("Start → read")
-    assert items[("7", "")].solution == "```\ndef double(x):\n    return 2 * x\n```" and items[("7", "")].section == "Problems"
+    assert items[("4", "b")].text.startswith("Question with parts. Consider the list") and "(b) How is a tuple" in items[("4", "b")].text
+    assert items[("7", "")].text.endswith("[sketch]") and items[("7", "")].solution.startswith("Start → read")
+    assert items[("6", "")].solution == "```\ndef double(x):\n    return 2 * x\n```"   # a code answer
+    # the long question: one ruled answer page of its own, the model answer with it
+    (page,) = [b for b in layout.boxes if b.kind == "answer-area" and b.question == "8"]
+    assert page.label == "" and page.h > 200 and page.page == layout.n_pages
+    assert items[("8", "")].solution.startswith("A `while` loop") and items[("8", "")].section == "Problems"
+    assert items[("8", "")].areas[0][1].startswith("A `while`")
+    assert "Answer page – Question 8" in pymupdf.open(tmp_path / "exam.pdf")[page.page - 1].get_text()
     # the exam copies PDF's QR codes: <exam>/<copy>/<page>, 14 mm, recognised by the scan
-    import pymupdf
     from omr.align import read_qr
     from omr.printing import make_print_pdf
     from omr.scan import check_code
@@ -111,15 +154,24 @@ def test_initialized_exam_builds(tmp_path):
 
 def test_build_checks_grading(tmp_path):
     """Answer space without grading: a warning; grading or answer space outside the parts of a
-    question with parts: an error. Typst errors are BuildError."""
+    question with parts, two choice groups in an item or one with other answer space: an error.
+    Typst errors are BuildError."""
     source = init_exam(tmp_path, "exam.typ", QUIZ)
     head = source.read_text(encoding="utf-8").split("= Theory questions")[0]
     cases = {
         '#question("Q")[#answer(lines: 1)[x]]': "question 1 has answer space but no max and weight",
-        '#question("Q", max: 1, weight: 1)[#part(max: 1, weight: 1)[#answer(lines: 1)[x]]]': "max and weight and also parts",
+        '#question("Q", max: 1, weight: 1)[#part(max: 1, weight: 1)[#answer(lines: 1)[x]]]': "max and weight and also its part",
+        '#question("Q", max: 1, weight: 1)[#part(max: 1, weight: 1)[#answer(lines: 1)[x]] #part(max: 1, weight: 1)[#blank[y]]]':
+            "max and weight and also parts",
         '#question("Q")[#answer(lines: 1)[x] #part(max: 1, weight: 1)[#answer(lines: 1)[x]]]': "answer space outside them",
         '#question("Q", max: 1)[#answer(lines: 1)[x]]': "max and weight must both be given",
         '#question("Q", max: 1, weight: 1)[#answr(lines: 1)[x]]': "unknown variable: answr",
+        '#question("Q", max: 1, weight: 1)[#choices([a], correct[b]) #checkboxes(correct[c], [d])]':
+            "question 1 has more than one #choices or #checkboxes",
+        '#question("Q", max: 1, weight: 1)[#choices([a], correct[b]) #choices([c], correct[d])]':
+            "question 1 has more than one #choices or #checkboxes",
+        '#question("Q")[#part(max: 1, weight: 1)[#checkboxes(correct[a], [b]) #blank[x]]]':
+            "question 1 has multiple choice and also other answer space",   # its only part: no letter
     }
     for body, message in cases.items():
         source.write_text(head + body, encoding="utf-8")
@@ -130,6 +182,69 @@ def test_build_checks_grading(tmp_path):
             build(source)
     data = json.loads(items_file(source).read_text(encoding="utf-8"))
     assert data["course"] == "CS999 – Test" and data["print"] == {}   # from the warning case
+
+
+def test_bonus_part(tmp_path):
+    """A bonus sub-question (a part with bonus: true, as the editor writes it): the BONUS tag,
+    recorded as bonus, its weight out of the total, its points above it."""
+    import pymupdf
+    from omr import editor as E, grading as g
+    from omr.read import load_items
+    from omr.store import Store
+    intro, subs = [], [E.new_sub("answer"), E.new_sub("choices")]
+    subs[0].max, subs[0].weight = "2", "3"
+    subs[1].bonus = "true"
+    body, points = E.write_group(intro, subs)
+    assert points == {"max": None, "weight": None, "bonus": None} and "#part(max: 1, weight: 1, bonus: true)[" in body
+    source = init_exam(tmp_path, "exam.typ", QUIZ)
+    head = source.read_text(encoding="utf-8").split("= Theory questions")[0]
+    body = body.replace("#answer(lines: 3)[]", "#answer(lines: 1)[a]").replace("#choices([], correct[])",
+                                                                              "#choices([x], correct[y])")
+    source.write_text(head + f'#question("Q")[\n{E.indent(body)}]\n', encoding="utf-8")
+    built = build(source)
+    assert built.total_weight == 3   # the bonus part's weight not counted
+    assert "BONUS" in pymupdf.open(source.with_suffix(".pdf"))[0].get_text()
+    layout = load_layout(tmp_path / "build" / "exam.omr.csv")
+    assert [(r.part, r.bonus) for r in layout.grading] == [("a", False), ("b", True)]
+    work = tmp_path / "work"
+    work.mkdir()
+    store = Store(work)
+    load_items(store, layout, source, print)
+    items = g.items(store)
+    score = g.sheet_score(store, 1, items)
+    assert score.total_weight == 3
+    full = sum(g.item_score(i, 0) for i in items)   # every answer right: above 100%
+    assert full / score.total_weight * 100 == pytest.approx(400 / 3)   # (3 + 1) / 3
+
+
+def test_only_part(tmp_path):
+    """A question's only part (the exam editor's way): no letter in the PDF, graded and read as
+    the question's item (Q1), its text joined to the question's; parts lettered with two."""
+    import pymupdf
+    from omr.items import parse_items
+    source = init_exam(tmp_path, "exam.typ", QUIZ)
+    head = source.read_text(encoding="utf-8").split("= Theory questions")[0]
+    source.write_text(head + """#question("Alone")[
+  #part(max: 3, weight: 3)[
+    Write the value of each expression.
+    + `7 // 2` #blank[`3`]
+    + `1 + 1` #blank[`2`]
+  ]
+]
+#question("Two")[
+  Intro.
+  #part(max: 1, weight: 2)[Pick. #choices([a], correct[b])]
+  #part(max: 2, weight: 1)[Explain. #answer(lines: 2)[x]]
+]
+""", encoding="utf-8")
+    assert build(source).total_weight == 6
+    layout = load_layout(tmp_path / "build" / "exam.omr.csv")
+    assert [(r.question, r.part) for r in layout.grading] == [("1", ""), ("2", "a"), ("2", "b")]
+    assert {b.part for b in layout.boxes if b.question == "1"} == {""}
+    items = parse_items(source)
+    assert items[("1", "")].text.startswith("Alone. Write the value") and len(items[("1", "")].areas) == 2
+    text = pymupdf.open(source.with_suffix(".pdf"))[0].get_text()
+    assert "a) Pick" in text.replace("\n", " ") and "a) Write" not in text.replace("\n", " ")
 
 
 def test_sketch_height(tmp_path):
@@ -163,7 +278,7 @@ def test_app_build(tmp_path):
         app_build(source, solutions)(lines.append, lambda *_: None)
     assert (tmp_path / "exam.pdf").exists() and (tmp_path / "exam_solutions.pdf").exists()
     assert (tmp_path / "build" / "exam.omr.csv").exists() and (tmp_path / "build" / "exam.items.json").exists()
-    assert lines[0] == "built exam.pdf and build/exam.omr.csv; total weight of the graded items: 34"
+    assert lines[0] == "built exam.pdf and build/exam.omr.csv; total weight of the graded items: 44"
 
 
 def test_read_dir(tmp_path):
