@@ -1,16 +1,17 @@
-"""The exam editor of the generation section (plan/11-editor.md, option A): /generate/edit.
+"""The exam editor of the generation section (plan/11-editor.md, plan/12-typst-syntax.md): /generate/edit.
 
 The exam source taken apart into blocks (omr/editor.py): the header read-only, section headings
-and questions edited (title, max, weight, bonus, answer pages as fields, the body as Typst
-text), added from the template's examples, moved, duplicated and removed; other Typst code kept
-as is; the Source view (a switch in the tool bar) edits the Typst text itself, coloured by
-`editor.highlight`, and opens by itself when the cards can't show the file or the build fails.
-Option B, the element editor: every question's body is a list of elements (`editor.elements`:
-text, lines, short answers, drawing, multiple choice, mark all that apply, note, part with its
-own elements, Typst for the rest), each with a small form, dragged and removed; Add offers the
-elements the build's integrity rules allow there (`editor.allowed`). Save writes the source (the previous version in build/<name>.typ.bak), and with
-Build on save also builds both PDFs, and a Typst error is shown on the block holding its line. No page
-previews: the proof-reading exam PDF opens in the system's viewer.
+and questions edited, added from the template's examples, moved, duplicated and removed; other
+Typst code kept as is, and code the cards can't take apart (a bracket left open...) shown as raw
+cards with the reason. A question (`#question-block`) is its title, skip, and its items
+(`editor.group`): sub-questions (multiple choice, fill the gaps, open question, drawing), each
+with its points, its type's arguments and its blocks as small forms (Typst text where a form
+can't read them), and the free content between them (Text, or Typst); dragged and removed; Add
+sub-question, Add text. The Source view (a switch in the tool bar) edits the Typst text itself,
+coloured by `editor.highlight`, and opens by itself when the header can't be read or the build
+fails. Save writes the source (the previous version in build/<name>.typ.bak), and with Build on
+save also builds both PDFs, and a Typst error is shown on the block holding its line; the
+preview shows the last build.
 """
 
 import itertools
@@ -30,32 +31,34 @@ from ..layout import load_layout
 
 KEYS = itertools.count(1)
 # the cards' left border; a skipped question's card is gray, a section's blue (omr-skipped, omr-section)
-BORDERS = {"question": "var(--q-primary)", "skipped": "#9e9e9e", "section": "#1e88e5", "pagebreak": "#ffffff"}
-# the elements of an opened question: soft backgrounds, parts and sub-questions tinted, their
-# elements white on it
+BORDERS = {"question": "var(--q-primary)", "skipped": "#9e9e9e", "section": "#1e88e5", "pagebreak": "#ffffff",
+           "broken": "#e53935"}
+# the items of an opened question: soft backgrounds, sub-questions tinted, their fields white on it
 ELEMENT_BACKGROUND = {"element": "#f5f5f5", "part": "#fff3e0", "in-part": "#ffffff"}
 MARKUP_HINT = "In the fields: `code`  ·  *bold*  ·  _italic_  ·  $x^2$ math  ·  \\$ \\* \\_ for the characters themselves"
 
 
 def examples() -> list[tuple[str, str, E.Block]]:
-    """The template's questions, as (title, what its comment says, the block without the comment):
-    one source for the kinds of question. The kind is what the comment says before its first
-    colon: one example per kind (the template's code answer is another open question)."""
+    """The template's questions of one sub-question, as (title, what its comment says before its
+    first colon, the block without the comment): one source for the kinds of question, one
+    example per kind (`editor.kind`: the template's code answer is another open question; a
+    question of several is made with Add sub-question)."""
     out, kinds = [], set()
     for b in E.parse(TEMPLATE.read_text(encoding="utf-8")):
-        if b.kind == "question":
-            comment = E.question(b).comment.strip().splitlines()
-            first = comment[0].lstrip("/ ") if comment else ""
-            kind = first.split(":", 1)[0].strip()
-            if (kind and kind in kinds) or E.kind(b) == "Parts":   # a group: Add sub-question
-                continue
-            kinds.add(kind)
-            out.append((E.fields(b)["title"] or "Question", first, E.without_comment(b)))
+        if b.kind != "question":
+            continue
+        kind = E.kind(b)
+        if kind in kinds or sum(isinstance(it, E.Sub) for it in E.group(E.fields(b))) != 1:
+            continue
+        kinds.add(kind)
+        comment = E.question(b).comment.strip().splitlines()
+        first = comment[0].lstrip("/ ").split(":", 1)[0].strip() if comment else ""
+        out.append((E.fields(b)["title"] or "Question", first, E.without_comment(b)))
     return out
 
 
-CUSTOM = ("Custom question", "Only a title: add its sub-questions (short answers, open question, drawing, "
-          "multiple choice...)", E.Block("question", '#question("Question")[\n]\n'))
+CUSTOM = ("Custom question", "Only a title: add its sub-questions (multiple choice, fill the gaps, open question, "
+          "drawing) and text", E.Block("question", '#question-block(title: "Question")[\n]\n'))
 
 
 # the editor's text areas (omr-fit) as tall as their text: sized by the page (Quasar's autogrow
@@ -77,10 +80,13 @@ def fit_text(element: ui.element | None = None) -> None:
     ui.run_javascript(f"for (const ms of [50, 400]) setTimeout(() => window.omrFit && omrFit({root}), ms)")
 
 
-def summary(els: list[E.Element]) -> str:
-    """The start of a question: its first text, else the first line of its body."""
-    text = next((e.text for e in els if e.kind == "text" and e.text.strip()), None)
-    return start_of(text if text is not None else E.write_elements(els))
+def summary(items: list) -> str:
+    """The start of a question (its items) or of a sub-question: its first text."""
+    for it in items:
+        text = (it.blocks[0] if it.readable and it.blocks else it.text) if isinstance(it, E.Sub) else it.text
+        if text.strip():
+            return start_of(E.unescape(text) or text)
+    return ""
 
 
 def start_of(body: str, lines: int = 1) -> str:
@@ -169,7 +175,7 @@ def edit_page() -> None:
                   .typ-escape { color: #8a8a8a; }
                   .typ-error-line { background: #ffebee; }""")
     state: dict = {"blocks": [], "keys": [], "text": "", "mtime": 0.0, "dirty": False, "open": set(), "drag": None,
-                   "folds": [], "els": {}, "groups": {}, "open_subs": set(),
+                   "folds": [], "groups": {}, "open_subs": set(),
                    "error": None, "seen_error": None, "js_dirty": False, "pdf_mtime": None,
                    # Visual (the cards) or Source (the Typst text, its text in source_text); problem:
                    # why the cards can't be shown (Source only until it is fixed)
@@ -295,7 +301,8 @@ def edit_page() -> None:
             skip = E.skipped(b)
             if b.kind == "question" and not skip:
                 number += 1
-            border = BORDERS["skipped" if skip else b.kind] if b.kind in BORDERS else "#bdbdbd"
+            border = BORDERS["broken"] if b.reason else \
+                BORDERS["skipped" if skip else b.kind] if b.kind in BORDERS else "#bdbdbd"
             below = None   # an opened question's content: under its card, indented
             with ui.card().classes("w-full gap-1 px-3 py-1.5" + (" omr-skipped" if skip else "")
                                    + (" omr-section" if b.kind == "section" else "")) \
@@ -398,33 +405,22 @@ def edit_page() -> None:
             ui.space()
             tools(k, "pagebreak", f"block{k}")
 
-    def card_elements(key: int, body: str) -> list[E.Element]:
-        """A question's elements: kept between redraws while they write its body (an empty Text
-        just added stays), else read again."""
-        els = state["els"].get(key)
-        if els is None or E.write_elements(els) != body:
-            els = state["els"][key] = E.elements(body)
-        return els
-
-    def card_group(key: int, f: dict) -> tuple[list[E.Element], list[E.Sub]] | None:
-        """A question as a group (intro, sub-questions): kept between redraws while it writes its
-        body, else read again; None if it isn't one (a long question, or written otherwise)."""
+    def card_group(key: int, f: dict) -> list:
+        """A question's items (free content, sub-questions): kept between redraws while they
+        write its body (an empty Text just added stays), else read again."""
         g = state["groups"].get(key)
-        if g is None or E.write_group(*g)[0] != f["body"]:
+        if g is None or E.write_group(g) != f["body"]:
             g = state["groups"][key] = E.group(f)
         return g
 
     def question_block(k: int, b: E.Block, number: int | None, page: int | None, name: str):
         """Folded: number (none when skipped), kind, title, the start of the body. Open: the
-        toolbar (answer pages, skip, the PDF, move, duplicate, add, remove) and the title in the
-        card; returned, what block_list draws under it, indented: the group, its intro and its
-        sub-questions, each with its points (a question the group can't show: its elements; an
-        essay: its text and model answer); `name` marks them (tests)."""
+        toolbar (skip, the PDF, move, duplicate, add, remove) and the title in the card; returned,
+        what block_list draws under it, indented: its items, free content and sub-questions
+        (`group_view`); `name` marks them (tests)."""
         f = E.fields(b)
         key = state["keys"][k]
         g = card_group(key, f)
-        els = card_elements(key, f["body"])
-        kind = E.kind(b) if g is None or len(g[1]) < 2 else f"Group of {len(g[1])}"
 
         def field(name: str, value) -> None:
             edit(k, E.set_fields(state["blocks"][k], **{name: value}))
@@ -436,17 +432,6 @@ def edit_page() -> None:
         def title_changed(value: str) -> None:
             field("title", value)
             title.set_text(value)
-
-        def write_body() -> None:
-            field("body", E.write_elements(els))
-            preview.set_text(summary(els))
-
-        def first_part(part: E.Element) -> None:
-            """The question's max, weight and bonus go to its first part."""
-            q = E.fields(state["blocks"][k])
-            if q["max"] or q["weight"]:
-                E.set_part(part, max=q["max"], weight=q["weight"], bonus=q["bonus"])
-                edit(k, E.set_fields(state["blocks"][k], max=None, weight=None, bonus=None))
 
         def folded(opened: bool) -> None:
             if opened:
@@ -464,7 +449,7 @@ def edit_page() -> None:
                 with ui.row().classes("w-full min-w-0 items-center gap-3 no-wrap"):
                     ui.label("—" if number is None else f"Q{number}") \
                         .classes("font-bold w-8 shrink-0 " + ("text-grey-6" if number is None else "text-primary"))
-                    ui.badge(kind).props("outline").classes("shrink-0")
+                    ui.badge(E.kind(b)).props("outline").classes("shrink-0")
                     title = ui.label(f["title"] or "").classes("font-medium whitespace-nowrap shrink-0")   # whole: the text is cut
                     title.bind_visibility_from(fold, "value", backward=lambda opened: not opened)
                     # opened, the title is edited in place (clicks and Enter don't fold the card)
@@ -476,8 +461,7 @@ def edit_page() -> None:
                         .on("keyup", js_handler="(e) => e.stopPropagation()") \
                         .bind_visibility_from(fold, "value")
                     # the start of the body, folded only, cut at the card's width
-                    preview = ui.label(summary(els if g is None else g[0] + [e for sub in g[1] for e in sub.els])) \
-                        .classes("text-sm text-grey-7 truncate min-w-0 grow")
+                    preview = ui.label(summary(g)).classes("text-sm text-grey-7 truncate min-w-0 grow")
                     preview.bind_visibility_from(fold, "value", backward=lambda opened: not opened)
                     # opened, the question's buttons on the title's line, close together
                     with ui.row().classes("items-center gap-0 no-wrap shrink-0 omr-qtools") \
@@ -494,91 +478,56 @@ def edit_page() -> None:
                         tools(k, "question", name)
                     buttons.bind_visibility_from(fold, "value")
 
-        def grading_row() -> None:
-            """A question that isn't a group: its grading; an essay: its pages, ruled or blank."""
-            if g is not None or not (f["long"] or not any(e.kind == "part" for e in els)):
-                return
-            with ui.row().classes("w-full items-center gap-2"):
-                for key_, label in (("max", "Max"), ("weight", "Weight")):
-                    ui.input(label, value=f[key_] or "",
-                             on_change=lambda e, key_=key_: field(key_, (e.value or "").strip() or None)) \
-                        .props("dense").classes("w-16").mark(f"{name}-{key_}")
-                ui.checkbox("Bonus", value=f["bonus"] == "true",
-                            on_change=lambda e: field("bonus", "true" if e.value else None))
-                if f["long"]:   # its answer pages, ruled or blank
-                    ui.input("Pages", value=f["pages"] or "1",
-                             on_change=lambda e: field("pages", (e.value or "").strip() or None)) \
-                        .props("dense").classes("w-16").tooltip("Full answer pages after the question")
-                    ui.toggle({"true": "Lines", "false": "Blank"}, value="false" if f["lines"] == "false" else "true",
-                              on_change=lambda e: field("lines", e.value)).props("dense no-caps") \
-                        .tooltip("Ruled answer pages, or empty ones (a drawing: not transcribed)")
+        return lambda: group_view(k, g, name, preview)   # drawn under the card (block_list)
 
-        def content() -> None:   # drawn under the card (block_list)
-            grading_row()
-            if g is not None:
-                group_view(k, g, name, preview)
-            else:
-                element_list(els, "essay" if f["long"] else "question", write_body, name, first_part)
-            if f["long"]:   # the second brackets; emptied, they go
-                ui.textarea("Model answer (solutions PDF)", value=f["solution"] or "",
-                            on_change=lambda e: field("solution", e.value if (e.value or "").strip() else None)) \
-                    .props("outlined rows=1 spellcheck=false").classes("w-full font-mono text-sm omr-fit")
-
-        return content
-
-    def group_view(k: int, g: tuple[list[E.Element], list[E.Sub]], name: str, preview: ui.label) -> None:
-        """A question as a group: its intro (text, Typst; shown unless it has one sub-question and
-        no intro), then its sub-questions, lettered when more than one, each with its type, its
-        points and its elements (one answer); dragged, removed; Add sub-question. A change of their
-        number or order redraws the cards (letters, the points of a single one on the question)."""
-        intro, subs = g
-        holder = {"subs": subs}
+    def group_view(k: int, items: list, name: str, preview: ui.label) -> None:
+        """A question's items: the runs of free content (Text, Typst) and the sub-questions,
+        lettered when more than one is printed, each with its type, points, arguments and blocks
+        as fields; dragged, removed; Add sub-question, Add text. A change of their number or order
+        redraws the cards (the letters)."""
+        holder = {"items": items}
+        printed = [it for it in items if isinstance(it, E.Sub) and not it.skipped]
+        letters = {id(s): f"{chr(ord('a') + i)})" for i, s in enumerate(printed)} if len(printed) > 1 else {}
 
         def write() -> None:
-            body, points = E.write_group(intro, subs)
-            edit(k, E.set_fields(state["blocks"][k], body=body, **points))
-            preview.set_text(summary(intro + [e for sub in subs for e in sub.els]))
+            edit(k, E.set_fields(state["blocks"][k], body=E.write_group(items)))
+            preview.set_text(summary(items))
 
-        def sub_changed(sub: E.Sub) -> None:
-            sub.edited = True
-            write()
-
-        def set_points(sub: E.Sub, key: str, value) -> None:
-            setattr(sub, key, value)
-            sub_changed(sub)
-
-        def subs_changed(redraw: bool = False) -> None:   # removed or moved: the letters change
+        def items_changed(redraw: bool = False) -> None:   # removed or moved: the letters change
             write()
             if redraw:
                 block_list.refresh()
 
-        def add(kind: str) -> None:
-            sub = E.new_sub(kind)
-            subs.append(sub)
-            state["open_subs"].add(id(sub))   # opened, to fill in
+        def add(item) -> None:
+            items.append(item)
+            if isinstance(item, E.Sub):
+                state["open_subs"].add(id(item))   # opened, to fill in
             write()
             block_list.refresh()
 
-        def sub_box(i: int, sub: E.Sub, handle: ui.icon) -> None:
-            """A sub-question: its letter, type and points on one line, its elements under them.
-            With others, folded (the start of its text) or opened (remembered); the handle only
-            when folded. Alone: always opened, no handle (nothing to reorder)."""
-            def points() -> None:
-                for key, label in (("max", "Max"), ("weight", "Weight")):
-                    ui.input(label, value=getattr(sub, key) or "",
-                             on_change=lambda e, key=key: set_points(sub, key, (e.value or "").strip() or None)) \
-                        .props("dense").classes("w-16").mark(f"{name}-{i}-{key}")
-                ui.checkbox("Bonus", value=sub.bonus == "true",
-                            on_change=lambda e: set_points(sub, "bonus", "true" if e.value else None))
+        def free_box(i: int, el: E.Element, handle: ui.icon) -> None:
+            """Free content: a text field, or Typst text if it holds more than light markup."""
+            def set_text(value: str) -> None:
+                el.text = value
+                write()
+            ui.label(E.FREE[el.kind]).classes("text-xs text-grey-7 w-16 shrink-0 pt-2")
+            with ui.column().classes("grow min-w-0 gap-1"):
+                markup_area(el.text, set_text, "Text (kept with the sub-question after it)",
+                            (f"{name}-{i}-text", f"{name}-{i}-typst"), typst=el.kind == "typst")
 
-            badge = E.SUB_TYPES.get(sub.kind(), "No answer yet")
-            if len(subs) == 1:
+        def sub_box(i: int, sub: E.Sub, handle: ui.icon) -> None:
+            """A sub-question: its letter, type and points on one line, its fields under them.
+            With other items, folded (the start of its text) or opened (remembered); the handle
+            only when folded. Alone: always opened, no handle (nothing to reorder)."""
+            nm = f"{name}-{i}"
+            badge = sub.label() + ("" if sub.readable else " (Typst)")
+            if len(items) == 1:
                 handle.set_visibility(False)
                 with ui.column().classes("grow min-w-0 gap-1"):
                     with ui.row().classes("w-full items-center gap-2"):
-                        ui.badge(badge).props("outline")
-                        points()
-                    element_list(sub.els, "sub", lambda: sub_changed(sub), f"{name}-{i}")
+                        tag = ui.badge(badge).props("outline").mark(f"{nm}-type")
+                        sub_args(sub, nm, write)
+                    sub_form(sub, nm, write, lambda: tag.set_text(sub.label()))
                 return
 
             def folded(opened: bool) -> None:
@@ -589,145 +538,179 @@ def edit_page() -> None:
                     state["open_subs"].discard(id(sub))
 
             with ui.expansion(value=id(sub) in state["open_subs"], on_value_change=lambda e: folded(e.value)) \
-                    .classes("grow min-w-0").props("dense header-class='px-0'").mark(f"{name}-{i}-fold") as fold:
+                    .classes("grow min-w-0").props("dense header-class='px-0'").mark(f"{nm}-fold") as fold:
                 with fold.add_slot("header"):
                     with ui.row().classes("w-full min-w-0 items-center gap-2 no-wrap"):
-                        ui.label(f"{chr(ord('a') + i)})").classes("font-bold text-primary shrink-0")
-                        ui.badge(badge).props("outline").classes("shrink-0")
+                        ui.label(letters.get(id(sub), "—" if sub.skipped else "")) \
+                            .classes("font-bold shrink-0 " + ("text-grey-6" if sub.skipped else "text-primary"))
+                        tag = ui.badge(badge).props("outline").classes("shrink-0").mark(f"{nm}-type")
                         with ui.row().classes("items-center gap-2 no-wrap") \
                                 .on("click", js_handler="(e) => e.stopPropagation()") \
-                                .on("keyup", js_handler="(e) => e.stopPropagation()") as opened_points:
-                            points()
-                        opened_points.bind_visibility_from(fold, "value")
-                        ui.label(summary(sub.els)).classes("text-sm text-grey-7 truncate min-w-0 grow") \
+                                .on("keyup", js_handler="(e) => e.stopPropagation()") as opened_args:
+                            sub_args(sub, nm, write)
+                        opened_args.bind_visibility_from(fold, "value")
+                        ui.label(summary([sub])).classes("text-sm text-grey-7 truncate min-w-0 grow") \
                             .bind_visibility_from(fold, "value", backward=lambda opened: not opened)
-                element_list(sub.els, "sub", lambda: sub_changed(sub), f"{name}-{i}")
+                sub_form(sub, nm, write, lambda: tag.set_text(sub.label()))
             handle.bind_visibility_from(fold, "value", backward=lambda opened: not opened)
 
-        if intro or len(subs) != 1:
-            element_list(intro, "intro", write, f"{name}-intro")
+        def item_box(i: int, item, handle: ui.icon) -> None:
+            (sub_box if isinstance(item, E.Sub) else free_box)(i, item, handle)
+
         with ui.column().classes("w-full gap-1"):
-            form_rows(holder, "subs", sub_box, subs_changed, name, "sub-question", align="start", with_handle=True,
-                      style=lambda sub: "border-left: 2px solid #ffcc80; border-radius: 0 6px 6px 0; "
-                            f"padding: 4px 4px 4px 8px; background: {ELEMENT_BACKGROUND['part']}")
-        with ui.button("Add sub-question", icon="add").props("outline dense no-caps size=sm") \
-                .mark(f"{name}-add-sub"):
-            with ui.menu():
-                for kind, label in E.SUB_TYPES.items():
-                    ui.menu_item(label, on_click=lambda kind=kind: add(kind)).mark(f"{name}-add-sub-{kind}")
-
-    def element_list(els: list[E.Element], level: str, write, name: str, first_part=None) -> None:
-        """The elements of a question (level `question`, `essay`) or of a part (`part`): a row
-        each (dragged by a handle, removed), then Add with the elements allowed there
-        (`editor.allowed`). A part added or removed redraws the cards (the question's grading
-        moves to its first part: `first_part`)."""
-        holder = {"els": els}
-
-        def changed_list(redraw: bool = False, parts: bool = False) -> None:
-            write()
-            if parts:
-                block_list.refresh()
-            elif redraw:
-                rows.refresh()
-
-        def add(kind: str) -> None:
-            el = E.new_element(kind)
-            if kind == "part" and first_part and not any(e.kind == "part" for e in els):
-                first_part(el)
-            els.append(el)
-            changed_list(redraw=True, parts=kind == "part")
-
-        def remove_or_move(redraw: bool = False) -> None:   # a part removed: the grading row comes back
-            changed_list(redraw, parts=level == "question" and redraw)
-
-        @ui.refreshable
-        def rows() -> None:
-            ui.timer(0.05, fit_text, once=True)
-            with ui.column().classes("w-full gap-1"):
-                form_rows(holder, "els", lambda i, el: element(el, write, f"{name}-{i}"),
-                          remove_or_move, name, "element", align="start", style=lambda el: "padding: 4px; background: " +
-                          ELEMENT_BACKGROUND["part" if el.kind == "part" else "in-part" if level in ("part", "sub") else "element"])
-            with ui.button("Add", icon="add").props("flat dense no-caps size=sm").mark(f"{name}-add"):
+            form_rows(holder, "items", item_box, items_changed, name, "item", align="start", with_handle=True,
+                      style=lambda it: "border-left: 2px solid #ffcc80; border-radius: 0 6px 6px 0; "
+                            f"padding: 4px 4px 4px 8px; background: {ELEMENT_BACKGROUND['part']}"
+                      if isinstance(it, E.Sub) else f"padding: 4px; background: {ELEMENT_BACKGROUND['element']}")
+        with ui.row().classes("items-center gap-2"):
+            with ui.button("Add sub-question", icon="add").props("outline dense no-caps size=sm") \
+                    .mark(f"{name}-add-sub"):
                 with ui.menu():
-                    for kind in E.allowed(els, level):
-                        ui.menu_item(E.ELEMENTS[kind], on_click=lambda kind=kind: add(kind)) \
-                            .mark(f"{name}-add-{kind}")
+                    for kind, label in E.SUB_TYPES.items():
+                        ui.menu_item(label, on_click=lambda kind=kind: add(E.new_sub(kind))) \
+                            .mark(f"{name}-add-sub-{kind}")
+            ui.button("Add text", icon="notes", on_click=lambda: add(E.Element("text", ""))) \
+                .props("flat dense no-caps size=sm").mark(f"{name}-add-text") \
+                .tooltip("Free content: text with light markup (`code`, *bold*, _italic_, $math$), "
+                         "kept with the sub-question after it")
+            ui.button("Add Typst", icon="code", on_click=lambda: add(E.Element("typst", ""))) \
+                .props("flat dense no-caps size=sm").mark(f"{name}-add-typst") \
+                .tooltip("Free content as Typst, written as typed: a table, a #listing, #v(1cm), #pagebreak()... "
+                         "(no answer space: that comes from the sub-questions)")
 
-        rows()
+    def sub_args(sub: E.Sub, nm: str, write) -> None:
+        """A sub-question's points (error budget, weight, bonus, skip) and its type's arguments
+        (columns; lines, ruled, pages; height, pages), as fields; marked `<nm>-<argument>` (tests)."""
+        if not sub.readable:
+            return
 
-    def element(el: E.Element, write, name: str) -> None:
-        """One element: its name, then its form (Typst text if it has none)."""
-        ui.label(E.ELEMENTS[el.kind]).classes("text-xs text-grey-7 w-24 shrink-0 pt-2")
-        form = E.element_form(el) if el.kind not in ("part", "typst") else None
-
-        def update(**changes) -> None:
-            form.update(changes)
-            el.text = E.form_text(el.kind, form)
+        def set_arg(key: str, value: str | None, redraw: bool = False) -> None:
+            sub.set_arg(key, value)
             write()
+            if redraw:
+                block_list.refresh()
 
-        def number(key: str, value: str) -> None:   # lines, height: a whole number (or cm with a decimal)
+        def number(key: str, value: str, pattern: str = r"\d+(\.\d+)?", unit: str = "") -> bool:
             value = (value or "").strip()
-            if re.fullmatch(r"\d+" if key == "lines" else r"\d+(\.\d+)?", value) and float(value) > 0:
-                update(**{key: value})
-
-        def typst(value: str) -> None:
-            el.text = value
-            write()
-
-        with ui.column().classes("grow min-w-0 gap-1"):
-            if el.kind == "part":
-                part_element(el, write, name)
-            elif el.kind == "text":
-                ui.textarea(value=form["text"], placeholder="Text", on_change=lambda e: update(text=e.value or "")) \
-                    .props("outlined dense rows=1").classes("w-full omr-form omr-fit").mark(f"{name}-text")
-            elif el.kind == "note":
-                ui.input(value=form["text"], placeholder="Note (solutions PDF only)",
-                         on_change=lambda e: update(text=e.value or "")) \
-                    .props("outlined dense").classes("w-full omr-form").mark(f"{name}-note")
-            elif el.kind in ("answer", "sketch"):
-                key, label, what = ("lines", "Lines", "Model answer") if el.kind == "answer" else \
-                    ("height", "Height (cm)", "The expected drawing")
-                with ui.row().classes("w-full items-start gap-2 no-wrap"):
-                    ui.input(label, value=form[key], on_change=lambda e: number(key, e.value)) \
-                        .props("dense").classes("w-24 shrink-0").mark(f"{name}-{key}")
-                    ui.textarea(value=form["solution"], placeholder=f"{what} (solutions PDF)",
-                                on_change=lambda e: update(solution=e.value or "")) \
-                        .props("outlined dense rows=1").classes("grow min-w-0 omr-form omr-fit") \
-                        .mark(f"{name}-solution")
-            elif el.kind in E.CHOICE:
-                choice_form(form, update, name)
-            elif el.kind == "blanks":
-                blank_form(form, update, name)
+            if not value:
+                set_arg(key, None)
+            elif re.fullmatch(pattern, value) and float(value) > 0:
+                set_arg(key, value + unit)
             else:
-                ui.textarea(value=el.text, on_change=lambda e: typst(e.value or "")) \
-                    .props("outlined rows=1 spellcheck=false").classes("w-full font-mono text-sm omr-fit") \
-                    .mark(f"{name}-typst")
+                return False
+            return bool(value)
 
-    def part_element(el: E.Element, write, name: str) -> None:
-        """A part: max, weight, bonus, then its own elements."""
-        values = E.part_fields(el)
+        def field(key: str, label: str, width: str = "w-16", pattern: str = r"\d+(\.\d+)?", unit: str = "",
+                  tip: str = "", clears: ui.input | None = None) -> ui.input:
+            value = sub.arg(key) or ""
+            if unit and value.endswith(unit):
+                value = value[:-len(unit)]
 
-        def part_write() -> None:
-            E.refresh_part(el)
+            def changed(e) -> None:   # pages: and lines: (height:) exclude each other
+                if number(key, e.value, pattern, unit) and clears is not None and clears.value:
+                    clears.value = ""
+            box = ui.input(label, value=value, on_change=changed).props("dense").classes(width).mark(f"{nm}-{key}")
+            if tip:
+                box.tooltip(tip)
+            return box
+
+        field("error-budget", "Error budget", "w-24",
+              tip="The errors before it scores 0 (empty: the correct options of a multiple choice, the gaps "
+                  "of a fill the gaps, else 1)")
+        field("weight", "Weight")
+        ui.checkbox("Bonus", value=sub.arg("bonus") == "true",
+                    on_change=lambda e: set_arg("bonus", "true" if e.value else None))
+        ui.checkbox("Skip", value=sub.skipped, on_change=lambda e: set_arg("skip", "true" if e.value else None, True)) \
+            .mark(f"{nm}-skip").tooltip("Leave it out of the PDFs (kept in the source); the letters after it shift")
+        if sub.func == "multiple-choice":
+            ui.select({"auto": "Auto", **{str(n): str(n) for n in range(1, 5)}}, label="Columns",
+                      value=sub.arg("columns") if sub.arg("columns") in ("1", "2", "3", "4") else "auto",
+                      on_change=lambda e: set_arg("columns", None if e.value == "auto" else e.value)) \
+                .props("dense options-dense").classes("w-20").mark(f"{nm}-columns") \
+                .tooltip("Auto: on one line if they fit, else two columns")
+        elif sub.func in ("open-question", "drawing"):
+            space = field("lines", "Lines", pattern=r"\d+", tip="Ruled lines (empty: 2)") if sub.func == "open-question" \
+                else field("height", "Height (cm)", "w-24", unit="cm", tip="The frame's height (at most one page)")
+            if sub.func == "open-question":
+                ui.checkbox("Ruled", value=sub.arg("ruled") != "false",
+                            on_change=lambda e: set_arg("ruled", None if e.value else "false")) \
+                    .tooltip("Off: the same room without lines (still transcribed)")
+            pages = field("pages", "Pages", pattern=r"\d+", clears=space,
+                          tip="Full answer pages after the question, only when it is alone in its question")
+            space.on_value_change(lambda e: e.value and pages.value and pages.set_value(""))
+
+    def sub_form(sub: E.Sub, nm: str, write, relabel=lambda: None) -> None:
+        """A sub-question's blocks as fields: its text, then the options and a comment (multiple
+        choice), the gaps and a comment (fill the gaps), the solution (open question, drawing);
+        Typst text where the form can't read them; the whole sub-question as Typst if unreadable.
+        `relabel()` updates its type badge (the shape of a multiple choice follows its correct options)."""
+        if not sub.readable:
+            def typst(value: str) -> None:
+                sub.text = value
+                write()
+            ui.label("Typst: an argument or a block the form doesn't know").classes("text-xs text-grey-7")
+            ui.textarea(value=sub.text, on_change=lambda e: typst(e.value or "")) \
+                .props("outlined rows=1 spellcheck=false").classes("w-full font-mono text-sm omr-fit") \
+                .mark(f"{nm}-typst")
+            return
+
+        def set_block(at: int, value: str) -> None:   # an optional block emptied goes
+            if at >= E.BLOCKS[sub.func][0] and not value.strip():
+                del sub.blocks[at:]
+            else:
+                sub.blocks.extend([""] * (at + 1 - len(sub.blocks)))
+                sub.blocks[at] = value
+            sub.edited = True
             write()
 
-        def set_field(key: str, value) -> None:
-            E.set_part(el, **{key: value})
-            write()
+        def block(at: int) -> str:
+            return sub.blocks[at] if at < len(sub.blocks) else ""
 
-        with ui.row().classes("w-full items-center gap-2"):
-            for key, label in (("max", "Max"), ("weight", "Weight")):
-                ui.input(label, value=values[key] or "",
-                         on_change=lambda e, key=key: set_field(key, (e.value or "").strip() or None)) \
-                    .props("dense").classes("w-16").mark(f"{name}-{key}")
-            ui.checkbox("Bonus", value=values["bonus"] == "true",
-                        on_change=lambda e: set_field("bonus", "true" if e.value else None))
-        with ui.column().classes("w-full gap-1 pl-2").style("border-left: 2px solid #ffcc80"):
-            element_list(el.children, "part", part_write, name)
+        if sub.func == "fill-gaps":
+            text = E.gaps_text(sub.blocks[0])
+            if text is None:   # more than light markup: a #blank with arguments, code...
+                markup_area(sub.blocks[0], lambda v: set_block(0, v), "Text with #blank[answer] gaps",
+                            (f"{nm}-text", f"{nm}-text-typst"), typst=True)
+            else:
+                gaps_field(sub, text, lambda v: set_block(0, v), nm)
+            markup_area(block(1), lambda v: set_block(1, v), "Comment (solutions PDF only, optional)",
+                        (f"{nm}-comment", f"{nm}-comment-typst"))
+            return
+        markup_area(sub.blocks[0], lambda v: set_block(0, v), "Question text", (f"{nm}-text", f"{nm}-text-typst"))
+        if sub.func == "multiple-choice":
+            options = E.options_form(sub.blocks[1])
+            if options is None:
+                markup_area(sub.blocks[1], lambda v: set_block(1, v), "Options: - text, - #correct[text]",
+                            (f"{nm}-options", f"{nm}-options-typst"), typst=True)
+            else:
+                form = {"options": options}
+
+                def options_changed() -> None:
+                    set_block(1, E.options_text(form["options"]))
+                    relabel()
+                choice_form(form, options_changed, nm)
+            markup_area(block(2), lambda v: set_block(2, v), "Comment (solutions PDF only, optional)",
+                        (f"{nm}-comment", f"{nm}-comment-typst"))
+        else:
+            what = "Model answer" if sub.func == "open-question" else "The expected drawing"
+            markup_area(sub.blocks[1], lambda v: set_block(1, v), f"{what} (solutions PDF)",
+                        (f"{nm}-solution", f"{nm}-solution-typst"))
+
+    def markup_area(markup: str, write, placeholder: str, marks: tuple[str, str], typst: bool | None = None) -> None:
+        """A block as a text field of light markup (escaped when written), or as Typst text if it
+        holds more (or `typst`); `write(markup)`; marked `marks` (text, Typst: tests)."""
+        text = None if typst else E.unescape(markup)
+        if text is None:
+            ui.textarea(value=markup, placeholder=placeholder + " (Typst)", on_change=lambda e: write(e.value or "")) \
+                .props("outlined dense rows=1 spellcheck=false").classes("w-full font-mono text-sm omr-form omr-fit") \
+                .mark(marks[1])
+        else:
+            ui.textarea(value=text, placeholder=placeholder, on_change=lambda e: write(E.escape(e.value or ""))) \
+                .props("outlined dense rows=1").classes("w-full omr-form omr-fit").mark(marks[0])
 
     def form_rows(form: dict, key: str, cells, write, name: str, noun: str, align: str = "center",
                   style=None, with_handle: bool = False) -> None:
-        """A form's rows (`form[key]`: options, blanks, elements), each dragged by a handle (within
+        """A form's rows (`form[key]`: options, blanks, a question's items), each dragged by a handle (within
         its list) and removed: `cells(i, item)` draws its fields, `write(redraw)` writes the body;
         `style(item)` its CSS, if any; `with_handle`: `cells(i, item, handle)`; `noun` marks the
         remove buttons (tests)."""
@@ -758,7 +741,7 @@ def edit_page() -> None:
                             document.querySelectorAll('.omr-drop-before, .omr-drop-after')
                                 .forEach(r => r.classList.remove('omr-drop-before', 'omr-drop-after')); }""")
                 cells(i, item, handle) if with_handle else cells(i, item)
-                ui.button(icon="delete_outline" if noun in ("element", "sub-question") else "close",
+                ui.button(icon="delete_outline" if noun == "item" else "close",
                           on_click=lambda i=i: remove(i)) \
                     .props("flat dense round color=grey-7").tooltip(f"Remove the {noun}") \
                     .mark(f"{name}-remove-{noun}{i}")
@@ -774,9 +757,9 @@ def edit_page() -> None:
                         emit(); }}""")
 
     def choice_form(form: dict, update, name: str) -> None:
-        """Multiple choice or mark all that apply: the options (correct: one by a radio, or any by
-        checkboxes; dragged by a handle, removed), on one line or one per line (the columns for
-        mark all that apply); `name` marks them (tests)."""
+        """A multiple choice: the options, any number ticked correct (dragged by a handle, removed);
+        the shape follows the number ticked, shown by the toggles and a line under the options: one,
+        round bubbles; two or more, square boxes (mark all that apply); `name` marks them (tests)."""
         def write(redraw: bool = False) -> None:
             update()
             if redraw:
@@ -787,12 +770,12 @@ def edit_page() -> None:
             write()
 
         def set_correct(i: int) -> None:
-            if form["multi"]:   # any number of them
-                text, right = form["options"][i]
-                form["options"][i] = (text, not right)
-            else:
-                form["options"] = [(text, j == i) for j, (text, _) in enumerate(form["options"])]
+            text, right = form["options"][i]
+            form["options"][i] = (text, not right)
             write(redraw=True)
+
+        def corrects() -> int:
+            return sum(right for _, right in form["options"])
 
         def add_option() -> None:
             form["options"].append(("", False))
@@ -803,75 +786,81 @@ def edit_page() -> None:
             ui.input(value=text, placeholder="Option text",
                      on_change=lambda e, i=i: option_changed(i, e.value or "")) \
                 .props("dense outlined").classes("grow min-w-0").mark(f"{name}-option{i}")
-            icon = ("check_box" if right else "check_box_outline_blank") if form["multi"] else \
+            icon = ("check_box" if right else "check_box_outline_blank") if corrects() >= 2 else \
                 ("radio_button_checked" if right else "radio_button_unchecked")
             ui.button(icon=icon, on_click=lambda i=i: set_correct(i)) \
                 .props(f"flat dense round color={'positive' if right else 'grey-7'}") \
-                .tooltip("A correct option (filled in the solutions PDF)" if form["multi"] else
-                         "The correct option (filled in the solutions PDF)").mark(f"{name}-correct{i}")
+                .tooltip("Correct (filled in the solutions PDF): one correct option prints round bubbles, "
+                         "two or more square boxes, mark all that apply").mark(f"{name}-correct{i}")
 
         @ui.refreshable
         def options() -> None:
             form_rows(form, "options", cells, write, name, "option")
+            n = corrects()
+            shape = ("No correct option yet: tick the correct one (or several)" if not n else
+                     "One answer: round bubbles" if n == 1 else f"Mark all that apply ({n} correct): square boxes")
+            ui.label(shape).classes("text-xs " + ("text-negative" if not n else "text-grey-7")) \
+                .mark(f"{name}-shape")
 
         with ui.column().classes("w-full gap-0.5 omr-subrows"):   # framed: their crosses apart from the element's
             options()
-        with ui.row().classes("w-full items-center gap-3"):
-            ui.button("Add option", icon="add", on_click=add_option).props("flat dense no-caps size=sm") \
-                .mark(f"{name}-add-option")
-            if form["multi"]:
-                ui.select({n: str(n) for n in range(1, 5)}, label="Columns", value=form["columns"],
-                          on_change=lambda e: update(columns=e.value)) \
-                    .props("dense options-dense").classes("w-20").mark(f"{name}-columns") \
-                    .tooltip("The options in that many columns")
+        ui.button("Add option", icon="add", on_click=add_option).props("flat dense no-caps size=sm") \
+            .mark(f"{name}-add-option")
+
+    def gaps_field(sub: E.Sub, text: str, update, name: str) -> None:
+        """Fill the gaps as one text field of light markup, each gap `[[answer]]` (a list: lines
+        starting with `+`); Make gap wraps the selection; the number of gaps under it, or why it
+        can't be written (Save refuses it: `sub.gaps_error`); `name` marks them (tests)."""
+        def count(value: str) -> str:
+            try:
+                n = len(E.split_gaps(value)[1])
+            except ValueError as e:
+                return f"This text {e}"
+            budget = sub.arg("error-budget")
+            return (f"{n} gap{'' if n == 1 else 's'}: error budget " +
+                    (f"{budget} (set above)" if budget else f"{n}, one per gap, unless set above"))
+
+        def changed(value: str) -> None:
+            try:
+                body = E.gaps_body(value)
+            except ValueError as e:
+                sub.gaps_error, sub.edited = str(e), True
             else:
-                ui.toggle({"line": "On one line", "column": "One per line"},
-                          value="line" if form["inline"] else "column",
-                          on_change=lambda e: update(inline=e.value == "line")) \
-                    .props("dense no-caps size=sm").tooltip("The options on one line, or one per line") \
-                    .mark(f"{name}-layout")
+                sub.gaps_error = ""
+                update(body)
+            info.set_text(count(value))
+            info.classes(replace="text-xs " + ("text-negative" if sub.gaps_error else "text-grey-7"))
 
-    def blank_form(form: dict, update, name: str) -> None:
-        """Short answers: a prompt and its answer per numbered line, the blank to the end of the
-        line (dragged by a handle, removed); `name` marks them (tests)."""
-        def write(redraw: bool = False) -> None:
-            update()
-            if redraw:
-                blanks.refresh()
+        async def make_gap() -> None:
+            parts = await ui.run_javascript(
+                f"const t = getHtmlElement({field.id}).querySelector('textarea'); "
+                "return [t.value.slice(0, t.selectionStart), t.value.slice(t.selectionStart, t.selectionEnd), "
+                "t.value.slice(t.selectionEnd)];")
+            before, selected, after = parts
+            field.value = f"{before}[[{selected}]]{after}"
+            caret = len((before + "[[" + selected).encode("utf-16-le")) // 2 + (2 if selected else 0)
+            ui.run_javascript(f"setTimeout(() => {{ const t = getHtmlElement({field.id}).querySelector('textarea'); "
+                              f"t.focus(); t.setSelectionRange({caret}, {caret}); }}, 50)")
 
-        def changed(i: int, at: int, value: str) -> None:
-            row = list(form["blanks"][i])
-            row[at] = value
-            form["blanks"][i] = tuple(row)
-            write()
-
-        def add_blank() -> None:
-            form["blanks"].append(("", ""))
-            write(redraw=True)
-
-        def cells(i: int, blank: tuple[str, str]) -> None:
-            prompt, answer = blank
-            ui.label(f"{i + 1}.").classes("text-sm text-grey-7 w-5 shrink-0")
-            ui.input(value=prompt, placeholder="Prompt",
-                     on_change=lambda e, i=i: changed(i, 0, e.value or "")) \
-                .props("dense outlined").classes("grow min-w-0").style("flex-basis: 0").mark(f"{name}-prompt{i}")
-            ui.input(value=answer, placeholder="Answer (solutions PDF)",
-                     on_change=lambda e, i=i: changed(i, 1, e.value or "")) \
-                .props("dense outlined").classes("grow min-w-0").style("flex-basis: 0").mark(f"{name}-answer{i}")
-
-        @ui.refreshable
-        def blanks() -> None:
-            form_rows(form, "blanks", cells, write, name, "blank")
-
-        with ui.column().classes("w-full gap-0.5 omr-subrows"):
-            blanks()
-        ui.button("Add blank", icon="add", on_click=add_blank).props("flat dense no-caps size=sm") \
-            .mark(f"{name}-add-blank")
+        field = ui.textarea(value=text, placeholder="Text with gaps: In Python, a loop that never ends is an "
+                            "[[infinite]] loop. (a list: lines starting with +)",
+                            on_change=lambda e: changed(e.value or "")) \
+            .props("outlined dense rows=1").classes("w-full omr-form omr-fit").mark(f"{name}-text")
+        with ui.row().classes("w-full items-center gap-2"):
+            ui.button("Make gap", icon="space_bar", on_click=make_gap).props("flat dense no-caps size=sm") \
+                .tooltip("Wraps the selected text in [[ ]]: a gap, its answer inside (shown in the solutions PDF)") \
+                .mark(f"{name}-make-gap")
+            info = ui.label(count(text)).classes("text-xs text-grey-7").mark(f"{name}-gaps")
 
     def raw_block(k: int, b: E.Block) -> None:
+        """Typst code the cards don't take apart, as it is; a broken one with the reason (edited in Source)."""
         with ui.row().classes("w-full items-start gap-2 no-wrap"):
             with ui.column().classes("grow min-w-0 gap-0"):
-                ui.label("Typst code (edit it in Source)").classes("text-xs text-grey-7")
+                if b.reason:
+                    ui.label(f"Not shown as a card: {b.reason} (edit it in Source)") \
+                        .classes("text-xs text-negative").mark(f"block{k}-reason")
+                else:
+                    ui.label("Typst code (edit it in Source)").classes("text-xs text-grey-7")
                 ui.label(b.text.strip()).classes("font-mono text-xs whitespace-pre-wrap break-words text-grey-8")
             tools(k, "raw", f"block{k}")
 
@@ -918,17 +907,20 @@ def edit_page() -> None:
             blocks = E.parse(state["source_text"]) if state["mode"] == "source" else state["blocks"]
         except E.EditorError:
             blocks = []
-        for b in blocks:
+        for k, b in enumerate(blocks):
             if b.kind == "question" and not E.skipped(b):
                 number += 1
                 f = E.fields(b)
-                g = E.group(f)
-                if g is None:
-                    problems += [f"Q{number} {p}" for p in E.element_problems(E.elements(f["body"]))]
-                    continue
-                for i, sub in enumerate(g[1]):   # Q3b, or Q3 for a question's only sub-question
-                    letter = chr(ord("a") + i) if len(g[1]) > 1 else ""
-                    problems += [f"Q{number}{letter} {p}" for p in E.element_problems(sub.els)]
+                # the cards' items, if they still write this body
+                items = state["groups"].get(state["keys"][k]) if blocks is state["blocks"] else None
+                if items is None or E.write_group(items) != f["body"]:
+                    items = E.group(f)
+                if not any(isinstance(it, E.Sub) for it in items):
+                    problems.append(f"Q{number} has no sub-question: add one")
+                subs = [it for it in items if isinstance(it, E.Sub) and not it.skipped]
+                for i, sub in enumerate(subs):   # Q3b, or Q3 for a question's only sub-question
+                    letter = chr(ord("a") + i) if len(subs) > 1 else ""
+                    problems += [f"Q{number}{letter} {p}" for p in E.sub_problems(sub, alone=len(subs) == 1)]
         if problems:
             ui.notify("Not saved: " + "; ".join(problems), type="negative", multi_line=True)
             return
@@ -1092,9 +1084,10 @@ def edit_page() -> None:
             ui.label(source.name).classes("text-lg font-bold whitespace-nowrap")
             with ui.icon("info_outline", size="xs", color="grey-6").classes("cursor-help"):
                 ui.tooltip("The questions of the exam source, as cards (Visual) or as Typst (Source); your own "
-                           "editor works too (the file is the same). A question is a list of elements (text, lines, short answers, "
-                           "drawing, multiple choice, note, parts...), each a small form; what the forms can't hold is a Typst element: "
-                           "the guide (Syntax guide, in the Source view) has the functions. Other Typst code is kept as it is.") \
+                           "editor works too (the file is the same). A question holds sub-questions (multiple choice, fill the gaps, "
+                           "open question, drawing), each a small form, and text between them; what the forms can't hold is Typst "
+                           "text: the guide (Syntax guide, in the Source view) has the functions. Other Typst code is kept as it is, "
+                           "and code the cards can't take apart is shown with the reason.") \
                     .classes("text-sm max-w-md")
             preview_toggle = ui.button(icon="vertical_split", on_click=lambda: show_preview(not preview_open())) \
                 .props("flat round dense").mark("preview-toggle")

@@ -4,9 +4,60 @@ Exams are [Typst](https://typst.app/docs/) documents using the omr style (`build
 
 No positions are hard-coded in the Python tools: when the proof-reading exam PDF is built, the style records the position of every marker, box, bubble and answer area, and the build writes them to a layout file (`build/<exam>.omr.csv`). It writes the text and solutions of every question to `build/<exam>.items.json`, shown while grading.
 
-The generation app has an exam editor (the **Exam editor** tab of the generation section): each question a card and a **group** of sub-questions: its title, an intro, then the sub-questions, each with its own max, weight and bonus (the group has no points), lettered a), b)... when there are several (they are the question's parts; a single one is a part too, printed without its letter). **Add sub-question** picks its type: Short answers (each blank a numbered line with its prompt and answer, the blank to the end of the line), Open question (`#answer`: the lines, the model answer), Drawing (`#sketch`: the height, the expected drawing), Multiple choice (the options with the correct one, one line or one per line), Mark all that apply (any number correct, in 1 to 4 columns); types mix freely in a group. A sub-question holds its text, its one answer, a Note after multiple choice, and Typst for anything else (a `#listing`, a blank in a sentence), kept as written; sub-questions and their elements are dragged to reorder. A long question (pages) is a group of its own. **Custom question**, first in the menu of new questions, is only a title: add its sub-questions; a question written by hand in another shape shows its elements (and its grading) instead; the fields take `code`, *bold*, _italic_ and $math$, everything else is written as typed, and `\$`, `\*`, `\_` give the characters themselves; one written by hand in another shape stays Typst text); questions added from the template's kinds, moved, duplicated and removed; section headings edited; **Save** with **Build on save** on (the switch beside it) builds both PDFs and shows a Typst error on its question. The exam details (the `exam.with(...)` header) and any other Typst code are kept as they are: edit them in the **Source** view (the Visual / Source switch in the tool bar: the whole file as Typst, coloured), which also opens by itself when the cards can't show the file or the build fails. The file is the same: you can switch between the editor and a text editor at any time.
+The generation app has an exam editor (the **Exam editor** tab of the generation section) with a **Source** view (the whole file as Typst, coloured). Its **Visual** view (one card per question) still knows the former syntax only, until its next update: write the questions in the Source view, or in any text editor. **Save** with **Build on save** on builds both PDFs and shows a Typst error with its line.
 
 Any text editor will do for the whole file. One with a Typst preview (VS Code with the Tinymist extension, for instance) shows the pages as you type.
+
+## Cheat sheet
+
+The whole syntax of the questions on one screen (the details below). Every question is a `#question-block` holding one or more sub-questions:
+
+```typst
+#question-block(title: "Loops")[
+  An optional intro sentence.
+
+  #multiple-choice[Which loop always runs at least once?][
+    - `for`
+    - #correct[`do-while`]
+    - `while`
+  ]
+
+  #multiple-choice(weight: 2)[Which values are true with `bool()`?][
+    - #correct[`1`]
+    - `0`
+    - #correct[`"False"`]
+  ]
+
+  #fill-gaps[A loop that never ends is an #blank[infinite] loop.]
+
+  #open-question(lines: 4, weight: 3)[Explain recursion.][A function that calls itself, with a base case.]
+
+  #open-question(lines: 6, ruled: false)[Simplify $(x^2 - 1)/(x - 1)$.][$x + 1$, for $x != 1$.]
+
+  #drawing(height: 6cm)[Draw the flow chart of the loop.][Start → test → body → back to test; exit when false.]
+]
+```
+
+| Function | Blocks, in order | The student gets |
+|---|---|---|
+| `#multiple-choice` | `[question][options]` | bubbles or boxes |
+| `#fill-gaps` | `[text with #blank[answer] gaps]`, one block only | a blank line per gap |
+| `#open-question` | `[question][solution]` | `lines:` ruled lines (default 2); `ruled: false`: the same space without lines |
+| `#drawing` | `[question][solution]` | an empty frame, `height:` high |
+
+Rules:
+
+1. Every argument is named: `title: "..."`, `lines: 4`, `weight: 2`.
+2. Sub-questions go only inside a `#question-block`, after its optional intro sentence.
+3. Options are a list of `-` items; mark the right ones with `#correct[...]`. One `#correct`: one answer. Two or more: "mark all that apply". At least one `#correct`. There is no argument for this: for a "mark all that apply" question, mark two or more options `#correct`.
+4. `#blank[answer]` goes only inside `#fill-gaps`, one per gap. Never write `____` for a gap.
+5. `#fill-gaps` takes one block only: the answers are inside the `#blank`, don't add a second block.
+6. `#correct[...]` and `#blank[...]` are never inside backticks: `` #correct[`x = 1`] ``, not `` `#correct[x = 1]` ``.
+7. Points, optional, on the sub-questions only (never on `#question-block`): `weight:` (default 1) and `error-budget:` (how many errors before the sub-question scores 0). `bonus: true` makes it a bonus.
+8. `pages: 2` on `#open-question` or `#drawing` gives two full answer pages; only when it is the only sub-question of its `#question-block`. `#open-question` takes `lines:` or `pages:`, never both.
+9. Inline code in backticks: `` `x = 1` ``.
+10. Math in `$...$` is Typst math, not LaTeX: `frac(a, b)` or `a/b`, `sin(x)`, `sqrt(x)`, `x^2`, `x_1`; no backslashes.
+11. Close every `[` with its `]`: each `#question-block[...]` ends with its own `]`.
 
 ## Skeleton
 
@@ -27,9 +78,8 @@ A new working folder starts from a template with one question of each kind (`omr
 
 = Theory questions
 
-#question("Title", max: 2, weight: 3)[
-  Question text...
-  #answer(lines: 3)[The solution.]
+#question-block(title: "Title")[
+  #open-question(error-budget: 2, weight: 3, lines: 3)[Question text...][The solution.]
 ]
 ```
 
@@ -39,30 +89,74 @@ The identification block has character boxes for the first and last name and a l
 
 Below the identification, a box of instructions for the students: a black or blue pen, how to fill in and cancel a multiple-choice answer (only if the exam has multiple choice, with a circle and a square drawn filled and crossed out), writing only in the answer spaces, not writing on the QR codes or the corner squares, handing in every page. `instructions:` in `exam.with(...)` changes it: `auto` (the default), `none` (no box), your own text (`[...]`), or the default rules followed by yours: `instructions: default-instructions[Calculators are allowed.][No phones on the desk.]`. The solutions PDF has no instructions.
 
-## Questions and grading
+## Questions
 
-- `#question("Title", max: 4, weight: 10)[...]`: a question with a bold title, its maximum points and its weight. The grading prints nothing. Weights can add up to any number: the final score is normalized to a percentage. `bonus: true` marks a bonus item (a BONUS tag; its weight is not counted in the total, so it can push the score above 100%). `skip: true` (also on `#long-question`) leaves the question out of both PDFs: not numbered, not graded, kept in the source to put back later (the editor's skip button on each question card).
-- `#long-question("Title", max: 8, weight: 10, pages: 2, lines: true)[question text][model answer]`: a question answered on full pages after it (an essay, a long proof, a large drawing). `pages`: how many answer pages (each titled "Answer page – Question 5"); `lines: false` makes them empty frames, read as drawings (not transcribed, like a `#sketch`). The question text has no answer space of its own and no parts; the model answer, in the second brackets (optional), shows in red in the solutions PDF, which has no answer pages.
-- `#part(max: 1, weight: 2)[...]`, inside a question: a sub-question, lettered a), b)... (a question's only part has no letter: the question looks like a single one, graded as Q3; the exam editor writes every sub-question so) A question with parts has no `max` and `weight` of its own and all its answer space inside the parts: the build stops with an error otherwise. Introductory text before the parts is fine. If one answer covers several steps, write the steps as a list (`#enum(numbering: "a)", [...], [...])`), not as parts.
-- Every item with answer space needs `max` and `weight`: the build warns otherwise, and reports the total weight.
-- A graded question, or a part, never splits across pages: if it doesn't fit, it moves to the next page whole, with its answer space. A question with parts may split between parts.
+- `#question-block(title: "Loops")[...]`: a question, numbered Q1, Q2... with its bold title. It holds one or more **sub-questions**, one function per type (below): one prints no letter (the question looks like a single one), several are lettered a), b)... A `#question-block` has no points and no answer space of its own: they are on its sub-questions. Every argument is named (`title: "..."`). `skip: true` leaves the whole question out of both PDFs: not numbered, not graded, kept in the source to put back later.
+- **Free content**: any Typst without answer space (text, a `#listing`, a table, `#pagebreak()`, `#v(...)`) may stand before, between and after the sub-questions. The text before the first one is the question's intro. Each run of free content stays on the page of the sub-question after it; in the texts shown while grading, it goes with that sub-question (the intro with the question, a run after the last sub-question with the last one).
+- A sub-question never splits across pages: if it doesn't fit, it moves to the next page whole, with its answer space and the free content and heading kept with it. Only one taller than a page splits.
+- A sub-question outside a `#question-block`, a `#question-block` inside another, or one without sub-questions: the build stops with an error.
 
-## Answer space
+## Sub-questions
 
-Every answer space is one of these, so that the proof-reading exam PDF shows blank space and the solutions PDF shows the answer in red. Answer space drawn any other way is not in the layout file, so it is neither read nor cropped.
+Every answer space comes from these four functions, so that the proof-reading exam PDF shows blank space and the solutions PDF shows the answer in red. Answer space drawn any other way is not in the layout file, so it is neither read nor cropped.
 
-| Function | Proof-reading exam PDF | Solutions PDF |
-|---|---|---|
-| `#answer(lines: 3)[...]` | ruled lines in a frame | the answer, with a red rule on its left |
-| `#blank[...]` | a blank from just after the text to the end of the line (`width: 5cm`: that long) | the answer in place of the blank |
-| `#sketch(height: 6cm)[...]` | an empty frame to draw in (a flow chart, a diagram), that high | the answer, with a red rule on its left |
-| `#note[...]` | nothing | a short note (after multiple choice) |
-| `#long-question(..., pages: 1)[...][...]` | full answer pages after the question, ruled or (`lines: false`) empty | the model answer, with a red rule on its left |
+| Function | Blocks | Proof-reading exam PDF | Solutions PDF |
+|---|---|---|---|
+| `#multiple-choice` | `[question][options][comment, optional]` | round bubbles (one right option) or square boxes (two or more: "mark all that apply") | the right ones filled; the comment in red |
+| `#fill-gaps` | `[text with #blank[answer] gaps][comment, optional]` | a line per gap | the answers in place of the gaps; the comment in red |
+| `#open-question` | `[question][solution]` | `lines:` ruled lines in a frame (default 2), or `pages:` full answer pages | the solution, with a red rule on its left |
+| `#drawing` | `[question][solution]` | an empty frame to draw in, `height:` high (default 6cm), or `pages:` full empty pages | the solution, with a red rule on its left |
 
-A code answer is an `#answer` whose solution is a code block:
+The last block is the solution of an open question or a drawing. For multiple choice and fill the gaps the solution is already written in the question (`#correct[...]`, the answers inside `#blank[...]`): their last block is only a comment, shown in the solutions PDF, and optional. The build counts the blocks of each sub-question and stops with an error naming the expected ones.
+
+Every sub-question takes:
+
+- `error-budget:` — how many errors the grader can mark before the sub-question is at zero (each X costs 1, each ~ 0.5): score = max(0, (error-budget − errors) / error-budget) × weight. Default: the number of right options of a multiple choice, the number of gaps of fill the gaps (one point per gap), 1 for an open question or a drawing.
+- `weight:` — default 1. Weights can add up to any number: the final score is normalized to a percentage; the build reports the total weight.
+- `bonus: true` — a BONUS tag; its weight is not counted in the total, so it can push the score above 100%.
+- `skip: true` — left out of both PDFs; it takes no letter (the following ones shift).
+
+An unknown argument stops the build with the list of the accepted ones.
+
+### Multiple choice
+
+```typst
+#multiple-choice(weight: 2)[Which of the following is not a Python data type?][
+  - `int`
+  - #correct[`num`]
+  - `str`
+][`num` is not a type.]
+```
+
+The options are a list (`-` or `+` items, lettered A, B, C... either way); `#correct[...]` marks the right ones. One `#correct` gives round bubbles (one answer), two or more give square boxes ("mark all that apply"); there is no argument for the shape. The options go on one line if they fit, else in two columns; `columns: 3` sets the number of columns (`columns: 1`: one per line). Bubbles are read automatically, with error marks placed on the annotated PDF. A student who changes their mind crosses the old bubble out with a large X (the instructions explain it).
+
+### Fill the gaps
+
+```typst
+#fill-gaps[A loop that never ends is an #blank[infinite] loop.]
+#fill-gaps(weight: 3)[Write the value of each expression.
+  + `7 // 2` #blank[`3`]
+  + `len("ab")` #blank[`2`]
+]
+```
+
+A sentence with gaps, or a list of expressions with a gap each. A gap is at least 2.5 cm long and runs to the end of the line when it has room (`#blank(width: 5cm)[...]`: that long). `#blank` is valid only in the text of `#fill-gaps`, and the text needs at least one. A `;` right after `#blank[...]` ends the Typst call and is not printed: write `#blank[x]\;`. Gaps inside code (in backticks) are not possible yet: the build stops if it finds `#blank[` or `#correct[` in code.
+
+### Open question
+
+```typst
+#open-question(error-budget: 4, weight: 6, lines: 4)[Explain the difference between `for` and `while`.][The solution.]
+#open-question(lines: 6, ruled: false)[Simplify $(x^2 - 1)/(x - 1)$.][$x + 1$]
+
+#question-block(title: "Essay")[   // pages: alone in its #question-block
+  #open-question(error-budget: 8, weight: 10, pages: 2)[Write an essay on recursion.][The model answer.]
+]
+```
+
+`lines:` ruled lines (default 2); `ruled: false` gives the same room without lines (to work out an expression at the student's own density; still transcribed). `pages:` gives full answer pages after the question, each titled "Answer page – Question 5" (ruled, or empty with `ruled: false`), only when the open question is the only sub-question of its `#question-block`; `lines:` and `pages:` together are an error. A code answer is an open question whose solution is a code block:
 
 ````typst
-#answer(lines: 6)[
+#open-question(lines: 6)[Define a function `double(x)`.][
   ```python
   def double(x):
       return 2 * x
@@ -70,17 +164,13 @@ A code answer is an `#answer` whose solution is a code block:
 ]
 ````
 
-`#sketch` keeps the height you give it, up to one page: a question never splits, so a taller sketch is cut to what fits on a page below the start of its question. What follows the sketch in the same question isn't counted: if it runs past the bottom margin, the build warns; make the sketch shorter. Sketches aren't transcribed while grading: the comment suggestion looks at the drawing itself (with the transcription model), against the solution's text, so give the solution as text (an `#image(...)` in it shows in the solutions PDF, but the model doesn't see it).
+### Drawing
 
-`#note` gives the student no space, so it is only for notes after multiple choice.
+```typst
+#drawing(error-budget: 3, weight: 6, height: 7cm)[Draw the flow chart.][Start → read `n` → ...]
+```
 
-## Multiple choice
-
-- `#choices([`int`], [`float`], correct[`num`], [`str`])`: one answer, round bubbles on one line (`inline: false`: one per line); `correct[...]` is the right one, filled in the solutions PDF.
-- `#checkboxes(correct[...], [...], ...)`: "mark all that apply", square boxes in two columns (`columns: 3` to change).
-- A question (or a part) holds at most one `#choices` or `#checkboxes`, and then no other answer space (`#answer`, `#blank`, `#sketch`): the build stops otherwise. For several, use parts.
-
-Bubbles are read automatically, with error marks placed on the annotated PDF. A student who changes their mind crosses the old bubble out with a large X (the header explains it).
+An empty frame to draw in (a flow chart, a diagram), `height:` high, at most one page: a taller one is cut to what fits on a page with what is kept with it (the question's heading and intro, the free content before it). `pages:` gives full empty pages instead (only when it is the only sub-question of its `#question-block`). Drawings aren't transcribed while grading: the comment suggestion looks at the drawing itself (with the transcription model), against the solution's text, so give the solution as text (an `#image(...)` in it shows in the solutions PDF, but the model doesn't see it).
 
 ## Code and tables
 
@@ -90,7 +180,7 @@ Bubbles are read automatically, with error marks placed on the annotated PDF. A 
 
 ## Page breaks
 
-Usually none are needed, since questions never split. To force one: `#pagebreak()`. The two PDFs paginate differently (the solutions take less room): `#if not solutions { pagebreak() }` breaks in the proof-reading exam PDF only.
+Usually none are needed, since sub-questions never split. To force one: `#pagebreak()`. The two PDFs paginate differently (the solutions take less room): `#if not solutions { pagebreak() }` breaks in the proof-reading exam PDF only.
 
 ## Building
 

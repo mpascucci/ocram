@@ -35,3 +35,6 @@ export/
 no_git
 CLAUDE.md
 
+
+# machine-specific notes (per computer)
+.computer_info.md

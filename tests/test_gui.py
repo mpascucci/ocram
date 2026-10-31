@@ -19,7 +19,6 @@ from test_part3 import read_run  # noqa: F401  (module fixture: scan + read)
 
 GUI_MAIN = Path(__file__).with_name("gui_main.py")
 
-
 @pytest.fixture(scope="module")
 def work(read_run, tmp_path_factory):
     """A copy of the scenario's work folder, so the GUI can change it freely."""
@@ -1012,12 +1011,11 @@ def test_status_grid(work):
 
 
 def test_editor_kinds():
-    """The + menu: one example per type of question; the code answer is an open question; no
-    question with parts (any question gets more sub-questions)."""
+    """The + menu: one example per type of question; the code answer is another open question;
+    no question of several sub-questions (any question gets more with Add sub-question)."""
     from omr.gui.editor import examples
     titles = [title for title, _, _ in examples()]
-    assert "Open question" in titles and "Essay" in titles and "Function definition" not in titles
-    assert "Question with parts" not in titles and len(titles) == 6
+    assert titles == ["Multiple choice", "Mark all that apply", "Fill the gaps", "Open question", "Drawing", "Essay"]
 
 
 def title_field(user, value: str) -> ui.input:
@@ -1027,35 +1025,43 @@ def title_field(user, value: str) -> ui.input:
         return next(e for e in ElementFilter(kind=ui.input) if e.props.get("placeholder") == "Title" and e.value == value)
 
 
+def nth_sub(source: Path, n: int) -> str:
+    """The source of the n-th question's first sub-question (as in its body, without its indentation)."""
+    from omr import editor as E
+    b = [b for b in E.parse(source.read_text(encoding="utf-8")) if b.kind == "question"][n]
+    return next(it for it in E.group(E.fields(b)) if isinstance(it, E.Sub)).write()
+
+
 def test_exam_editor_choice_form(tmp_path):
     """A multiple-choice question as a form: an option edited (escaped in the source), the
-    correct one changed, one added and one removed, the layout; Save refuses without a correct
+    correct one changed (ticking a second one makes it mark all that apply, unticking the first
+    one answer again), one added and one removed, the columns; Save refuses without a correct
     option."""
-    from omr import editor as E
     from omr.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
-
-    def first_body():   # its only sub-question's content (written as a part once edited)
-        f = next(E.fields(b) for b in E.parse(source.read_text(encoding="utf-8")) if b.kind == "question")
-        return E.write_elements(E.group(f)[1][0].els)
 
     async def scenario(user: UserInteraction):
         await user.open("/generate/edit")
         await user.should_see("Q1")
         user.find(marker="q1-fold").elements.pop().value = True
-        user.find(marker="q1-0-1-option0").elements.pop().value = "`int` #1"
-        user.find(marker="q1-0-1-correct1").click()
-        user.find(marker="q1-0-1-remove-option3").click()
-        user.find(marker="q1-0-1-add-option").click()
-        await user.should_see(marker="q1-0-1-option3")
-        user.find(marker="q1-0-1-option3").elements.pop().value = "[none]"
-        user.find(marker="q1-0-1-layout").elements.pop().value = "column"
+        user.find(marker="q1-0-option0").elements.pop().value = "`int` #1"
+        user.find(marker="q1-0-correct1").click()     # a second correct option: mark all that apply
+        await user.should_see("Mark all that apply (2 correct): square boxes")
+        user.find(marker="q1-0-correct2").click()     # the first one off: one answer again
+        await user.should_see("One answer: round bubbles")
+        user.find(marker="q1-0-remove-option3").click()
+        user.find(marker="q1-0-add-option").click()
+        await user.should_see(marker="q1-0-option3")
+        user.find(marker="q1-0-option3").elements.pop().value = "[none]"
+        user.find(marker="q1-0-columns").elements.pop().value = "1"
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
-        assert first_body() == ("Which of the following is not a Python data type? Mark one.\n"
-                                "#choices([`int` \\#1], correct[`float`], [`num`], [\\[none\\]], inline: false)\n"
-                                "#note[num is not a type; int and float are.]")
-        user.find(marker="q1-0-1-remove-option1").click()   # the correct one
+        assert nth_sub(source, 0) == ("#multiple-choice(weight: 2, columns: 1)[Which of the following is not a Python "
+                                      "data type?][\n  - `int` \\#1\n  - #correct[`float`]\n  - `num`\n  - \\[none\\]\n]"
+                                      "[`num` is not a type; `int` and `float` are.]")
+        user.find(marker="q1-0-remove-option1").click()   # the correct one
+        user.find(marker="save").click()
+        await user.should_see("No correct option yet: tick the correct one (or several)")
         user.find(marker="save").click()
         await user.should_see("Not saved: Q1 has no correct option")
 
@@ -1063,75 +1069,73 @@ def test_exam_editor_choice_form(tmp_path):
 
 
 def test_exam_editor_checkboxes_form(tmp_path):
-    """A mark-all-that-apply question as a form: correct options toggled one by one, the
-    columns; Save refuses without a correct option."""
-    from omr import editor as E
+    """A mark-all-that-apply question as a form: correct options toggled one by one; left with
+    one correct option it is a one-answer multiple choice (its badge too), saved as such."""
     from omr.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
-
-    def second_body():
-        f = [E.fields(b) for b in E.parse(source.read_text(encoding="utf-8")) if b.kind == "question"][1]
-        return E.write_elements(E.group(f)[1][0].els)
 
     async def scenario(user: UserInteraction):
         await user.open("/generate/edit")
         await user.should_see("Q2")
         user.find(marker="q2-fold").elements.pop().value = True
-        user.find(marker="q2-0-1-correct0").click()   # off
-        user.find(marker="q2-0-1-correct1").click()   # on: several stay correct
+        user.find(marker="q2-0-correct0").click()   # off
+        user.find(marker="q2-0-correct1").click()   # on: several stay correct
         for i in (5, 4, 3):
-            user.find(marker=f"q2-0-1-remove-option{i}").click()
-        user.find(marker="q2-0-1-columns").elements.pop().value = 3
+            user.find(marker=f"q2-0-remove-option{i}").click()
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
-        assert second_body() == ("Which of these values are `True` when converted with `bool()`?\n"
-                                 '#checkboxes([`1`], correct[`0`], correct[`"False"`], columns: 3)')
-        user.find(marker="q2-0-1-correct1").click()
-        user.find(marker="q2-0-1-correct2").click()
+        assert nth_sub(source, 1) == ("#multiple-choice(error-budget: 2, weight: 3)[Which of these values are `True` "
+                                      'when converted with `bool()`?][\n  - `1`\n  - #correct[`0`]\n  - #correct[`"False"`]\n]')
+        assert user.find(marker="q2-0-type").elements.pop().text == "Mark all that apply"
+        user.find(marker="q2-0-correct1").click()
+        await user.should_see("One answer: round bubbles")
+        assert user.find(marker="q2-0-type").elements.pop().text == "Multiple choice"
         user.find(marker="save").click()
-        await user.should_see("Not saved: Q2 has no correct option")
+        await user.should_see("Saved quiz.typ")
+        assert nth_sub(source, 1).endswith('[\n  - `1`\n  - `0`\n  - #correct[`"False"`]\n]')
 
     run_gui(tmp_path, scenario)
 
 
-def test_exam_editor_blank_form(tmp_path):
-    """A short-answers question as a form: a prompt and an answer edited (escaped in the source),
-    a blank added and one removed; Save refuses a blank without an answer."""
-    from omr import editor as E
+def test_exam_editor_gaps_field(tmp_path):
+    """Fill the gaps as one text field, each gap [[answer]]: the text and the gaps edited (escaped
+    in the source, brackets inside a gap kept), the number of gaps under it; Save refuses a gap
+    not closed, a gap without an answer, a text without gaps."""
     from omr.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
-
-    def third_body():
-        f = [E.fields(b) for b in E.parse(source.read_text(encoding="utf-8")) if b.kind == "question"][2]
-        return E.write_elements(E.group(f)[1][0].els)
 
     async def scenario(user: UserInteraction):
         await user.open("/generate/edit")
         await user.should_see("Q3")
         user.find(marker="q3-fold").elements.pop().value = True
-        user.find(marker="q3-0-1-prompt0").elements.pop().value = "`7 % 2` #1"
-        user.find(marker="q3-0-1-answer0").elements.pop().value = "`1`"
-        user.find(marker="q3-0-1-remove-blank1").click()
-        user.find(marker="q3-0-1-add-blank").click()
-        await user.should_see(marker="q3-0-1-prompt2")
-        user.find(marker="q3-0-1-prompt2").elements.pop().value = "`2 ** 3`"
-        user.find(marker="q3-0-1-answer2").elements.pop().value = "`8`"
+        field = user.find(marker="q3-0-text").elements.pop()
+        assert field.value == ('Write the value of each expression.\n+ `7 // 2` [[`3`]]\n+ `"ab" * 2` [[`"abab"`]]\n'
+                               '+ `len([1, 2, 3])` [[`3`]]')
+        await user.should_see("3 gaps: error budget 3, one per gap, unless set above")
+        field.value = "Write #1.\n+ `7 % 2` [[`1`]]\n+ `a[0]` of `[[1]]` [[ [1] ]]"
+        await user.should_see("2 gaps: error budget 2, one per gap, unless set above")
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
-        assert third_body() == ("Write the value of each expression.\n+ `7 % 2` \\#1 #blank[`1`]\n"
-                                "+ `len([1, 2, 3])` #blank[`3`]\n+ `2 ** 3` #blank[`8`]")
-        user.find(marker="q3-0-1-add-blank").click()
+        assert nth_sub(source, 2) == ("#fill-gaps(weight: 3)[\n  Write \\#1.\n  + `7 % 2` #blank[`1`]\n"
+                                      "  + `a[0]` of `[[1]]` #blank[[1]]\n]")
+        field.value = "A loop that never ends is an [[infinite loop."
+        await user.should_see("This text has a gap not closed: '[[' without ']]'")
         user.find(marker="save").click()
-        await user.should_see("Not saved: Q3 has a blank without an answer")
+        await user.should_see("Not saved: Q3 has a gap not closed: '[[' without ']]'")
+        field.value = "A loop that never ends is an [[]] loop."
+        user.find(marker="save").click()
+        await user.should_see("Not saved: Q3 has a gap without an answer")
+        field.value = "No gap here."
+        user.find(marker="save").click()
+        await user.should_see("Not saved: Q3 needs at least one gap: [[answer]]")
 
     run_gui(tmp_path, scenario)
 
 
 def test_exam_editor_groups(tmp_path):
-    """Question groups: a custom question (a title only) gets an open question (one part, its
-    points on it: no letter in the PDF), then multiple choice (parts a and b); in a sub-question
-    with an answer Add offers no other answer; one removed: one part again. The question never
-    has points."""
+    """A custom question (a title only) can't be saved without a sub-question; it gets an open
+    question (no letter in the PDF), then a multiple choice and a text after it; the first one
+    removed. The question never has points."""
     from nicegui import ElementFilter
     from omr import editor as E
     from omr.examfolder import ExamInfo, init_exam
@@ -1147,36 +1151,45 @@ def test_exam_editor_groups(tmp_path):
     async def scenario(user: UserInteraction):
         await user.open("/generate/edit")
         await user.should_see("Q8")
-        user.find(marker="add-custom-question").click()   # opened: an intro text, no sub-question
-        await user.should_see(marker="q9-intro-0-text")
-        user.find(marker="q9-add-sub-answer").click()
-        await user.should_see(marker="q9-0-1-lines")
-        user.find(marker="q9-0-0-text").elements.pop().value = "Read the code."
-        user.find(marker="q9-0-1-lines").elements.pop().value = "2"
-        user.find(marker="q9-0-1-solution").elements.pop().value = "x = 1"
-        user.find(marker="q9-0-max").elements.pop().value = "2"
-        assert not offered(user, "q9-0-add-choices") and not offered(user, "q9-0-add-sketch")
+        user.find(marker="add-custom-question").click()   # opened, empty
+        await user.should_see(marker="q9-add-sub")
+        user.find(marker="save").click()
+        await user.should_see("Not saved: Q9 has no sub-question: add one")
+        user.find(marker="q9-add-sub-open-question").click()
+        await user.should_see(marker="q9-0-lines")
+        user.find(marker="q9-0-text").elements.pop().value = "Read the code."
+        user.find(marker="q9-0-lines").elements.pop().value = "2"
+        user.find(marker="q9-0-solution").elements.pop().value = "x = 1"
+        user.find(marker="q9-0-error-budget").elements.pop().value = "2"
+        assert not offered(user, "q9-0-columns") and not offered(user, "q9-0-height")
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
-        assert last() == ('#question("Question")[\n  #part(max: 2, weight: 1)[\n    Read the code.\n'
-                          '    #answer(lines: 2)[x = 1]\n  ]\n]\n')   # its only part: no letter in the PDF
+        assert last() == ('#question-block(title: "Question")[\n  #open-question(lines: 2, error-budget: 2)'
+                          '[Read the code.][x = 1]\n]\n')
         user.find(marker="q9-fold").elements.pop().value = True
-        user.find(marker="q9-add-sub-choices").click()
-        await user.should_see(marker="q9-1-1-option0")
-        user.find(marker="q9-1-1-option0").elements.pop().value = "yes"
-        user.find(marker="q9-1-1-option1").elements.pop().value = "no"
-        assert offered(user, "q9-1-add-note") and not offered(user, "q9-1-add-answer")
+        user.find(marker="q9-add-sub-choice").click()
+        await user.should_see(marker="q9-1-option0")
+        user.find(marker="q9-1-text").elements.pop().value = "Pick one."
+        user.find(marker="q9-1-option0").elements.pop().value = "yes"
+        user.find(marker="q9-1-option1").elements.pop().value = "no"
+        user.find(marker="q9-add-text").click()
+        await user.should_see(marker="q9-2-text")
+        user.find(marker="q9-2-text").elements.pop().value = "That's *all*."
+        user.find(marker="q9-add-typst").click()        # written as typed, not escaped
+        await user.should_see(marker="q9-3-typst")
+        user.find(marker="q9-3-typst").elements.pop().value = "#v(1cm)"
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
-        assert last() == ('#question("Question")[\n  #part(max: 2, weight: 1)[\n    Read the code.\n'
-                          '    #answer(lines: 2)[x = 1]\n  ]\n  #part(max: 1, weight: 1)[\n'
-                          '    #choices([yes], correct[no])\n  ]\n]\n')
+        assert last() == ('#question-block(title: "Question")[\n  #open-question(lines: 2, error-budget: 2)'
+                          '[Read the code.][x = 1]\n  #multiple-choice[Pick one.][\n    - yes\n    - #correct[no]\n  ]\n'
+                          "  That's *all*.\n  #v(1cm)\n]\n")
         user.find(marker="q9-fold").elements.pop().value = True
-        user.find(marker="q9-remove-sub-question0").click()   # one left: a plain question
-        await user.should_not_see(marker="q9-1-1-option0")
+        user.find(marker="q9-remove-item0").click()
+        await user.should_not_see(marker="q9-2-text")
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
-        assert last() == '#question("Question")[\n  #part(max: 1, weight: 1)[\n    #choices([yes], correct[no])\n  ]\n]\n'
+        assert last() == ('#question-block(title: "Question")[\n  #multiple-choice[Pick one.][\n    - yes\n'
+                          "    - #correct[no]\n  ]\n  That's *all*.\n  #v(1cm)\n]\n")
 
     run_gui(tmp_path, scenario)
 
@@ -1202,9 +1215,15 @@ def test_exam_editor_discard(tmp_path):
 
 
 def test_exam_editor_skip(tmp_path):
-    """Skip: the question written with skip: true, not numbered (the next one is Q1); back in."""
+    """Skip: the question written with skip: true, not numbered (the next one is Q1); back in. A
+    sub-question skipped: no letter."""
     from omr.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+
+    def letters(user) -> list[str]:   # of the sub-questions
+        from nicegui import ElementFilter
+        with user.client:
+            return [e.text for e in ElementFilter(kind=ui.label) if e.text in ("a)", "b)", "c)", "d)")]
 
     async def scenario(user: UserInteraction):
         await user.open("/generate/edit")
@@ -1214,20 +1233,27 @@ def test_exam_editor_skip(tmp_path):
         await user.should_not_see("Q8")   # 7 numbered questions
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
-        assert '#question("Multiple choice", max: 1, weight: 2, skip: true)[' in source.read_text(encoding="utf-8")
+        assert '#question-block(title: "Multiple choice", skip: true)[' in source.read_text(encoding="utf-8")
         user.find(marker="skip4-fold").elements.pop().value = True
         user.find(marker="skip4-skip").click()   # block 4: the first question (after the header and the section)
         await user.should_see("Q8")
+        user.find(marker="q4-fold").elements.pop().value = True   # Lists: an intro and three sub-questions
+        assert letters(user) == ["a)", "b)", "c)"]
+        user.find(marker="q4-1-fold").elements.pop().value = True   # its points: opened only
+        user.find(marker="q4-1-skip").elements.pop().value = True
+        await asyncio.sleep(0.1)
+        assert letters(user) == ["a)", "b)"]
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
-        assert "skip: true" not in source.read_text(encoding="utf-8")
+        text = source.read_text(encoding="utf-8")
+        assert text.count("skip: true") == 1 and "#fill-gaps(weight: 2, skip: true)[" in text
 
     run_gui(tmp_path, scenario)
 
 
 def test_exam_editor_source_view(tmp_path):
-    """Visual <> Source: the edits go along, back to the cards only once the text can be taken
-    apart; Save from Source; a file the cards can't show opens in Source; a failed build too."""
+    """Visual <> Source: the edits go along; a broken question is a raw card with the reason;
+    Save from Source; a failed build opens Source."""
     from omr.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
 
@@ -1241,25 +1267,24 @@ def test_exam_editor_source_view(tmp_path):
         mode.value = "source"
         await user.should_see(marker="guide")
         code = user.find(marker="source").elements.pop()
-        assert '#question("Data types"' in code.value
-        code.value = code.value + "\n#question(\"Broken\"[\n"
+        assert '#question-block(title: "Data types"' in code.value
+        code.value = code.value + '\n#question-block(title: "Broken"[\n'
         mode.value = "visual"
-        await user.should_see("The cards can't show this text")
-        await asyncio.sleep(0.1)
-        assert mode.value == "source"
-        code.value = code.value.replace('#question("Broken"[\n', '#question("Last", max: 1, weight: 1)[Why?]\n')
+        await user.should_see("Not shown as a card: line")   # the cards before it as they were
+        await user.should_see("Q8")
+        mode.value = "source"
+        code.value = code.value.replace('#question-block(title: "Broken"[\n',
+                                        '#question-block(title: "Last")[\n  #emph[Read:]\n  #open-question[Why?][Because.]\n]\n')
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
-        assert source.read_text(encoding="utf-8").endswith('#question("Last", max: 1, weight: 1)[Why?]\n')
+        assert source.read_text(encoding="utf-8").endswith("#open-question[Why?][Because.]\n]\n")
         mode.value = "visual"
         await user.should_see("Q9")
         # a failed build: Source, the error above the text
         title_field(user, "Last").value = "Last one"
         code.value = ""   # not shown: the text comes from the cards when switching
         user.find(marker="q9-fold").elements.pop().value = True
-        user.find(marker="q9-0-add-typst").click()
-        await user.should_see(marker="q9-0-1-typst")
-        user.find(marker="q9-0-1-typst").elements.pop().value = "#nosuchfunction()"
+        user.find(marker="q9-0-typst").elements.pop().value = "#nosuchfunction()"   # its free content, Typst
         build_and_save(user)
         await user.should_see("unknown variable: nosuchfunction", retries=200)
         await asyncio.sleep(1.5)   # the page's tick
@@ -1277,15 +1302,21 @@ def build_and_save(user: UserInteraction) -> None:
 
 
 def test_exam_editor_opens_broken_source(tmp_path):
+    """A broken question: the cards, it a raw card with the reason; a broken header: Source."""
     from omr.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
-    source.write_text(source.read_text(encoding="utf-8") + '\n#question("Open"[\n', encoding="utf-8")
+    text = source.read_text(encoding="utf-8")
+    source.write_text(text + '\n#question-block(title: "Open"[\n', encoding="utf-8")
 
     async def scenario(user: UserInteraction):
         await user.open("/generate/edit")
+        await user.should_see("Q8")
+        await user.should_see("Not shown as a card: line")
+        assert user.find(marker="mode").elements.pop().value == "visual"
+        source.write_text(text.replace("  instructions: auto,\n)", "  instructions: auto,\n"), encoding="utf-8")
+        await user.open("/generate/edit")
         await user.should_see("The cards can't show quiz.typ")
         assert user.find(marker="mode").elements.pop().value == "source"
-        assert user.find(marker="source").elements.pop().value.endswith('#question("Open"[\n')
 
     run_gui(tmp_path, scenario)
 
@@ -1315,13 +1346,14 @@ def test_exam_editor(tmp_path):
         await user.should_see("Q8")
         await user.should_see("Not built yet: Save with Build on save")   # the preview, before any build
         user.find(marker="q8-fold").elements.pop().value = True   # opened: its content under the card
-        await user.should_see("Model answer (solutions PDF)")   # the long question's
+        await user.should_see(marker="q8-0-solution")   # the essay's model answer
+        assert user.find(marker="q8-0-pages").elements.pop().value == "1"
         title = title_field(user, "Multiple choice")
         title.value = "Data types"
         await user.should_see("Unsaved changes")
         user.find(marker="q2-fold").elements.pop().value = True   # its buttons: opened only
-        user.find(marker="q2-down").click()            # Mark all that apply below Short answers
-        user.find(marker="q1-drag").trigger("dragstart")   # Data types dropped on Short answers (now Q2):
+        user.find(marker="q2-down").click()            # Mark all that apply below Fill the gaps
+        user.find(marker="q1-drag").trigger("dragstart")   # Data types dropped on Fill the gaps (now Q2):
         user.find(marker="q2-card").trigger("drop")        # after it, then back up with the arrow
         for fold in user.find(marker="q2-fold").elements:
             fold.value = True
@@ -1350,10 +1382,10 @@ def test_exam_editor(tmp_path):
         assert "solutions=true" in user.find(marker="preview").elements.pop().props["src"]
         user.find(marker="solutions").elements.pop().value = False
         # a Typst error: shown on the question holding its line
-        user.find(marker="q8-fold").elements.pop().value = True
-        user.find(marker="q8-0-add-typst").click()   # a Typst element: what the Text escapes
-        await user.should_see(marker="q8-0-2-typst")
-        user.find(marker="q8-0-2-typst").elements.pop().value = "#nosuchfunction()"
+        user.find(marker="q4-fold").elements.pop().value = True   # Lists: Typst added after its sub-questions
+        user.find(marker="q4-add-typst").click()
+        await user.should_see(marker="q4-4-typst")   # after the intro and its 3 sub-questions
+        user.find(marker="q4-4-typst").elements.pop().value = "#nosuchfunction()"
         build_and_save(user)
         await user.should_see("unknown variable: nosuchfunction", retries=100)
         await asyncio.sleep(1.5)   # the page's tick

@@ -11,8 +11,11 @@
 // every box the reading needs (identification boxes, bubbles, answer areas,
 // markers, QR square, footer) records its position in a `metadata` labelled
 // <omr>, in mm from the top-left corner of the page; Python reads them with
-// typst.query and writes the layout file; questions and parts record their text
-// and solutions too (the items file). The solutions PDF records nothing.
+// typst.query and writes the layout file; questions and sub-questions record their
+// text and solutions too (the items file). The solutions PDF records nothing.
+//
+// Questions: #question-block(title: ...)[...] holding sub-questions, one function per type
+// (#multiple-choice, #fill-gaps, #open-question, #drawing), free content between them.
 
 #let solutions = sys.inputs.at("solutions", default: "0") == "1"
 
@@ -37,20 +40,18 @@
 #let question-counter = counter("omr-question")
 #let part-counter = counter("omr-part")
 #let in-part = state("omr-in-part", false)
-// question number -> how many parts it has (written at its end; read with .final())
-#let parts-count = state("omr-parts", (:))
+// how many sub-questions the current question has (set by #question-block before them): one
+// prints no letter and is recorded as the question's item ("Q3", not "Q3a")
+#let sub-total = state("omr-sub-total", 0)
 
-// Whether the current part is its question's only one: then it has no letter (in the PDF and
-// in the records: the item is the question's, "Q3", not "Q3a")
-#let alone-part() = parts-count.final().at(str(question-counter.get().first()), default: 0) == 1
-
-// The current question and part ("" outside a part, or in a question's only part), as text
+// The current question and sub-question ("" outside a sub-question, or in a question's only
+// one), as text
 #let current-item() = {
   let q = question-counter.get().first()
   let p = part-counter.get().first()
   (question: if q > 0 { str(q) } else { "" },
-   part: if in-part.get() and p > 0 and not alone-part() { numbering("a", p) } else { "" },
-   in-part: in-part.get())   // also in an only part (no letter): the build checks what is outside
+   part: if in-part.get() and p > 0 and sub-total.get() > 1 { numbering("a", p) } else { "" },
+   in-part: in-part.get())
 }
 
 #let entry(kind, page, x, y, w, h, label: "", correct: false, item: (question: "", part: "", in-part: false)) = {
@@ -67,10 +68,8 @@
   }
 }
 
-// The grading of the current question or part; prints nothing
+// The grading of the current sub-question; prints nothing
 #let grading(max, weight, bonus) = if not solutions {
-  assert(type(max) in (int, float) and type(weight) in (int, float),
-    message: "max and weight must both be given, as numbers")
   context [#metadata((kind: "grading", max: max, weight: weight, bonus: bonus, ..current-item())) <omr>]
 }
 
@@ -120,8 +119,8 @@
 // draw is labelled <omr-visual> and skipped.
 #let area-mark = "\u{1}"   // where an answer area is, in the item text (omr/items.py)
 
-#let text-mark(text: "", solution: none, sketch: false) = metadata((omr-text: text, omr-solution: solution,
-  omr-sketch: sketch))
+#let text-mark(text: "", solution: none, sketch: false, kind: none) = metadata((omr-text: text,
+  omr-solution: solution, omr-sketch: sketch, omr-kind: kind))
 #let visual(body) = [#body <omr-visual>]
 
 // Content as plain text: code in backticks, list items on their own lines
@@ -140,7 +139,7 @@
   if f == smartquote { return if c.double { "\"" } else { "'" } }
   if f == enum.item or f == list.item { return "\n- " + plain(c.body) + "\n" }
   if f == table.cell { return plain(c.body) + " | " }
-  if c.has("children") { return c.children.map(plain).join() }
+  if c.has("children") { return c.children.map(plain).sum(default: "") }   // [] (empty) too
   if c.has("body") { return plain(c.body) }
   if c.has("child") { return plain(c.child) }
   ""
@@ -158,102 +157,210 @@
   ()
 }
 
+// ---- Checking what was written ----------------------------------------------------
+// The structure is checked when a function is called (a panic there names the line of the
+// exam source that called it), by walking the content it was given.
+
+// The children of content, unlabelled sequences flattened (an #if, a [...] inside [...])
+#let flat(c) = {
+  if c == none { return () }
+  if type(c) == array { return c.map(flat).join(default: ()) }
+  if type(c) == content and c.func() == [].func() and c.at("label", default: none) == none {
+    return c.children.map(flat).join(default: ())
+  }
+  (c,)
+}
+
+// The first piece of content in `c` for which `pred` holds (none if none); not inside
+// content for which `stop` holds
+#let find(c, pred, stop: c => false) = {
+  if type(c) == array {
+    for x in c { let f = find(x, pred, stop: stop); if f != none { return f } }
+    return none
+  }
+  if type(c) != content { return none }
+  if pred(c) { return c }
+  if stop(c) { return none }
+  for v in c.fields().values() {
+    if type(v) in (content, array) { let f = find(v, pred, stop: stop); if f != none { return f } }
+  }
+  none
+}
+
+#let count-of(c, pred) = {
+  if type(c) == array { return c.map(x => count-of(x, pred)).sum(default: 0) }
+  if type(c) != content { return 0 }
+  if pred(c) { return 1 }
+  c.fields().values().filter(v => type(v) in (content, array)).map(v => count-of(v, pred)).sum(default: 0)
+}
+
+#let space-func = [ ].func()
+#let label-of(c) = if type(c) == content { c.at("label", default: none) } else { none }
+#let is-sub(c) = label-of(c) == <omr-sub>
+#let is-skipped(c) = label-of(c) == <omr-skipped>
+#let is-question(c) = label-of(c) == <omr-question>
+#let mark-value(c, key) = if type(c) == content and c.func() == metadata and type(c.value) == dictionary {
+  c.value.at(key, default: none) } else { none }
+#let is-blank(c) = mark-value(c, "omr-kind") == "blank"
+#let is-correct(c) = mark-value(c, "omr-correct") != none
+// what a sub-question tells its #question-block (the metadata first in its content)
+#let sub-info(c) = c.children.first().value.omr-sub
+
+// A short quote of some text, for the error messages
+#let quote(s) = {
+  let s = s.replace(area-mark, "").replace(regex("\s+"), " ").trim()
+  "“" + (if s.clusters().len() > 40 { s.clusters().slice(0, 40).join() + "…" } else { s }) + "”"
+}
+
+// #blank and #correct written inside backticks are printed as code, not made into gaps
+#let check-raw(c) = {
+  let r = find(c, x => x.func() == raw and (x.text.contains("#blank[") or x.text.contains("#correct[")))
+  if r != none {
+    let name = if r.text.contains("#blank[") { "#blank" } else { "#correct" }
+    panic(name + " inside backticks is printed as text, not as a " + (if name == "#blank" { "gap" } else { "correct option" })
+      + ": write it outside the code, e.g. " + (if name == "#blank" { "`7 // 2` #blank[`3`]" } else { "#correct[`x = 1`], not `#correct[x = 1]`" })
+      + " (in " + quote(r.text) + ")")
+  }
+}
+
+#let no-blank(c, where) = if find(c, is-blank) != none {
+  panic("#blank " + where + ": a gap goes only in the text of #fill-gaps (the first block), one #blank[answer] per gap")
+}
+#let no-correct(c, where) = if find(c, is-correct) != none {
+  panic("#correct " + where + ": it marks the right options, in the options block of #multiple-choice only")
+}
+
+// The arguments of a sub-question function: every argument named (the known ones are its
+// parameters; any other lands in `args`), then `lo` to `hi` blocks
+#let check-args(name, accepted, args, lo, hi, blocks) = {
+  for (k, _) in args.named() {
+    panic(name + " has no argument " + k + ": it takes " + accepted.map(a => a + ":").join(", ")
+      + (if k in ("max", "points") { " (the points: error-budget: and weight:)" } else { "" }))
+  }
+  for p in args.pos() {
+    if type(p) != content {
+      if name == "#multiple-choice" {
+        panic("#multiple-choice takes no shape argument (" + repr(p) + "): one #correct makes it one answer, "
+          + "two or more make it mark all that apply")
+      }
+      panic(name + ": every argument is named (" + repr(p) + "): it takes " + accepted.map(a => a + ":").join(", "))
+    }
+  }
+  let n = args.pos().len()
+  if n < lo or n > hi {
+    panic(name + " takes " + blocks + ": found " + str(n) + " block" + (if n == 1 { "" } else { "s" }))
+  }
+}
+
+#let check-number(name, key, v, whole: false) = if v != auto and v != none {
+  if type(v) not in (int, float) or v <= 0 or (whole and type(v) != int) {
+    panic(name + ": " + key + ": must be a " + (if whole { "whole " } else { "" }) + "number above 0, not " + repr(v))
+  }
+}
+
 // ---- Answer space -------------------------------------------------------------
 #let line-gap = 9mm   // between answer lines
-#let page-top = 32mm      // margins of the exam pages (#exam): a sketch fits between them
+#let page-top = 32mm      // margins of the exam pages (#exam): a drawing fits between them
 #let page-bottom = 30mm
+#let page-x = 23mm
 
 #let solution-block(body) = block(width: 100%, inset: (left: 8pt, y: 4pt),
   stroke: (left: 2pt + solution-red), fill: solution-red.lighten(95%),
   text(fill: solution-red, body))
 
-// `lines` ruled lines in a gray frame, its bottom edge the last one
-#let ruled(width, lines) = block(breakable: false, width: 100%, height: lines * line-gap,
+// A comment in the solutions PDF only (after multiple choice and fill the gaps)
+#let comment-text(body) = if solutions and body != none { block(above: 0.6em, text(fill: solution-red, size: 0.9em, body)) }
+
+// `lines` ruled lines in a gray frame, its bottom edge the last one; ruled: false, the same
+// frame without lines (room to work out an expression, still transcribed)
+#let answer-lines(width, lines, ruled: true) = block(breakable: false, width: 100%, height: lines * line-gap,
     stroke: 0.5pt + box-gray, {
   record("answer-area", width, lines * line-gap)
-  for k in range(1, lines) {
-    place(top + left, dy: k * line-gap, line(length: 100%, stroke: 0.5pt + rule-gray))
+  if ruled {
+    for k in range(1, lines) {
+      place(top + left, dy: k * line-gap, line(length: 100%, stroke: 0.5pt + rule-gray))
+    }
   }
 })
+#let ruled(width, lines) = answer-lines(width, lines)   // the calibration sheet's answer line
 
-// Ruled lines, or the solution in their place:
-// #answer(lines: 3)[The solution.]; code: #answer(lines: 6)[```python ...```]
-#let answer(lines: 3, body) = {
-  text-mark(text: "\n" + area-mark + "\n", solution: plain(body).trim())
-  visual(if solutions { solution-block(body) } else { layout(size => ruled(size.width, lines)) })
-}
-
-// A blank from just after the text to the end of the line (`width: 5cm`: that long), or
-// the solution in its place: #blank[42]
+// A gap at least gap-min long, to the end of the line if it has room (`width: 5cm`: that
+// long), or the answer in its place: #blank[42]. In the text of #fill-gaps only.
+#let gap-min = 2.5cm
 #let blank(width: auto, body) = {
-  text-mark(text: " " + area-mark, solution: plain(body).trim())
-  let width = if width == auto { 1fr } else { width }
+  text-mark(text: " " + area-mark, solution: plain(body).trim(), kind: "blank")
+  let gap-line(width, rec) = box(width: width, height: 7.5mm, baseline: 1.5mm, {
+    rec
+    place(bottom + left, dy: -1.5mm + 0.7mm, line(length: 100%, stroke: 0.5pt + rule-gray))
+  })
   visual({
     h(0.8em)
-    if solutions { box(width: width, text(fill: solution-red, body)) } else {
-      box(width: width, height: 7.5mm, baseline: 1.5mm, {
-        layout(size => record("answer-area", size.width, 7.5mm))
-        place(bottom + left, dy: -1.5mm + 0.7mm, line(length: 100%, stroke: 0.5pt + rule-gray))
-      })
+    if solutions { box(width: if width == auto { auto } else { width }, text(fill: solution-red, body)) }
+    else if width != auto { gap-line(width, layout(size => record("answer-area", size.width, 7.5mm))) }
+    else {
+      // gap-min, then what is left of the line (1fr), never broken apart (a word joiner): one area
+      gap-line(gap-min, none)
+      "\u{2060}"
+      gap-line(1fr, layout(size => if not solutions { context {
+        let pos = here().position()
+        entry("answer-area", pos.page, pos.x - gap-min, pos.y, size.width + gap-min, 7.5mm, item: current-item())
+      } }))
     }
   })
 }
 
-// The top of each question and part block, for a sketch to measure what comes before it in
-// its block. In a `place`, exactly where it is in the flow (plain metadata goes with the next
-// element).
-#let block-start = place([#metadata(none) <omr-start>])
+// The top of each block kept together on a page (a question's heading, a run of free content,
+// a sub-question), and the end of the first two, for a drawing to measure what comes before
+// it in the blocks kept with it. In a `place`, exactly where it is in the flow (plain
+// metadata goes with the next element).
+#let start-mark(kind) = place([#metadata(kind) <omr-start>])
+#let end-mark(kind) = place([#metadata(kind + "-end") <omr-start>])
 
-// A frame without lines, to draw in (a flow chart, a diagram), `height` high; at most what
-// fits on one page below the start of its question or part (a question never splits; what
-// follows the sketch is not counted: omr build warns if it runs past the bottom margin).
-// In the solutions PDF, the solution: #sketch(height: 6cm)[The expected drawing.]
-#let sketch(height: 6cm, body) = {
-  text-mark(text: "\n" + area-mark + "\n", solution: plain(body).trim(), sketch: true)
-  visual(if solutions { solution-block(body) } else {
-    layout(size => context {
-      let pos = here().position()
-      // from the top of the block to the sketch (on the same page: the block never splits)
-      let starts = query(selector(<omr-start>).before(here()))
-      let before = if starts.len() > 0 and starts.last().location().position().page == pos.page {
-        pos.y - starts.last().location().position().y
-      } else { 0pt }
-      let page-body = page.height - page-top - page-bottom
-      let h = calc.max(calc.min(height.to-absolute(), page-body - before - 1mm), 0pt)
-      block(breakable: false, width: 100%, height: h, stroke: 0.5pt + box-gray,
-        record("answer-area", size.width, h, label: "sketch"))
-    })
-  })
-}
+// A frame without lines, to draw in, `height` high; at most what fits on one page with what
+// comes before it in its sub-question and the free content and heading kept with it (what
+// follows is not counted: omr build warns if it runs past the bottom margin). Their heights
+// are added up wherever they are, so that the blocks fit on one page and move there together.
+#let drawing-area(height) = layout(size => context {
+  let pos = here().position()
+  let marks = query(selector(<omr-start>).before(here()))
+  // its sub-question's start (last), then the runs of free content and the heading before it
+  let before = if marks.len() > 0 and marks.last().location().page() == pos.page {
+    pos.y - marks.last().location().position().y } else { 0pt }
+  let k = marks.len() - 2
+  while k >= 1 and marks.at(k).value in ("run-end", "head-end") {
+    let (start, end) = (marks.at(k - 1).location().position(), marks.at(k).location().position())
+    if start.page == end.page { before += end.y - start.y }
+    before += 1.2em.to-absolute()   // the spacing between the blocks
+    if marks.at(k - 1).value == "head" { break }
+    k -= 2
+  }
+  let page-body = page.height - page-top - page-bottom
+  let h = calc.max(calc.min(height.to-absolute(), page-body - before - 1mm), 0pt)
+  block(breakable: false, width: 100%, height: h, stroke: 0.5pt + box-gray,
+    record("answer-area", size.width, h, label: "sketch"))
+})
 
-// Full answer pages after a long question (#long-question): ruled lines, or (lines: false)
-// an empty frame, a sketch area (not transcribed); not in the solutions PDF
-#let full-pages(n, lines) = if not solutions and n > 0 {
+// Full answer pages after a sub-question (pages:): ruled lines, or an empty frame (ruled:
+// false: transcribed; a drawing: a sketch area, not transcribed); not in the solutions PDF
+#let full-pages(n, ruled: true, sketch: false) = if not solutions and n != none {
   for i in range(n) {
     pagebreak(weak: true)
     context text(fill: accent-text, weight: "bold")[Answer page – Question #current-item().question]
     // at the top of a page: the page body less the title line
-    layout(size => if lines {
-      ruled(size.width, calc.floor((size.height - 2em).to-absolute() / line-gap))
-    } else {
+    layout(size => {
       let h = (size.height - 2em).to-absolute()
-      block(breakable: false, width: 100%, height: h, stroke: 0.5pt + box-gray,
-        record("answer-area", size.width, h, label: "sketch"))
+      if ruled and not sketch { answer-lines(size.width, calc.floor(h / line-gap)) } else {
+        block(breakable: false, width: 100%, height: h, stroke: 0.5pt + box-gray,
+          record("answer-area", size.width, h, label: if sketch { "sketch" } else { "" }))
+      }
     })
   }
   pagebreak(weak: true)
 }
 
-// A note shown after the item in the solutions PDF only: #note[num is not a type.]
-#let note(body) = {
-  text-mark(solution: plain(body).trim())
-  if solutions { visual(text(fill: solution-red, size: 0.9em, body)) }
-}
-
 // ---- Multiple choice ------------------------------------------------------------
-// #choices([`int`], [`float`], correct[`num`], [`str`]): one answer, round bubbles
-// #checkboxes(correct[`1`], [`0`], ...): mark all that apply, square boxes
-#let correct(body) = (omr-correct: body)
+// #correct[...] marks a right option, in the options block of #multiple-choice
+#let correct(body) = [#metadata((omr-correct: plain(body).trim()))#body]
 
 #let bubble(kind, label, is-correct) = box(width: 4mm, height: 4mm, baseline: 0.9mm, {
   record(kind, 4mm, 4mm, label: label, correct: is-correct)
@@ -266,50 +373,28 @@
   })
 })
 
-// The text-mark of the options (the list, the correct ones), then each option drawn
-#let options(kind, items) = {
-  let opts = items.enumerate().map(((i, it)) => {
-    let ok = type(it) == dictionary
-    (numbering("A", i + 1), if ok { it.omr-correct } else { it }, ok)
-  })
-  let listed = opts.map(((l, b, _)) => "(" + l + ") " + plain(b).trim()).join("\n")
-  let right = opts.filter(o => o.at(2)).map(((l, b, _)) => l + " (" + plain(b).trim() + ")")
-  let mark = text-mark(text: "\n" + (if kind == "multichoice" { "(mark all that apply)\n" } else { "" })
-    + listed + "\n", solution: "Correct: " + right.join(", "))
-  return (mark, ..opts.map(((l, b, ok)) => box(bubble(kind, l, ok) + h(0.5em) + b)))
-}
-
-#let choices(inline: true, ..items) = {
-  let (mark, ..opts) = options("choice", items.pos())
-  mark
-  visual(if inline { block(opts.join(h(1.6em))) } else { block(stack(spacing: 0.8em, ..opts)) })
-}
-
-#let checkboxes(columns: 2, ..items) = {
-  let (mark, ..opts) = options("multichoice", items.pos())
-  mark
-  visual(block(grid(columns: (1fr,) * columns, row-gutter: 0.8em, ..opts)))
-}
-
-// ---- Code ----------------------------------------------------------------------
-// A code block with line numbers: #listing[```python ...```]
-#let listing(body) = {
-  show raw.line: it => {
-    box(width: 1.4em, align(right, text(fill: accent-text, size: 0.8em, str(it.number))))
-    h(0.7em)
-    it
+// The options of a #multiple-choice block: (letter, body, correct), from its list items
+#let options-of(opts) = {
+  let items = flat(opts).filter(c => c.func() not in (space-func, parbreak, linebreak))
+  for c in items {
+    if c.func() not in (list.item, enum.item) {
+      panic("the options block of #multiple-choice holds only list items, one per option (- option, "
+        + "- #correct[right option]): found " + quote(plain(c)))
+    }
   }
-  body
+  if items.len() < 2 { panic("#multiple-choice needs at least two options, as list items (- option)") }
+  items.enumerate().map(((i, it)) => (numbering("A", i + 1), it.body, find(it.body, is-correct) != none))
 }
 
-// ---- Questions and parts -----------------------------------------------------
+// ---- Sub-questions ---------------------------------------------------------------
 #let bonus-tag = box(fill: accent.lighten(88%), inset: (x: 3pt, y: 2pt), radius: 1.5pt,
   text(fill: accent-text, size: 0.7em, weight: "bold")[BONUS])
 
-// The text and solutions of a question or part, for the items file
+#let clean(s) = s.replace(regex("[ \t]+"), " ").replace(regex(" *\n *"), "\n").replace(regex("\n{3,}"), "\n\n").trim()
+
+// The text and solutions of a question or sub-question, for the items file
 #let item-record(title, body) = if not solutions {
-  let text = plain(body).replace(regex("[ \t]+"), " ").replace(regex(" *\n *"), "\n")
-    .replace(regex("\n{3,}"), "\n\n").trim()
+  let text = clean(plain(body))
   let marks = marks-of(body)
   context {
     let sections = query(heading.where(level: 1).before(here()))
@@ -323,77 +408,288 @@
   }
 }
 
-// The block of a question: the Qn box, the title, the grading, the body
-#let question-block(title, max, weight, bonus, body) = {
-  let graded = max != none or weight != none
-  visual(block(above: 1.6em, breakable: not graded, {
-    block-start
-    block(sticky: true, below: 0.8em, {
+// A block that never splits across pages, unless it is taller than a page body (then it
+// would run past the bottom margin). measured: false, never (a drawing: at most a page by
+// construction, and measuring it doesn't converge, its height depending on its position).
+#let unsplit(above: auto, measured: true, body) = if not measured { block(above: above, width: 100%, breakable: false, body) } else {
+  context {
+    let h = std.measure(block(width: 100%, body), width: page.width - 2 * page-x).height
+    block(above: above, width: 100%, breakable: h > page.height - page-top - page-bottom, body)
+  }
+}
+
+// Whether content starts with inline text (not a list, a code block, a table...)
+#let starts-inline(c) = {
+  let first = flat(c).find(x => type(x) == content and x.func() not in (space-func, parbreak, metadata))
+  first != none and (first.func() in (text, strong, emph, box, smartquote, h, link, highlight, underline, sub, super)
+    or first.func() in (raw, math.equation) and not first.at("block", default: false))
+}
+
+// What every sub-question prints and records: the grading, its text and answer space
+// (`display`, lettered when its question has several), then its answer pages (`after`).
+// `record-body` is what goes to the items file. Labelled <omr-sub>, for #question-block.
+#let sub-question(name, info, budget, weight, bonus, record-body, display, after: none, measured: true) = [#{
+  metadata((omr-sub: info + (name: name, start: plain(record-body))))
+  part-counter.step()
+  in-part.update(true)
+  item-record("", record-body)
+  grading(budget, weight, bonus)
+  unsplit(above: 1.1em, measured: measured, {
+    start-mark("sub")
+    let content = { if bonus { bonus-tag; h(0.4em) }; display }
+    context if sub-total.get() > 1 {
+      let letter = text(fill: accent-text, weight: "bold", numbering("a)", part-counter.get().first()))
+      if starts-inline(content) {
+        // on the baseline of the first line, even when a gap makes that line taller
+        let w = measure(letter).width + 0.5em
+        pad(left: w, { box(width: 0pt, move(dx: -w, letter)); content })
+      } else { grid(columns: (auto, 1fr), column-gutter: 0.5em, letter, content) }
+    } else { content }
+  })
+  after
+  in-part.update(false)
+} <omr-sub>]
+
+#let skipped = [#metadata(none) <omr-skipped>]
+
+// #multiple-choice[question][options][comment, optional]: options a list, the right ones
+// #correct[...]; one right option: round bubbles, two or more: square boxes (mark all that
+// apply). On one line if they fit, else in two columns (columns: a number of columns).
+#let multiple-choice(error-budget: auto, weight: 1, bonus: false, skip: false, columns: auto, ..args) = {
+  let name = "#multiple-choice"
+  check-args(name, ("error-budget", "weight", "bonus", "skip", "columns"), args, 2, 3,
+    "[question text][options][comment, optional]")
+  if skip { return skipped }
+  let (txt, opts, comment) = (..args.pos(), none).slice(0, 3)
+  check-number(name, "error-budget", error-budget)
+  check-number(name, "weight", weight)
+  check-number(name, "columns", columns, whole: true)
+  for c in (txt, opts, comment) { check-raw(c); no-blank(c, "in #multiple-choice") }
+  no-correct(txt, "in the question text of #multiple-choice")
+  no-correct(comment, "in the comment of #multiple-choice")
+  let options = options-of(opts)
+  let right = options.filter(o => o.at(2))
+  if right.len() == 0 {
+    panic("#multiple-choice has no right option: mark the right options with #correct[...] "
+      + "(one: one answer; two or more: mark all that apply)")
+  }
+  let kind = if right.len() == 1 { "choice" } else { "multichoice" }
+  let listed = options.map(((l, b, _)) => "(" + l + ") " + plain(b).trim()).join("\n")
+  let mark = text-mark(text: "\n" + (if kind == "multichoice" { "(mark all that apply)\n" } else { "" })
+    + listed + "\n", solution: "Correct: " + right.map(((l, b, _)) => l + " (" + plain(b).trim() + ")").join(", "))
+  let comment-mark = if comment != none { text-mark(solution: plain(comment).trim()) }
+  let boxes = options.map(((l, b, ok)) => box(bubble(kind, l, ok) + h(0.5em) + b))
+  let grid-of(n) = grid(columns: (1fr,) * n, row-gutter: 0.8em, ..boxes)
+  let shown = if columns == auto {
+    layout(size => {
+      let one = boxes.join(h(1.6em))
+      if measure(one).width <= size.width { block(one) } else { block(grid-of(2)) }
+    })
+  } else { block(grid-of(columns)) }
+  sub-question(name, (pages: false), if error-budget == auto { right.len() } else { error-budget }, weight, bonus,
+    txt + mark + comment-mark, { txt; shown; comment-text(comment) })
+}
+
+// #fill-gaps[text with #blank[answer] gaps][comment, optional]: one point per gap
+#let fill-gaps(error-budget: auto, weight: 1, bonus: false, skip: false, ..args) = {
+  let name = "#fill-gaps"
+  check-args(name, ("error-budget", "weight", "bonus", "skip"), args, 1, 2, "[text with #blank[answer] gaps][comment, optional]")
+  if skip { return skipped }
+  let (txt, comment) = (..args.pos(), none).slice(0, 2)
+  check-number(name, "error-budget", error-budget)
+  check-number(name, "weight", weight)
+  for c in (txt, comment) { check-raw(c); no-correct(c, "in #fill-gaps") }
+  if find(comment, is-blank) != none {
+    panic("#blank in the comment of #fill-gaps (its second block, shown in the solutions PDF only): "
+      + "the gaps go in the text, the first block; the answers are inside the #blank")
+  }
+  let gaps = count-of(txt, is-blank)
+  if gaps == 0 { panic("#fill-gaps needs at least one gap: write #blank[answer] where the student writes") }
+  let comment-mark = if comment != none { text-mark(solution: plain(comment).trim()) }
+  sub-question(name, (pages: false), if error-budget == auto { gaps } else { error-budget }, weight, bonus,
+    txt + comment-mark, { txt; comment-text(comment) })
+}
+
+// #open-question[question][solution]: lines: ruled lines (default 2), ruled: false the same
+// room without lines, or pages: full answer pages (only in a #question-block of its own)
+#let open-question(error-budget: 1, weight: 1, bonus: false, skip: false, lines: auto, ruled: true, pages: none, ..args) = {
+  let name = "#open-question"
+  check-args(name, ("error-budget", "weight", "bonus", "skip", "lines", "ruled", "pages"), args, 2, 2,
+    "[question text][solution]")
+  if skip { return skipped }
+  let (txt, sol) = args.pos()
+  check-number(name, "error-budget", error-budget)
+  check-number(name, "weight", weight)
+  check-number(name, "lines", lines, whole: true)
+  check-number(name, "pages", pages, whole: true)
+  if lines != auto and pages != none { panic("#open-question takes lines: or pages:, not both") }
+  if type(ruled) != bool { panic("#open-question: ruled: is true or false, not " + repr(ruled)) }
+  for (c, w) in ((txt, "in the question text"), (sol, "in the solution")) {
+    check-raw(c); no-blank(c, w + " of #open-question"); no-correct(c, w + " of #open-question")
+  }
+  let answer = plain(sol).trim()
+  let n = if lines == auto { 2 } else { lines }
+  let marks = if pages == none { text-mark(text: "\n" + area-mark + "\n", solution: answer) } else {
+    range(pages).map(i => text-mark(text: "\n" + area-mark + "\n",
+      solution: if i == 0 { answer } else { "(continued)" })).join()
+  }
+  let space = if solutions { solution-block(sol) } else if pages == none {
+    layout(size => answer-lines(size.width, n, ruled: ruled))
+  }
+  sub-question(name, (pages: pages != none), error-budget, weight, bonus, txt + marks, { txt; space },
+    after: full-pages(pages, ruled: ruled))
+}
+
+// #drawing[question][solution]: an empty frame to draw in, height: high (default 6cm, at most
+// a page), or pages: full empty pages (only in a #question-block of its own). Not transcribed.
+#let drawing(error-budget: 1, weight: 1, bonus: false, skip: false, height: auto, pages: none, ..args) = {
+  let name = "#drawing"
+  check-args(name, ("error-budget", "weight", "bonus", "skip", "height", "pages"), args, 2, 2,
+    "[question text][solution]")
+  if skip { return skipped }
+  let (txt, sol) = args.pos()
+  check-number(name, "error-budget", error-budget)
+  check-number(name, "weight", weight)
+  check-number(name, "pages", pages, whole: true)
+  if height != auto and pages != none { panic("#drawing takes height: or pages:, not both") }
+  if height != auto and type(height) != length { panic("#drawing: height: is a length, e.g. 6cm, not " + repr(height)) }
+  for (c, w) in ((txt, "in the question text"), (sol, "in the solution")) {
+    check-raw(c); no-blank(c, w + " of #drawing"); no-correct(c, w + " of #drawing")
+  }
+  let answer = plain(sol).trim()
+  let marks = range(if pages == none { 1 } else { pages }).map(i => text-mark(text: "\n" + area-mark + "\n",
+    solution: if i == 0 { answer } else { "(continued)" }, sketch: true)).join()
+  let space = if solutions { solution-block(sol) } else if pages == none {
+    drawing-area(if height == auto { 6cm } else { height })
+  }
+  sub-question(name, (pages: pages != none), error-budget, weight, bonus, txt + marks, { txt; space },
+    after: full-pages(pages, sketch: true), measured: false)
+}
+
+// ---- Questions --------------------------------------------------------------------
+// The checks on the free content of a question (anything but its sub-questions)
+#let check-free(c) = {
+  if find(c, is-question) != none { panic("a #question-block inside a #question-block: close the first one with ] before the next") }
+  let s = find(c, is-sub)
+  if s != none {
+    panic(sub-info(s).name + " inside other content of the #question-block (" + quote(sub-info(s).start)
+      + "): each sub-question goes directly in the #question-block, not inside a list, a block or a function")
+  }
+  check-raw(c)
+  no-blank(c, "outside #fill-gaps")
+  no-correct(c, "outside #multiple-choice")
+}
+
+// The text of a run of free content, for the items file (kind item-extra: given to the
+// sub-question after it, or the last one; joined by omr/build.py)
+#let extra-record(run, k, n, where) = if not solutions {
+  let text = clean(plain(run))
+  if text != "" {
+    context [#metadata((kind: "item-extra", question: str(question-counter.get().first()),
+                        part: if n > 1 { numbering("a", k) } else { "" }, where: where, text: text)) <omr>]
+  }
+}
+
+// A run of free content: kept with the sub-question after it (sticky), page breaks between
+// its blocks
+#let free-run(run, sticky) = {
+  let flush(chunk) = if chunk.any(x => x.func() not in (space-func, parbreak, linebreak)) {
+    block(sticky: sticky, above: 0.8em, width: 100%, { start-mark("run"); chunk.join(); end-mark("run") })
+  }
+  let chunk = ()
+  for c in run {
+    if c.func() in (pagebreak, colbreak) { flush(chunk); c; chunk = () } else { chunk.push(c) }
+  }
+  flush(chunk)
+}
+
+// #question-block(title: "Loops")[intro, then the sub-questions, free content between them]
+// The only top-level question: no points of its own (they are on the sub-questions); one
+// sub-question prints no letter, several a), b)... skip: true leaves the whole question out
+// of both PDFs (not numbered, nothing recorded).
+#let question-block(title: none, skip: false, ..args) = {
+  for (k, _) in args.named() {
+    panic("#question-block has no argument " + k + ": it takes title: and skip: only; the points (error-budget:, "
+      + "weight:, bonus:) and pages: go on its sub-questions")
+  }
+  for p in args.pos() {
+    if type(p) == str { panic("#question-block: every argument is named: title: " + repr(p)) }
+  }
+  if args.pos().len() != 1 {
+    panic("#question-block takes title: and one block [intro and sub-questions]: found " + str(args.pos().len()) + " blocks")
+  }
+  if title == none { panic("#question-block needs a title: #question-block(title: \"...\")[...]") }
+  if skip { return }
+  let kids = flat(args.pos().first())
+  // the runs of free content: before the first sub-question (the intro), after each
+  let (subs, runs) = ((), ((),))
+  for c in kids {
+    if is-sub(c) { subs.push(c); runs.push(()) }
+    else if not is-skipped(c) { check-free(c); runs.last().push(c) }
+  }
+  let n = subs.len()
+  if n == 0 {
+    if kids.any(is-skipped) { return }   // all its sub-questions skipped: the question too
+    panic("#question-block " + quote(plain(title)) + " has no sub-question: add #multiple-choice, #fill-gaps, "
+      + "#open-question or #drawing inside it")
+  }
+  if n > 1 and subs.any(s => sub-info(s).pages) {
+    panic("pages: only on the only sub-question of its #question-block (" + quote(plain(title))
+      + "): the answer pages come after it; put it in a #question-block of its own")
+  }
+  [#{
+    question-counter.step()
+    part-counter.update(0)
+    sub-total.update(n)
+    item-record(title, runs.first().join())
+    block(above: 1.6em, below: 0.8em, sticky: true, {
+      start-mark("head")
       // the box from the ascender to the descender: the tail of the Q inside it
       context box(fill: accent, inset: (x: 3pt, y: 1.5pt), radius: 1.5pt,
         text(fill: on-accent, weight: "bold", size: 0.85em, top-edge: "ascender", bottom-edge: "descender")[Q#question-counter.get().first()])
       h(0.5em)
       strong(title)
-      if bonus { h(0.5em); bonus-tag }
+      end-mark("head")
     })
-    if graded { grading(max, weight, bonus) }
-    body
-  }))
+    free-run(runs.first(), true)
+    for (k, s) in subs.enumerate() {
+      s
+      let run = runs.at(k + 1)
+      if k < n - 1 {
+        extra-record(run.join(), k + 2, n, "before")
+        free-run(run, true)
+      } else {
+        extra-record(run.join(), k + 1, n, "after")
+        free-run(run, false)
+      }
+    }
+    sub-total.update(0)
+  } <omr-question>]
 }
 
-// #question("Title", max: 4, weight: 10)[text and answer space]
-// A question with parts has no max/weight: each part has its own. A question's only part has
-// no letter: the question looks like a single one, its points on the part (the exam editor's way).
-// A graded question never splits across pages: it moves to the next page whole,
-// with its answer space. A question with parts splits between parts.
-// skip: true leaves the question out of both PDFs (not numbered, nothing recorded).
-#let question(title, max: none, weight: none, bonus: false, skip: false, body) = {
-  if skip { return }
-  question-counter.step()
-  part-counter.update(0)
-  item-record(title, body)
-  question-block(title, max, weight, bonus, body)
-  context {
-    let (q, n) = (str(question-counter.get().first()), part-counter.get().first())
-    parts-count.update(d => { d.insert(q, n); d })
+// Sub-questions, #blank and #correct outside a #question-block (checked by #exam on the
+// whole document: the message quotes the text, since it can't name the line)
+#let check-document(body) = {
+  let s = find(body, is-sub, stop: is-question)
+  if s != none {
+    panic(sub-info(s).name + " outside a #question-block (" + quote(sub-info(s).start) + "): every sub-question goes "
+      + "inside a #question-block(title: \"...\")[...]")
   }
+  let b = find(body, is-blank, stop: is-question)
+  if b != none { panic("#blank[" + b.value.omr-solution + "] outside #fill-gaps: a gap goes only in the text of #fill-gaps") }
+  let c = find(body, is-correct, stop: is-question)
+  if c != none { panic("#correct[" + c.value.omr-correct + "] outside #multiple-choice: it marks the right options, in the options block of #multiple-choice only") }
 }
 
-// A question answered on full pages after it (a long proof, an essay):
-// #long-question("Title", max: 8, weight: 10, pages: 2, lines: true)[question text][model answer]
-// lines: false gives empty pages (a drawing: not transcribed). The model answer in the
-// solutions PDF, below the text (no answer pages there).
-#let long-question(title, max: none, weight: none, bonus: false, skip: false, pages: 1, lines: true, ..blocks) = {
-  if skip { return }
-  let (body, solution) = if blocks.pos().len() > 1 { blocks.pos() } else { (blocks.pos().first(), none) }
-  assert(max != none and weight != none, message: "a long question needs max and weight")
-  assert(type(pages) == int and pages > 0, message: "pages: a whole number of answer pages, at least 1")
-  question-counter.step()
-  part-counter.update(0)
-  let answer = plain(solution).trim()
-  // the answer pages are the question's answer areas, the model answer with the first
-  item-record(title, body + range(pages).map(i => text-mark(text: "\n" + area-mark + "\n",
-    solution: if i == 0 { answer } else { "(continued)" }, sketch: not lines)).join())
-  question-block(title, max, weight, bonus, body + if solutions and solution != none { solution-block(solution) })
-  full-pages(pages, lines)
-}
-
-// #part(max: 1, weight: 2)[text and answer space], inside a question; never split
-#let part(max: none, weight: none, bonus: false, body) = {
-  part-counter.step()
-  in-part.update(true)
-  item-record("", body)
-  let content = {
-    if bonus { bonus-tag; h(0.4em) }
-    if max != none or weight != none { grading(max, weight, bonus) }
-    body
+// ---- Code ----------------------------------------------------------------------
+// A code block with line numbers: #listing[```python ...```]
+#let listing(body) = {
+  show raw.line: it => {
+    box(width: 1.4em, align(right, text(fill: accent-text, size: 0.8em, str(it.number))))
+    h(0.7em)
+    it
   }
-  // a question's only part: no letter (the question's own text and answer, its points on the part)
-  visual(block(above: 1.1em, breakable: false, block-start + context if alone-part() { content } else {
-    grid(columns: (auto, 1fr), column-gutter: 0.5em,
-      text(fill: accent-text, weight: "bold", numbering("a)", part-counter.get().first())), content)
-  }))
-  in-part.update(false)
+  body
 }
 
 // ---- Header -------------------------------------------------------------------
@@ -480,6 +776,7 @@
 // ---- The document -------------------------------------------------------------
 #let exam(course: "", title: "", short: "", course-code: "", term-code: "", exam-code: "",
           id-label: sys.inputs.at("id-label", default: "ID"), instructions: auto, body) = {
+  check-document(body)
   let exam-id = (course-code, term-code, exam-code).join("-")
   set document(title: course + " – " + title)
   if not solutions {
@@ -488,7 +785,7 @@
   }
   set text(font: font, size: 11pt, fill: ink)
   set par(justify: true, leading: 0.7em, spacing: 1em)
-  set page(paper: "a4", margin: (x: 23mm, top: page-top, bottom: page-bottom), header-ascent: 6mm,
+  set page(paper: "a4", margin: (x: page-x, top: page-top, bottom: page-bottom), header-ascent: 6mm,
     header: context if here().page() > 1 {
       set text(size: 0.85em, fill: muted)
       short

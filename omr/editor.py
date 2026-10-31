@@ -1,20 +1,28 @@
-"""The exam's Typst source as blocks, for the exam editor (plan/11-editor.md, option A).
+"""The exam's Typst source as blocks, for the exam editor (plan/11-editor.md, plan/12-typst-syntax.md).
 
 `parse(text)` splits the source into blocks, in file order, and `write(blocks)` joins them
-again: `write(parse(text)) == text` for every file the parser accepts. Blocks:
+again: `write(parse(text)) == text` for every file, broken ones included. Blocks:
 
 - `header`: everything up to the end of the `#show: exam.with(...)` line (not edited here);
 - `section`: a level-1 heading line `= ...`;
-- `question`: a top-level `#question(args)[body]`, or `#long-question(args)[body][solution]`,
-  with the `//` comment lines just above it;
+- `question`: a well-formed top-level `#question-block(args)[body]` ending its line, with the
+  `//` comment lines just above it;
 - `pagebreak`: a line `#if not solutions { pagebreak() }` (the proof-reading exam PDF only) or
   `#pagebreak()` (both PDFs);
-- `raw`: any other Typst code, kept as is;
+- `raw`: any other Typst code, kept byte for byte; `reason` says why a broken one isn't a card;
 - `glue`: blank lines between them.
 
-The scanner only finds where a top-level call or line ends: it matches brackets in the right
-mode, skipping strings and comments in code, escapes, comments, raw text and math in markup.
-A bracket left open makes the parser refuse the file (`EditorError`, with the line).
+The scanner follows Typst's delimiters (strings and comments in code; escapes, comments, raw
+text and math in markup; brackets) to find where a top-level call or line ends. A block starts
+only at a line that begins one (`#question-block`, a section heading: `START`). What the scanner
+can't follow becomes raw blocks with their reason: a stray closing bracket or a string not
+closed on its line, up to the next start of a block; a bracket that closes only later, or never,
+every block up to where it closes (a raw block each, in order), since Typst reads them as inside
+it. Only a problem before the end of the header raises `EditorError` (the Source view shows it).
+
+A question's body is a list of items (`group`): its sub-questions (`Sub`: `#multiple-choice`,
+`#fill-gaps`, `#open-question`, `#drawing`, their arguments and blocks) and the runs of free
+content before, between and after them (`Element`: Text if only light markup, else Typst).
 """
 
 import re
@@ -25,13 +33,20 @@ INDENT = "  "   # of a question's body, as in the template
 
 
 class EditorError(ValueError):
-    pass
+    """Where the scanner can't follow the source: `pos` (an index), `what` (the message without
+    the line); `local` if it doesn't spread (a stray closing bracket, a string not closed on its
+    line), else something opened at `pos` never closes."""
+
+    def __init__(self, message: str, pos: int = 0, what: str = "", local: bool = False):
+        super().__init__(message)
+        self.pos, self.what, self.local = pos, what or message, local
 
 
 @dataclass(frozen=True)
 class Block:
     kind: str   # header, section, question, pagebreak, raw, glue
     text: str
+    reason: str = ""   # a raw block the cards can't show: why
 
     @property
     def lines(self) -> int:
@@ -44,8 +59,8 @@ IDENT = re.compile(r"[A-Za-z_][\w-]*")
 KEYWORDS = {"let", "set", "show", "if", "for", "while", "import", "include", "return", "context"}
 
 
-def _fail(text: str, i: int, what: str) -> EditorError:
-    return EditorError(f"line {text.count(chr(10), 0, i) + 1}: {what}")
+def _fail(text: str, i: int, what: str, local: bool = False) -> EditorError:
+    return EditorError(f"line {text.count(chr(10), 0, i) + 1}: {what}", i, what, local)
 
 
 def _string(text: str, i: int) -> int:
@@ -60,7 +75,7 @@ def _string(text: str, i: int) -> int:
             break
         else:
             j += 1
-    raise _fail(text, i, "a string is not closed")
+    raise _fail(text, i, "a string is not closed", local=True)
 
 
 def _comment(text: str, i: int) -> int | None:
@@ -126,7 +141,7 @@ def _code(text: str, i: int) -> int:
         elif c == "$":
             j = _math(text, j)
         elif c in ")]}":
-            raise _fail(text, j, f"unexpected {c!r}")
+            raise _fail(text, j, f"unexpected {c!r}", local=True)
         else:
             j += 1
     raise _fail(text, i, f"{text[i]!r} is not closed")
@@ -214,45 +229,133 @@ def _line_end(text: str, i: int) -> int:
     j = i
     while j < len(text) and text[j] != "\n":
         if text[j] == "]":
-            raise _fail(text, j, "unexpected ']'")
+            raise _fail(text, j, "unexpected ']'", local=True)
         j = _markup_unit(text, j)
     return min(j + 1, len(text))
 
 
 # -- blocks -------------------------------------------------------------------------------
 
-QUESTION = re.compile(r"[ \t]*#(?:long-)?question(?=[(\[])")
+QUESTION = re.compile(r"[ \t]*#question-block(?=[(\[])")
 SHOW = re.compile(r"[ \t]*#show:\s*exam\.with\(")
+SHOW_LINE = re.compile(r"^[ \t]*#show:\s*exam\.with\(", re.M)
 SECTION = re.compile(r"=(?!=)[ \t]")
+START = re.compile(r"[ \t]*#question-block[(\[]|=(?!=)[ \t]")   # a line that starts a top-level block
 COMMENT = re.compile(r"[ \t]*//")
 PAGEBREAK = re.compile(r"[ \t]*#(?:pagebreak\(\)|if not solutions \{ *pagebreak\(\) *\})[ \t]*\n?$")
 EXAM_ONLY = "#if not solutions { pagebreak() }\n"   # a page break of the proof-reading exam PDF only
 
 
+def _line(text: str, i: int) -> int:
+    return text.count("\n", 0, i) + 1
+
+
+def _starts(text: str, i: int, j: int) -> list[int]:
+    """The lines after the one at `i`, before `j`, that start a top-level block (START)."""
+    out = []
+    k = text.find("\n", i)
+    while 0 <= k and k + 1 < j:
+        if START.match(text, k + 1):
+            out.append(k + 1)
+        k = text.find("\n", k + 1)
+    return out
+
+
+def _next_start(text: str, i: int) -> int:
+    starts = _starts(text, i, len(text))
+    return starts[0] if starts else len(text)
+
+
+def _problem(text: str, i: int, j: int) -> tuple[int, str] | None:
+    """The scanner's first complaint about `text[i:j]` read alone: (its line in the file, the
+    message with that line)."""
+    part, k = text[i:j], 0
+    try:
+        while k < len(part):
+            k = _line_end(part, k)
+    except EditorError as e:
+        line = _line(text, i + e.pos)
+        return line, f"line {line}: {e.what}"
+    return None
+
+
+def _spread(text: str, i: int, j: int | None) -> list[Block]:
+    """Something opened in the block at `i` closes only at `j` (never if None): raw blocks to
+    there, cut where blocks would start, the first with the scanner's complaint, the others
+    saying what holds them."""
+    end = len(text) if j is None else j
+    cuts = [i, *_starts(text, i, end), end]
+    found = _problem(text, cuts[0], cuts[1])
+    line, reason = found or (_line(text, i), f"line {_line(text, i)}: not closed before line {_line(text, cuts[1])}")
+    closed = "never closed" if j is None else f"closed only at line {_line(text, j - 1)}"
+    out = [Block("raw", text[cuts[0]:cuts[1]], reason)]
+    out += [Block("raw", text[a:b], f"inside what line {line} leaves open ({closed}): fix line {line} first")
+            for a, b in zip(cuts[1:-1], cuts[2:])]
+    return out
+
+
+def _question(text: str, i: int) -> tuple[Block, int]:
+    """The `#question-block` call on the line at `i`, to the end of its line: a question block,
+    or raw with the reason it isn't one; EditorError where the scanner fails."""
+    at = text.index("#", i)
+    k = _hash(text, at)
+    j = _line_end(text, k)   # the rest of its line: blank, or a comment
+    rest = text[k:j].strip()
+    p = at + len("#question-block")
+    if text[p] == "(":
+        p = _code(text, p)
+    reason = ""
+    if p >= len(text) or text[p] != "[":
+        reason = "#question-block(title: ...) needs its [...] block of sub-questions"
+    elif _markup(text, p) != k:
+        reason = "#question-block takes one [...] block, its sub-questions"
+    elif rest and not rest.startswith("//"):
+        reason = "text after the closing ']' of the #question-block: put it on a line of its own"
+    return Block("raw" if reason else "question", text[i:j], reason), j
+
+
 def parse(text: str) -> list[Block]:
-    """The source as blocks (module docstring); raises EditorError if a bracket is left open."""
+    """The source as blocks (module docstring); raises EditorError for a problem before the end
+    of the header."""
     blocks: list[Block] = []
     i, header_at = 0, None
     while i < len(text):
         end = text.find("\n", i)
         line = text[i:] if end < 0 else text[i:end + 1]
-        if not line.strip():
-            kind, j = "glue", i + len(line)
-        elif QUESTION.match(text, i):
-            k = _hash(text, text.index("#", i))
-            j = _line_end(text, k)   # the rest of its line: blank, or a comment
-            rest = text[k:j].strip()
-            kind = "question" if text[i:k].endswith("]") and (not rest or rest.startswith("//")) else "raw"
-        elif header_at is None and not any(b.kind == "question" for b in blocks) and SHOW.match(text, i):
-            kind, j = "header", _line_end(text, i)
-            header_at = len(blocks)
-        elif SECTION.match(line):
-            kind, j = "section", i + len(line)
-        elif PAGEBREAK.match(line):
-            kind, j = "pagebreak", i + len(line)
+        try:
+            if not line.strip():
+                block, j = Block("glue", line), i + len(line)
+            elif QUESTION.match(text, i):
+                block, j = _question(text, i)
+            elif header_at is None and not any(b.kind == "question" for b in blocks) and SHOW.match(text, i):
+                j = _line_end(text, i)
+                block = Block("header", text[i:j])
+            elif SECTION.match(line):
+                block, j = Block("section", line), i + len(line)
+            elif PAGEBREAK.match(line):
+                block, j = Block("pagebreak", line), i + len(line)
+            else:
+                j = _line_end(text, i)
+                block = Block("raw", text[i:j])
+        except EditorError as e:
+            if header_at is None and SHOW_LINE.search(text, i):   # the header is not reached
+                raise
+            if e.local:
+                j = _next_start(text, i)
+                blocks.append(Block("raw", text[i:j], str(e)))
+                i = j
+                continue
+            blocks += _spread(text, i, None)
+            break
+        inner = _starts(text, i, j) if block.kind not in ("glue", "section", "pagebreak") else []
+        if inner:   # a bracket left open holds the blocks that follow
+            if header_at is None and SHOW_LINE.search(text, i, j):
+                raise EditorError(f"line {_line(text, i)}: not closed before line {_line(text, inner[0])}", i)
+            blocks += _spread(text, i, j)
         else:
-            kind, j = "raw", _line_end(text, i)
-        blocks.append(Block(kind, text[i:j]))
+            if block.kind == "header":
+                header_at = len(blocks)
+            blocks.append(block)
         i = j
     if header_at is not None:   # what comes before the show rule is part of the header
         blocks[:header_at + 1] = [Block("header", "".join(b.text for b in blocks[:header_at + 1]))]
@@ -265,7 +368,8 @@ def _attach_comments(blocks: list[Block]) -> list[Block]:
     for b in blocks:
         if b.kind == "question":
             lead = ""
-            while out and out[-1].kind == "raw" and COMMENT.match(out[-1].text) and out[-1].lines <= 1:
+            while out and out[-1].kind == "raw" and not out[-1].reason and COMMENT.match(out[-1].text) \
+                    and out[-1].lines <= 1:
                 lead = out.pop().text + lead
             b = Block("question", lead + b.text)
         out.append(b)
@@ -273,10 +377,10 @@ def _attach_comments(blocks: list[Block]) -> list[Block]:
 
 
 def _merge(blocks: list[Block]) -> list[Block]:
-    """Consecutive raw lines (and blank lines) as one block."""
+    """Consecutive raw lines (not broken ones) and blank lines as one block."""
     out: list[Block] = []
     for b in blocks:
-        if out and b.kind == out[-1].kind and b.kind in ("raw", "glue"):
+        if out and b.kind == out[-1].kind and b.kind in ("raw", "glue") and not b.reason and not out[-1].reason:
             out[-1] = Block(b.kind, out[-1].text + b.text)
         else:
             out.append(b)
@@ -291,42 +395,33 @@ def write(blocks: list[Block]) -> str:
 
 @dataclass(frozen=True)
 class Question:
-    """A question block taken apart: `comment` (the lines above), `indent`, the function
-    (`question` or `long-question`), the `args` between the parentheses, the `body` between the
-    brackets, a long question's `solution` in the second brackets (None without them), and what
-    follows (`tail`: the newline)."""
+    """A question block taken apart: `comment` (the lines above), `indent`, the `args` between
+    the parentheses (None without them), the `body` between the brackets, and what follows
+    (`tail`: the newline, maybe after a comment)."""
     comment: str
     indent: str
-    func: str
-    args: str
+    args: str | None
     body: str
-    solution: str | None
     tail: str
 
     def text(self) -> str:
-        solution = "" if self.solution is None else f"[{self.solution}]"
-        return f"{self.comment}{self.indent}#{self.func}({self.args})[{self.body}]{solution}{self.tail}"
+        args = "" if self.args is None else f"({self.args})"
+        return f"{self.comment}{self.indent}#question-block{args}[{self.body}]{self.tail}"
 
 
 def question(block: Block) -> Question:
     text = block.text
-    call = re.compile(r"[ \t]*#((?:long-)?question)(?=[(\[])")
-    m = call.search(text)
-    while COMMENT.match(text, m.start()) or (m.start() > 0 and text[m.start() - 1] != "\n"):
-        m = call.search(text, m.end())
-    start = text.index("#", m.start())
-    k = m.end()
-    args = ""
+    i = 0
+    while not QUESTION.match(text, i):   # after its comment lines
+        i = text.index("\n", i) + 1
+    at = text.index("#", i)
+    k = at + len("#question-block")
+    args = None
     if text[k] == "(":
         close = _code(text, k)
         args, k = text[k + 1:close - 1], close
     end = _markup(text, k)
-    body, solution = text[k + 1:end - 1], None
-    if end < len(text) and text[end] == "[":   # a long question's model answer
-        close = _markup(text, end)
-        solution, end = text[end + 1:close - 1], close
-    tail = text[end:]   # the newline, maybe after a comment (parse checked it)
-    return Question(text[:m.start()], text[m.start():start], m.group(1), args, body, solution, tail)
+    return Question(text[:i], text[i:at], args, text[k + 1:end - 1], text[end:])
 
 
 def split_args(args: str) -> list[str]:
@@ -378,6 +473,25 @@ def _named(arg: str) -> tuple[str, str] | None:
     return (m.group(1), m.group(2)) if m else None
 
 
+def _named_args(args: list[str]) -> dict[str, str]:
+    """The named arguments of a call, {name: value as written}."""
+    return {kv[0]: kv[1].strip() for kv in map(_named, args) if kv}
+
+
+def _set_arg(args: list[str], name: str, value: str | None) -> list[str]:
+    """The arguments with `name` set to `value` (None removes it), in its place or at the end."""
+    out = list(args)
+    at = next((i for i, a in enumerate(out) if (_named(a) or ("",))[0] == name), None)
+    if value is None:
+        if at is not None:
+            del out[at]
+    elif at is None:
+        out.append(f"{name}: {value}")
+    else:
+        out[at] = f"{name}: {value}"
+    return out
+
+
 def _unquote(s: str) -> str | None:
     if len(s) >= 2 and s[0] == s[-1] == '"':
         return re.sub(r"\\(.)", r"\1", s[1:-1])
@@ -388,43 +502,22 @@ def quote(s: str) -> str:
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-FIELDS = ("max", "weight", "bonus", "skip", "pages", "lines")   # pages, lines: long questions
-
-
 def fields(block: Block) -> dict:
-    """title (None if not a plain string), max, weight, bonus, skip, pages, lines (as written, or None),
-    the body and the solution (a long question's, else None) without their indentation, whether
-    it is a long question and whether it has parts."""
+    """title (None if not given as a plain string), skip (as written, or None) and the body
+    without its indentation."""
     q = question(block)
-    args = split_args(q.args)
-    title = None
-    named = {}
-    for a in args:
-        kv = _named(a)
-        if kv:
-            named[kv[0]] = kv[1].strip()
-        elif title is None:
-            title = _unquote(a)
-    body = dedent(q.body)
-    return {"title": title, **{f: named.get(f) for f in FIELDS}, "body": body,
-            "solution": None if q.solution is None else dedent(q.solution),
-            "long": q.func == "long-question", "parts": re.search(r"#part\b", q.body) is not None}
-
-
-KINDS = (("choices", "Multiple choice"), ("checkboxes", "Mark all that apply"), ("sketch", "Drawing"),
-         ("blank", "Short answers"), ("answer", "Open question"))
+    named = _named_args(split_args(q.args or ""))
+    return {"title": _unquote(named["title"]) if "title" in named else None, "skip": named.get("skip"),
+            "body": dedent(q.body)}
 
 
 def kind(block: Block) -> str:
-    """The kind of question, as the template names them: Essay (a long question), Parts, else
-    from the first answer space found in this order (multiple choice before the rest), Text
-    without any."""
-    f = fields(block)
-    if f["long"]:
-        return "Essay"
-    if f["parts"]:
-        return "Parts"
-    return next((name for func, name in KINDS if re.search(rf"#{func}\b", f["body"])), "Text")
+    """What a question card says it is: its only sub-question's type, the number of its
+    sub-questions (skipped ones not counted), or none."""
+    subs = [s for s in group(fields(block)) if isinstance(s, Sub) and not s.skipped]
+    if not subs:
+        return "No sub-question"
+    return subs[0].label() if len(subs) == 1 else f"Group of {len(subs)}"
 
 
 def skipped(block: Block) -> bool:
@@ -439,41 +532,26 @@ def dedent(body: str) -> str:
 
 def indent(body: str) -> str:
     """The body as written in the source: on its own lines, indented."""
-    return "\n" + textwrap.indent(body.strip("\n").rstrip(), INDENT) + "\n"
+    body = body.strip("\n").rstrip()
+    return "\n" + textwrap.indent(body, INDENT) + "\n" if body else "\n"
 
 
 def set_fields(block: Block, **changes) -> Block:
-    """The question with its title, its fields (None removes one) or its body changed; the
-    arguments not changed are kept as written, and an unchanged body byte for byte."""
+    """The question with its title, skip (None removes it) or body changed; the arguments not
+    changed are kept as written, and an unchanged body byte for byte."""
     q = question(block)
     old = fields(block)
     if all(old.get(k) == v for k, v in changes.items()):
         return block
-    args = split_args(q.args)
-    if "title" in changes and changes["title"] != old["title"]:
-        positional = [i for i, a in enumerate(args) if not _named(a)]
-        if positional:
-            args[positional[0]] = quote(changes["title"])
-        else:
-            args.insert(0, quote(changes["title"]))
-    for f in FIELDS:
-        if f not in changes or changes[f] == old[f]:
-            continue
-        at = next((i for i, a in enumerate(args) if (_named(a) or ("",))[0] == f), None)
-        value = changes[f]
-        if value is None:
-            if at is not None:
-                del args[at]
-        elif at is None:
-            args.append(f"{f}: {value}")
-        else:
-            args[at] = f"{f}: {value}"
-    new_args = q.args if args == split_args(q.args) else ", ".join(args)
+    written = split_args(q.args or "")
+    args = written
+    for f in ("title", "skip"):
+        if f in changes and changes[f] != old[f]:
+            value = changes[f]
+            args = _set_arg(args, f, quote(value) if f == "title" and value is not None else value)
+    new_args = q.args if args == written else (", ".join(args) if args or q.args is not None else None)
     body = q.body if "body" not in changes or changes["body"] == old["body"] else indent(changes["body"])
-    solution = q.solution
-    if "solution" in changes and changes["solution"] != old["solution"]:
-        solution = None if changes["solution"] is None else indent(changes["solution"])
-    return Block("question", replace(q, args=new_args, body=body, solution=solution).text())
+    return Block("question", replace(q, args=new_args, body=body).text())
 
 
 def section_title(block: Block) -> str:
@@ -507,7 +585,7 @@ def without_comment(block: Block) -> Block:
 # -- operations on the list of blocks ---------------------------------------------------------
 
 def _ends(block: Block) -> Block:
-    return block if block.text.endswith("\n") else Block(block.kind, block.text + "\n")
+    return block if block.text.endswith("\n") else replace(block, text=block.text + "\n")
 
 
 def remove(blocks: list[Block], i: int) -> list[Block]:
@@ -576,10 +654,10 @@ def line_of(blocks: list[Block], line: int) -> int | None:
     return None
 
 
-# -- forms (option B): a question's body as fields ----------------------------------------
+# -- light markup: the fields of the forms --------------------------------------------------
 # The fields hold light markup: `code`, $math$, *bold*, _italic_ and lists stay markup (a
 # backslash before $ * _ ` writes the character); everything else is escaped when written, so
-# that a field can't break the build. A body not written the form's way stays Typst text.
+# that a field can't break the build. A block not written the form's way stays Typst text.
 
 KEPT_ESCAPES = "$*_`"   # the user's own: \$ is a dollar sign
 ESCAPED = "\\#[]<@"
@@ -597,8 +675,9 @@ def _line_start(s: str, i: int) -> bool:
     return not s[s.rfind("\n", 0, i) + 1:i].strip()
 
 
-def escape(s: str) -> str:
-    """A field's text as Typst markup (`unescape(escape(s)) == s`)."""
+def escape(s: str, keep: str = "") -> str:
+    """A field's text as Typst markup (`unescape(escape(s)) == s`); `keep`: characters left as
+    they are."""
     out, i = [], 0
     while i < len(s):
         c, after = s[i], s[i + 1:i + 2]
@@ -611,7 +690,7 @@ def escape(s: str) -> str:
             out.append(s[i:i + 2])
             i += 2
             continue
-        if c in ESCAPED or (_line_start(s, i) and (c == "=" or (c == "/" and after == " "))) \
+        if (c in ESCAPED and c not in keep) or (_line_start(s, i) and (c == "=" or (c == "/" and after == " "))) \
                 or (c == "/" and after in ("/", "*") and not (i > 0 and s[i - 1] == ":")):   # a link's // kept
             out.append("\\" + c)
         else:
@@ -620,12 +699,24 @@ def escape(s: str) -> str:
     return "".join(out)
 
 
-def unescape(m: str) -> str | None:
+def unescape(m: str, brackets: bool = False) -> str | None:
     """Typst markup as a field's text; None if it holds more than light markup (code, content
-    brackets, labels, references, comments, headings)."""
+    brackets, labels, references, comments, headings); `brackets`: balanced brackets kept as
+    text (a gap's answer, `#blank[[20, 30]]`)."""
     out, i = [], 0
     while i < len(m):
         c, after = m[i], m[i + 1:i + 2]
+        if brackets and c == "[":
+            try:
+                end = _markup(m, i)
+            except EditorError:
+                return None
+            inner = unescape(m[i + 1:end - 1], True)
+            if inner is None:
+                return None
+            out.append(f"[{inner}]")
+            i = end
+            continue
         end = _verbatim(m, i) if c in "`$" else None
         if end is not None:
             out.append(m[i:end])
@@ -657,416 +748,337 @@ def _content(arg: str) -> str | None:
     return unescape(arg[1:-1].strip())
 
 
-def choice_form(body: str) -> dict | None:
-    """A multiple-choice or mark-all-that-apply body as a form: the question's text, the
-    options (text, correct), the layout (multiple choice: on one line or not; mark all that
-    apply: the columns), the note; None if it isn't written the form's way (text, one
-    #choices(...) or #checkboxes(...), maybe a #note[...]) or, for multiple choice, has several
-    correct options."""
-    m = re.search(r"^#(choices|checkboxes)\(", body, re.M)
-    if not m:
-        return None
-    multi = m.group(1) == "checkboxes"
-    close = _code(body, m.end() - 1)
-    options, inline, columns = [], True, 2
-    for a in split_args(body[m.end():close - 1]):
-        kv = _named(a)
-        if kv:
-            value = kv[1].strip()
-            if not multi and kv[0] == "inline" and value in ("true", "false"):
-                inline = value == "true"
-            elif multi and kv[0] == "columns" and value.isdigit() and 1 <= int(value) <= 4:
-                columns = int(value)
-            else:
-                return None
+GAP = "\ue000"   # a gap's place while the text around it is escaped or unescaped
+
+
+def gaps_text(body: str) -> str | None:
+    """A fill-gaps text as the card's field: light markup, each `#blank[answer]` written
+    `[[answer]]` (light markup inside, balanced brackets allowed); None if it holds more (a
+    `#blank` with arguments, code, a literal `[[`...)."""
+    rest, gaps, i = [], [], 0
+    while i < len(body):
+        c = body[i]
+        end = _verbatim(body, i) if c in "`$" else None
+        if end is not None or c == "\\":
+            end = end or i + 2
+            rest.append(body[i:end])
+            i = end
             continue
-        right = a.startswith("correct[")
-        text = _content(a[len("correct"):] if right else a)
-        if text is None:
+        if body.startswith("#blank[", i):
+            try:
+                end = _markup(body, i + 6)
+            except EditorError:
+                return None
+            gap = unescape(body[i + 7:end - 1].strip(), brackets=True)
+            try:   # `[[...]]` must read back as this gap (an unbalanced `]` wouldn't)
+                if gap is None or split_gaps(f"[[{gap}]]") != (GAP, [gap]):
+                    return None
+            except ValueError:
+                return None
+            gaps.append(gap)
+            rest.append(GAP)
+            i = end
+            continue
+        if c == GAP:
             return None
-        options.append((text, right))
-    rest, note = body[close:].strip(), ""
-    if rest:
-        if not rest.startswith("#note["):
+        rest.append(c)
+        i += 1
+    text = unescape("".join(rest))
+    try:   # a `[[` of the text itself would read as a gap
+        if text is None or split_gaps(text)[1]:
             return None
-        end = _markup(rest, len("#note"))
-        note = _content(rest[len("#note"):end])
-        if note is None or rest[end:].strip():
-            return None
-    text = unescape(body[:m.start()].strip())
-    if text is None or (not multi and sum(right for _, right in options) > 1):
+    except ValueError:
         return None
-    form = {"text": text, "options": options, "multi": multi, "note": note}
-    form.update({"columns": columns} if multi else {"inline": inline})
-    return form
+    for gap in gaps:
+        text = text.replace(GAP, f"[[{gap}]]", 1)
+    return text
 
 
-def choice_body(form: dict) -> str:
-    """The body written from a choice form (`choice_form` reads it back)."""
-    options = ", ".join(("correct" if right else "") + f"[{escape(text.strip())}]"
-                        for text, right in form["options"])
-    if form["multi"]:
-        if form["columns"] != 2:
-            options += f", columns: {form['columns']}"
-    elif not form["inline"]:
-        options += ", inline: false"
-    lines = [escape(form["text"].strip())] if form["text"].strip() else []
-    lines.append(f"#{'checkboxes' if form['multi'] else 'choices'}({options})")
-    if form["note"].strip():
-        lines.append(f"#note[{escape(form['note'].strip())}]")
-    return "\n".join(lines)
+def split_gaps(text: str) -> tuple[str, list[str]]:
+    """The card's field as its text with a GAP mark per gap, and the gaps' answers; a gap closes
+    at the first `]]` outside the brackets opened inside it (`[[a[0]]]` is `a[0]`); none in raw
+    text or math. Raises
+    ValueError when a `[[` is never closed."""
+    rest, gaps, i = [], [], 0
+    while i < len(text):
+        end = _verbatim(text, i) if text[i] in "`$" else None   # raw text and math hold no gap
+        if end is not None:
+            rest.append(text[i:end])
+            i = end
+            continue
+        if not text.startswith("[[", i):
+            rest.append(text[i])
+            i += 1
+            continue
+        j, depth = i + 2, 0
+        while j < len(text):
+            if text[j] == "[":
+                depth += 1
+            elif text[j] == "]":
+                if depth == 0 and text.startswith("]]", j):
+                    break
+                depth = max(depth - 1, 0)
+            j += 1
+        else:
+            where = f" (line {text.count(chr(10), 0, i) + 1})" if "\n" in text else ""
+            raise ValueError("has a gap not closed: '[[' without ']]'" + where)
+        gaps.append(text[i + 2:j].strip())
+        rest.append(GAP)
+        i = j + 2
+    return "".join(rest), gaps
 
 
-def blank_form(body: str) -> dict | None:
-    """A short-answers body as a form: the question's text, the blanks (prompt, answer); None if
-    it isn't written the form's way (text, then one list item per blank, `+ prompt #blank[answer]`,
-    the blank at the end of its line, no width)."""
-    lines = body.rstrip().split("\n")
-    blanks = []
-    while lines:
-        m = re.match(r"\+ (.*?)#blank\[", lines[-1])
-        if not m:
-            break
-        line, start = lines[-1], m.end() - 1
-        try:
-            end = _markup(line, start)
-        except EditorError:   # the answer goes on to the next lines
-            return None
-        prompt, answer = unescape(m.group(1).strip()), _content(line[start:end])
-        if prompt is None or answer is None or line[end:].strip():
-            return None
-        blanks.insert(0, (prompt, answer))
-        lines.pop()
-    text = unescape("\n".join(lines).strip())
-    if not blanks or text is None:
-        return None
-    return {"text": text, "blanks": blanks}
-
-
-def blank_body(form: dict) -> str:
-    """The body written from a short-answers form (`blank_form` reads it back)."""
-    lines = [escape(form["text"].strip())] if form["text"].strip() else []
-    lines += [" ".join(["+", escape(prompt.strip()), f"#blank[{escape(answer.strip())}]"] if prompt.strip()
-                       else ["+", f"#blank[{escape(answer.strip())}]"])
-              for prompt, answer in form["blanks"]]
-    return "\n".join(lines)
-
-
-def form_problems(form: dict) -> list[str]:
-    """What keeps a form from being saved."""
-    if "blanks" in form:
-        out = [] if form["blanks"] else ["needs at least one blank"]
-        if any(not answer.strip() for _, answer in form["blanks"]):
-            out.append("has a blank without an answer")
-        return out
-    out = []
-    if len(form["options"]) < 2:
-        out.append("needs at least two options")
-    if not any(right for _, right in form["options"]):
-        out.append("has no correct option")
+def gaps_body(text: str) -> str:
+    """The fill-gaps text written from the card's field (`gaps_text` reads it back): the text
+    escaped, each `[[answer]]` a `#blank[answer]`. Raises ValueError (`split_gaps`)."""
+    rest, gaps = split_gaps(text.replace(GAP, ""))
+    out = escape(rest.strip())
+    for gap in gaps:
+        out = out.replace(GAP, f"#blank[{_escape_gap(gap)}]", 1)
     return out
 
 
-# -- elements (the element editor, plan/11-editor.md) ---------------------------------------
+def _escape_gap(gap: str) -> str:
+    """A gap's answer as markup: its brackets left as they are when they balance (`[20, 30]`)."""
+    kept = escape(gap, keep="[]")
+    try:
+        if _markup(f"[{kept}]", 0) == len(kept) + 2 and unescape(kept, brackets=True) == gap:
+            return kept
+    except EditorError:
+        pass
+    return escape(gap)
 
-ELEMENTS = {"text": "Text", "answer": "Lines", "blanks": "Short answers", "sketch": "Drawing",
-            "choices": "Multiple choice", "checkboxes": "Mark all that apply", "note": "Note", "part": "Part",
-            "typst": "Typst"}
-WRITTEN = ("answer", "blanks", "sketch")    # written answer space, any number in an item
-CHOICE = ("choices", "checkboxes")          # one per item, and then no other answer space
-CALL_LINE = re.compile(r"#([A-Za-z_][\w-]*)")
+
+# -- sub-questions and free content (plan/12-typst-syntax.md) -------------------------------
+
+TYPES = {"multiple-choice": "Multiple choice", "fill-gaps": "Fill the gaps", "open-question": "Open question",
+         "drawing": "Drawing"}
+POINTS = ("error-budget", "weight", "bonus", "skip")
+OWN_ARGS = {"multiple-choice": ("columns",), "fill-gaps": (), "open-question": ("lines", "ruled", "pages"),
+            "drawing": ("height", "pages")}
+BLOCKS = {"multiple-choice": (2, 3), "fill-gaps": (1, 2), "open-question": (2, 2), "drawing": (2, 2)}
+SUB_LINE = re.compile(r"([ \t]*)#(multiple-choice|fill-gaps|open-question|drawing)(?=[(\[])")
+FREE = {"text": "Text", "typst": "Typst"}
+# the + menu's sub-questions: (function, arguments, blocks)
+SUB_TYPES = {"choice": "Multiple choice", "fill-gaps": "Fill the gaps", "open-question": "Open question",
+             "drawing": "Drawing"}
+NEW_SUBS = {"choice": ("multiple-choice", [], ["", "-\n- #correct[]"]),
+            "fill-gaps": ("fill-gaps", [], ["#blank[]"]),
+            "open-question": ("open-question", [], ["", ""]),
+            "drawing": ("drawing", ["height: 6cm"], ["", ""])}
 
 
 @dataclass
 class Element:
-    """One element of a question's (or a part's) body: its kind (ELEMENTS), its source as
-    written (`text`, without the body's indentation), the blank lines before it; a part also
-    its arguments and its own elements (the text rewritten from them by `refresh_part`)."""
+    """A run of free content in a question (text, a table, code, a page break...): `text` as
+    written (without the body's indentation), the blank lines before it; kind `text` if it is
+    only light markup (edited as a field), else `typst`."""
     kind: str
     text: str
     before: int = 0
-    args: str = ""
-    children: list["Element"] | None = None
-
-
-def elements(body: str) -> list["Element"]:
-    """A body (without its indentation) as elements: `write_elements(elements(body)) == body`.
-    A line starting with a call that ends its line (maybe lines below) is that call's element;
-    consecutive `+ prompt #blank[answer]` lines are Short answers; the other lines up to a blank
-    line, a call or a blank's line are Text, or Typst if they hold more than light markup; a call
-    the forms can't read is Typst too. An empty body is one empty Text."""
-    out: list[Element] = []
-    i, n, before = 0, len(body), 0
-    run: tuple[str, int] | None = None   # the text or blanks lines being gathered: kind, start
-
-    def close(end: int) -> None:
-        nonlocal run, before
-        if run:
-            kind, start = run
-            text = body[start:end].rstrip("\n")
-            out.append(_element(kind if kind == "blanks" else "text", text, before))
-            before, run = 0, None
-
-    while i < n:
-        j = body.find("\n", i)
-        line = body[i:n if j < 0 else j]
-        if not line.strip():
-            close(i)
-            before += 1
-            i = n if j < 0 else j + 1
-            continue
-        m = CALL_LINE.match(line)
-        if m:
-            end = _hash(body, i)
-            rest_end = body.find("\n", end)
-            rest_end = n if rest_end < 0 else rest_end
-            if not body[end:rest_end].strip():   # the call ends its line
-                close(i)
-                out.append(_element(m.group(1), body[i:end], before))
-                before = 0
-                i = rest_end + 1
-                continue
-        kind = "blanks" if blank_form(line) else "text"
-        if run and run[0] != kind:
-            close(i)
-        if not run:
-            run = (kind, i)
-        i = _line_end(body, i)
-    close(n)
-    return out or [Element("text", "")]
-
-
-def _element(kind: str, text: str, before: int) -> "Element":
-    """An element of that kind (a function's name for a call) if its form can read it, else Typst."""
-    if kind == "part":
-        part = _part(text)
-        if part:
-            return Element("part", text, before, part[0], elements(part[1]))
-    elif kind in ELEMENTS and kind != "typst" and element_form(Element(kind, text)) is not None:
-        return Element(kind, text, before)
-    return Element("typst", text, before)
-
-
-def _part(text: str) -> tuple[str, str] | None:
-    """`#part(args)[body]`: (args, the body without its indentation); None with other arguments."""
-    if not text.startswith("#part(") or not text.endswith("]"):
-        return None
-    close = _code(text, len("#part"))
-    if close >= len(text) or text[close] != "[" or _markup(text, close) != len(text):
-        return None
-    args = text[len("#part("):close - 1]
-    if any((_named(a) or ("",))[0] not in ("max", "weight", "bonus") for a in split_args(args)):
-        return None
-    return args, dedent(text[close + 1:-1])
-
-
-def write_elements(els: list["Element"]) -> str:
-    """The body from its elements; an empty one (a Text just added) writes nothing."""
-    return "\n".join("\n" * e.before + e.text for e in els if e.text)
-
-
-def part_fields(el: "Element") -> dict:
-    """A part's max, weight, bonus as written (None if not given)."""
-    named = {kv[0]: kv[1].strip() for kv in map(_named, split_args(el.args)) if kv}
-    return {f: named.get(f) for f in ("max", "weight", "bonus")}
-
-
-def set_part(el: "Element", **changes) -> None:
-    """A part's max, weight or bonus changed (None removes it); its text rewritten."""
-    values = part_fields(el) | changes
-    el.args = ", ".join(f"{f}: {v}" for f, v in values.items() if v is not None)
-    refresh_part(el)
-
-
-def refresh_part(el: "Element") -> None:
-    """A part's text from its arguments and its elements."""
-    el.text = f"#part({el.args})[{indent(write_elements(el.children or []))}]"
-
-
-def _call(text: str, name: str) -> tuple[list[str], str] | None:
-    """`#name(args)[content]` (the arguments optional): (the arguments, the content as a field's
-    text), None otherwise."""
-    if not text.startswith("#" + name):
-        return None
-    k, args = len(name) + 1, []
-    if text[k:k + 1] == "(":
-        close = _code(text, k)
-        args, k = split_args(text[k + 1:close - 1]), close
-    arg = text[k:]   # the content, without the indentation of its lines
-    if not (arg.startswith("[") and arg.endswith("]")) or _markup(arg, 0) != len(arg):
-        return None
-    content = unescape(dedent(arg[1:-1]))
-    return None if content is None else (args, content)
-
-
-def _brackets(s: str) -> str:
-    """A field's text as a content block: on its own lines, indented, if it has several."""
-    s = escape(s.strip())
-    return f"[{indent(s)}]" if "\n" in s else f"[{s}]"
-
-
-def element_form(el: "Element") -> dict | None:
-    """The form of an element: text {text}, answer {lines, solution}, sketch {height (cm),
-    solution}, note {text}, choices and checkboxes `choice_form`'s, blanks `blank_form`'s; None
-    if it isn't written the form's way."""
-    if el.kind == "text":
-        text = unescape(el.text)
-        return None if text is None else {"text": text}
-    if el.kind in CHOICE:
-        form = choice_form(el.text)
-        return form if form and not form["text"] and not form["note"] and el.text.startswith("#") else None
-    if el.kind == "blanks":
-        form = blank_form(el.text)
-        return form if form and not form["text"] else None
-    if el.kind in ("answer", "sketch", "note"):
-        call = _call(el.text, el.kind)
-        if call is None:
-            return None
-        args, content = call
-        if el.kind == "note":
-            return None if args else {"text": content}
-        key, default, unit = ("lines", "3", "") if el.kind == "answer" else ("height", "6", "cm")
-        values = dict(map(_named, args)) if all(map(_named, args)) else None
-        if values is None or set(values) - {key}:
-            return None
-        value = values.get(key, default + unit).strip()
-        if not re.fullmatch(r"\d+(\.\d+)?" + unit, value) or (not unit and "." in value):
-            return None
-        return {key: value.removesuffix(unit) if unit else value, "solution": content}
-    return None
-
-
-def form_text(kind: str, form: dict) -> str:
-    """An element's source from its form (`element_form` reads it back)."""
-    if kind == "text":
-        return escape(form["text"].strip())
-    if kind in CHOICE:
-        return choice_body({**form, "text": "", "note": ""})
-    if kind == "blanks":
-        return blank_body({**form, "text": ""})
-    if kind == "note":
-        return "#note" + _brackets(form["text"])
-    if kind == "answer":
-        return f"#answer(lines: {form['lines']})" + _brackets(form["solution"])
-    return f"#sketch(height: {form['height']}cm)" + _brackets(form["solution"])
-
-
-NEW_ELEMENTS = {"text": "", "answer": "#answer(lines: 3)[]", "blanks": "+ #blank[]",
-                "sketch": "#sketch(height: 6cm)[]", "choices": "#choices([], correct[])",
-                "checkboxes": "#checkboxes(correct[], [])", "note": "#note[]",
-                "part": "#part(max: 1, weight: 1)[\n]", "typst": ""}
-
-
-def new_element(kind: str) -> "Element":
-    if kind == "part":
-        return Element("part", NEW_ELEMENTS["part"], 0, "max: 1, weight: 1", [Element("text", "")])
-    return Element(kind, NEW_ELEMENTS[kind])
-
-
-def _holds(els: list["Element"], kinds: tuple[str, ...], funcs: str) -> bool:
-    """Whether the elements hold one of these kinds, or a Typst element one of these functions."""
-    return any(e.kind in kinds or (e.kind == "typst" and re.search(rf"#(?:{funcs})\b", e.text)) for e in els)
-
-
-def allowed(els: list["Element"], level: str) -> list[str]:
-    """The elements Add offers in a list, following the build's integrity rules: level `question`,
-    `part`, `sub` (a group's sub-question: one answer), `intro` (a group's, no answer space) or
-    `essay` (a long question's text: no answer space). An item with multiple choice
-    takes no other answer space; one with written answer space no multiple choice; a question
-    with parts only text and parts; parts only in a question; a note only with multiple choice."""
-    if level in ("essay", "intro"):   # a long question's text, a group's intro
-        return ["text", "typst"]
-    if level == "sub":   # a sub-question: its one answer, the text around it
-        if _holds(els, CHOICE, "choices|checkboxes"):
-            return ["text", "note", "typst"]
-        return ["text", "typst"] if _holds(els, WRITTEN, "answer|blank|sketch") else \
-            ["text", *WRITTEN, *CHOICE, "typst"]
-    if level == "question" and _holds(els, ("part",), "part"):
-        return ["text", "part", "typst"]
-    if _holds(els, CHOICE, "choices|checkboxes"):
-        return ["text", "note", "typst"]
-    if _holds(els, WRITTEN, "answer|blank|sketch"):
-        return ["text", *WRITTEN, "typst"]
-    return ["text", *WRITTEN, *CHOICE] + (["part"] if level == "question" else []) + ["typst"]
-
-
-def element_problems(els: list["Element"]) -> list[str]:
-    """What keeps the elements from being saved (the forms' problems), parts included."""
-    out = []
-    for e in els:
-        if e.kind == "part":
-            out += [f"part {p}" for p in element_problems(e.children or [])]
-        elif e.kind in CHOICE or e.kind == "blanks":
-            form = element_form(e)
-            out += form_problems(form) if form else []
-    return out
-
-
-# -- question groups (plan/11-editor.md, "Question groups") ---------------------------------
-
-ANSWERS = WRITTEN + CHOICE
-SUB_TYPES = {"blanks": "Short answers", "answer": "Open question", "sketch": "Drawing",
-             "choices": "Multiple choice", "checkboxes": "Mark all that apply"}
 
 
 @dataclass
 class Sub:
-    """A sub-question of a group: its elements (its text, its answer, a note, Typst), its points
-    (as written, None if not given), and the `#part` it was read from (written as it was until
-    the sub-question is edited; None for a plain question's only one)."""
-    els: list[Element]
-    max: str | None = None
-    weight: str | None = None
-    bonus: str | None = None
-    part: Element | None = None
+    """A sub-question: its function (TYPES), its arguments as written, its blocks' content
+    (without their indentation), its source as written (`text`, kept until it is edited), the
+    blank lines before it and its indentation (`lead`); `readable` if the forms can show it (the
+    arguments its function takes, its number of blocks)."""
+    func: str
+    args: list[str]
+    blocks: list[str]
+    text: str = ""
+    before: int = 0
+    lead: str = ""
+    readable: bool = True
     edited: bool = False
+    gaps_error: str = ""   # the fill-gaps card's field can't be written (a `[[` not closed)
 
-    def kind(self) -> str | None:
-        """Its type: the kind of its first answer element (SUB_TYPES), None without one."""
-        return next((e.kind for e in self.els if e.kind in ANSWERS), None)
+    @property
+    def multi(self) -> bool:
+        """A multiple choice with several correct options (mark all that apply: square boxes)."""
+        return self.func == "multiple-choice" and len(self.blocks) > 1 and _corrects(self.blocks[1]) >= 2
+
+    def arg(self, name: str) -> str | None:
+        return _named_args(self.args).get(name)
+
+    def set_arg(self, name: str, value: str | None) -> None:
+        self.args = _set_arg(self.args, name, value)
+        self.edited = True
+
+    @property
+    def skipped(self) -> bool:
+        return self.arg("skip") == "true"
+
+    def label(self) -> str:
+        if self.func == "multiple-choice" and self.multi:
+            return "Mark all that apply"
+        if self.func == "open-question" and self.arg("pages"):
+            return "Essay"
+        return TYPES[self.func]
+
+    def write(self) -> str:
+        """Its source: as written until edited, else from its arguments and blocks."""
+        if not self.edited:
+            return self.text
+        args = f"({', '.join(self.args)})" if self.args else ""
+        out = f"#{self.func}{args}" + "".join(_wrap(b, self.func == "multiple-choice" and i == 1)
+                                              for i, b in enumerate(self.blocks))
+        return self.lead + out.replace("\n", "\n" + self.lead) if self.lead else out
 
 
-def group(f: dict) -> tuple[list[Element], list[Sub]] | None:
-    """A question's fields (`fields`) as a group: the intro (the elements before the first part)
-    and the sub-questions (each part; a plain question with answer space or points is one, its
-    points the question's; without either, none). None if it isn't one: a long question, or
-    something other than parts after the first part."""
-    if f["long"]:
-        return None
-    els = elements(f["body"])
-    first = next((i for i, e in enumerate(els) if e.kind == "part"), None)
-    if first is None:
-        if f["max"] or f["weight"] or any(e.kind in ANSWERS for e in els):
-            return [], [Sub(els, f["max"], f["weight"], f["bonus"])]
-        return els, []
-    if any(e.kind != "part" for e in els[first:]):
-        return None
-    subs = [Sub(e.children or [], **part_fields(e), part=e) for e in els[first:]]
-    return els[:first], subs
+def _wrap(content: str, lines: bool = False) -> str:
+    """A block's content in brackets: on lines of its own, indented, if it has several (or `lines`)."""
+    content = content.strip("\n").rstrip()
+    return "[" + indent(content) + "]" if "\n" in content or (lines and content) else f"[{content}]"
 
 
-def write_group(intro: list[Element], subs: list[Sub]) -> tuple[str, dict]:
-    """The body and the question's points from a group: every sub-question a part, with its
-    points (a question's only part is printed without its letter); the question has none. A
-    plain question read and not edited is written back as it was."""
-    if len(subs) == 1 and subs[0].part is None and not subs[0].edited:
-        s = subs[0]
-        return write_elements(intro + s.els), {"max": s.max, "weight": s.weight, "bonus": s.bonus}
-    parts = []
-    for s in subs:
-        if s.part is None or s.edited:
-            args = ", ".join(f"{k}: {v}" for k, v in (("max", s.max), ("weight", s.weight), ("bonus", s.bonus))
-                             if v is not None)
-            s.part = Element("part", "", s.part.before if s.part else 0, args, s.els)
-            refresh_part(s.part)
-            s.edited = False
-        parts.append(s.part)
-    return write_elements(intro + parts), {"max": None, "weight": None, "bonus": None}
+def _unindent(block: str) -> str:
+    """A block's content as edited: without the newlines around it and the indentation of its
+    lines (of the lines after the first when the text starts right after the bracket)."""
+    s = block.strip("\n")
+    first, nl, rest = s.partition("\n")
+    if nl and block[:1] != "\n" and first.strip() and not first[:1].isspace():
+        return (first + "\n" + textwrap.dedent(rest)).rstrip()
+    return dedent(block)
+
+
+def _corrects(options: str) -> int:
+    return len(re.findall(r"#correct\[", options))
+
+
+def _sub(text: str, lead: str, func: str, before: int) -> Sub:
+    """The sub-question written `text` (a whole call: `#func(args)[...]...`)."""
+    k = len(lead) + 1 + len(func)
+    args = ""
+    if text[k] == "(":
+        close = _code(text, k)
+        args, k = text[k + 1:close - 1], close
+    blocks = []
+    while k < len(text) and text[k] == "[":
+        end = _markup(text, k)
+        blocks.append(text[k + 1:end - 1])
+        k = end
+    split = split_args(args)
+    lo, hi = BLOCKS[func]
+    readable = k == len(text) and lo <= len(blocks) <= hi \
+        and all((_named(a) or ("",))[0] in POINTS + OWN_ARGS[func] for a in split)
+    blocks = [_unindent(b) for b in blocks]
+    return Sub(func, split, blocks, text, before, lead, readable)
+
+
+def group(f: dict) -> list[Element | Sub]:
+    """A question's body (`fields`) as its items, in order (`write_group(group(f)) == f["body"]`):
+    a line starting with a type function whose call ends its line is a sub-question; the lines
+    between them (blank lines inside included) a run of free content."""
+    body = f["body"]
+    out: list[Element | Sub] = []
+    n, i, before = len(body), 0, 0
+    run: tuple[int, int] | None = None   # free content being gathered: its start, the blank lines before it
+
+    def close(end: int) -> None:
+        nonlocal run, before
+        if run is None:
+            return
+        chunk = body[run[0]:end]
+        text = chunk.rstrip("\n")
+        out.append(Element("text" if unescape(text) is not None else "typst", text, run[1]))
+        before, run = max(chunk[len(text):].count("\n") - 1, 0), None
+
+    while i < n:
+        eol = body.find("\n", i)
+        eol = n if eol < 0 else eol
+        if not body[i:eol].strip():
+            if run is None:
+                before += 1
+            i = eol + 1
+            continue
+        m = SUB_LINE.match(body, i)
+        if m:
+            end = _hash(body, m.end(1))
+            after = body.find("\n", end)
+            after = n if after < 0 else after
+            if not body[end:after].strip():   # the call ends its line
+                close(i)
+                out.append(_sub(body[i:end], m.group(1), m.group(2), before))
+                before = 0
+                i = after + 1
+                continue
+        if run is None:
+            run, before = (i, before), 0
+        i = _line_end(body, i)
+    close(n)
+    return out
+
+
+def write_group(items: list[Element | Sub]) -> str:
+    """A question's body from its items; an empty Text (just added) writes nothing."""
+    texts = [(it.before, it.write() if isinstance(it, Sub) else it.text) for it in items]
+    return "\n".join("\n" * before + text for before, text in texts if text)
 
 
 def new_sub(kind: str) -> Sub:
-    """A new sub-question of that type: an empty text, its answer; 1 point, weight 1."""
-    return Sub([Element("text", ""), new_element(kind)], "1", "1", edited=True)
+    """A new sub-question of that kind (SUB_TYPES): empty texts, its answer space, default points."""
+    func, args, blocks = NEW_SUBS[kind]
+    sub = Sub(func, list(args), list(blocks), edited=True)
+    sub.text = sub.write()
+    return sub
+
+
+def options_form(block: str) -> list[tuple[str, bool]] | None:
+    """A multiple choice's options block as (text, correct) pairs; None if it isn't one list item
+    (`-` or `+`) per line of light markup, a correct one's text in `#correct[...]`."""
+    out = []
+    for line in block.split("\n"):
+        m = re.fullmatch(r"[-+](?:[ \t]+(.*))?", line.strip())
+        if not m:
+            return None
+        item = (m.group(1) or "").strip()
+        try:
+            right = item.startswith("#correct[") and _markup(item, len("#correct")) == len(item)
+        except EditorError:   # goes on to the next line
+            return None
+        text = unescape(item[len("#correct["):-1].strip() if right else item)
+        if text is None:
+            return None
+        out.append((text, right))
+    return out or None
+
+
+def options_text(options: list[tuple[str, bool]]) -> str:
+    """The options block written from the pairs (`options_form` reads it back)."""
+    return "\n".join(("- " + (f"#correct[{escape(text.strip())}]" if right else escape(text.strip()))).rstrip()
+                     for text, right in options)
+
+
+def sub_problems(sub: Sub, alone: bool = True) -> list[str]:
+    """What keeps a sub-question from being saved; `alone`: the only one of its question."""
+    out = []
+    if not sub.readable:
+        return out
+    if sub.func == "multiple-choice":
+        options = options_form(sub.blocks[1])
+        if options is not None:
+            right = sum(r for _, r in options)
+            if len(options) < 2:
+                out.append("needs at least two options")
+            if any(not text.strip() for text, _ in options):
+                out.append("has an option without text")
+            if not right:
+                out.append("has no correct option")
+    elif sub.func == "fill-gaps":
+        if sub.gaps_error:
+            out.append(sub.gaps_error)
+        else:
+            text = gaps_text(sub.blocks[0])
+            gaps = split_gaps(text)[1] if text is not None else None
+            if gaps is not None and any(not gap for gap in gaps):
+                out.append("has a gap without an answer")
+            elif gaps == [] or (gaps is None and "#blank" not in sub.blocks[0]):
+                out.append("needs at least one gap: [[answer]]")
+    if sub.arg("pages") and not alone:
+        out.append("has pages: but isn't alone in its question")
+    return out
 
 
 # -- highlighting (the Source view) --------------------------------------------------------

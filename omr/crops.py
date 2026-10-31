@@ -31,7 +31,7 @@ class Crop:
     y: float
     w: float
     h: float
-    sketch: bool = False   # a sketch area (#sketch): a drawing, not transcribed
+    sketch: bool = False   # a sketch area (#drawing): a drawing, not transcribed
 
     @property
     def item(self) -> str:

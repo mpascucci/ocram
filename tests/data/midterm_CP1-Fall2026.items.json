@@ -425,11 +425,10 @@
    "title": "Fix the code",
    "text": "The following program should ask for the user's name and age, and welcome them only if they are at least 18. It contains 5 errors. Find them and write the corrected program.\n```\nname = input(\"What is your name? \")\nage = input(\"How old are you? \")\nif age => 18\nprint(\"Welcome, \" + Name)\nelse:\nprint(\"Sorry, you are too young.\")\n```\n\n\u0001",
    "solutions": [
-    "Line 2: missing `int()`; line 3: `=>` should be `>=`, and missing `:`; line 4: `Name` should be `name`; line 6: missing indentation.",
-    "```\nname = input(\"What is your name? \")\nage = int(input(\"How old are you? \"))\nif age >= 18:\n    print(\"Welcome, \" + name)\nelse:\n    print(\"Sorry, you are too young.\")\n```"
+    "```\nname = input(\"What is your name? \")\nage = int(input(\"How old are you? \"))\nif age >= 18:\n    print(\"Welcome, \" + name)\nelse:\n    print(\"Sorry, you are too young.\")\n```\n Line 2: missing `int()`; line 3: `=>` should be `>=`, and missing `:`; line 4: `Name` should be `name`; line 6: missing indentation."
    ],
    "areas": [
-    "```\nname = input(\"What is your name? \")\nage = int(input(\"How old are you? \"))\nif age >= 18:\n    print(\"Welcome, \" + name)\nelse:\n    print(\"Sorry, you are too young.\")\n```"
+    "```\nname = input(\"What is your name? \")\nage = int(input(\"How old are you? \"))\nif age >= 18:\n    print(\"Welcome, \" + name)\nelse:\n    print(\"Sorry, you are too young.\")\n```\n Line 2: missing `int()`; line 3: `=>` should be `>=`, and missing `:`; line 4: `Name` should be `name`; line 6: missing indentation."
    ],
    "sketches": [
     false

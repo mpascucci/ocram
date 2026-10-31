@@ -9,9 +9,9 @@ reading needs, every grading and the text of every question in a metadata labell
     build/<name>.omr.csv      positions and grading (omr/layout.py)
     build/<name>.items.json   heading, question texts and solutions (omr/items.py)
 
-and checks the grading: answer space without max and weight is a warning, answer
-space or grading outside the parts of a question with parts an error; answer space
-past the bottom margin (a sketch too tall for what follows it) a warning.
+The style checks the structure of the questions while compiling (Typst errors naming
+the line); answer space past the bottom margin (a drawing too tall for what follows it)
+is a warning.
 """
 
 import csv
@@ -82,59 +82,27 @@ def _item(r: dict) -> str:
 
 
 def check(records: list[dict]) -> list[str]:
-    """Warnings about the grading; raises BuildError where the items can't be graded."""
-    grading = [r for r in records if r["kind"] == "grading"]
-    graded = {(r["question"], r["part"]) for r in grading}
-    answers = [r for r in records if r["kind"] in ANSWER_KINDS]
-    # in a part: lettered, or a question's only part (no letter, in-part)
-    with_parts = {r["question"] for r in grading + answers if r["part"] or r.get("in-part")}
-    lettered = {r["question"] for r in grading + answers if r["part"]}
-    own = sorted({r["question"] for r in grading if not r["part"] and not r.get("in-part")})   # the question's points
-    errors = [f"question {q} has max and weight and also parts: give them to the parts only" if q in lettered else
-              f"question {q} has max and weight and also its part: give them to the part only"
-              for q in own if q in with_parts]
-    errors += [f"question {q} has parts and also answer space outside them: make that answer space a part "
-               f"of its own, or turn the parts into a list if one answer covers them all"
-               for q in sorted({r["question"] for r in answers
-                                if not r["part"] and not r.get("in-part") and r["question"] in with_parts})]
-    errors += choice_errors(answers)
-    if errors:
-        raise BuildError("; ".join(errors))
-    missing = sorted({_item(r) for r in answers if (r["question"], r["part"]) not in graded})
-    return [f"question {item or '(none)'} has answer space but no max and weight" for item in missing]
-
-
-def choice_errors(answers: list[dict]) -> list[str]:
-    """Multiple choice is read item by item, one rule for all its bubbles: an item (a question,
-    or a part) holds one #choices or #checkboxes, and no other answer space."""
-    by_item: dict[tuple, list[dict]] = {}
-    for r in answers:
-        by_item.setdefault((r["question"], r["part"]), []).append(r)
-    errors = []
-    for (q, p), rs in sorted(by_item.items()):
-        bubbles = [r for r in rs if r["kind"] != "answer-area"]
-        if not bubbles:
-            continue
-        name = f"part {q}{p}" if p else f"question {q}"
-        labels = [r["label"] for r in bubbles]
-        if len({r["kind"] for r in bubbles}) > 1 or len(set(labels)) < len(labels):   # each group lettered from A
-            errors.append(f"{name} has more than one #choices or #checkboxes: give each its own question or part")
-        if len(bubbles) < len(rs):
-            errors.append(f"{name} has multiple choice and also other answer space (#answer, #blank, #sketch): "
-                          f"give each its own question or part")
-    return errors
+    """The style checks the structure as it builds (a Typst error naming the line: a
+    sub-question outside a #question-block, a #blank outside #fill-gaps, a wrong number of
+    blocks...); here, only that every item with answer space is graded (an error: the style
+    records a grading with every sub-question)."""
+    graded = {(r["question"], r["part"]) for r in records if r["kind"] == "grading"}
+    missing = sorted({_item(r) for r in records if r["kind"] in ANSWER_KINDS and (r["question"], r["part"]) not in graded})
+    if missing:
+        raise BuildError(f"answer space without grading: {', '.join(m or '(no question)' for m in missing)}")
+    return []
 
 
 def check_margin(records: list[dict], pdf: Path) -> list[str]:
-    """Warnings about answer space running past the bottom margin of its page: a sketch
-    (#sketch) is at most one page high, but what follows it in its question is not counted."""
+    """Warnings about answer space running past the bottom margin of its page: a drawing
+    (#drawing) is at most one page high, but what follows it in its question is not counted."""
     exam = next((r for r in records if r["kind"] == "exam"), {})
     if "margin-bottom" not in exam:
         return []
     with pymupdf.open(pdf) as doc:
         bottom = doc[0].rect.height / PT_PER_MM - exam["margin-bottom"]
     over = sorted({_item(r) for r in records if r["kind"] in ANSWER_KINDS and r["y"] + r["h"] > bottom + 0.5})
-    return [f"question {item}: answer space runs past the bottom margin of the page: make its sketch shorter"
+    return [f"question {item}: answer space runs past the bottom margin of the page: make its drawing shorter"
             for item in over]
 
 
@@ -164,8 +132,10 @@ def write_layout(records: list[dict], pdf: Path, path: Path) -> None:
 
 
 def merged_items(records: list[dict]) -> list[dict]:
-    """The items' texts, one per question and part: a question's only part (recorded without
-    its letter) joined to its question (its title and introduction, then the part's text)."""
+    """The items' texts, one per question and sub-question (a part): a question's only
+    sub-question (recorded without its letter) joined to its question (its title and
+    introduction, then the sub-question's text); the free content between sub-questions
+    (item-extra) joined before the sub-question after it, or after the last one."""
     keys = ("question", "part", "title", "text", "solutions", "areas", "sketches", "section")
     out: dict[tuple, dict] = {}
     for r in (r for r in records if r["kind"] == "item"):
@@ -178,6 +148,11 @@ def merged_items(records: list[dict]) -> list[dict]:
         old["text"] = "\n\n".join(t for t in (old["text"], item["text"]) if t)
         for k in ("solutions", "areas", "sketches"):
             old[k] = old[k] + item[k]
+    for r in (r for r in records if r["kind"] == "item-extra"):
+        item = out.get((r["question"], r["part"]))
+        if item is not None:
+            texts = (r["text"], item["text"]) if r["where"] == "before" else (item["text"], r["text"])
+            item["text"] = "\n\n".join(t for t in texts if t)
     return list(out.values())
 
 

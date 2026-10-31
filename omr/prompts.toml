@@ -54,7 +54,7 @@ Follow these rules:
 - Instead, if the student's answer is complete abd correct, only say "Correct.". """
 
 [sketch_comment]
-# "Comment" on a sketch area (#sketch: a drawing, e.g. a flow chart), in the grading
+# "Comment" on a sketch area (#drawing: a drawing, e.g. a flow chart), in the grading
 # screen: the image of the student's drawing goes with this text, to the transcription
 # model (a vision model; sketches are not transcribed). Placeholders, filled in by
 # omr/assist.py:
