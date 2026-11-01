@@ -288,9 +288,11 @@
 // gap-min, rounded up to 5 mm (`width: 5cm`: that long), or the answer in its place in the
 // solutions PDF: #blank[42]. In the text of #fill-gaps only. The last thing of a list item,
 // it runs on to the end of the line (#fill-gaps rebuilds those, `fill: true`). gap-scale and
-// gap-min (cm) come from the user settings (omr/gui/settings.py).
+// gap-min (cm) come from the user settings (omr/gui/settings.py), as gap-pad (em): the space
+// before and after a gap (none after one that runs on to the end of the line).
 #let gap-scale = float(sys.inputs.at("gap-scale", default: "1.6"))
 #let gap-min = float(sys.inputs.at("gap-min", default: "1.5")) * 1cm
+#let gap-pad = float(sys.inputs.at("gap-pad", default: "0.8")) * 1em
 #let gap(body, width, fill) = {
   metadata((omr-text: " " + area-mark, omr-solution: plain(body).trim(), omr-sketch: false,
             omr-kind: "blank", omr-body: body, omr-width: width))
@@ -299,13 +301,16 @@
     place(bottom + left, dy: -1.5mm + 0.7mm, line(length: 100%, stroke: 0.5pt + rule-gray))
   })
   visual({
-    h(0.8em)
-    if solutions { box(width: if width == auto { auto } else { width }, text(fill: solution-red, body)) }
+    h(gap-pad, weak: true)
+    if solutions {
+      box(width: if width == auto { auto } else { width }, text(fill: solution-red, body))
+      if not fill { h(gap-pad, weak: true) }
+    }
     else { context {
       let len = if width != auto { width } else {
         calc.ceil(calc.max(gap-min, gap-scale * measure(body).width + 5mm).mm() / 5) * 5mm
       }
-      if not fill { gap-line(len, layout(size => record("answer-area", size.width, 7.5mm))) }
+      if not fill { gap-line(len, layout(size => record("answer-area", size.width, 7.5mm))); h(gap-pad, weak: true) }
       else {
         // its length, then what is left of the line (1fr), never broken apart (a word joiner): one area
         gap-line(len, none)
@@ -809,6 +814,54 @@
 })
 
 // ---- The document -------------------------------------------------------------
+// ---- Tables ---------------------------------------------------------------------
+// #table-style[#table(...)]: the table cards' tables (and anyone's), in nuances of the exam colour.
+// A table outside it keeps the defaults: centred, a rule above and below, every other row tinted.
+#let table-tint = accent.lighten(85%)          // the header row, the first column
+#let table-line = 0.5pt + accent.lighten(55%)  // borders
+#let table-look = state("omr-table-look", (position: center, rules: true))   // read by exam's show table
+
+#let table-style(caption: none, show-caption: true, first-column: false, borders: "none",
+                 stripes: true, header-colour: false, position: "center", size: "normal",
+                 spacing: "normal", align: "left", ..extra, body) = {
+  if extra.pos().len() + extra.named().len() > 0 {
+    panic("#table-style takes caption:, show-caption:, first-column:, borders:, stripes:, header-colour:, "
+      + "position:, size:, spacing:, align: and the table in [ ]; not " + repr(extra))
+  }
+  for (name, value, options) in (("borders", borders, ("none", "horizontal", "grid")),
+      ("position", position, ("center", "left")), ("size", size, ("normal", "small")),
+      ("spacing", spacing, ("normal", "compact")), ("align", align, ("left", "center", "right"))) {
+    if value not in options { panic("#table-style: " + name + " is one of " + options.map(repr).join(", ")) }
+  }
+  let tables = if body.func() == table { (body,) } else if body.has("children") {
+    body.children.filter(c => c.func() == table) } else { () }
+  let header = tables.len() > 0 and tables.first().children.any(c => c.func() == table.header)
+  let cell-align = (left: left, center: center, right: right).at(align)
+  set table(
+    fill: (x, y) => if (header and y == 0) or (first-column and x == 0) { table-tint }
+      else if stripes and y > 0 and calc.even(y) { row-alt },
+    stroke: if borders == "grid" { table-line } else if borders == "horizontal" { (x: none, y: table-line) } else { none },
+    inset: if spacing == "compact" { (x: 3pt, y: 2pt) } else { 5pt },
+    align: cell-align)
+  show table.cell.where(x: 0): it => if first-column and not (header and it.y == 0) { strong(it) } else { it }
+  show table.cell.where(y: 0): it => if header and header-colour { text(fill: accent-text, it) } else { it }
+  set text(size: 0.85em) if size == "small"
+  let pos = if position == "left" { left } else { center }
+  table-look.update((position: pos, rules: borders == "none"))
+  if caption == none or not show-caption {
+    body
+  } else {
+    show figure: set block(breakable: true)
+    show figure: set std.align(pos)
+    show figure.caption: it => text(size: 0.9em, {
+      strong[#it.supplement #context it.counter.display(it.numbering)]
+      if it.body != [] [: #it.body]
+    })
+    figure(kind: table, supplement: [Table], caption: if caption == auto { [] } else { caption }, body)
+  }
+  table-look.update((position: center, rules: true))
+}
+
 #let exam(course: "", title: "", short: "", course-code: "", term-code: "", exam-code: "",
           id-label: sys.inputs.at("id-label", default: "ID"), instructions: auto, body) = {
   check-document(body)
@@ -846,7 +899,10 @@
   set raw(lang: "python")
   set enum(numbering: n => text(fill: accent-text, weight: "bold", size: 0.9em)[#n.])
   set table(stroke: none, fill: (_, y) => if y > 0 and calc.even(y) { row-alt })
-  show table: it => align(center, block(stroke: (y: 0.8pt + ink), inset: (y: 2pt), it))
+  show table: it => context {   // #table-style sets the position, its borders replace the rules
+    let look = table-look.get()
+    align(look.position, if look.rules { block(stroke: (y: 0.8pt + ink), inset: (y: 2pt), it) } else { it })
+  }
 
   block(width: 100%, fill: accent, inset: (x: 12pt, y: 10pt), radius: 3pt, text(fill: on-accent, {
     text(size: 0.85em, upper(title))

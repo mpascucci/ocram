@@ -1185,6 +1185,7 @@ def test_exam_editor_settings(tmp_path):
         await user.should_see("Factor: from 1.0 to 3.0")
         user.find(marker="gap_scale").elements.pop().value = 2
         user.find(marker="gap_min").elements.pop().value = 2.5
+        user.find(marker="gap_pad").elements.pop().value = 0.5
         user.find(marker="settings-ok").click()
         await user.should_see("Built: the proof-reading exam PDF", retries=200)
         assert source.with_suffix(".pdf").exists()
@@ -1193,7 +1194,7 @@ def test_exam_editor_settings(tmp_path):
         run_gui(tmp_path, scenario)
         saved = settings.load()
         assert (saved["gap_scale"], saved["gap_min"], saved["editor_build_on_save"]) == (2.0, 2.5, False)
-        assert {"gap-scale": "2.0", "gap-min": "2.5"}.items() <= build.inputs(tmp_path, False).items()
+        assert {"gap-scale": "2.0", "gap-min": "2.5", "gap-pad": "0.5"}.items() <= build.inputs(tmp_path, False).items()
         settings.path().write_text("gap_scale = 7\ngap_min = 2.0\n", encoding="utf-8")
         assert (settings.load()["gap_scale"], settings.load()["gap_min"]) == (1.6, 2.0)
     finally:
@@ -1249,14 +1250,14 @@ def test_exam_editor_groups(tmp_path):
         await user.should_see("Saved quiz.typ")
         assert last() == ('#question-block(title: "Question")[\n  #open-question(lines: 2, error-budget: 2)'
                           '[Read the code.][x = 1]\n  #multiple-choice[Pick one.][\n    - yes\n    - #correct[no]\n  ]\n'
-                          "  That's *all*.\n  #v(1cm)\n]\n")
+                          "  That's *all*.\n  // --- (box delimiter, added by editor) ---\n  #v(1cm)\n]\n")
         user.find(marker="q9-fold").elements.pop().value = True
         user.find(marker="q9-remove-item0").click()
         await user.should_not_see(marker="q9-2-text")
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
         assert last() == ('#question-block(title: "Question")[\n  #multiple-choice[Pick one.][\n    - yes\n'
-                          "    - #correct[no]\n  ]\n  That's *all*.\n  #v(1cm)\n]\n")
+                          "    - #correct[no]\n  ]\n  That's *all*.\n  // --- (box delimiter, added by editor) ---\n  #v(1cm)\n]\n")
 
     run_gui(tmp_path, scenario)
 
@@ -1283,7 +1284,8 @@ def test_exam_editor_discard(tmp_path):
 
 def test_exam_editor_skip(tmp_path):
     """Skip: the question written with skip: true, not numbered (the next one is Q1); back in. A
-    sub-question skipped: no letter."""
+    sub-question skipped: no letter. A Text box skipped: commented out."""
+    from omr import editor as E
     from omr.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
 
@@ -1306,14 +1308,16 @@ def test_exam_editor_skip(tmp_path):
         await user.should_see("Q8")
         user.find(marker="q4-fold").elements.pop().value = True   # Lists: an intro and three sub-questions
         assert letters(user) == ["a)", "b)"] + ["a)", "b)", "c)"]   # Fill the gaps (Q3), then Lists
-        user.find(marker="q4-1-fold").elements.pop().value = True   # its points: opened only
-        user.find(marker="q4-1-skip").elements.pop().value = True
+        user.find(marker="q4-1-skip").click()   # the eye: on the sub-question's line, folded too
         await asyncio.sleep(0.1)
         assert letters(user) == ["a)", "b)"] + ["a)", "b)"]
+        user.find(marker="q4-0-skip").click()   # the intro, a Text box: commented out
+        await asyncio.sleep(0.1)
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
         text = source.read_text(encoding="utf-8")
         assert text.count("skip: true") == 1 and "#fill-gaps(weight: 2, skip: true)[" in text
+        assert text.count(E.SKIPPED_BOX) == 1
 
     run_gui(tmp_path, scenario)
 
@@ -1423,6 +1427,169 @@ def test_exam_editor_raw_card(tmp_path):
     blocks = E.parse(source.read_text(encoding="utf-8"))
     assert not [b for b in blocks if b.reason]
     assert [b for b in blocks if b.kind == "question"][-1].text.rstrip().endswith("[Because.]\n]")
+
+def test_exam_editor_table(tmp_path):
+    """Add table: a table card (a grid of cells, a header row), its cells typed, a column added
+    and a row removed, written as a Typst #table; read back as a table card."""
+    from nicegui import ElementFilter
+    from omr import editor as E
+    from omr.examfolder import ExamInfo, init_exam
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+
+    def marked(user, end):
+        with user.client:
+            return next(m for e in ElementFilter() for m in e._markers if m.startswith("q1-") and m.endswith(end))
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("Q8")
+        user.find(marker="q1-fold").elements.pop().value = True
+        user.find(marker="q1-add-table").click()
+        await asyncio.sleep(0.1)
+        nm = marked(user, "-cell0-0").removesuffix("-cell0-0")
+        user.find(marker=f"{nm}-cell0-0").elements.pop().value = "Name"
+        user.find(marker=f"{nm}-cell1-0").elements.pop().value = "`x`"
+        user.find(marker=f"{nm}-add-column").click()
+        await user.should_see(marker=f"{nm}-cell0-3")
+        user.find(marker=f"{nm}-cell0-3").elements.pop().value = "Type [1]"
+        user.find(marker=f"{nm}-remove-row").click()
+        user.find(marker=f"{nm}-copy").click()
+        await user.should_see("Table copied")
+        user.find(marker="save").click()
+        await user.should_see("Saved quiz.typ")
+        await user.should_see(marker=f"{nm}-cell0-0")   # still a table card
+
+    run_gui(tmp_path, scenario)
+    q1 = next(b for b in E.parse(source.read_text(encoding="utf-8")) if b.kind == "question")
+    tables = [it for it in E.group(E.fields(q1)) if isinstance(it, E.Element) and it.kind == "table"]
+    assert len(tables) == 1 and E.table_form(tables[0].text) == E.Table(
+        [["Name", "", "", "Type [1]"], ["`x`", "", "", ""]])
+
+
+def test_exam_editor_table_erase(tmp_path):
+    """The table card's Erase: asks first when a cell has text; Cancel keeps it, Erase empties
+    every cell, the rows and columns kept."""
+    from nicegui import ElementFilter
+    from omr import editor as E
+    from omr.examfolder import ExamInfo, init_exam
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("Q8")
+        user.find(marker="q1-fold").elements.pop().value = True
+        user.find(marker="q1-add-table").click()
+        await asyncio.sleep(0.1)
+        with user.client:
+            nm = next(m for e in ElementFilter() for m in e._markers
+                      if m.startswith("q1-") and m.endswith("-cell0-0")).removesuffix("-cell0-0")
+        user.find(marker=f"{nm}-cell1-2").elements.pop().value = "x"
+        user.find(marker=f"{nm}-erase").click()
+        await user.should_see("Empty every cell of the table?")
+        user.find(kind=ui.button, content="Cancel").click()
+        await asyncio.sleep(0.1)
+        assert user.find(marker=f"{nm}-cell1-2").elements.pop().value == "x"
+        user.find(marker=f"{nm}-erase").click()
+        await user.should_see(marker=f"{nm}-confirm")
+        user.find(marker=f"{nm}-confirm").click()
+        await asyncio.sleep(0.1)
+        assert user.find(marker=f"{nm}-cell1-2").elements.pop().value == ""
+        user.find(marker="save").click()
+        await user.should_see("Saved quiz.typ")
+
+    run_gui(tmp_path, scenario)
+    q1 = next(b for b in E.parse(source.read_text(encoding="utf-8")) if b.kind == "question")
+    (table,) = [it for it in E.group(E.fields(q1)) if isinstance(it, E.Element) and it.kind == "table"]
+    assert E.table_form(table.text) == E.Table([[""] * 3 for _ in range(3)])
+
+def test_exam_editor_table_style(tmp_path):
+    """The table card's caption (the card's title) and Table style: written as #table-style's
+    arguments; a new table in another question takes the last table's style, not its caption."""
+    from nicegui import ElementFilter
+    from omr import editor as E
+    from omr.examfolder import ExamInfo, init_exam
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+
+    def table_name(user, q):
+        with user.client:
+            return sorted(m for e in ElementFilter() for m in e._markers
+                          if m.startswith(f"{q}-") and m.endswith("-cell0-0"))[-1].removesuffix("-cell0-0")
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("Q8")
+        user.find(marker="q1-fold").elements.pop().value = True
+        user.find(marker="q1-add-table").click()
+        await asyncio.sleep(0.1)
+        nm = table_name(user, "q1")
+        await user.should_see("3 × 3")                               # the card's title: rows × columns
+        user.find(marker=f"{nm}-caption").elements.pop().value = "Values of f"
+        await user.should_see("Values of f · 3 × 3")                 # the caption first
+        user.find(marker=f"{nm}-borders").elements.pop().value = "grid"
+        user.find(marker=f"{nm}-first_column").elements.pop().value = True
+        user.find(marker=f"{nm}-header").elements.pop().value = False
+        user.find(marker=f"{nm}-width").elements.pop().value = "full"
+        user.find(marker="q2-fold").elements.pop().value = True
+        user.find(marker="q2-add-table").click()
+        await asyncio.sleep(0.1)
+        assert user.find(marker=f"{table_name(user, 'q2')}-borders").elements.pop().value == "grid"
+        user.find(marker="save").click()
+        await user.should_see("Saved quiz.typ")
+
+    run_gui(tmp_path, scenario)
+    blocks = [b for b in E.parse(source.read_text(encoding="utf-8")) if b.kind == "question"]
+    first, second = (E.last_table(blocks[:1]), E.last_table(blocks[1:2]))
+    style = dict(E.Table([[""]]).style(), borders="grid", first_column=True, header=False, width="full")
+    assert first.caption == "Values of f" and first.style() == style
+    assert second.caption == "" and second.style() == style
+
+def test_exam_editor_info_panels(tmp_path):
+    """The (i) panels: short notes; a question's has a Text formatting button opening the
+    formatting table in a dialog of its own."""
+    from omr.examfolder import ExamInfo, init_exam
+    init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("Q8")
+        user.find(marker="q1-fold").elements.pop().value = True
+        user.find(marker="q1-info").click()
+        await user.should_see("skip: kept in the file, not printed")
+        user.find(marker="q1-info-formatting").click()
+        await user.should_see("Text formatting")
+        await user.should_see("Anything else prints as typed.")
+
+    run_gui(tmp_path, scenario)
+
+def test_exam_editor_header(tmp_path):
+    """The header card: its code edited; a header the cards can't read stays in Visual with the
+    reason, Save refuses it; fixed, Save writes it."""
+    from omr.examfolder import ExamInfo, init_exam
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+    original = source.read_text(encoding="utf-8")
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("Q8")
+        user.find(marker="header-fold").elements.pop().value = True
+        code = user.find(marker="header-editor").elements.pop()
+        good = code.value
+        code.value = good.replace("exam.with(", "exam.with([", 1)   # a bracket never closed
+        await user.should_see(marker="header-problem")
+        user.find(marker="save").click()
+        await user.should_see("Not saved: the header")
+        assert source.read_text(encoding="utf-8") == original
+        await user.should_see("Q8")                                  # still the cards
+        code.value = good.replace("CS999", "CS998")
+        user.find(marker="save").click()
+        await user.should_see("Saved quiz.typ")
+
+    run_gui(tmp_path, scenario)
+    from omr import editor as E
+    blocks = E.parse(source.read_text(encoding="utf-8"))
+    assert blocks[0].kind == "header" and "CS998" in blocks[0].text and "CS999" not in blocks[0].text
+    assert E.write(blocks[1:]) == E.write(E.parse(original)[1:])   # the questions untouched
+
 
 def test_exam_editor(tmp_path):
     """Generation's exam editor: a field edited, a question added from the template's kinds, one

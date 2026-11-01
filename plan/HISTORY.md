@@ -78,3 +78,39 @@
 2026-11-01 03:34 — Exam editor, stage 1a-3: a raw card (Typst code the cards can't take apart) has its own small code editor, coloured, with the reason (❌); Apply, and Save, read the file again: fixed code becomes a card; docs; tests
 2026-11-01 03:36 — Exam editor: the raw card’s Apply a filled button of normal size, on the right; its tools on the reason’s line, its code editor as wide as the card
 2026-11-01 03:43 — Exam editor, stage 1a-3: the fill-gaps field a small CodeMirror, the gaps coloured (brackets grey, the answer red, a [[ not closed on red; code and math as in Source: editor.gap_marks, gap_spans); Make gap through CodeMirror's selection; tests
+2026-11-01 09:55 — Exam editor: a new Fill the gaps sub-question starts with an example (a gap in a sentence, a gap ending a list item) instead of an empty gap; tests
+2026-11-01 10:01 — Exam editor: the Drawing solution field's hint reads "Short description of the drawing (optional)"
+2026-11-01 10:06 — Exam editor: skipped questions and sub-questions struck through and faded (a SKIPPED badge on the question, the sub-question's row gray); free content Text soft green, Typst soft lavender
+2026-11-01 10:11 — Exam editor: the Typst boxes of the question cards (free content, a sub-question's Typst field) are small code editors, coloured as in Source, with line numbers; raw cards in error pale red, other raw cards lavender
+2026-11-01 10:16 — Exam editor: the Typst code editors of the cards as tall as their code (Source unchanged); a Typst box of free content folds to its first line (folded by default, opened when just added)
+2026-11-01 10:24 — Exam editor: two boxes of free content with no sub-question between them are written with the line "// --- (box delimiter, added by editor) ---" between them and read back as two (a cut only between two runs of free content); docs; tests
+2026-11-01 10:24 — Exam editor: a folded Typst box shows its first line as title, hidden when opened
+2026-11-01 10:27 — Exam editor: the Open-PDF button removed from the question cards (and the question's page looked up for it)
+2026-11-01 10:33 — Exam editor: the type badges coloured by type (blue, indigo, orange, purple, deep purple, brown; blue-grey for a group), following the edits
+2026-11-01 10:38 — Exam editor: the type badges with a faint fill of their colour (the colour forced over Quasar's text-primary)
+2026-11-01 10:38 — Exam editor: a folded question card shows skip, add after and remove on the right (the same place when opened; move and duplicate opened only)
+2026-11-01 10:41 — Exam editor: a sub-question's Skip an eye button at the right end of its line, folded or opened (was a checkbox among the points); tests
+2026-11-01 10:46 — Exam editor: a Typst box has an eye: skipped, it is written as "// --- (box delimiter, added by editor) --- (skipped)" and its lines commented out, read back as a skipped box; docs; tests
+2026-11-01 10:59 — Exam editor: a sub-question alone in its question can be folded (opened at first, no handle)
+2026-11-01 11:01 — Exam editor: edited fields (sub-questions, Text and Typst boxes) written without trailing spaces and trailing blank lines; tests
+2026-11-01 11:06 — Exam editor: an (i) on each Text box with the light markup
+2026-11-01 11:16 — Fill the gaps: the same space after a gap as before it (none after a gap that runs to the end of the line), 0.8 em by default, a setting in the editor's gear (Space around, gap-pad); docs; tests
+2026-11-01 11:19 — Exam editor: brackets ( ) [ ] { } without a partner in red, their line in faint red, in Source, the raw cards and the Typst boxes (editor.unmatched_brackets); fix: the colours of the code editors at the right place after an emoji (NiceGUI converts the positions itself); tests
+2026-11-01 11:20 — Exam editor: the header card (Exam details) editable in a small code editor, folded at first; a header the cards can't read shows its reason there and Save refuses it, the view staying Visual; tests
+2026-11-01 11:23 — Exam editor: Add table (left of Add Typst): a table card, a grid of cells (light markup) with rows and columns added or removed and a header row (bold), written as a Typst #table and read back as a card (editor.table_text, table_form); it folds and can be skipped; tests
+2026-11-01 11:24 — Exam editor: an (i) on each Typst box with some useful Typst (#v, #listing, #image, #align, #table, #grid), a button to the Syntax guide and a link to Typst's documentation; the guide: a More Typst section
+2026-11-01 20:06 — Fill the gaps: the space before a gap weak too, so both sides are exactly the Space-around value (the word space before it was added); the test exam rebuilt (gap areas about 1 mm to the left)
+2026-11-01 20:22 — Exam editor: the eyes show the state (open: in the exam, struck: skipped); a Text box can be skipped (commented out like a Typst box, read back as Text) and folds to its first line like the Typst and table boxes; every (i) a button that opens on a click (its hover says "(click)"), just left of the eye and shown only when its card is opened; an (i) on every sub-question (light markup, gaps); the table card's (i) on its header; docs; tests
+2026-11-01 20:24 — Exam editor: the (i) panels laid out: a title, a list of what you type and how it prints (*bold* → bold...), notes as bullets (Text, table, sub-question with the [[gap]], the editor's)
+2026-11-01 20:28 — Exam editor: the (i) right after the card's type badge (question, sub-question, boxes; opened only); the boxes of free content titled by a badge (Text cyan, Typst dark purple, Table indigo) on their header line, their field the card's whole width
+2026-11-02 00:01 — Exam editor: the table card like a small spreadsheet: cells without gaps or minimum width (equal columns filling the card), a tool bar of icons above the grid (header row, add or remove a row or column, Copy, Paste, Erase), Ctrl+V of cells copied from a spreadsheet fills the grid from that cell (editor.paste_block), Copy gives tab-separated lines (editor.table_tsv), arrows and Enter move between cells; a descriptive (i); docs; tests
+2026-11-02 00:08 — Exam editor, table card: fix: Paste waits for the browser's permission (Firefox's Paste menu) instead of giving up after 1 s
+2026-11-02 00:09 — Exam editor, table card: the Paste button removed (Ctrl+V in a cell does it; the browser asks before a button reads the clipboard)
+2026-11-02 00:11 — Exam editor, table card: the Paste icon back, a click opens a bubble with the shortcut (click a cell, Ctrl+V / Cmd+V) instead of reading the clipboard
+2026-11-02 00:30 — Tables: #table-style in the style (shades of the exam colour: header row and first column on a tint, borders none/horizontal/grid, alternating rows, header text in colour, position, text size, cell spacing, alignment, a caption numbered by Typst, Show caption); the table card: the caption under the grid (the card's title), a folded Table style section, a new table takes the style of the exam's last table; editor.Table, last_table; docs; tests
+2026-11-02 00:34 — Exam editor, table card: the caption without a default value or floating label (a hint), the card's title rows × columns, after the caption if any
+2026-11-02 00:35 — Exam editor, table card: Table style in groups side by side (Rows, Columns, Lines and text, Placement), Show caption beside the caption field
+2026-11-02 00:37 — Exam editor, table card: "First column as header" renamed "Header column"
+2026-11-02 00:38 — Exam editor, table card: the header column shown in the grid like the header row (bold on grey)
+2026-11-02 00:41 — Exam editor, table card: style group "Lines and text" renamed "Cells", "Size" renamed "Text size"
+2026-11-02 00:46 — Exam editor: the (i) panels rewritten short (a title, a key chip and a few words per line); the formatting table only in the Text box's, the others a Text formatting button opening it in a small dialog; a Question (i); tests

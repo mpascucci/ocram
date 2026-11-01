@@ -25,6 +25,8 @@ A question's body is a list of items (`group`): its sub-questions (`Sub`: `#mult
 content before, between and after them (`Element`: Text if only light markup, else Typst).
 """
 
+import csv
+import io
 import re
 import textwrap
 from dataclasses import dataclass, replace
@@ -885,12 +887,12 @@ OWN_ARGS = {"multiple-choice": ("columns",), "fill-gaps": (), "open-question": (
             "drawing": ("height", "pages")}
 BLOCKS = {"multiple-choice": (2, 3), "fill-gaps": (1, 2), "open-question": (2, 2), "drawing": (2, 2)}
 SUB_LINE = re.compile(r"([ \t]*)#(multiple-choice|fill-gaps|open-question|drawing)(?=[(\[])")
-FREE = {"text": "Text", "typst": "Typst"}
+FREE = {"text": "Text", "typst": "Typst", "table": "Table"}
 # the + menu's sub-questions: (function, arguments, blocks)
 SUB_TYPES = {"choice": "Multiple choice", "fill-gaps": "Fill the gaps", "open-question": "Open question",
              "drawing": "Drawing"}
 NEW_SUBS = {"choice": ("multiple-choice", [], ["", "-\n- #correct[]"]),
-            "fill-gaps": ("fill-gaps", [], ["#blank[]"]),
+            "fill-gaps": ("fill-gaps", [], ["This is a #blank[small] gap.\n+ A gap at the end of a list item: #blank[line]"]),
             "open-question": ("open-question", [], ["", ""]),
             "drawing": ("drawing", ["height: 6cm"], ["", ""])}
 
@@ -903,6 +905,32 @@ class Element:
     kind: str
     text: str
     before: int = 0
+    after: int = 0   # the blank lines between it and a BOX_DELIMITER after it
+    skipped: bool = False   # a box left out (any kind): written as SKIPPED_BOX, then its lines commented
+    cut: bool = True   # skipped: a BOX_DELIMITER after it before the next box (as read; new ones have it)
+    edited: bool = False   # typed in the editor: written without trailing spaces (else as read)
+
+    def write(self) -> str:
+        text = strip_trailing(self.text) if self.edited else self.text
+        if not self.skipped:
+            return text
+        return "\n".join([SKIPPED_BOX] + [f"// {line}" if line else "//" for line in text.split("\n")])
+
+
+# the line the editor writes between two boxes of free content (nothing else between them), so
+# that they read back as two boxes; a comment for Typst
+BOX_DELIMITER = "// --- (box delimiter, added by editor) ---"
+# the line before a skipped box (Text, table or Typst), its lines commented out after it ("// ", "//" if empty)
+SKIPPED_BOX = BOX_DELIMITER + " (skipped)"
+
+
+def strip_trailing(text: str) -> str:
+    """Without the spaces at the end of its lines and the blank lines at its end (an edited field)."""
+    return "\n".join(line.rstrip() for line in text.split("\n")).rstrip("\n")
+
+
+def _uncomment(line: str) -> str:
+    return line[3:] if line.startswith("// ") else line[2:]
 
 
 @dataclass
@@ -949,7 +977,7 @@ class Sub:
         if not self.edited:
             return self.text
         args = f"({', '.join(self.args)})" if self.args else ""
-        out = f"#{self.func}{args}" + "".join(_wrap(b, self.func == "multiple-choice" and i == 1)
+        out = f"#{self.func}{args}" + "".join(_wrap(strip_trailing(b), self.func == "multiple-choice" and i == 1)
                                               for i, b in enumerate(self.blocks))
         return self.lead + out.replace("\n", "\n" + self.lead) if self.lead else out
 
@@ -994,23 +1022,47 @@ def _sub(text: str, lead: str, func: str, before: int) -> Sub:
     return Sub(func, split, blocks, text, before, lead, readable)
 
 
+def free_kind(text: str) -> str:
+    """A run of free content's box: text (light markup only), table (as the table card writes
+    it), else typst."""
+    return "text" if unescape(text) is not None else "table" if table_form(text) else "typst"
+
+
 def group(f: dict) -> list[Element | Sub]:
     """A question's body (`fields`) as its items, in order (`write_group(group(f)) == f["body"]`):
     a line starting with a type function whose call ends its line is a sub-question; the lines
-    between them (blank lines inside included) a run of free content."""
+    between them (blank lines inside included) a run of free content, cut into boxes at the
+    BOX_DELIMITER lines that stand between two of them (elsewhere such a line is free content);
+    a SKIPPED_BOX line and the comment lines after it a skipped box (its kind as unskipped)."""
     body = f["body"]
     out: list[Element | Sub] = []
     n, i, before = len(body), 0, 0
     run: tuple[int, int] | None = None   # free content being gathered: its start, the blank lines before it
 
-    def close(end: int) -> None:
+    def close(end: int, delimited: bool = False) -> None:
         nonlocal run, before
         if run is None:
             return
         chunk = body[run[0]:end]
         text = chunk.rstrip("\n")
-        out.append(Element("text" if unescape(text) is not None else "typst", text, run[1]))
-        before, run = max(chunk[len(text):].count("\n") - 1, 0), None
+        blank = max(chunk[len(text):].count("\n") - 1, 0)
+        out.append(Element(free_kind(text), text, run[1], blank if delimited else 0))
+        before, run = (0 if delimited else blank), None
+
+    def free_after(j: int) -> bool:
+        """The next line that isn't blank, from `j`, is free content (not a sub-question)."""
+        while j < n:
+            e = body.find("\n", j)
+            e = n if e < 0 else e
+            if body[j:e].strip():
+                m = SUB_LINE.match(body, j)
+                if not m:
+                    return True
+                end = _hash(body, m.end(1))
+                after = body.find("\n", end)
+                return bool(body[end:n if after < 0 else after].strip())   # not a sub-question line
+            j = e + 1
+        return False
 
     while i < n:
         eol = body.find("\n", i)
@@ -1018,6 +1070,30 @@ def group(f: dict) -> list[Element | Sub]:
         if not body[i:eol].strip():
             if run is None:
                 before += 1
+            i = eol + 1
+            continue
+        line = body[i:eol].strip()
+        if line == SKIPPED_BOX:   # a skipped box: the comment lines after it
+            close(i)
+            j, lines = eol + 1, []
+            while j < n:
+                e = body.find("\n", j)
+                e = n if e < 0 else e
+                own = body[j:e]
+                if not own.startswith("//") or own.strip() in (BOX_DELIMITER, SKIPPED_BOX):
+                    break
+                lines.append(_uncomment(own))
+                j = e + 1
+            text = "\n".join(lines)
+            out.append(Element(free_kind(text), text, before, skipped=True, cut=False))
+            before, i = 0, j
+            continue
+        if run is None and line == BOX_DELIMITER and before == 0 and out \
+                and isinstance(out[-1], Element) and out[-1].skipped and free_after(eol + 1):
+            out[-1].cut, i = True, eol + 1   # the delimiter after a skipped box
+            continue
+        if run is not None and line == BOX_DELIMITER and free_after(eol + 1):
+            close(i, delimited=True)
             i = eol + 1
             continue
         m = SUB_LINE.match(body, i)
@@ -1039,9 +1115,17 @@ def group(f: dict) -> list[Element | Sub]:
 
 
 def write_group(items: list[Element | Sub]) -> str:
-    """A question's body from its items; an empty Text (just added) writes nothing."""
-    texts = [(it.before, it.write() if isinstance(it, Sub) else it.text) for it in items]
-    return "\n".join("\n" * before + text for before, text in texts if text)
+    """A question's body from its items; an empty Text (just added) writes nothing; between two
+    boxes of free content, a BOX_DELIMITER line (none before a skipped box: its own line cuts)."""
+    kept = [it for it in items if it.write()]
+    lines = []
+    for j, it in enumerate(kept):
+        lines.append("\n" * it.before + it.write())
+        nxt = kept[j + 1] if j + 1 < len(kept) else None
+        if isinstance(it, Element) and isinstance(nxt, Element) and not nxt.skipped and \
+                (not it.skipped or it.cut or (nxt.before == 0 and nxt.write().startswith("//"))):
+            lines.append("\n" * it.after + BOX_DELIMITER)
+    return "\n".join(lines)
 
 
 def new_sub(kind: str) -> Sub:
@@ -1050,6 +1134,182 @@ def new_sub(kind: str) -> Sub:
     sub = Sub(func, list(args), list(blocks), edited=True)
     sub.text = sub.write()
     return sub
+
+
+def _cells(s: str) -> list[str] | None:
+    """`[a], [b], [c]` as the cells' markup; None if it isn't only that."""
+    cells, i = [], 0
+    while True:
+        if s[i:i + 1] != "[":
+            return None
+        try:
+            end = _markup(s, i)
+        except EditorError:
+            return None
+        cells.append(s[i + 1:end - 1])
+        if end == len(s):
+            return cells
+        if s[end:end + 2] != ", ":
+            return None
+        i = end + 2
+
+
+MAX_TABLE_COLUMNS = 20   # a table card's widest grid (wider: a Typst box)
+
+
+def paste_block(rows: list[list[str]], r: int, c: int, text: str) -> list[list[str]]:
+    """Cells copied from a spreadsheet (tab-separated lines, quoted as Excel does) pasted into
+    a table card's grid from row r, column c: the grid grows to hold them (columns past
+    MAX_TABLE_COLUMNS dropped); a line break inside a cell becomes a space."""
+    lines = text.replace("\r\n", "\n").replace("\r", "\n")
+    block = [[x.replace("\n", " ").strip() for x in line] or [""]
+             for line in csv.reader(io.StringIO(lines), delimiter="\t")]
+    while len(block) > 1 and block[-1] == [""]:   # the line break after the last row
+        block.pop()
+    width = max(len(rows[0]), min(MAX_TABLE_COLUMNS, c + max(len(b) for b in block)))
+    out = [row + [""] * (width - len(row)) for row in rows]
+    out += [[""] * width for _ in range(r + len(block) - len(out))]
+    for i, line in enumerate(block):
+        for j, value in enumerate(line[:width - c]):
+            out[r + i][c + j] = value
+    return out
+
+
+def table_tsv(rows: list[list[str]]) -> str:
+    """A table card's grid as tab-separated lines, as spreadsheets paste them."""
+    return "\n".join("\t".join(x.replace("\t", " ") for x in row) for row in rows) + "\n"
+
+
+# A table card's style: the arguments of the style's #table-style (omitted when the default),
+# the choices of each (the first the default), the GUI's labels
+TABLE_CHOICES = {"borders": ("none", "horizontal", "grid"), "width": ("fit", "full"),
+                 "position": ("center", "left"), "size": ("normal", "small"),
+                 "spacing": ("normal", "compact"), "align": ("left", "center", "right")}
+
+
+@dataclass
+class Table:
+    """A table card: its cells (light markup) and its style. The caption titles the card and
+    prints under the table, numbered: "Table 1: <caption>", empty "Table 1" alone (written
+    `caption: auto`); show_caption False: not printed, not numbered."""
+    rows: list[list[str]]
+    header: bool = True             # the first row a table.header (bold, repeated on the next page)
+    caption: str = ""
+    show_caption: bool = True
+    first_column: bool = False      # the first column bold on a tint, as the header
+    borders: str = "none"           # none (a rule above and below), horizontal, grid
+    stripes: bool = True            # every other row on a light tint
+    header_colour: bool = False     # the header's text in the exam colour
+    width: str = "fit"              # fit (to the content) or full (the text width, equal columns)
+    position: str = "center"
+    size: str = "normal"            # the text: normal or small
+    spacing: str = "normal"         # the cells' inset: normal or compact
+    align: str = "left"             # the cells' text
+
+    def style(self) -> dict:
+        """Everything but the cells and the caption (a new table takes the last one's)."""
+        return {k: v for k, v in vars(self).items() if k not in ("rows", "caption")}
+
+
+_TABLE_ARGS = ("caption", "show-caption", "first-column", "borders", "stripes", "header-colour", "position", "size",
+               "spacing", "align")   # #table-style's, in the order written
+
+
+def table_text(t: Table) -> str:
+    """A table card as Typst (`table_form` reads it back): #table-style with the arguments that
+    aren't the default, around a #table of one line per row, the cells light markup, the header's
+    bold; full width: equal fr columns."""
+    default = Table([[""]])
+    args = []
+    for arg in _TABLE_ARGS:
+        key = arg.replace("-", "_")
+        value = getattr(t, key)
+        if arg == "caption":
+            args.append(f"caption: [{escape(value)}]" if value else "caption: auto")
+        elif value != getattr(default, key):
+            args.append(f"{arg}: " + (str(value).lower() if isinstance(value, bool) else f'"{value}"'))
+    n = len(t.rows[0])
+    columns = f"(1fr,) * {n}" if t.width == "full" else str(n)
+    lines = ["#table-style" + (f"({', '.join(args)})" if args else "") + "[", f"#table(columns: {columns},"]
+    for k, row in enumerate(t.rows):
+        cells = [escape(c) for c in row]
+        if t.header and k == 0:
+            lines.append("  table.header(" + ", ".join(f"[*{c}*]" if c else "[]" for c in cells) + "),")
+        else:
+            lines.append("  " + ", ".join(f"[{c}]" for c in cells) + ",")
+    return "\n".join(lines + [")", "]"])
+
+
+def _table_args(s: str) -> dict | None:
+    """#table-style's arguments as the table card writes them, by field name; None otherwise."""
+    out, i = {}, 0
+    while i < len(s):
+        m = re.match(r"([a-z-]+): ", s[i:])
+        if not m or m.group(1) not in _TABLE_ARGS:
+            return None
+        key, i = m.group(1).replace("-", "_"), i + m.end()
+        if key == "caption" and s.startswith("auto", i):
+            value, i = "", i + 4
+        elif key == "caption" and s[i:i + 1] == "[":
+            try:
+                end = _markup(s, i)
+            except EditorError:
+                return None
+            value, i = unescape(s[i + 1:end - 1]), end
+        elif (b := re.match(r"true|false", s[i:])):
+            value, i = b.group() == "true", i + b.end()
+        elif (q := re.match(r'"([a-z]+)"', s[i:])):
+            value, i = q.group(1), i + q.end()
+        else:
+            return None
+        if value is None or (key in TABLE_CHOICES and value not in TABLE_CHOICES[key]):
+            return None
+        out[key] = value
+        if i < len(s):
+            if s[i:i + 2] != ", ":
+                return None
+            i += 2
+    return out
+
+
+def table_form(text: str) -> Table | None:
+    """Free content that is a table as the table card writes it (`table_text`); None for any
+    other Typst (a Typst box)."""
+    m = re.fullmatch(r"#table-style(?:\((.*?)\))?\[\n#table\(columns: (\d+|\(1fr,\) \* \d+),\n(.*)\n\)\n\]",
+                     text, re.S)
+    if not m:
+        return None
+    args = _table_args(m.group(1) or "")
+    n = int(m.group(2).rsplit(" ", 1)[-1].strip("(),"))
+    if args is None or not 1 <= n <= MAX_TABLE_COLUMNS:
+        return None
+    rows, header = [], False
+    for k, line in enumerate(m.group(3).split("\n")):
+        head = re.fullmatch(r"  table\.header\((.*)\),", line) if k == 0 else None
+        body = head or re.fullmatch(r"  (.*),", line)
+        cells = _cells(body.group(1)) if body else None
+        if cells is None or len(cells) != n:
+            return None
+        if head:
+            header = True
+            cells = [c[1:-1] if len(c) >= 2 and c[0] == c[-1] == "*" else c for c in cells]
+        texts = [unescape(c) for c in cells]
+        if any(x is None or "\n" in x for x in texts):
+            return None
+        rows.append(texts)
+    if "caption" not in args:
+        return None
+    t = Table(rows, header, **args,
+              width="full" if m.group(2).startswith("(") else "fit")
+    return t if table_text(t) == text else None
+
+
+def last_table(blocks: list) -> Table | None:
+    """The last table card of the exam (its style for a new table), or None."""
+    tables = [t for b in blocks if b.kind == "question"
+              for it in group(fields(b)) if isinstance(it, Element) and it.kind == "table"
+              and (t := table_form(it.text))]
+    return tables[-1] if tables else None
 
 
 def options_form(block: str) -> list[tuple[str, bool]] | None:
@@ -1112,6 +1372,96 @@ def sub_problems(sub: Sub, alone: bool = True) -> list[str]:
 
 NUMBER = re.compile(r"\d+(?:\.\d+)?(?:cm|mm|pt|em|in|deg|fr|%)?\b")
 CONSTANTS = {"true", "false", "none", "auto"}
+
+
+def unmatched_brackets(text: str) -> list[int]:
+    """The positions of the brackets ( ) [ ] { } that have no partner, in order. Nesting is
+    checked (`(]`: both). Skipped: strings, raw text, math, comments, escapes; in markup only
+    `[ ]` count, and `( )` `{ }` right after a `#` expression (`#f(..)`, `#{..}`): parentheses
+    in prose are text. Best effort, never raises; follows the same modes as `highlight`."""
+    n, out = len(text), []
+    stack: list[tuple[str, int]] = []   # (the open bracket, or "line": a `#let` / `#if`... to the end of its line)
+    chain = -1   # where a ( or [ continues a `#f` call
+
+    def in_code() -> bool:
+        return bool(stack) and stack[-1][0] in "({line"
+
+    def skip_string(i: int) -> int:
+        j = i + 1
+        while j < n and text[j] not in '"\n':
+            j += 2 if text[j] == "\\" else 1
+        return min(j + 1, n)
+
+    def skip_comment(i: int) -> int | None:
+        if text.startswith("//", i):
+            end = text.find("\n", i)
+            return n if end < 0 else end
+        if text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            return n if end < 0 else end + 2
+        return None
+
+    i = 0
+    while i < n:
+        c = text[i]
+        code = in_code()
+        if code and stack[-1][0] == "line" and c == "\n":
+            stack.pop()
+            continue
+        if c == "\\" and not code:
+            i += 2
+            continue
+        if (c == "/" and (code or not (i > 0 and text[i - 1] == ":"))) and (end := skip_comment(i)) is not None:
+            i = end
+            continue
+        if c == "`" and not code or c == "$":
+            try:
+                i = _raw(text, i) if c == "`" else _math(text, i)
+            except EditorError:
+                i = n
+            continue
+        if c == '"' and code:
+            i = skip_string(i)
+            continue
+        if c in ")]}" and (code or c == "]"):
+            while stack and stack[-1][0] == "line":
+                stack.pop()
+            deeper = [k for k, (b, _) in enumerate(stack) if b != "line" and CLOSE[b] == c]
+            if deeper:   # it closes the last one of its kind: those opened after it are unclosed
+                k = deeper[-1]
+                out += [pos for b, pos in stack[k + 1:] if b != "line"]
+                del stack[k:]
+                chain = i + 1   # f(..)[..]: a call goes on
+            else:
+                out.append(i)
+            i += 1
+            continue
+        if c in "([{" and (code or c == "[" or i == chain):
+            stack.append((c, i))
+            i += 1
+            continue
+        if c == "#" and not code:
+            j = i + 1
+            nxt = text[j:j + 1]
+            if nxt in ("(", "{", "["):
+                chain = j
+            elif nxt == '"':
+                i = skip_string(j)
+                continue
+            elif m := IDENT.match(text, j):
+                if m.group() in KEYWORDS:
+                    stack.append(("line", i))
+                chain = m.end()
+                i = m.end()
+                continue
+            i = j
+            continue
+        if c == "." and i == chain and (m := IDENT.match(text, i + 1)):
+            chain = i = m.end()
+            continue
+        i += 1
+    out += [pos for b, pos in stack if b != "line"]
+    return sorted(out)
 
 
 def highlight(text: str) -> list[tuple[int, int, str]]:

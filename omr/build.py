@@ -55,7 +55,7 @@ def inputs(folder: Path, solutions: bool) -> dict[str, str]:
     values = printconfig.typst_inputs(printconfig.load()) | {
         "id-label": id_label(folder), "accent": accent, "accent-dark": settings.dark_color(accent),
         "accent-light": "1" if settings.light_color(accent) else "0",
-        "gap-scale": str(user["gap_scale"]), "gap-min": str(user["gap_min"])}
+        "gap-scale": str(user["gap_scale"]), "gap-min": str(user["gap_min"]), "gap-pad": str(user["gap_pad"])}
     return values | ({"solutions": "1"} if solutions else {})
 
 

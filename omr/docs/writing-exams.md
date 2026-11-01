@@ -4,7 +4,7 @@ Exams are [Typst](https://typst.app/docs/) documents using the omr style (`build
 
 No positions are hard-coded in the Python tools: when the proof-reading exam PDF is built, the style records the position of every marker, box, bubble and answer area, and the build writes them to a layout file (`build/<exam>.omr.csv`). It writes the text and solutions of every question to `build/<exam>.items.json`, shown while grading.
 
-The generation app has an exam editor (the **Exam editor** tab of the generation section) with a **Source** view (the whole file as Typst, coloured). Its **Visual** view (one card per question) still knows the former syntax only, until its next update: write the questions in the Source view, or in any text editor. **Save** builds both PDFs (**Build on save**, on by default, in the gear's settings) and shows a Typst error with its line.
+The generation app has an exam editor (the **Exam editor** tab of the generation section) with a **Source** view (the whole file as Typst, coloured). Its **Visual** view shows one card per question, with a form per sub-question; code the cards can't take apart is shown as a small code editor of its own. **Save** builds both PDFs (**Build on save**, on by default, in the gear's settings) and shows a Typst error with its line.
 
 Any text editor will do for the whole file. One with a Typst preview (VS Code with the Tinymist extension, for instance) shows the pages as you type.
 
@@ -92,7 +92,7 @@ Below the identification, a box of instructions for the students: a black or blu
 ## Questions
 
 - `#question-block(title: "Loops")[...]`: a question, numbered Q1, Q2... with its bold title. It holds one or more **sub-questions**, one function per type (below): one prints no letter (the question looks like a single one), several are lettered a), b)... A `#question-block` has no points and no answer space of its own: they are on its sub-questions. Every argument is named (`title: "..."`). `skip: true` leaves the whole question out of both PDFs: not numbered, not graded, kept in the source to put back later.
-- **Free content**: any Typst without answer space (text, a `#listing`, a table, `#pagebreak()`, `#v(...)`) may stand before, between and after the sub-questions. The text before the first one is the question's intro. Each run of free content stays on the page of the sub-question after it; in the texts shown while grading, it goes with that sub-question (the intro with the question, a run after the last sub-question with the last one).
+- **Free content**: any Typst without answer space (text, a `#listing`, a table, `#pagebreak()`, `#v(...)`) may stand before, between and after the sub-questions. The text before the first one is the question's intro. Each run of free content stays on the page of the sub-question after it; in the texts shown while grading, it goes with that sub-question (the intro with the question, a run after the last sub-question with the last one). The Exam editor shows each run as a box (Text, table or Typst), folded to its first line; when two boxes follow each other with no sub-question between them, it writes the line `// --- (box delimiter, added by editor) ---` between them (a comment, ignored by Typst) so that they stay two boxes. Any box (Text, table or Typst) can be skipped with its eye: the editor writes the line `// --- (box delimiter, added by editor) --- (skipped)` and the box's lines after it commented out (`// `), so Typst leaves them out; the eye puts them back.
 - A sub-question never splits across pages: if it doesn't fit, it moves to the next page whole, with its answer space and the free content and heading kept with it. Only one taller than a page splits.
 - A sub-question outside a `#question-block`, a `#question-block` inside another, or one without sub-questions: the build stops with an error.
 
@@ -140,7 +140,7 @@ The options are a list (`-` or `+` items, lettered A, B, C... either way); `#cor
 ]
 ```
 
-A sentence with gaps, or a list of expressions with a gap each. A gap is as long as its answer printed, times a factor for handwriting (1.6), plus 5 mm, at least 1.5 cm (the factor and the minimum: the gear of the Exam editor's tool bar); the gap that ends a list item (nothing after it but spaces) runs on to the end of the line (`#blank(width: 5cm)[...]`: that long). `#blank` is valid only in the text of `#fill-gaps`, and the text needs at least one. A `;` right after `#blank[...]` ends the Typst call and is not printed: write `#blank[x]\;`. Gaps inside code (in backticks) are not possible yet: the build stops if it finds `#blank[` or `#correct[` in code.
+A sentence with gaps, or a list of expressions with a gap each. A gap is as long as its answer printed, times a factor for handwriting (1.6), plus 5 mm, at least 1.5 cm, with 0.8 em of space before and after it (the factor, the minimum and the space: the gear of the Exam editor's tool bar); the gap that ends a list item (nothing after it but spaces) runs on to the end of the line (`#blank(width: 5cm)[...]`: that long). `#blank` is valid only in the text of `#fill-gaps`, and the text needs at least one. A `;` right after `#blank[...]` ends the Typst call and is not printed: write `#blank[x]\;`. Gaps inside code (in backticks) are not possible yet: the build stops if it finds `#blank[` or `#correct[` in code.
 
 ### Open question
 
@@ -177,6 +177,32 @@ An empty frame to draw in (a flow chart, a diagram), `height:` high, at most one
 - `` `print("hi")` ``: inline Python, highlighted. Code blocks in triple backticks are Python by default; ```` ```txt ```` for plain text.
 - `#listing[```python ...```]`: a code block with line numbers.
 - Tables are Typst's: `#table(columns: 2, [*Input*], [*Output*], [`3`], [`9`])`, with zebra rows and rules above and below.
+
+## More Typst
+
+Free content (before, between and after the sub-questions) can be any Typst without answer space. In the Exam editor: **Add text** (light markup), **Add table** (a grid of cells like a small spreadsheet: cells copied from Excel, Google Sheets or LibreOffice paste into it with Ctrl+V, and its Copy button gives the table back to a spreadsheet; a caption, and a Table style section) or **Add Typst** (anything else, written as typed). Some useful pieces:
+
+| What | Typst |
+|---|---|
+| vertical space | `#v(1cm)` |
+| horizontal space | `#h(2em)` |
+| code with line numbers | ``#listing[```python ... ```]`` |
+| an image (a file in the working folder) | `#image("tree.png", width: 50%)` |
+| centred | `#align(center)[...]` (also `right`) |
+| a table | `#table(columns: 2, [*Input*], [*Output*], [`3`], [`9`])` |
+| a table with column widths | `#table(columns: (auto, 1fr), align: (left, center), ...)` |
+| a table in the exam's colours, numbered | `#table-style(caption: [Results], borders: "grid")[#table(...)]` (below) |
+| side by side | `#grid(columns: 2, gutter: 1em, [left], [right])` |
+| a figure with a caption | `#figure(image("tree.png", width: 40%), caption: [A tree.])` |
+| smaller text | `#text(size: 9pt)[...]` |
+| a framed box | `#rect(inset: 6pt)[...]` |
+| a page break in the exam only | `#if not solutions { pagebreak() }` |
+| text only in the solutions PDF | `#if solutions [...]` |
+| math, Typst's (not LaTeX) | `$x^2 + frac(a, b) + sqrt(x)$`, `$ sum_(i=1)^n i $` on its own line |
+
+`#table-style(...)[#table(...)]` (what the table card writes) styles the table inside it in shades of the exam colour. Its arguments, all optional: `caption:` (`[text]`, printed under the table as "Table 1: text"; `auto`: "Table 1" alone; numbered across the exam), `show-caption: false` (not printed, not numbered), `first-column: true` (bold on a tint), `borders:` (`"none"`, the default: a rule above and below; `"horizontal"`; `"grid"`), `stripes: false` (no alternating rows), `header-colour: true` (the header's text in the colour), `position: "left"`, `size: "small"`, `spacing: "compact"`, `align:` (`"left"`, `"center"`, `"right"`). A `table.header(...)` row is bold on a tint and repeated on the next page. Full width: `columns: (1fr,) * 3`. A table outside it is centred, with a rule above and below and every other row tinted.
+
+Typst's own documentation (online): the [reference](https://typst.app/docs/reference/), and for layout the [guide for LaTeX users](https://typst.app/docs/guides/guide-for-latex-users/).
 
 ## Page breaks
 

@@ -51,7 +51,8 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "editor_preview": True,   # exam editor: the preview of the last build shown beside the cards
             "editor_build_on_save": True,    # exam editor: Save also builds
             "gap_scale": 1.6,   # fill the gaps: a gap is the answer's printed width times this, plus 5 mm
-            "gap_min": 1.5,     # fill the gaps: the shortest gap, in cm (both: GAP_RANGES)
+            "gap_min": 1.5,     # fill the gaps: the shortest gap, in cm (all three: GAP_RANGES)
+            "gap_pad": 0.8,     # fill the gaps: the space before and after a gap, in em
             "editor_solutions": False,   # exam editor: the preview shows the solutions PDF (else the proof-reading exam PDF)
             "editor_split": 0.55,     # exam editor: the cards' share of the width, the rest the preview
             "exam_color": "#1E40AF",   # the main colour of the exam PDFs (EXAM_COLORS)
@@ -75,7 +76,7 @@ CHOICES = {"display": DISPLAY, "quality": QUALITY, "done_delay": DONE_DELAY, "ex
            "grade_method": grades.METHODS, "export_format": EXPORT_FORMATS,
            "ident_filter": IDENT_FILTERS}
 # numbers with their own bounds (the editor's settings dialog): (lowest, highest, step)
-GAP_RANGES = {"gap_scale": (1.0, 3.0, 0.1), "gap_min": (0.5, 5.0, 0.5)}
+GAP_RANGES = {"gap_scale": (1.0, 3.0, 0.1), "gap_min": (0.5, 5.0, 0.5), "gap_pad": (0.0, 2.0, 0.1)}
 BOOLS = {k for k, v in DEFAULTS.items() if isinstance(v, bool)}
 NUMBERS = {k for k, v in DEFAULTS.items() if isinstance(v, int)} - BOOLS
 FRACTIONS = {k for k, v in DEFAULTS.items() if isinstance(v, float)} - set(GAP_RANGES)   # from 0 to 1
