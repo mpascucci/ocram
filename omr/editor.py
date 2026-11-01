@@ -794,20 +794,18 @@ def gaps_text(body: str) -> str | None:
     return text
 
 
-def split_gaps(text: str) -> tuple[str, list[str]]:
-    """The card's field as its text with a GAP mark per gap, and the gaps' answers; a gap closes
-    at the first `]]` outside the brackets opened inside it (`[[a[0]]]` is `a[0]`); none in raw
-    text or math. Raises
-    ValueError when a `[[` is never closed."""
-    rest, gaps, i = [], [], 0
+def gap_spans(text: str) -> tuple[list[tuple[int, int]], list[tuple[int, int]], int | None]:
+    """Where the gaps of the card's field are: each `[[...]]` (start, end), the raw text and math
+    (start, end: they hold no gap), and where a `[[` never closed starts (None if none). A gap
+    closes at the first `]]` outside the brackets opened inside it (`[[a[0]]]` is `a[0]`)."""
+    gaps, verbatim, i = [], [], 0
     while i < len(text):
         end = _verbatim(text, i) if text[i] in "`$" else None   # raw text and math hold no gap
         if end is not None:
-            rest.append(text[i:end])
+            verbatim.append((i, end))
             i = end
             continue
         if not text.startswith("[[", i):
-            rest.append(text[i])
             i += 1
             continue
         j, depth = i + 2, 0
@@ -820,12 +818,41 @@ def split_gaps(text: str) -> tuple[str, list[str]]:
                 depth = max(depth - 1, 0)
             j += 1
         else:
-            where = f" (line {text.count(chr(10), 0, i) + 1})" if "\n" in text else ""
-            raise ValueError("has a gap not closed: '[[' without ']]'" + where)
-        gaps.append(text[i + 2:j].strip())
-        rest.append(GAP)
+            return gaps, verbatim, i
+        gaps.append((i, j + 2))
         i = j + 2
+    return gaps, verbatim, None
+
+
+def split_gaps(text: str) -> tuple[str, list[str]]:
+    """The card's field as its text with a GAP mark per gap, and the gaps' answers (`gap_spans`).
+    Raises ValueError when a `[[` is never closed."""
+    spans, _, unclosed = gap_spans(text)
+    if unclosed is not None:
+        where = f" (line {text.count(chr(10), 0, unclosed) + 1})" if "\n" in text else ""
+        raise ValueError("has a gap not closed: '[[' without ']]'" + where)
+    rest, gaps, i = [], [], 0
+    for a, b in spans:
+        rest.append(text[i:a] + GAP)
+        gaps.append(text[a + 2:b - 2].strip())
+        i = b
+    rest.append(text[i:])
     return "".join(rest), gaps
+
+
+def gap_marks(text: str) -> list[tuple[int, int, str]]:
+    """The colours of the card's field: (start, end, class) for each gap's brackets and answer,
+    the raw text and math, and a `[[` never closed (to the end of its line)."""
+    spans, verbatim, unclosed = gap_spans(text)
+    marks = [(a, b, "raw" if text[a] == "`" else "math") for a, b in verbatim]
+    for a, b in spans:
+        marks += [(a, a + 2, "gap-bracket"), (b - 2, b, "gap-bracket")]
+        if b - 2 > a + 2:
+            marks.append((a + 2, b - 2, "gap-answer"))
+    if unclosed is not None:
+        line_end = text.find("\n", unclosed)
+        marks.append((unclosed, len(text) if line_end < 0 else line_end, "gap-error"))
+    return sorted(marks)
 
 
 def gaps_body(text: str) -> str:

@@ -49,7 +49,9 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "exams_root": "",  # where the file dialogs start when nothing else is known ("": the home folder)
             "tex": "",         # exam source in the project folder, chosen in Process
             "editor_preview": True,   # exam editor: the preview of the last build shown beside the cards
-            "editor_build_on_save": False,   # exam editor: Save also builds
+            "editor_build_on_save": True,    # exam editor: Save also builds
+            "gap_scale": 1.6,   # fill the gaps: a gap is the answer's printed width times this, plus 5 mm
+            "gap_min": 1.5,     # fill the gaps: the shortest gap, in cm (both: GAP_RANGES)
             "editor_solutions": False,   # exam editor: the preview shows the solutions PDF (else the proof-reading exam PDF)
             "editor_split": 0.55,     # exam editor: the cards' share of the width, the rest the preview
             "exam_color": "#1E40AF",   # the main colour of the exam PDFs (EXAM_COLORS)
@@ -72,9 +74,11 @@ DEFAULTS = {"display": "normal", "quality": "original",
 CHOICES = {"display": DISPLAY, "quality": QUALITY, "done_delay": DONE_DELAY, "exam_color": EXAM_COLORS,
            "grade_method": grades.METHODS, "export_format": EXPORT_FORMATS,
            "ident_filter": IDENT_FILTERS}
+# numbers with their own bounds (the editor's settings dialog): (lowest, highest, step)
+GAP_RANGES = {"gap_scale": (1.0, 3.0, 0.1), "gap_min": (0.5, 5.0, 0.5)}
 BOOLS = {k for k, v in DEFAULTS.items() if isinstance(v, bool)}
 NUMBERS = {k for k, v in DEFAULTS.items() if isinstance(v, int)} - BOOLS
-FRACTIONS = {k for k, v in DEFAULTS.items() if isinstance(v, float)}   # from 0 to 1
+FRACTIONS = {k for k, v in DEFAULTS.items() if isinstance(v, float)} - set(GAP_RANGES)   # from 0 to 1
 
 
 def light_color(color: str) -> bool:
@@ -108,6 +112,10 @@ def load() -> dict:
         elif key in NUMBERS:
             if isinstance(value, int) and not isinstance(value, bool) and value > 0:
                 settings[key] = value
+        elif key in GAP_RANGES:
+            low, high, _ = GAP_RANGES[key]
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and low <= value <= high:
+                settings[key] = float(value)
         elif key in FRACTIONS:
             if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1:
                 settings[key] = float(value)
@@ -131,5 +139,5 @@ def save(settings: dict) -> None:
     lines = ["# omr grading GUI settings (written by the GUI)"]
     # literal strings ('...'): Windows paths keep their backslashes
     lines += [f"{key} = {str(settings[key]).lower()}" if key in BOOLS else
-              f"{key} = {settings[key]}" if key in NUMBERS | FRACTIONS else f"{key} = '{settings[key]}'" for key in DEFAULTS]
+              f"{key} = {settings[key]}" if key in NUMBERS | FRACTIONS | set(GAP_RANGES) else f"{key} = '{settings[key]}'" for key in DEFAULTS]
     p.write_text("\n".join(lines) + "\n", encoding="utf-8")

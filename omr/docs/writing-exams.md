@@ -4,7 +4,7 @@ Exams are [Typst](https://typst.app/docs/) documents using the omr style (`build
 
 No positions are hard-coded in the Python tools: when the proof-reading exam PDF is built, the style records the position of every marker, box, bubble and answer area, and the build writes them to a layout file (`build/<exam>.omr.csv`). It writes the text and solutions of every question to `build/<exam>.items.json`, shown while grading.
 
-The generation app has an exam editor (the **Exam editor** tab of the generation section) with a **Source** view (the whole file as Typst, coloured). Its **Visual** view (one card per question) still knows the former syntax only, until its next update: write the questions in the Source view, or in any text editor. **Save** with **Build on save** on builds both PDFs and shows a Typst error with its line.
+The generation app has an exam editor (the **Exam editor** tab of the generation section) with a **Source** view (the whole file as Typst, coloured). Its **Visual** view (one card per question) still knows the former syntax only, until its next update: write the questions in the Source view, or in any text editor. **Save** builds both PDFs (**Build on save**, on by default, in the gear's settings) and shows a Typst error with its line.
 
 Any text editor will do for the whole file. One with a Typst preview (VS Code with the Tinymist extension, for instance) shows the pages as you type.
 
@@ -140,7 +140,7 @@ The options are a list (`-` or `+` items, lettered A, B, C... either way); `#cor
 ]
 ```
 
-A sentence with gaps, or a list of expressions with a gap each. A gap is at least 2.5 cm long and runs to the end of the line when it has room (`#blank(width: 5cm)[...]`: that long). `#blank` is valid only in the text of `#fill-gaps`, and the text needs at least one. A `;` right after `#blank[...]` ends the Typst call and is not printed: write `#blank[x]\;`. Gaps inside code (in backticks) are not possible yet: the build stops if it finds `#blank[` or `#correct[` in code.
+A sentence with gaps, or a list of expressions with a gap each. A gap is as long as its answer printed, times a factor for handwriting (1.6), plus 5 mm, at least 1.5 cm (the factor and the minimum: the gear of the Exam editor's tool bar); the gap that ends a list item (nothing after it but spaces) runs on to the end of the line (`#blank(width: 5cm)[...]`: that long). `#blank` is valid only in the text of `#fill-gaps`, and the text needs at least one. A `;` right after `#blank[...]` ends the Typst call and is not printed: write `#blank[x]\;`. Gaps inside code (in backticks) are not possible yet: the build stops if it finds `#blank[` or `#correct[` in code.
 
 ### Open question
 
@@ -184,7 +184,7 @@ Usually none are needed, since sub-questions never split. To force one: `#pagebr
 
 ## Building
 
-**Save** with **Build on save** on in the generation app's Exam editor, or `omr build` in the working folder. Both PDFs land next to the source; the layout and items files in `build/`. Errors in the source (a misspelled function, a missing bracket) are shown with the line. **Check both PDFs after editing.**
+**Save** in the generation app's Exam editor (with **Build on save**, on by default), or `omr build` in the working folder. Both PDFs land next to the source; the layout and items files in `build/`. Errors in the source (a misspelled function, a missing bracket) are shown with the line. **Check both PDFs after editing.**
 
 ## Editing after printing
 

@@ -3,7 +3,7 @@
 The exam source taken apart into blocks (omr/editor.py): the header read-only, section headings
 and questions edited, added from the template's examples, moved, duplicated and removed; other
 Typst code kept as is, and code the cards can't take apart (a bracket left open...) shown as raw
-cards with the reason. A question (`#question-block`) is its title, skip, and its items
+cards with the reason, each with its own small code editor (Apply: fixed, it becomes a card). A question (`#question-block`) is its title, skip, and its items
 (`editor.group`): sub-questions (multiple choice, fill the gaps, open question, drawing), each
 with its points, its type's arguments and its blocks as small forms (Typst text where a form
 can't read them), and the free content between them (Text, or Typst); dragged and removed; Add
@@ -14,6 +14,7 @@ save also builds both PDFs, and a Typst error is shown on the block holding its 
 preview shows the last build.
 """
 
+import dataclasses
 import itertools
 import re
 from pathlib import Path
@@ -39,22 +40,28 @@ MARKUP_HINT = "In the fields: `code`  ·  *bold*  ·  _italic_  ·  $x^2$ math  
 
 
 def examples() -> list[tuple[str, str, E.Block]]:
-    """The template's questions of one sub-question, as (title, what its comment says before its
-    first colon, the block without the comment): one source for the kinds of question, one
-    example per kind (`editor.kind`: the template's code answer is another open question; a
-    question of several is made with Add sub-question)."""
+    """The template's questions whose sub-questions are all of one type (fill the gaps: a list
+    and a text), as (title, what its comment says before its first colon, the block without the
+    comment): one source for the kinds of question, one example per kind (the template's code
+    answer is another open question; a question of mixed types is made with Add sub-question)."""
     out, kinds = [], set()
     for b in E.parse(TEMPLATE.read_text(encoding="utf-8")):
         if b.kind != "question":
             continue
-        kind = E.kind(b)
-        if kind in kinds or sum(isinstance(it, E.Sub) for it in E.group(E.fields(b))) != 1:
+        labels = {it.label() for it in E.group(E.fields(b)) if isinstance(it, E.Sub)}
+        kind = labels.pop() if len(labels) == 1 else None
+        if kind is None or kind in kinds:
             continue
         kinds.add(kind)
         comment = E.question(b).comment.strip().splitlines()
         first = comment[0].lstrip("/ ").split(":", 1)[0].strip() if comment else ""
         out.append((E.fields(b)["title"] or "Question", first, E.without_comment(b)))
     return out
+
+
+def utf16(text: str, i: int) -> int:
+    """Position i of a Python string in the browser (CodeMirror counts UTF-16 units)."""
+    return len(text[:i].encode("utf-16-le")) // 2
 
 
 CUSTOM = ("Custom question", "Only a title: add its sub-questions (multiple choice, fill the gaps, open question, "
@@ -163,6 +170,14 @@ def edit_page() -> None:
                   .omr-form .q-field--outlined.q-field--dense .q-field__marginal { min-height: 30px; height: auto; }
                   .omr-form .q-field--outlined.q-field--dense .q-field__native { min-height: 30px; padding: 4px 0; }
                   .omr-source .cm-editor { height: 100%; font-size: 13px; }
+                  .omr-raw, .omr-raw .cm-editor { width: 100%; }
+                  .omr-raw .cm-editor { font-size: 12px; border: 1px solid #e0e0e0; border-radius: 4px; }
+                  .omr-gaps .cm-editor { background: #ffffff; border: 1px solid #c2c2c2; border-radius: 4px; }
+                  .omr-gaps .cm-gutters { display: none; }
+                  .omr-gaps .cm-content { font-family: inherit; font-size: 14px; }
+                  .typ-gap-bracket { color: #9e9e9e; }
+                  .typ-gap-answer { color: #c62828; font-weight: 500; }
+                  .typ-gap-error { background: #ffcdd2; }
                   .typ-comment { color: #8a8a8a; font-style: italic; }
                   .typ-string { color: #2e7d32; }
                   .typ-raw { color: #6d4c41; background: #f5f0eb; }
@@ -808,17 +823,22 @@ def edit_page() -> None:
             .mark(f"{name}-add-option")
 
     def gaps_field(sub: E.Sub, text: str, update, name: str) -> None:
-        """Fill the gaps as one text field of light markup, each gap `[[answer]]` (a list: lines
-        starting with `+`); Make gap wraps the selection; the number of gaps under it, or why it
-        can't be written (Save refuses it: `sub.gaps_error`); `name` marks them (tests)."""
+        """Fill the gaps as one text field of light markup (a small CodeMirror), each gap
+        `[[answer]]` (a list: lines starting with `+`), the gaps coloured (`editor.gap_marks`); Make
+        gap wraps the selection; the number of gaps under it, or why it can't be written (Save
+        refuses it: `sub.gaps_error`); `name` marks them (tests)."""
         def count(value: str) -> str:
             try:
                 n = len(E.split_gaps(value)[1])
             except ValueError as e:
-                return f"This text {e}"
+                return f"❌ This text {e}"
             budget = sub.arg("error-budget")
             return (f"{n} gap{'' if n == 1 else 's'}: error budget " +
                     (f"{budget} (set above)" if budget else f"{n}, one per gap, unless set above"))
+
+        def colours(value: str) -> list[dict]:
+            return [{"kind": "mark", "from": utf16(value, a), "to": utf16(value, z), "class": "typ-" + c}
+                    for a, z, c in E.gap_marks(value)]
 
         def changed(value: str) -> None:
             try:
@@ -828,41 +848,92 @@ def edit_page() -> None:
             else:
                 sub.gaps_error = ""
                 update(body)
+            field.decorations = colours(value)
             info.set_text(count(value))
             info.classes(replace="text-xs " + ("text-negative" if sub.gaps_error else "text-grey-7"))
 
         async def make_gap() -> None:
             parts = await ui.run_javascript(
-                f"const t = getHtmlElement({field.id}).querySelector('textarea'); "
-                "return [t.value.slice(0, t.selectionStart), t.value.slice(t.selectionStart, t.selectionEnd), "
-                "t.value.slice(t.selectionEnd)];")
+                f"const v = getElement({field.id}).editor, d = v.state.doc.toString(), s = v.state.selection.main; "
+                "return [d.slice(0, s.from), d.slice(s.from, s.to), d.slice(s.to)];")
             before, selected, after = parts
-            field.value = f"{before}[[{selected}]]{after}"
-            caret = len((before + "[[" + selected).encode("utf-16-le")) // 2 + (2 if selected else 0)
-            ui.run_javascript(f"setTimeout(() => {{ const t = getHtmlElement({field.id}).querySelector('textarea'); "
-                              f"t.focus(); t.setSelectionRange({caret}, {caret}); }}, 50)")
+            value = f"{before}[[{selected}]]{after}"
+            try:   # inside `code` or $math$ the brackets are text, not a gap
+                inside = len(E.split_gaps(value)[1]) <= len(E.split_gaps(field.value or "")[1])
+            except ValueError:
+                inside = False
+            if inside:
+                ui.notify("A gap can't be inside `code` or $math$: select the whole `code` "
+                          "(the backticks too) to make it the answer", type="warning")
+                return
+            field.value = value
+            caret = utf16(value, len(before + "[[" + selected) + (2 if selected else 0))
+            ui.run_javascript(f"setTimeout(() => {{ const v = getElement({field.id}).editor; v.focus(); "
+                              f"v.dispatch({{selection: {{anchor: Math.min({caret}, v.state.doc.length)}}}}); }}, 100)")
 
-        field = ui.textarea(value=text, placeholder="Text with gaps: In Python, a loop that never ends is an "
-                            "[[infinite]] loop. (a list: lines starting with +)",
-                            on_change=lambda e: changed(e.value or "")) \
-            .props("outlined dense rows=1").classes("w-full omr-form omr-fit").mark(f"{name}-text")
+        field = ui.codemirror(text, line_wrapping=True, on_change=lambda e: changed(e.value or "")) \
+            .classes("w-full omr-gaps").mark(f"{name}-text")
+        field.decorations = colours(text)
         with ui.row().classes("w-full items-center gap-2"):
             ui.button("Make gap", icon="space_bar", on_click=make_gap).props("flat dense no-caps size=sm") \
-                .tooltip("Wraps the selected text in [[ ]]: a gap, its answer inside (shown in the solutions PDF)") \
+                .tooltip("Wraps the selected text in [[ ]]: a gap, its answer inside (shown in the solutions PDF). "
+                         "Example: In Python, a loop that never ends is an [[infinite]] loop. A list: lines "
+                         "starting with +") \
                 .mark(f"{name}-make-gap")
             info = ui.label(count(text)).classes("text-xs text-grey-7").mark(f"{name}-gaps")
 
     def raw_block(k: int, b: E.Block) -> None:
-        """Typst code the cards don't take apart, as it is; a broken one with the reason (edited in Source)."""
-        with ui.row().classes("w-full items-start gap-2 no-wrap"):
-            with ui.column().classes("grow min-w-0 gap-0"):
+        """Typst code the cards don't take apart, in its own small editor; a broken one with the
+        reason. The text typed replaces the block's (its blank lines around kept); Apply (and Save)
+        reads the file again: fixed code becomes a card."""
+        lead = b.text[:len(b.text) - len(b.text.lstrip())]
+        trail = b.text[len(b.text.rstrip()):] if b.text.strip() else ""
+
+        def typed(value: str) -> None:
+            text = lead + (value or "").strip() + trail
+            block = state["blocks"][k]
+            if text != block.text:
+                edit(k, dataclasses.replace(block, text=text))
+                cm.decorations = colours(text.strip())
+
+        def colours(text: str) -> list[dict]:
+            return [{"kind": "mark", "from": a, "to": z, "class": "typ-" + c} for a, z, c in E.highlight(text)]
+
+        with ui.column().classes("w-full min-w-0 gap-1"):
+            with ui.row().classes("w-full items-center gap-2 no-wrap"):   # the tools on the reason's line
                 if b.reason:
-                    ui.label(f"Not shown as a card: {b.reason} (edit it in Source)") \
-                        .classes("text-xs text-negative").mark(f"block{k}-reason")
+                    ui.label(f"❌ Not shown as a card: {b.reason}") \
+                        .classes("grow text-xs text-negative").mark(f"block{k}-reason")
                 else:
-                    ui.label("Typst code (edit it in Source)").classes("text-xs text-grey-7")
-                ui.label(b.text.strip()).classes("font-mono text-xs whitespace-pre-wrap break-words text-grey-8")
-            tools(k, "raw", f"block{k}")
+                    ui.label("Typst code").classes("grow text-xs text-grey-7")
+                tools(k, "raw", f"block{k}")
+            cm = ui.codemirror(b.text.strip(), line_wrapping=True, on_change=lambda e: typed(e.value)) \
+                .classes("w-full omr-raw").mark(f"block{k}-code")
+            cm.decorations = colours(b.text.strip())
+            ui.button("Apply", icon="check", on_click=apply).props("unelevated no-caps color=primary") \
+                .classes("self-end").mark(f"block{k}-apply") \
+                .tooltip("Read the code again: fixed, it becomes a card (Save does it too)")
+
+    def apply(quiet: bool = False) -> bool:
+        """The cards read again from the text they write (a raw card's code edited): fixed code becomes
+        a card; the blocks whose text didn't change keep their key (and their fold). False if the text
+        can't be taken apart (said, unless `quiet`)."""
+        text = E.write(state["blocks"])
+        try:
+            blocks = E.parse(text)
+        except E.EditorError as e:
+            if not quiet:
+                ui.notify(f"The cards can't show this code ({e}): fix it, or edit it in Source",
+                          type="negative", multi_line=True)
+            return False
+        if [b.text for b in blocks] != [b.text for b in state["blocks"]] or \
+                [b.kind for b in blocks] != [b.kind for b in state["blocks"]]:
+            old: dict[str, list] = {}
+            for b, key in zip(state["blocks"], state["keys"]):
+                old.setdefault(b.text, []).append(key)
+            state.update(blocks=blocks, keys=[(old.get(b.text) or [next(KEYS)]).pop(0) for b in blocks])
+            block_list.refresh()
+        return True
 
     def add_menu(at: int, label: str, tip: str = "") -> None:
         """A custom question, then the kinds of question (the template's), inserted before block `at`."""
@@ -901,6 +972,8 @@ def edit_page() -> None:
         dialog.open()
 
     def save_source(build: bool = False) -> None:
+        if state["mode"] == "visual" and any(b.kind == "raw" for b in state["blocks"]):
+            apply(quiet=True)   # a raw card's code fixed: a card before the checks
         problems = []
         number = 0
         try:
@@ -1061,9 +1134,6 @@ def edit_page() -> None:
                              on_click=lambda: save_source(build=A.CTX.settings["editor_build_on_save"])) \
                 .tooltip("Ctrl+S (⌘S on the Mac)").mark("save")
             buttons.append(save)
-            ui.switch("Build on save", value=A.CTX.settings["editor_build_on_save"],
-                      on_change=lambda e: build_on_save(e.value)).props("dense").mark("build-on-save") \
-                .tooltip("Save also builds both PDFs (the preview then shows the edit)")
             with ui.row().classes("items-center gap-1 no-wrap"):
                 ui.label("Editor:").classes("text-sm text-grey-8")
                 mode_toggle = ui.toggle({"visual": "Visual", "source": "Source"}, value=state["mode"],
@@ -1087,8 +1157,10 @@ def edit_page() -> None:
                            "editor works too (the file is the same). A question holds sub-questions (multiple choice, fill the gaps, "
                            "open question, drawing), each a small form, and text between them; what the forms can't hold is Typst "
                            "text: the guide (Syntax guide, in the Source view) has the functions. Other Typst code is kept as it is, "
-                           "and code the cards can't take apart is shown with the reason.") \
+                           "and code the cards can't take apart is shown with the reason, in a small code editor of its own (Apply: fixed, it becomes a card).") \
                     .classes("text-sm max-w-md")
+            ui.button(icon="settings", on_click=lambda: settings_dialog()).props("flat round dense").mark("editor-settings") \
+                .tooltip("Editor settings: Build on save, the length of the gaps")
             preview_toggle = ui.button(icon="vertical_split", on_click=lambda: show_preview(not preview_open())) \
                 .props("flat round dense").mark("preview-toggle")
         with ui.splitter(value=100 * A.CTX.settings["editor_split"], limits=(20, 100),
@@ -1126,9 +1198,46 @@ def edit_page() -> None:
             save_source(build=True)
         preview.refresh()
 
-    def build_on_save(value: bool) -> None:
-        A.CTX.settings["editor_build_on_save"] = value
-        settings.save(A.CTX.settings)
+    def settings_dialog() -> None:
+        """The editor's settings (user settings, every exam): Build on save, and the length of the
+        gaps of fill the gaps (the answer's printed width times a factor, plus 5 mm, at least a
+        minimum); OK saves them, and builds again if the gaps changed."""
+        cfg = A.CTX.settings
+        with ui.dialog() as dialog, ui.card().classes("w-[30rem]"):
+            ui.label("Editor settings").classes("text-lg font-medium")
+            build = ui.switch("Build on save", value=cfg["editor_build_on_save"]).props("dense") \
+                .mark("build-on-save").tooltip("Save also builds both PDFs (the preview then shows the edit)")
+            ui.label("Gaps of fill the gaps").classes("font-medium mt-2")
+            ui.label("A gap is as long as its answer printed, times the factor (handwriting is wider), plus "
+                     "5 mm, at least the minimum, rounded up to 5 mm. The last gap of a list item runs on to "
+                     "the end of the line. #blank(width: 5cm) sets one gap by hand. For all your exams; "
+                     "changing them builds again.").classes("text-sm text-grey-8")
+            fields = {}
+            for key, label, suffix in (("gap_scale", "Factor", "× the answer"), ("gap_min", "Minimum", "cm")):
+                low, high, step = settings.GAP_RANGES[key]
+                fields[key] = ui.number(label, value=cfg[key], min=low, max=high, step=step, suffix=suffix,
+                                        format="%.1f").props("dense outlined").classes("w-40").mark(key)
+
+            def ok() -> None:
+                gaps = {}
+                for key, f in fields.items():
+                    low, high, _ = settings.GAP_RANGES[key]
+                    if f.value is None or not low <= f.value <= high:
+                        ui.notify(f"{f.props['label']}: from {low} to {high}", type="warning")
+                        return
+                    gaps[key] = round(float(f.value), 2)
+                changed = any(gaps[k] != cfg[k] for k in gaps)
+                cfg.update(gaps, editor_build_on_save=build.value)
+                settings.save(cfg)
+                dialog.close()
+                if changed and not STEP["running"]:
+                    save_source(build=True)
+
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Cancel", on_click=dialog.close).props("flat")
+                ui.button("OK", on_click=ok).mark("settings-ok")
+        dialog.on("hide", dialog.delete)
+        dialog.open()
 
     def preview_open() -> bool:
         return A.CTX.settings["editor_preview"]

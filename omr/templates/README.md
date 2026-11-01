@@ -19,7 +19,7 @@ Edit `@SOURCE@` (Typst): in the generation app (the Exam editor tab: each questi
 
 ## 2. Build
 
-**Save** with **Build on save** on in the Exam editor of the app's Generation (`omr generate-gui`), or `omr build` in this folder: `@STEM@.pdf` (proof-reading exam PDF), `@STEM@_solutions.pdf` (solutions PDF), and in `build/` the layout file and the question texts. Check both PDFs after each change.
+**Save** in the Exam editor (with **Build on save**, on by default) of the app's Generation (`omr generate-gui`), or `omr build` in this folder: `@STEM@.pdf` (proof-reading exam PDF), `@STEM@_solutions.pdf` (solutions PDF), and in `build/` the layout file and the question texts. Check both PDFs after each change.
 
 ## 3. Class list and exam copies PDF
 

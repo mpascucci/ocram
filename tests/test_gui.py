@@ -1121,16 +1121,83 @@ def test_exam_editor_gaps_field(tmp_path):
         field.value = "A loop that never ends is an [[infinite loop."
         await user.should_see("This text has a gap not closed: '[[' without ']]'")
         user.find(marker="save").click()
-        await user.should_see("Not saved: Q3 has a gap not closed: '[[' without ']]'")
+        await user.should_see("Not saved: Q3a has a gap not closed: '[[' without ']]'")
         field.value = "A loop that never ends is an [[]] loop."
         user.find(marker="save").click()
-        await user.should_see("Not saved: Q3 has a gap without an answer")
+        await user.should_see("Not saved: Q3a has a gap without an answer")
         field.value = "No gap here."
         user.find(marker="save").click()
-        await user.should_see("Not saved: Q3 needs at least one gap: [[answer]]")
+        await user.should_see("Not saved: Q3a needs at least one gap: [[answer]]")
 
     run_gui(tmp_path, scenario)
 
+
+
+def test_exam_editor_make_gap(tmp_path, monkeypatch):
+    """Make gap wraps the selection (the browser's reply faked: the tests run no JavaScript) and the
+    count follows; inside `code` the brackets would be text, not a gap: refused, the text unchanged."""
+    from nicegui import ui
+    from omr.examfolder import ExamInfo, init_exam
+    init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+    rest = "\n+ `7 // 2` [[`3`]]\n+ `\"ab\" * 2` [[`\"abab\"`]]\n+ `len([1, 2, 3])` [[`3`]]"
+    reply = []
+
+    async def fake(code, *args, **kwargs):
+        return reply
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("Q3")
+        user.find(marker="q3-fold").elements.pop().value = True
+        monkeypatch.setattr(ui, "run_javascript", fake)
+        field = user.find(marker="q3-0-text").elements.pop()
+        before = field.value
+        head, tail = before.split("2", 1)                # the 2 of `7 // 2` selected: in `code`
+        reply[:] = [head, "2", tail]
+        user.find(marker="q3-0-make-gap").click()
+        await user.should_see("A gap can't be inside")
+        assert field.value == before
+        reply[:] = ["Write the value ", "of", " each expression." + rest]
+        user.find(marker="q3-0-make-gap").click()
+        await asyncio.sleep(0.1)
+        assert field.value.startswith("Write the value [[of]] each")
+        assert user.find(marker="q3-0-gaps").elements.pop().text == "4 gaps: error budget 4, one per gap, unless set above"
+
+    run_gui(tmp_path, scenario)
+
+
+def test_exam_editor_settings(tmp_path):
+    """The gear beside the file name: Build on save and the length of the gaps (user settings);
+    OK saves them and, the gaps changed, builds again with them; values out of range refused,
+    and ignored in the settings file."""
+    from omr import build
+    from omr.examfolder import ExamInfo, init_exam
+    from omr.gui import settings
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("Q3")
+        user.find(marker="editor-settings").click()
+        await user.should_see("Gaps of fill the gaps")
+        user.find(marker="gap_scale").elements.pop().value = 9
+        user.find(marker="settings-ok").click()
+        await user.should_see("Factor: from 1.0 to 3.0")
+        user.find(marker="gap_scale").elements.pop().value = 2
+        user.find(marker="gap_min").elements.pop().value = 2.5
+        user.find(marker="settings-ok").click()
+        await user.should_see("Built: the proof-reading exam PDF", retries=200)
+        assert source.with_suffix(".pdf").exists()
+
+    try:
+        run_gui(tmp_path, scenario)
+        saved = settings.load()
+        assert (saved["gap_scale"], saved["gap_min"], saved["editor_build_on_save"]) == (2.0, 2.5, False)
+        assert {"gap-scale": "2.0", "gap-min": "2.5"}.items() <= build.inputs(tmp_path, False).items()
+        settings.path().write_text("gap_scale = 7\ngap_min = 2.0\n", encoding="utf-8")
+        assert (settings.load()["gap_scale"], settings.load()["gap_min"]) == (1.6, 2.0)
+    finally:
+        settings.save(settings.DEFAULTS | {"editor_build_on_save": False})
 
 def test_exam_editor_groups(tmp_path):
     """A custom question (a title only) can't be saved without a sub-question; it gets an open
@@ -1238,11 +1305,11 @@ def test_exam_editor_skip(tmp_path):
         user.find(marker="skip4-skip").click()   # block 4: the first question (after the header and the section)
         await user.should_see("Q8")
         user.find(marker="q4-fold").elements.pop().value = True   # Lists: an intro and three sub-questions
-        assert letters(user) == ["a)", "b)", "c)"]
+        assert letters(user) == ["a)", "b)"] + ["a)", "b)", "c)"]   # Fill the gaps (Q3), then Lists
         user.find(marker="q4-1-fold").elements.pop().value = True   # its points: opened only
         user.find(marker="q4-1-skip").elements.pop().value = True
         await asyncio.sleep(0.1)
-        assert letters(user) == ["a)", "b)"]
+        assert letters(user) == ["a)", "b)"] + ["a)", "b)"]
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
         text = source.read_text(encoding="utf-8")
@@ -1294,11 +1361,11 @@ def test_exam_editor_source_view(tmp_path):
 
 
 def build_and_save(user: UserInteraction) -> None:
-    """The exam editor's Save with Build on save on (then off again: the setting is remembered)."""
-    switch = user.find(marker="build-on-save").elements.pop()
-    switch.value = True
+    """The exam editor's Save, building (Build on save is off in the tests' settings: conftest)."""
+    A = sys.modules["omr.gui.editor"].A   # the app module the page uses (reloaded per session)
+    A.CTX.settings["editor_build_on_save"] = True
     user.find(marker="save").click()
-    switch.value = False
+    A.CTX.settings["editor_build_on_save"] = False
 
 
 def test_exam_editor_opens_broken_source(tmp_path):
@@ -1320,6 +1387,42 @@ def test_exam_editor_opens_broken_source(tmp_path):
 
     run_gui(tmp_path, scenario)
 
+
+
+def test_exam_editor_raw_card(tmp_path):
+    """A broken question is a raw card with the reason and its own code editor: the missing ']'
+    typed there, Apply makes it a card (Q9), Save writes it; a still broken edit stays raw."""
+    from nicegui import ElementFilter
+    from omr import editor as E
+    from omr.examfolder import ExamInfo, init_exam
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+    broken = '#question-block(title: "Open")[\n  #open-question[Why?][Because.]\n'
+    source.write_text(source.read_text(encoding="utf-8") + "\n" + broken, encoding="utf-8")
+
+    def raw_code(user):
+        with user.client:
+            return next(e for e in ElementFilter(kind=ui.codemirror) if e._markers and e._markers[0].endswith("-code"))
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("Q8")
+        await user.should_see("is not closed")
+        code = raw_code(user)
+        assert code.value == broken.strip()
+        code.value = broken.strip() + "[["           # still broken: stays raw
+        name = code._markers[0].removesuffix("-code")
+        user.find(marker=f"{name}-apply").click()
+        await user.should_not_see("Q9")
+        raw_code(user).value = broken.strip() + "\n]"
+        user.find(marker=f"{name}-apply").click()
+        await user.should_see("Q9")
+        user.find(marker="save").click()
+        await user.should_see("Saved quiz.typ")
+
+    run_gui(tmp_path, scenario)
+    blocks = E.parse(source.read_text(encoding="utf-8"))
+    assert not [b for b in blocks if b.reason]
+    assert [b for b in blocks if b.kind == "question"][-1].text.rstrip().endswith("[Because.]\n]")
 
 def test_exam_editor(tmp_path):
     """Generation's exam editor: a field edited, a question added from the template's kinds, one

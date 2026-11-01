@@ -284,11 +284,16 @@
 })
 #let ruled(width, lines) = answer-lines(width, lines)   // the calibration sheet's answer line
 
-// A gap at least gap-min long, to the end of the line if it has room (`width: 5cm`: that
-// long), or the answer in its place: #blank[42]. In the text of #fill-gaps only.
-#let gap-min = 2.5cm
-#let blank(width: auto, body) = {
-  text-mark(text: " " + area-mark, solution: plain(body).trim(), kind: "blank")
+// A gap as long as its answer printed, times gap-scale for handwriting, plus 5 mm, at least
+// gap-min, rounded up to 5 mm (`width: 5cm`: that long), or the answer in its place in the
+// solutions PDF: #blank[42]. In the text of #fill-gaps only. The last thing of a list item,
+// it runs on to the end of the line (#fill-gaps rebuilds those, `fill: true`). gap-scale and
+// gap-min (cm) come from the user settings (omr/gui/settings.py).
+#let gap-scale = float(sys.inputs.at("gap-scale", default: "1.6"))
+#let gap-min = float(sys.inputs.at("gap-min", default: "1.5")) * 1cm
+#let gap(body, width, fill) = {
+  metadata((omr-text: " " + area-mark, omr-solution: plain(body).trim(), omr-sketch: false,
+            omr-kind: "blank", omr-body: body, omr-width: width))
   let gap-line(width, rec) = box(width: width, height: 7.5mm, baseline: 1.5mm, {
     rec
     place(bottom + left, dy: -1.5mm + 0.7mm, line(length: 100%, stroke: 0.5pt + rule-gray))
@@ -296,17 +301,47 @@
   visual({
     h(0.8em)
     if solutions { box(width: if width == auto { auto } else { width }, text(fill: solution-red, body)) }
-    else if width != auto { gap-line(width, layout(size => record("answer-area", size.width, 7.5mm))) }
-    else {
-      // gap-min, then what is left of the line (1fr), never broken apart (a word joiner): one area
-      gap-line(gap-min, none)
-      "\u{2060}"
-      gap-line(1fr, layout(size => if not solutions { context {
-        let pos = here().position()
-        entry("answer-area", pos.page, pos.x - gap-min, pos.y, size.width + gap-min, 7.5mm, item: current-item())
-      } }))
-    }
+    else { context {
+      let len = if width != auto { width } else {
+        calc.ceil(calc.max(gap-min, gap-scale * measure(body).width + 5mm).mm() / 5) * 5mm
+      }
+      if not fill { gap-line(len, layout(size => record("answer-area", size.width, 7.5mm))) }
+      else {
+        // its length, then what is left of the line (1fr), never broken apart (a word joiner): one area
+        gap-line(len, none)
+        "\u{2060}"
+        gap-line(1fr, layout(size => context {
+          let pos = here().position()
+          entry("answer-area", pos.page, pos.x - len, pos.y, size.width + len, 7.5mm, item: current-item())
+        }))
+      }
+    } }
   })
+}
+#let blank(width: auto, body) = gap(body, width, false)
+
+// The text of #fill-gaps with the gap that ends a list item (only spaces after it) rebuilt to
+// run on to the end of the line
+#let gap-ends-line(c) = {
+  if type(c) != content { return c }
+  let f = c.func()
+  let blank-of(x) = if type(x) == content and x.has("children") and x.children.len() > 0 and is-blank(x.children.first()) {
+    x.children.first().value } else if is-blank(x) { x.value } else { none }
+  if f in (enum.item, list.item) {
+    let body = c.body
+    let kids = if body.has("children") and blank-of(body) == none { body.children } else { (body,) }
+    kids = kids.map(gap-ends-line)
+    let last = kids.len() - 1
+    while last >= 0 and type(kids.at(last)) == content and kids.at(last).func() in (space-func, parbreak) { last -= 1 }
+    if last >= 0 {
+      let b = blank-of(kids.at(last))
+      if b != none { kids.at(last) = gap(b.omr-body, b.omr-width, true) }
+    }
+    let body = kids.join()
+    return if f == enum.item and c.has("number") { enum.item(c.number, body) } else { f(body) }
+  }
+  if c.has("children") and blank-of(c) == none { return c.children.map(gap-ends-line).join() }
+  c
 }
 
 // The top of each block kept together on a page (a question's heading, a run of free content,
@@ -507,7 +542,7 @@
   if gaps == 0 { panic("#fill-gaps needs at least one gap: write #blank[answer] where the student writes") }
   let comment-mark = if comment != none { text-mark(solution: plain(comment).trim()) }
   sub-question(name, (pages: false), if error-budget == auto { gaps } else { error-budget }, weight, bonus,
-    txt + comment-mark, { txt; comment-text(comment) })
+    txt + comment-mark, { gap-ends-line(txt); comment-text(comment) })
 }
 
 // #open-question[question][solution]: lines: ruled lines (default 2), ruled: false the same

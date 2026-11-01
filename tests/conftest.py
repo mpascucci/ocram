@@ -10,3 +10,5 @@ import os  # noqa: E402
 import tempfile  # noqa: E402
 
 os.environ["OMR_CONFIG"] = str(Path(tempfile.mkdtemp()) / "gui.toml")
+# the exam editor's Save doesn't build (its default does): the tests build when they mean to
+Path(os.environ["OMR_CONFIG"]).write_text("editor_build_on_save = false\n", encoding="utf-8")

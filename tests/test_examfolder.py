@@ -104,13 +104,13 @@ def test_skipped_question(tmp_path):
 def test_initialized_exam_builds(tmp_path):
     source = init_exam(tmp_path, "exam.typ", QUIZ)
     built = build(source)
-    assert built.pdf == tmp_path / "exam.pdf" and built.warnings == [] and built.total_weight == 45
+    assert built.pdf == tmp_path / "exam.pdf" and built.warnings == [] and built.total_weight == 47
     assert build(source, solutions=True).pdf == tmp_path / "exam_solutions.pdf"
     assert (tmp_path / "exam_solutions.pdf").exists() and not list((tmp_path / "build").glob("*.pdf"))
     layout = load_layout(tmp_path / "build" / "exam.omr.csv")
     assert layout.pdf_path() == tmp_path / "exam.pdf"
     assert layout.exam == "CS999-S27-Q2" and layout.n_pages >= 1 and not layout.legacy_qr
-    assert sum(g.weight for g in layout.grading if not g.bonus) == 45
+    assert sum(g.weight for g in layout.grading if not g.bonus) == 47
     # one box of each kind, the bubbles with their correct choice
     kinds = {b.kind for b in layout.boxes}
     assert {"firstname", "lastname", "identifier", "choice", "multichoice", "answer-area", "marker", "qr",
@@ -126,7 +126,8 @@ def test_initialized_exam_builds(tmp_path):
     items = parse_items(source)
     assert items[("1", "")].text.startswith("Multiple choice. Which of the following") and \
         items[("1", "")].solution.startswith("Correct: C (`num`)")
-    assert items[("3", "")].areas[1] == ('`"ab" * 2`', '`"abab"`')
+    assert items[("3", "a")].areas[1] == ('`"ab" * 2`', '`"abab"`')
+    assert [a[1] for a in items[("3", "b")].areas] == ["error", "messages", "name", "line"]   # a text
     assert items[("4", "b")].text.startswith("Lists. Consider the list") and "(b) What does `nums[-1]`" in items[("4", "b")].text
     assert [len(items[("4", p)].areas) for p in "abc"] == [2, 1, 0]   # fill the gaps, open question, choice
     assert items[("7", "")].text.endswith("[sketch]") and items[("7", "")].solution.startswith("Start → read")
@@ -366,7 +367,7 @@ def test_app_build(tmp_path):
         app_build(source, solutions)(lines.append, lambda *_: None)
     assert (tmp_path / "exam.pdf").exists() and (tmp_path / "exam_solutions.pdf").exists()
     assert (tmp_path / "build" / "exam.omr.csv").exists() and (tmp_path / "build" / "exam.items.json").exists()
-    assert lines[0] == "built exam.pdf and build/exam.omr.csv; total weight of the graded items: 45"
+    assert lines[0] == "built exam.pdf and build/exam.omr.csv; total weight of the graded items: 47"
 
 
 def test_read_dir(tmp_path):
