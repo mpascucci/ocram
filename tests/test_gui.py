@@ -304,8 +304,9 @@ def test_grading_tablet_tools(work):
         await user.should_see(marker="hide-confirmed")
         await user.should_see(marker="zero")             # icons only, still there
         await user.should_see(marker="confirm")
+        from omr.gui import app as gui_app
         icons = {tuple(o.get("icon") for o in t.props["options"]) for t in user.find(ui.toggle).elements}
-        assert icons == {(None, None, "gesture", "format_shapes", "draw", "sym_o_ink_eraser"), ("touch_app", "zoom_in")}
+        assert icons == {(None, None, "gesture", "comment", gui_app.NOTE_ICON, "draw", "sym_o_ink_eraser"), ("touch_app", "zoom_in")}
         set_tool(user, "finger")                          # a tap does nothing
         click_image(user, 500, 60)
         set_tool(user, "pen")                             # one image (a fill the gaps' text block): the dialog at once
@@ -432,25 +433,74 @@ def test_comment_and_erase(work):
         await user.should_see("Copy 1")
         set_tool(user, "comment")
         click_image(user, 400, 200)
-        await user.should_see("Comment on Q10, copy 1")
-        dialog_text(user).type("Check the order of the conditions.")
-        user.find(kind=ui.button, content="Add and save").click()
+        await user.should_see(marker="live-comment")             # a box on the image, no dialog
+        user.find(marker="live-comment").type("Check the order of the conditions.").trigger("keydown.enter")
         await user.should_see("Check the order of the conditions.")
-        await user.should_not_see("Comment on Q10, copy 1")          # the dialog is gone
+        await user.should_not_see(marker="live-comment")
         # erase it again with the erase tool, clicking near it
         set_tool(user, "erase")
         click_image(user, 410, 205)
         await user.should_not_see("Check the order of the conditions.")
-        # a comment that stays
+        # Escape cancels
         set_tool(user, "comment")
         click_image(user, 500, 300)
-        dialog_text(user).type("Missing the length check.")
-        user.find(kind=ui.button, content="Add and save").click()
+        user.find(marker="live-comment").type("Never saved").trigger("keydown.escape")
+        await user.should_not_see(marker="live-comment")
+        # a comment that stays
+        click_image(user, 500, 300)
+        user.find(marker="live-comment").type("Missing the length check.").trigger("keydown.enter")
         await user.should_see("Missing the length check.")
     run_gui(work, scenario)
     rows = query(work, "SELECT * FROM comments WHERE copy = 1 AND question = '10'")
     assert [r["text"] for r in rows] == ["Missing the length check."]
     assert rows[0]["mode"] == "inline" and rows[0]["source"] == "manual"
+
+
+def test_live_comment_offers_used_comments(work):
+    from omr.gui import app as gui_app
+    async def scenario(user):
+        gui_app.RECENT_COMMENTS[:] = ["Old remark"]
+        await user.open("/grade?item=10&copy=1")
+        await user.should_see("Copy 1")
+        set_tool(user, "comment")
+        click_image(user, 300, 120)
+        await user.should_see(marker="live-comment-list")          # the combo's list of used comments
+        user.find(marker="live-comment").type("Fresh remark").trigger("keydown.enter")
+        await user.should_see("Fresh remark")
+        assert gui_app.RECENT_COMMENTS[:2] == ["Fresh remark", "Old remark"]
+    run_gui(work, scenario)
+
+
+def test_place_button_puts_the_comment_as_it_is(work):
+    async def scenario(user):
+        await user.open("/grade?item=10&copy=1")
+        await user.should_see("Copy 1")
+        box = min(user.find(ui.textarea).elements, key=lambda e: e.id)   # the page's comment box
+        box.set_value("Sent by the place button.")
+        (place,) = [b for b in user.find(ui.button).elements if b.props.get("icon") == "add_comment"]
+        UserInteraction(user, {place}, None).click()
+        set_tool(user, "comment")
+        click_image(user, 350, 150)
+        await user.should_not_see(marker="live-comment")           # no box: the text is put as it is
+        await user.should_see("Sent by the place button.")
+    run_gui(work, scenario)
+    rows = query(work, "SELECT text, mode FROM comments WHERE copy = 1 AND question = '10'")
+    assert ("Sent by the place button.", "inline") in [(r["text"], r["mode"]) for r in rows]
+
+
+def test_note_uses_the_dialog(work):
+    async def scenario(user):
+        await user.open("/grade?item=10&copy=1")
+        await user.should_see("Copy 1")
+        set_tool(user, "note")
+        click_image(user, 400, 200)
+        await user.should_see("Comment on Q10, copy 1")
+        dialog_text(user).type("A numbered note.")
+        user.find(kind=ui.button, content="Add and save").click()
+        await user.should_see("A numbered note.")
+    run_gui(work, scenario)
+    rows = query(work, "SELECT * FROM comments WHERE copy = 1 AND question = '10'")
+    assert ("A numbered note.", "numbered") in [(r["text"], r["mode"]) for r in rows]
 
 
 def test_comment_button_fills_the_transcription(work, tmp_path, monkeypatch):

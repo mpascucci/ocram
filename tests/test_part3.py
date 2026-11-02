@@ -420,3 +420,22 @@ def test_gap_pad_is_read_from_the_items_file(tmp_path):
     (tmp_path / "x.omr.csv").write_text((data / "midterm_CP1-Fall2026.omr.csv").read_text(encoding="utf-8"),
                                         encoding="utf-8")
     assert load_layout(tmp_path / "x.omr.csv").gap_pad_mm == 0   # no items file: no margin known
+
+
+def test_wrap_comment():
+    from omr.grading import wrap_comment
+    assert wrap_comment("one two three", 60) == ["one two three"]
+    assert wrap_comment("aaa bbb ccc ddd", 10) == ["aaa bbb", "ccc ddd"]
+    assert wrap_comment("first\n\nthird", 60) == ["first", "", "third"]   # its own breaks are kept
+    assert all(len(x) <= 20 for x in wrap_comment("word " * 30, 20))
+
+
+def test_remember_comment():
+    from omr.grading import remember_comment
+    recent: list[str] = []
+    remember_comment(recent, "a")
+    remember_comment(recent, "b")
+    remember_comment(recent, "a")                      # used again: first
+    assert recent == ["a", "b"]
+    remember_comment(recent, "b changed", replaces="b")   # picked and edited: updated, not added
+    assert recent == ["b changed", "a"]

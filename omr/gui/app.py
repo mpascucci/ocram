@@ -13,6 +13,7 @@ import asyncio
 import base64
 import colorsys
 import html
+import json
 import math
 import threading
 import zlib
@@ -50,15 +51,23 @@ from .settings import DISPLAY, QUALITY
 
 ID_COLOR = {"confirmed": "positive", "proposed": "orange", "unidentified": "negative"}
 # no points for the whole answer (blank or entirely wrong): the 0 points button, next to Done
-TOOLS = {"X": "X  (1 error)", "~": "~  (½ error)", "comment": "Comment", "erase": "Erase"}
+TOOLS = {"X": "X  (1 error)", "~": "~  (½ error)", "comment": "Comment", "note": "Note", "erase": "Erase"}
+# the Note tool's icon: a sticky note with the number badge of a numbered comment on top (an image: it keeps its colours)
+NOTE_ICON = ("img:data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>"
+             "<path fill='%23757575' d='M17 6H4.99C3.89 6 3 6.9 3 8l.01 11c0 1.1.89 2 1.99 2h8l6-6V8c0-1.1-.9-2-2-2z"
+             "M7 11h10v2H7zm5 5H7v-2h5zm2 3.5V15h5.5z'/>"
+             "<circle cx='17' cy='6' r='5.5' fill='%23ff9900' stroke='%23dd0000' stroke-width='1'/>"
+             "<text x='17' y='9' font-size='8' font-family='sans-serif' font-weight='bold' text-anchor='middle' "
+             "fill='black'>1</text></svg>")
 # on a tablet: short labels and icons (label, icon); the pen opens the handwriting dialog. Then, at
 # the right, the tools that only look: the finger does nothing (a tap to look, not to mark), zoom
 # opens the answer in a dialog
 # (stamp: the stylus writes an X or a ~ directly on the answer: 1 stroke ~, 2 strokes X)
-TOUCH_TOOLS = {"X": ("X", None), "~": ("~", None), "stamp": ("", "gesture"), "comment": ("", "format_shapes"),
+TOUCH_TOOLS = {"X": ("X", None), "~": ("~", None), "stamp": ("", "gesture"), "comment": ("", "comment"), "note": ("", NOTE_ICON),
                "pen": ("", "draw"), "erase": ("", "sym_o_ink_eraser")}
 LOOK_TOOLS = {"finger": ("", "touch_app"), "zoom": ("", "zoom_in")}
 TOOL_KEYS = {"1": "X", "x": "X", "2": "~", "m": "comment", "e": "erase"}
+RECENT_COMMENTS: list[str] = []   # the comments used since the app started, latest first (not saved)
 ERASE_RADIUS_MM = 6.0   # the eraser takes the marks and comments within this distance of the tap (shown as a disk)
 STAMP_MIN_MM, STAMP_MAX_MM = 2.0, 30.0   # the writing's size on the page: smaller is a speck, larger isn't a stamp
 
@@ -70,6 +79,9 @@ def stamp_kind(strokes: int, width_mm: float, height_mm: float) -> str | None:
     return {1: "~", 2: "X"}.get(strokes)
 
 
+# the grader's handle on an inline comment: a pin whose tip is its hot point (its top left, where a tap
+# edits or erases it); drawn on the screen only, never in the annotated PDF
+PIN_PATH = ("M0,0 C-4,-10 -11,-16 -11,-25 a11,11 0 1 1 22,0 C11,-16 4,-10 0,0 Z")
 LINE_GAP_MM = 9   # omr.typ's line-gap: a written answer area is struck through once per line
 FADE_MS = 250     # a new answer fades in
 # the grading page's shortcuts, as listed by H (not while typing in a text box)
@@ -1353,14 +1365,21 @@ def svg_overlay(view: View, marks: list, comments: list, hands: list = ()) -> st
             continue
         cx, cy = view.to_px(c["x"], c["y"])
         # (the overlay gets no mouse events, so no hover text: clicks must reach the image to edit or erase)
-        short = html.escape(c["text"] if len(c["text"]) <= 60 else c["text"][:59] + "…")
+        lines = g.wrap_comment(c["text"], CTX.settings["comment_wrap"])   # its own breaks, wrapped at the setting
         text = 'font-size="30" fill="#b45309" stroke="#fff" stroke-width="6" paint-order="stroke"'
+
+        def block(x: float, y: float) -> str:   # the lines from (x, y), the first one's baseline
+            rows = "".join(f'<tspan x="{x}" dy="{0 if i == 0 else 34}">{html.escape(line) or "&#160;"}</tspan>'
+                           for i, line in enumerate(lines))
+            return f'<text x="{x}" y="{y}" {text}>{rows}</text>'
         if c["mode"] == "numbered":   # its number, the start of the comment beside it
             out.append(f'<circle cx="{cx}" cy="{cy}" r="22" fill="#f90" stroke="#d00" stroke-width="3" />'
                        f'<text x="{cx}" y="{cy + 11}" font-size="32" text-anchor="middle" fill="#000">{number[c["id"]]}</text>'
-                       f'<text x="{cx + 32}" y="{cy + 10}" {text}>{short}</text>')
+                       + block(cx + 32, cy + 10))
         else:   # inline: the text alone, from where it was placed (its top left, as in the PDF)
-            out.append(f'<text x="{cx}" y="{cy + 26}" {text}>{short}</text>')
+            out.append(block(cx, cy + 26)
+                       + f'<g transform="translate({cx},{cy})"><path d="{PIN_PATH}" fill="#d00" stroke="#fff" stroke-width="2" />'
+                         '<circle cy="-25" r="4" fill="#fff" /></g>')
     return "".join(out)
 
 
@@ -1397,6 +1416,10 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     header("Grading", touch=mode)
     big = " size=lg" if mode else ""
     # the answer header: on one line (scrolling sideways if needed), on a tablet wrapping
+    # the tools in groups, a space before each: errors (X ~ stamp), comments (comment note pen), eraser
+    # (the buttons' order in TOUCH_TOOLS, and in TOOLS on a computer)
+    ui.add_css(""".omr-groups-touch .q-btn:nth-child(4), .omr-groups-touch .q-btn:nth-child(7),
+                  .omr-groups-pc .q-btn:nth-child(3), .omr-groups-pc .q-btn:nth-child(5) { margin-left: 18px; }""")
     head_classes = "items-center gap-2 w-full" if mode else "omr-answer-head items-center gap-1 w-full no-wrap"
     if mode:   # no hover on a tablet: a tooltip would stay after a tap
         # no pinch zoom and no pull-to-refresh on the page (two fingers change the item; zoom: its dialog)
@@ -1736,9 +1759,9 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 .tooltip("Every copy's answer to this item, one below the other; click one to grade it (v)")
             # on the tablet: large buttons for the finger or the pen, short labels and icons
             tool = (IconToggle(TOUCH_TOOLS, value="X", on_change=lambda e: pick_tool(e.value, look))
-                    .props("size=lg").classes("omr-tools") if mode   # apart, not one bar (CSS above)
+                    .props("size=lg").classes("omr-tools omr-groups-touch") if mode   # apart, not one bar (CSS above)
                     else ui.toggle(TOOLS, value="X", on_change=lambda e: (state.update(tool=e.value),
-                                                                           tell_tool(e.value))))
+                                                                           tell_tool(e.value))).classes("omr-groups-pc"))
             look = None
             ui.button(icon="undo", on_click=lambda: undo_mark()).props("flat dense" + big) \
                 .mark("undo").tooltip("Undo the last mark or handwriting (z)")
@@ -1859,7 +1882,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             prompt_w = f"width: min(24rem, {max(10, *(len(p) + len(s) + 3 for p, s in it.areas)) + 2}ch)"
         for view in views:
             def on_click(e: events.MouseEventArguments, view=view) -> None:
-                use_tool(copy, it, view, e.image_x, e.image_y)
+                use_tool(copy, it, view, e.image_x, e.image_y, e.sender.parent_slot.parent)
             if rows:
                 blank_row(view, on_click, buttons, column_mm, prompt_w)
                 continue
@@ -1867,10 +1890,12 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             # (a fill the gaps' text block is the page's width: its gaps and comment below it)
             with ui.row().classes("w-full items-start gap-4" + ("" if mode or view.gaps else " no-wrap")):
                 with ui.element("div").classes("min-w-0").style("max-width: 100%"):
-                    image = ui.interactive_image(media(view.shown), content=svg_overlay(view, marks, comments, hands),
-                                                 on_mouse=on_click, events=["click"], cross="red", sanitize=False
-                                                 ).classes("omr-answer-image border cursor-crosshair").style(
-                                                     f"width: {view.w * px_per_mm:.0f}px; max-width: 100%")
+                    # (the wrapper is as large as the image: the live comment box is placed in it, in %)
+                    with ui.element("div").classes("relative").style(f"width: {view.w * px_per_mm:.0f}px; max-width: 100%"):
+                        image = ui.interactive_image(media(view.shown), content=svg_overlay(view, marks, comments, hands),
+                                                     on_mouse=on_click, events=["click"], cross="red", sanitize=False
+                                                     ).classes("omr-answer-image border cursor-crosshair").style(
+                                                         f"width: {view.w * px_per_mm:.0f}px; max-width: 100%")
                     stampable(image, copy, it, view)
 
                     def retouch(view=view, image=image) -> None:
@@ -1897,15 +1922,15 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                                                          on_click=lambda view=view: transcribe_one(copy, it, view)
                                                          ).props("flat dense"))
                         with ui.column().classes("w-72 gap-1"):
-                            ui.label("Comment (placed with the comment tool)").classes("text-xs text-grey-7")
+                            ui.label("Comment (placed with the Comment tool)").classes("text-xs text-grey-7")
                             with ui.row().classes("w-full no-wrap items-start gap-1"):
                                 box = ui.textarea(value=g.draft(store, copy, it, view.n)["text"],
                                                   on_change=lambda e, view=view: comment_edited(e.value, copy, it, view, box)
                                                   ).classes("grow text-sm").props("outlined dense autogrow")
                                 show_verdict(box, copy, it, view)
                                 ui.button(icon="add_comment", on_click=lambda view=view, box=box:
-                                          place_inline(copy, it, view, box.value)
-                                          ).props("flat dense round").tooltip("Place inline (top left of the answer)")
+                                          place_comment(copy, it, view, box.value)
+                                          ).props("flat dense round").tooltip("Place this comment: then click on the answer")
                             saved_comment_select(it, box)
                             gen = ui.button("Auto comment", icon="auto_awesome").props("flat dense")
                             buttons.append(gen)
@@ -1964,11 +1989,13 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     ui.markdown(prompt or "_(no text)_")
                     ui.markdown(f"({solution or '_no solution_'})").classes("text-red-9")
                 with ui.element("div").classes("min-w-0 grow"):   # the rest of the line: a long answer shrinks
-                    stampable(ui.interactive_image(media(view.shown), content=svg_overlay(view, marks, comments, hands),
-                                         on_mouse=on_click, events=["click"], cross="red", sanitize=False
-                                         ).classes("omr-answer-image border cursor-crosshair").style(
-                                             f"width: {min(view.w, column_mm) * px_per_mm:.0f}px; max-width: 100%"),
-                              copy, it, view)
+                    with ui.element("div").classes("relative").style(
+                            f"width: {min(view.w, column_mm) * px_per_mm:.0f}px; max-width: 100%"):
+                        stampable(ui.interactive_image(media(view.shown), content=svg_overlay(view, marks, comments, hands),
+                                             on_mouse=on_click, events=["click"], cross="red", sanitize=False
+                                             ).classes("omr-answer-image border cursor-crosshair").style(
+                                                 f"width: {min(view.w, column_mm) * px_per_mm:.0f}px; max-width: 100%"),
+                                  copy, it, view)
             with ui.row().classes("w-full items-center no-wrap gap-1"):   # the whole width, the comment growing
                 if not view.sketch:
                     shown = ui.button(icon="subject").props("flat dense round" + big) \
@@ -1984,8 +2011,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 show_verdict(box, copy, it, view)
                 ui.button(icon="edit", on_click=lambda: comment_text_dialog(it, box)) \
                     .props("flat dense round" + big).tooltip("Edit the comment in a larger box")
-                ui.button(icon="add_comment", on_click=lambda: place_inline(copy, it, view, box.value)) \
-                    .props("flat dense round" + big).tooltip("Place inline (top left of the answer)")
+                ui.button(icon="add_comment", on_click=lambda: place_comment(copy, it, view, box.value)) \
+                    .props("flat dense round" + big).tooltip("Place this comment: then click on the answer")
                 gen.on_click(lambda: auto_generate(copy, it, view, box, None, gen))
 
     async def transcription_dialog(copy: int, it: g.Item, view: View, button) -> None:
@@ -2023,17 +2050,28 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 ui.button("Save", on_click=lambda: (box.set_value(text.value or ""), dialog.close()))
         open_once(dialog)
 
-    def use_tool(copy: int, it: g.Item, view: View, px: float, py: float) -> None:
-        """A tap on an answer at (px, py) of its image, in Grading or Compare: the chosen tool."""
+    def use_tool(copy: int, it: g.Item, view: View, px: float, py: float, host=None) -> None:
+        """A tap on an answer at (px, py) of its image, in Grading or Compare: the chosen tool.
+        `host` is the element holding the image (the live comment box goes in it)."""
         x, y = view.to_page(px, py)
         if state["tool"] in ("X", "~"):
             done(("mark", g.add_mark(db(), copy, it, view.page, x, y, state["tool"])))
             redraw(copy)
-        elif state["tool"] == "comment":
+        elif state["tool"] in ("comment", "note"):
             near = [c for c in g.comments_of(db(), copy, it)
                     if c["page"] == view.page and abs(c["x"] - x) + abs(c["y"] - y) < 6]
-            # on an existing comment: edit it; elsewhere: a new one
-            comment_dialog(copy, it, view, x, y, near[0] if near else None)
+            existing = near[0] if near else None
+            if state["tool"] == "comment" and existing is None and state.get("prefill"):
+                text, sug = state.pop("prefill")   # sent by the Place button: put as it is, no box
+                show_ghost_text(None)
+                g.add_comment(db(), copy, it, view.page, x, y, text, "inline", suggestion=sug, save=False)
+                g.remember_comment(RECENT_COMMENTS, text)
+                redraw(copy)
+            elif state["tool"] == "comment" and host is not None and (existing is None or existing["mode"] == "inline"):
+                live_comment(copy, it, view, x, y, host, existing)   # written there, on the image
+            else:   # a note (numbered), or a numbered comment to edit: the dialog
+                comment_dialog(copy, it, view, x, y, existing,
+                               "numbered" if state["tool"] == "note" else "inline")
         elif state["tool"] == "pen":
             handwriting_dialog(copy, it, view)
         elif state["tool"] == "zoom":
@@ -2094,7 +2132,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         def tapped(c: int, view: View, e) -> None:
             state["copy"] = c   # the copy worked on: undo, and the one shown on leaving Compare
             fx, fy = e.args
-            use_tool(c, it, view, fx * view.w * PX_PER_MM, fy * view.sh * PX_PER_MM)
+            use_tool(c, it, view, fx * view.w * PX_PER_MM, fy * view.sh * PX_PER_MM, e.sender)
 
         def switched(c: int, what: str, on: bool) -> None:
             state["copy"] = c
@@ -2355,22 +2393,69 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         (g.delete_mark if kind == "mark" else g.delete_comment)(store, ident)
         redraw(copy)
 
-    def place_inline(copy: int, it: g.Item, view: View, text: str) -> None:
-        """The comment box as an inline comment, without the dialog: at the top left of the
-        answer area, below the comments already there."""
+    def place_comment(copy: int, it: g.Item, view: View, text: str) -> None:
+        """The comment box's text as a comment: the Comment tool, its next click on an answer puts
+        that text there as it is, with no box (the box on the page keeps its text)."""
         if not (text or "").strip():
             ui.notify("Empty comment", timeout=800)
             return
-        store = db()
-        inside = [c for c in g.comments_of(store, copy, it) if c["page"] == view.page
-                  and view.x <= c["x"] <= view.x + view.w and view.y <= c["y"] <= view.y + view.h]
-        x, y = view.x + 4, min(view.y + 4 + 8 * len(inside), view.y + view.h - 2)
-        draft = g.draft(store, copy, it, view.n)
+        draft = g.draft(db(), copy, it, view.n)
         # still the generated text (maybe edited): record the model and its raw output
         sug = (draft["model"], draft["raw"]) if draft["model"] else None
-        g.add_comment(store, copy, it, view.page, x, y, text, "inline", suggestion=sug, save=False)
-        g.set_draft(store, copy, it, view.n, "")
-        refresh_answer()
+        state["prefill"] = (text, sug)
+        show_ghost_text(text)
+        tool.set_value("comment")
+        ui.notify("Click on the answer where the comment goes", timeout=2500)
+
+    def live_comment(copy: int, it: g.Item, view: View, x: float, y: float, host, existing=None) -> None:
+        """An inline comment written on the image, like a text area on a slide: a box at the click
+        (the comment's place for an existing one), Enter or leaving it saves, Escape cancels. A
+        comment sent by the box beside the Auto comment doesn't come here (use_tool puts it as it is)."""
+        if existing:
+            x, y = existing["x"], existing["y"]
+        px, py = view.to_px(x, y)
+        left = min(max(100 * px / (view.w * PX_PER_MM), 0), 100)   # the box keeps its width and may run over the image's edge
+        top = min(max(100 * py / (view.sh * PX_PER_MM), 0), 95)
+        origin = {"text": existing["text"] if existing and existing["text"] in RECENT_COMMENTS else None}
+        menu_open: list = []   # while the list of used comments is open, leaving the box doesn't save
+        with host:
+            box = ui.textarea(value=existing["text"] if existing else "",
+                              placeholder="Comment").props("dense outlined autofocus autogrow bg-color=white") \
+                .classes("absolute").style(f"left: {left:.2f}%; top: {top:.2f}%; z-index: 20; "
+                                           "width: 22rem").mark("live-comment")
+            if RECENT_COMMENTS:   # a combo box: the box and, at its right, the comments already used
+                with box.add_slot("append"):
+                    ui.button(icon="arrow_drop_down").props("flat dense round").mark("live-comment-list") \
+                        .on("pointerdown", lambda: menu_open.append(1))
+                    with ui.menu().on("hide", lambda: (menu_open.clear(), None if finished else box.run_method("focus"))):
+                        for used in RECENT_COMMENTS[:30]:
+                            ui.menu_item(used.replace("\n", " ⏎ ")[:80], on_click=lambda used=used: pick(used))
+
+        def pick(used: str) -> None:
+            box.set_value(used)
+            origin["text"] = used   # edited and saved, it updates this remembered comment
+        finished = []
+
+        def finish(save: bool) -> None:
+            if finished:
+                return
+            finished.append(True)
+            text = (box.value or "").strip()
+            box.delete()
+            if not (save and text):
+                return
+            g.remember_comment(RECENT_COMMENTS, text, origin["text"])
+            if existing:
+                g.update_comment(db(), existing["id"], text, existing["mode"])
+            else:
+                g.add_comment(db(), copy, it, view.page, x, y, text, "inline",
+                              save=False)
+            redraw(copy)
+        # Enter saves, Shift+Enter starts a new line
+        box.on("keydown.enter", lambda: finish(True),
+               js_handler="(e) => { if (!e.shiftKey) { e.preventDefault(); emit(); } }")
+        box.on("keydown.escape", lambda: finish(False))
+        box.on("blur", lambda: None if menu_open else finish(True))
 
     def saved_comment_select(it: g.Item, box) -> None:
         """The item's saved comments ("Add and save"), most used first: picking one writes it into `box`.
@@ -2388,14 +2473,15 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                            ).classes("w-full text-sm").props("outlined dense options-dense")
         select.set_enabled(bool(library))
 
-    def comment_dialog(copy: int, it: g.Item, view: View, x: float, y: float, existing=None) -> None:
+    def comment_dialog(copy: int, it: g.Item, view: View, x: float, y: float, existing=None,
+                       default_mode: str | None = None) -> None:
         draft = g.draft(db(), copy, it, view.n) if view.n else {"text": "", "model": None, "raw": None}
         with ui.dialog() as dialog, ui.card().classes("w-[40rem]"):
             ui.label(f"Comment on {it.label}, copy {copy}").classes("font-bold")
             text = ui.textarea(value=existing["text"] if existing else draft["text"]
                                ).classes("w-full").props("autofocus")
             mode = ui.toggle({"inline": "inline (on the page)", "numbered": "numbered [n] + feedback sheet"},
-                             value=existing["mode"] if existing else it.comment_mode)
+                             value=existing["mode"] if existing else default_mode or it.comment_mode)
             saved_comment_select(it, text)
 
             def add(save: bool) -> None:
@@ -2411,6 +2497,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     g.add_comment(db(), copy, it, view.page, x, y, text.value, mode.value, suggestion=sug, save=save)
                     if view.n:
                         g.set_draft(db(), copy, it, view.n, "")
+                g.remember_comment(RECENT_COMMENTS, text.value)
                 dialog.close()
                 redraw(copy)
 
@@ -2534,7 +2621,15 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
 
     ui.keyboard(on_key=on_key)
 
+    def show_ghost_text(text: str | None) -> None:
+        """The pointer's preview of a comment shows this text (up to 6 lines) instead of "text"."""
+        lines = g.wrap_comment(text, CTX.settings["comment_wrap"])[:6] if text else None
+        ui.run_javascript(f"window.omrGhostText = {json.dumps(lines)}")
+
     def tell_tool(value: str) -> None:
+        if value != "comment":
+            state.pop("prefill", None)   # the text sent by a Place button waits for the Comment tool only
+            show_ghost_text(None)
         ui.run_javascript(f"window.omrTool = {value!r}")
 
     # X, ~ and a comment ("text") previewed at half opacity under a hovering mouse or stylus (a finger
@@ -2551,15 +2646,23 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         '~': '<text x="0" y="20" fill="#d00" font-size="90" font-weight="bold" text-anchor="middle">~</text>',
         // the eraser: the disk within which it takes a mark or a comment
         'erase': `<circle r="{ERASE_RADIUS_MM * PX_PER_MM:.1f}" fill="#d00" fill-opacity="0.5" stroke="#d00" stroke-width="2" />`,
-        // a comment: where its text will start (an inline one's top left)
-        'comment': '<text x="0" y="26" font-size="30" fill="#b45309" stroke="#fff" stroke-width="6" paint-order="stroke">text</text>'}};
+        // a comment: where its text will start (an inline one's top left); the text a Place button sent, if any
+        'comment': () => {{
+          const pin = '<path d="{PIN_PATH}" fill="#d00" stroke="#fff" stroke-width="2" /><circle cy="-25" r="4" fill="#fff" />';
+          const lines = window.omrGhostText || ['text'], esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+          return pin + '<text y="26" font-size="30" fill="#b45309" stroke="#fff" stroke-width="6" paint-order="stroke">'
+            + lines.map((t, i) => `<tspan x="0" dy="${{i ? 34 : 0}}">${{esc(t) || '&#160;'}}</tspan>`).join('') + '</text>';
+        }},
+        // a note: its number in an orange disk
+        'note': '<circle r="22" fill="#f90" stroke="#d00" stroke-width="3" /><text y="11" font-size="32" text-anchor="middle">n</text>'}};
       document.addEventListener('pointermove', e => {{
         const area = e.pointerType != 'touch' && e.buttons == 0 && shapes[window.omrTool]
                      && e.target.closest && e.target.closest('.omr-answer-image');
         const img = area && area.querySelector('img');
         if (!img || !img.naturalWidth) {{ ghost.style.display = 'none'; return; }}
         const k = area.getBoundingClientRect().width / img.naturalWidth, half = 100 * k;
-        ghost.innerHTML = `<svg width="${{2 * half}}" height="${{2 * half}}" viewBox="-100 -100 200 200">${{shapes[window.omrTool]}}</svg>`;
+        const shape = shapes[window.omrTool];
+        ghost.innerHTML = `<svg width="${{2 * half}}" height="${{2 * half}}" viewBox="-100 -100 200 200" style="overflow: visible">${{typeof shape == 'function' ? shape() : shape}}</svg>`;
         Object.assign(ghost.style, {{display: 'block', left: (e.clientX - half) + 'px', top: (e.clientY - half) + 'px'}});
       }});
       document.addEventListener('pointerleave', () => {{ ghost.style.display = 'none'; }});
@@ -3649,6 +3752,11 @@ def settings_page() -> None:
                  "A stroke is remembered, and shown in red, for this long after it ended: strokes closer "
                  "than that make one writing, and the mark is placed when it has passed.").classes("text-sm text-grey-8")
         settings_select("stamp_delay", "Stroke memory").classes("w-32")
+    with ui.card().classes("w-full max-w-4xl"):
+        ui.label("Comments on the answers").classes("text-lg font-bold")
+        ui.label("Inline comments are drawn on the answer image in lines of at most this many characters "
+                 "(their own line breaks are kept).").classes("text-sm text-grey-8")
+        number("comment_wrap", "Wrap inline comments at", "characters", 20, 200)
     ui.label(f"Saved in {settings.path()}").classes("text-xs text-grey-7")
 
 

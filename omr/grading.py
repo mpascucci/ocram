@@ -7,6 +7,7 @@ Scoring (plan/4-gui.md):
     exam score  = sum of item scores / W * 100, W = total weight of the non-bonus items
 """
 
+import textwrap
 import csv
 import json
 import unicodedata
@@ -24,6 +25,26 @@ MARK_VALUES = {"X": 1.0, "~": 0.5}
 ZERO = "0"        # mark meaning "no points for this item" (blank or entirely wrong answer)
 MARK_KINDS = ("X", "~", ZERO)
 COMMENT_MODES = ("inline", "numbered")
+
+
+def remember_comment(recent: list[str], text: str, replaces: str | None = None, keep: int = 200) -> None:
+    """The comments used in this session, latest first (kept in memory only): `text` goes first;
+    `replaces`, the remembered comment it was picked from and edited, is updated (dropped)."""
+    text = text.strip()
+    for old in (replaces, text):
+        while old in recent:
+            recent.remove(old)
+    if text:
+        recent.insert(0, text)
+        del recent[keep:]
+
+
+def wrap_comment(text: str, width: int) -> list[str]:
+    """A comment's lines for drawing: its own line breaks kept, each line wrapped at `width` characters."""
+    lines: list[str] = []
+    for paragraph in text.split("\n"):
+        lines += textwrap.wrap(paragraph, max(width, 10), break_long_words=True) or [""]
+    return lines
 
 
 @dataclass(frozen=True)

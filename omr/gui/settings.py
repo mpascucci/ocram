@@ -67,6 +67,7 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "init_empty": False,   # Initialize: an empty exam instead of the example template
             "auto_next": True,  # grading: the next answer opens when one is marked done
             "shown_pad": True,  # grading: answers shown with half a line of the page more above and below
+            "comment_wrap": 60,   # grading: the characters per line of an inline comment drawn on the answer
             "stamp_delay": "0.5 s",   # grading, Stamp pen: how long a stroke is remembered and shown (STAMP_DELAY)
             "done_delay": "0.4 s",   # grading: after Done, before the next answer opens (DONE_DELAY)
             "scan_advice_open": True,  # scan and read: the How to scan card unfolded
