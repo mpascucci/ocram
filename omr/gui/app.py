@@ -1551,7 +1551,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     def set_item_param(field: str, value) -> None:
         """The Error budget and Weight boxes of the question and solution card: the item's error budget (errors
         giving 0 points) or weight changes for every copy, at each change; the bar and the score
-        follow (not redrawn: the box keeps the focus)."""
+        follow (the card is not redrawn: the box keeps the focus; Compare redraws its rows)."""
         it = state["item"]
         old = it.error_budget if field == "error_budget" else it.weight
         if value is None or value < (0.5 if field == "error_budget" else 0) or value == old:
@@ -1559,7 +1559,9 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         g.set_item_params(db(), it, float(value) if field == "error_budget" else it.error_budget,
                           float(value) if field == "weight" else it.weight)
         state["item"] = it = next(i for i in g.items(db()) if i.key == it.key)
-        if state["copy"] is not None and state.get("points"):
+        if state["compare"]:   # every row's bar uses the item: drawn again
+            answer.refresh()
+        elif state["copy"] is not None and state.get("points"):
             score_bar(g.sheet_score(db(), state["copy"], [it]), it)
 
     def score_bar(score, it: g.Item) -> None:

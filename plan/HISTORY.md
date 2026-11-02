@@ -185,3 +185,4 @@
 2026-11-02 13:50 — Grading hearts: the label after them has a fixed width, so the hearts don't move when its text changes
 2026-11-02 14:05 — Grading on a tablet opens with the Stamp pen (freehand error marker) as the tool, not X; with the Stamp pen, a second stroke waits 0.2 s before the strokes go and the X is placed
 2026-11-02 14:25 — Grading (PC): the Error budget and Weight boxes moved from the answer header to the header of the question and solution card, replacing the figures of its label (the tablet too)
+2026-11-02 12:58 Grading: a change of Error budget or Weight redraws the Compare view's life bars
