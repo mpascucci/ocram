@@ -2065,7 +2065,6 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 text, sug = state.pop("prefill")   # sent by the Place button: put as it is, no box
                 show_ghost_text(None)
                 g.add_comment(db(), copy, it, view.page, x, y, text, "inline", suggestion=sug, save=False)
-                g.remember_comment(RECENT_COMMENTS, text)
                 redraw(copy)
             elif state["tool"] == "comment" and host is not None and (existing is None or existing["mode"] == "inline"):
                 live_comment(copy, it, view, x, y, host, existing)   # written there, on the image
@@ -2418,18 +2417,34 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         top = min(max(100 * py / (view.sh * PX_PER_MM), 0), 95)
         origin = {"text": existing["text"] if existing and existing["text"] in RECENT_COMMENTS else None}
         menu_open: list = []   # while the list of used comments is open, leaving the box doesn't save
+        # on a tablet the box is a dialog in the middle of the page (the soft keyboard would hide a box on the image)
+        dialog = None
         with host:
-            box = ui.textarea(value=existing["text"] if existing else "",
-                              placeholder="Comment").props("dense outlined autofocus autogrow bg-color=white") \
-                .classes("absolute").style(f"left: {left:.2f}%; top: {top:.2f}%; z-index: 20; "
-                                           "width: 22rem").mark("live-comment")
-            if RECENT_COMMENTS:   # a combo box: the box and, at its right, the comments already used
-                with box.add_slot("append"):
-                    ui.button(icon="arrow_drop_down").props("flat dense round").mark("live-comment-list") \
-                        .on("pointerdown", lambda: menu_open.append(1))
-                    with ui.menu().on("hide", lambda: (menu_open.clear(), None if finished else box.run_method("focus"))):
-                        for used in RECENT_COMMENTS[:30]:
-                            ui.menu_item(used.replace("\n", " ⏎ ")[:80], on_click=lambda used=used: pick(used))
+            if mode:
+                dialog = ui.dialog()
+                with dialog, ui.card().classes("w-[36rem] max-w-full gap-2") as holder:
+                    ui.label("Inline comment").classes("font-bold")
+            else:
+                holder = host
+            with holder:
+                box = ui.textarea(value=existing["text"] if existing else "", placeholder="Comment") \
+                    .props("dense outlined autofocus autogrow" + ("" if mode else " bg-color=white")).mark("live-comment")
+                if mode:
+                    box.classes("w-full")
+                else:
+                    box.classes("absolute").style(f"left: {left:.2f}%; top: {top:.2f}%; z-index: 20; width: 22rem")
+                if RECENT_COMMENTS:   # a combo box: the box and, at its right, the comments already used
+                    with box.add_slot("append"):
+                        ui.button(icon="arrow_drop_down").props("flat dense round").mark("live-comment-list") \
+                            .on("pointerdown", lambda: menu_open.append(1))
+                        with ui.menu().on("hide", lambda: (menu_open.clear(), None if finished else box.run_method("focus"))):
+                            for used in RECENT_COMMENTS[:30]:
+                                ui.menu_item(used.replace("\n", " ⏎ ")[:80], on_click=lambda used=used: pick(used))
+                if mode:
+                    with ui.row().classes("w-full items-center"):
+                        ui.space()
+                        ui.button("Cancel", on_click=lambda: finish(False)).props("flat")
+                        ui.button("Save", on_click=lambda: finish(True)).props("color=primary").mark("live-comment-save")
 
         def pick(used: str) -> None:
             box.set_value(used)
@@ -2441,6 +2456,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 return
             finished.append(True)
             text = (box.value or "").strip()
+            if dialog:
+                dialog.close()
             box.delete()
             if not (save and text):
                 return
@@ -2455,7 +2472,11 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         box.on("keydown.enter", lambda: finish(True),
                js_handler="(e) => { if (!e.shiftKey) { e.preventDefault(); emit(); } }")
         box.on("keydown.escape", lambda: finish(False))
-        box.on("blur", lambda: None if menu_open else finish(True))
+        if dialog:
+            dialog.on("hide", lambda: finish(False))   # dismissed outside: cancelled
+            dialog.open()
+        else:
+            box.on("blur", lambda: None if menu_open else finish(True))
 
     def saved_comment_select(it: g.Item, box) -> None:
         """The item's saved comments ("Add and save"), most used first: picking one writes it into `box`.

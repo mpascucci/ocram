@@ -488,6 +488,21 @@ def test_place_button_puts_the_comment_as_it_is(work):
     assert ("Sent by the place button.", "inline") in [(r["text"], r["mode"]) for r in rows]
 
 
+def test_live_comment_is_a_dialog_on_a_tablet(work):
+    async def scenario(user):
+        await user.open("/grade?item=10&copy=1&touch=1")
+        await user.should_see("Copy 1")
+        set_tool(user, "comment")
+        click_image(user, 300, 220)
+        await user.should_see("Inline comment")                    # in the middle of the page, not on the image
+        user.find(marker="live-comment").type("Typed on the tablet.")
+        user.find(marker="live-comment-save").click()
+        await user.should_see("Typed on the tablet.")
+    run_gui(work, scenario)
+    rows = query(work, "SELECT text, mode FROM comments WHERE copy = 1 AND question = '10'")
+    assert ("Typed on the tablet.", "inline") in [(r["text"], r["mode"]) for r in rows]
+
+
 def test_note_uses_the_dialog(work):
     async def scenario(user):
         await user.open("/grade?item=10&copy=1")

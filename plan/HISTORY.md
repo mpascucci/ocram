@@ -157,3 +157,6 @@
 2026-11-02 09:12 — Place button beside Auto comment: the next click on the answer puts the comment as it is (no box opens); the preview returns to "text" afterwards; test
 2026-11-02 09:13 — Grading: an inline comment has a pin at its top left (its hot point: where a tap edits or erases it), on screen only, not in the annotated PDF; the comment preview has it too
 2026-11-02 09:15 — Grading tool bar: a space between the groups of tools: errors (X, ~, stamp), comments (comment, note, pen), eraser
+2026-11-02 09:18 — Tablet mode: the Comment tool's box opens as a dialog in the middle of the page (Cancel / Save, the list of used comments as on the computer), not on the image; test
+2026-11-02 09:19 — Tablet comment dialog: its title is "Inline comment"
+2026-11-02 09:20 — Comments placed with the button beside Auto comment are not added to the used comments list
