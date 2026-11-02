@@ -247,5 +247,7 @@ def setup_dialog(on_done: Callable[[], None] | None = None) -> None:
         if on_done:
             on_done()
 
-    dialog.on("hide", lambda: st["stop"].set())   # closed during a download: it stops
+    # closed during a download: it stops (on the close itself: open_once then deletes the dialog, so its
+    # "hide" event would come too late)
+    dialog.on_value_change(lambda e: None if e.value else st["stop"].set())
     open_once(dialog)

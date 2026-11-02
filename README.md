@@ -48,7 +48,7 @@ python tests/synth.py --out ~/omr-demo   # a demo exam with 3 scanned copies
 omr gui                                  # home screen: generation, correction, calibration
 ```
 
-In Correct an exam, choose `~/omr-demo` in Scan and read, then grade; in Generate an exam, start your own exam. `omr generate-gui`, `omr correct-gui` and `omr calibrate-gui` open the app on that section.
+In Correct an exam, choose `~/omr-demo` in Scan and read, then grade; in Generate an exam, start your own exam. `omr generate-gui` and `omr correct-gui` open the app on that section.
 
 Run the tests with `pip install ".[test]"` and `pytest`; they don't need Ollama.
 
@@ -79,7 +79,7 @@ omr starts Ollama by itself (Mac and Windows) when it is installed. The home scr
 
 ## How it works
 
-0. **Calibrate** once per printer and scanner (`omr calibrate-gui`): a test sheet sets the font, outlines and bubble thresholds.
+0. **Calibrate** once per printer and scanner (Calibrate, on the home screen of `omr gui`): a test sheet sets the font, outlines and bubble thresholds.
 1. **Generate**: `omr generate-gui` initializes a working folder for the exam; you write the questions with the [exam functions](omr/docs/writing-exams.md), build, and make the exam copies PDF.
 2. **Print** the exam copies PDF (not the proof-reading exam PDF: only the exam copies PDF numbers the copies).
 3. **Scan** the completed exams into the folder's `scans/`.

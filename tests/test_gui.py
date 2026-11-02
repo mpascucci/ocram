@@ -97,8 +97,7 @@ def test_home_and_shared_working_folder(tmp_path):
         await user.should_see("Working folder:")      # the folder line: chosen, the same as generation's
         await user.should_see(tmp_path.name)
         await user.open("/")
-        user.find(kind=ui.button, content="Calibrate").click()
-        await user.should_see("Read the scan")
+        await user.should_see(kind=ui.button, content="Calibrate")   # calibration: in the home card
     run_gui(tmp_path, scenario)
 
 
@@ -135,17 +134,17 @@ def test_calibration(work, tmp_path):
     async def scenario(user):
         await user.open("/")
         await user.should_see("Not calibrated yet")
-        await user.open("/calibration")
         await user.should_see("Printer and scanner calibration")
-        await user.should_see("Not calibrated")
+        user.find(kind=ui.button, content="Calibrate").click()
+        await user.should_see("the names of the printer and scanner")
         inputs = {e.props.get("label"): e for e in user.find(ui.input).elements}
+        inputs["Printer"].set_value("Office printer")
+        for step in ("name", "print", "fill", "scan"):
+            user.find(marker=f"next-{step}").click()
         inputs["Scan file (PDF or image)"].set_value(str(scan))
-        inputs["Printer (optional)"].set_value("Office printer")
         user.find(kind=ui.button, content="Read the scan").click()
         await user.should_see("Proposed font:", retries=300)      # the scan is read in a thread
-        await user.should_see("not printed correctly: Libertinus (regular, bold)")   # in the results dialog
-        user.find(kind=ui.button, content="Close").click()
-        user.find(kind=ui.button, content="Show the results").click()   # opened again from the page
+        await user.should_see("not printed correctly: Libertinus (regular, bold)")   # the results dialog
         user.find(kind=ui.button, content="Save these print settings").click()
         await asyncio.sleep(0.5)
     run_gui(work, scenario)
@@ -165,8 +164,8 @@ def test_benchmark_results(work):
     printconfig.save(replace(old or printconfig.PrintConfig(), benchmark=rows))
 
     async def scenario(user):
-        await user.open("/calibration")
-        user.find(kind=ui.button, content="Benchmark results").click()
+        await user.open("/")
+        user.find(kind=ui.button, content="Last Handwriting benchmark").click()
         await user.should_see("Benchmark of the identification models")
         (table,) = user.find(ui.table).elements
         assert [(r["model"], r["task"], r["error_pct"]) for r in table.rows] == [("m1", "capitals", "2%"),
@@ -925,7 +924,7 @@ def test_grade_scale_and_export_tab(work):
         boxes = sorted((e for e in user.find(ui.number).elements if not e.props.get("label")), key=lambda e: e.id)
         assert [b.value for b in boxes[:3]] == [85, 75, 70]
         await user.open("/export")
-        await user.should_see("Export documents")
+        await user.should_see("Summary table")
         from omr.gui import settings
         sheet = user.find(kind=ui.checkbox, content="Letter grades in a separate sheet").elements.pop()
         assert sheet.parent_slot.parent.visible                  # Excel by default: the workbook's choices

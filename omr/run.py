@@ -23,6 +23,3 @@ def generate_gui() -> None:
 def correct_gui() -> None:
     main(command="correct-gui")
 
-
-def calibrate_gui() -> None:
-    main(command="calibrate-gui")

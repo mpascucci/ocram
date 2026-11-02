@@ -89,6 +89,7 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "grading_open": False,    # results: the Grading card unfolded
             "distribution_open": True,   # results: the Score distribution card unfolded
             "averages_open": True,       # results: its Average score per question unfolded
+            "calibration_card_open": False,   # home: the Printer and scanner calibration card unfolded
             "models_card_open": False,   # home: the Offline AI features card unfolded (folded by default)
             # the settings page: its cards unfolded
             "settings_root_open": True, "settings_scales_open": True, "settings_gui_open": True,

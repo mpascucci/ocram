@@ -4,7 +4,7 @@ not available in normal use; any normal start deletes the kept pairings.
 
     ~/virtualenvs/omr/bin/python dev_gui.py gui --port 8091 --work ~/Downloads/omr-demo/build/read
 
-The arguments are those of python -m omr gui (or generate-gui, correct-gui, calibrate-gui).
+The arguments are those of python -m omr gui (or generate-gui, correct-gui).
 NiceGUI's reload runs this file again in the server process, hence the guard below.
 """
 

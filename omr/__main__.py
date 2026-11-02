@@ -6,7 +6,6 @@ omr-<command> ..., e.g. omr-correct-gui: omr/run.py)
     gui            the app in the browser, on its home screen: generation, correction, calibration
     generate-gui   the app, on exam generation: exam source, class list, PDFs, exam copies PDF
     correct-gui    the app, on exam correction: scan and read, review, grade, export
-    calibrate-gui  the app, on printer and scanner calibration
 
 The other steps (exam copies PDF, scan and read, calibration) are done in the app.
 """
@@ -98,8 +97,7 @@ def main(argv: list[str] | None = None, command: str | None = None, dev: bool = 
     for name, page, text in (("gui", "/", "open the app in the browser: generation, correction, calibration"),
                              ("generate-gui", "/generate", "open the app on exam generation"),
                              ("correct-gui", "/scan", "open the app on exam correction: scan and read, grade, "
-                                                      "export"),
-                             ("calibrate-gui", "/calibration", "open the app on printer and scanner calibration")):
+                                                      "export")):
         p = add(name, help=text)
         p.add_argument("--work", help="work folder used by scan and read (default: the working folder "
                        "chosen in the app)")

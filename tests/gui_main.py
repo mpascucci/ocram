@@ -18,10 +18,12 @@ import omr.gui.calibration as gui_calibration  # noqa: E402
 import omr.gui.editor as gui_editor  # noqa: E402
 import omr.gui.generate as gui_generate  # noqa: E402
 import omr.gui.main as gui_main  # noqa: E402
+import omr.gui.modelsetup as gui_modelsetup  # noqa: E402
 from omr.examfolder import results_db  # noqa: E402
 
 gui_app = importlib.reload(gui_app)
-for module in (gui_calibration, gui_generate, gui_editor, gui_main):
+# modelsetup too: a test may have imported it with an earlier app module (its `A`, without the fakes)
+for module in (gui_calibration, gui_generate, gui_editor, gui_main, gui_modelsetup):
     importlib.reload(module)
 if os.environ.get("OMR_GUI_TEST_FAKE_MODEL"):   # fixed answers instead of the local model
     gui_app.transcribe = lambda *a, **k: ("x = input()", 0.1, "test")

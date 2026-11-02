@@ -32,6 +32,7 @@ The scan is aligned like an exam page (markers, QR), then:
 - **Bubbles:** fill and outside ink of the filled, crossed and empty bubbles give the reading thresholds (between the classes, kept within sane limits).
 - **Geometry:** marker residuals, rotation, and the printed scale when the scan has a known paper size (warns about "fit to page").
 - The result opens in a dialog (report, warnings, the crops of the font table, outlines and bubbles; Save these print settings, Close); the Settings page keeps the steps, the saved calibration and a Show the results button to reopen it.
+- 2026-11-02: the procedure is a wizard (a dialog with vertical steps, from the Calibration wizard button of the calibration page): name the setup, print the sheet, fill it in, scan it, read the scan (the results in a dialog over the wizard: Save these print settings, Close; Show the results in the step), benchmark (optional; its table in the step); the page keeps the saved calibration and the Last benchmark results dialog. Later the same day the page and the `omr calibrate-gui` command were removed: the saved calibration, the Calibrate button (in its title) and Last Handwriting benchmark are in the home screen's Printer and scanner calibration card.
 
 ## What the settings change
 

@@ -21,11 +21,11 @@ my-exam/
 
 Archive an exam by keeping the snapshot zip and `scans/`: unzipped in the folder, the snapshot restores everything else.
 
-All the steps are done in one app in the browser, `omr gui`: its home screen leads to the three sections, Calibration, Generation and Correction (`omr calibrate-gui`, `omr generate-gui`, `omr correct-gui` open it on one of them). Generation and Correction each remember their own working folder: you can prepare one exam while grading another.
+All the steps are done in one app in the browser, `omr gui`: its home screen leads to Generation and Correction (`omr generate-gui`, `omr correct-gui` open it on one of them) and holds the printer and scanner calibration. Generation and Correction each remember their own working folder: you can prepare one exam while grading another.
 
 ## 0. Calibrate (once per printer and scanner)
 
-Calibration (`omr calibrate-gui`, teal): download the one-page test sheet, print it, fill it in as it asks, scan it and read it. It finds the fonts your printer handles, whether its QR code reads back, the outline darkness that survives scanning and the bubble thresholds for your pen and scanner, and benchmarks the local identification models on your handwriting. The settings are saved for your user (`%APPDATA%\omr\print.toml` on Windows, `~/.config/omr/print.toml` elsewhere) and used by Build, Make exam copies PDF and Read.
+Calibration (the Printer and scanner calibration card of the home screen, its Calibrate button): name the printer and scanner, download the one-page test sheet, print it, fill it in as it asks, scan it and read it. It finds the fonts your printer handles, whether its QR code reads back, the outline darkness that survives scanning and the bubble thresholds for your pen and scanner, and benchmarks the local identification models on your handwriting. The settings are saved for your user (`%APPDATA%\omr\print.toml` on Windows, `~/.config/omr/print.toml` elsewhere) and used by Build, Make exam copies PDF and Read.
 
 ## 1. Generate
 

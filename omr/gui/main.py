@@ -1,8 +1,8 @@
 """The app: one local web app (NiceGUI) on 127.0.0.1 with three sections (plan/GUI_REDESIGN.md):
 exam generation (generate.py, orange, /generate), exam correction (app.py and scanread.py, blue,
-/scan, /flags, /overview, /ident, /grade, /results, /export) and printer and scanner calibration
-(calibration.py, teal, /calibration); the models and display in /settings. The home screen (/)
-leads to them. omr gui, or a section directly: omr generate-gui, correct-gui, calibrate-gui.
+/scan, /flags, /overview, /ident, /grade, /results, /export), and printer and scanner calibration in
+a card of the home screen (calibration.py, teal); the models and display in /settings. The home
+screen (/) leads to them. omr gui, or a section directly: omr generate-gui, correct-gui.
 """
 
 import asyncio
@@ -17,7 +17,7 @@ from .. import printconfig
 from ..convert import ram_gb
 from .. import ollamasetup
 from . import app as A
-from . import calibration, editor, generate, tablet   # their pages register on import
+from . import calibration, editor, generate, tablet   # their pages register on import (calibration: the home card)
 from .common import open_once, settings_button
 from .modelsetup import comfortable_size, gpu_memory_gb, setup_dialog
 from .theme import BLUE, ORANGE, TEAL
@@ -62,6 +62,7 @@ def home_page() -> None:
         ui.label("omr").classes("text-lg font-bold")
         ui.label("exams with offline optical reading").classes("text-sm")
         ui.space()
+        A.model_indicator()   # the calibration's benchmark uses the local model
         settings_button()
 
     with ui.column().classes("w-full max-w-4xl mx-auto gap-6"):
@@ -74,21 +75,23 @@ def home_page() -> None:
 
         # done rarely: smaller, but first while nothing is saved
         cfg = printconfig.load()
-        with ui.card().classes("w-full").style(
-                f"border-left: 6px solid {TEAL if cfg else 'orange'}"):
-            with ui.row().classes("items-center gap-3 w-full"):
+        stop = "(e) => e.stopPropagation()"   # a button in the title doesn't fold the card
+        with ui.card().classes("w-full").style(f"border-left: 6px solid {TEAL if cfg else 'orange'}"), \
+                ui.expansion(value=A.CTX.settings["calibration_card_open"],
+                             on_value_change=lambda e: A.remember("calibration_card_open", e.value)) \
+                .classes("w-full").props("dense header-class='px-0'") as fold:
+            with fold.add_slot("header"), ui.row().classes("items-center gap-3 w-full no-wrap"):   # shown folded too
                 ui.icon("tune", size="md").style(f"color: {TEAL}")
                 ui.label("Printer and scanner calibration").classes("text-lg font-bold")
-                # the details are in the Calibration section
                 ui.icon("check_circle" if cfg else "error", color="positive" if cfg else "orange", size="2.25rem")
                 ui.space()
                 if cfg:
-                    ui.button("Reset", icon="restart_alt", on_click=reset_calibration).props("flat color=negative")
-                ui.button("Calibrate", icon="arrow_forward", color=TEAL,
-                          on_click=lambda: ui.navigate.to("/calibration")).props("outline" if cfg else "")
-            if cfg is None:
-                ui.label("Not calibrated yet: do this before the first exam (once per printer and scanner).") \
-                    .classes("text-sm text-orange-9 font-bold")
+                    ui.button("Reset", icon="restart_alt", on_click=reset_calibration).props("flat color=negative") \
+                        .on("click", js_handler=stop)
+                ui.button("Calibrate", icon="auto_fix_high", color=TEAL, on_click=calibration.wizard) \
+                    .props("outline" if cfg else "text-color=white").on("click", js_handler=stop) \
+                    .tooltip("The calibration wizard: print, fill in and scan the sheet, read it")
+            calibration.card_body()
 
         local_models_card()
 
@@ -216,6 +219,8 @@ def local_models_card() -> None:
             off("Ollama is not running", start=ollamasetup.can_start())
             return
         models = await run.io_bound(client.models)
+        if models is None:   # run.io_bound gives None while the app shuts down
+            return
         chosen = {A.CTX.settings[k] for k in ("ident_model", "transcribe_model")} & models
         if not chosen:   # the models set for reading aren't in Ollama
             off("No offline model selected")
