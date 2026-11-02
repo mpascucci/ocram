@@ -50,3 +50,48 @@ def test_temperature():
     """0 unless asked (comments: the variety of the settings)."""
     assert Ollama()._options()["temperature"] == 0
     assert Ollama(temperature=0.5, num_predict=200)._options() == {"temperature": 0.5, "num_predict": 200}
+
+
+def test_missing_model_says_so():
+    import http.server
+
+    class NotFound(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), NotFound)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        with pytest.raises(OllamaError) as e:
+            Ollama(f"http://127.0.0.1:{srv.server_port}", timeout=5).chat("qwen-x:3b", "hello")
+    finally:
+        srv.shutdown()
+    assert "qwen-x:3b is not installed" in str(e.value) and "Settings" in str(e.value)
+
+
+def test_abort_stops_a_request_in_flight():
+    """The Cancel button: abort_all closes the connection of a request waiting for the model."""
+    from omr.ollama import OllamaCancelled, abort_all
+    port, held = fake_server(answer=False)
+    found: list = []
+
+    def ask():
+        try:
+            Ollama(f"http://127.0.0.1:{port}", timeout=30).chat("model", "hello")
+        except OllamaError as e:
+            found.append(e)
+    t = threading.Thread(target=ask)
+    t.start()
+    for _ in range(100):   # until the request is waiting on the server
+        if held:
+            break
+        threading.Event().wait(0.05)
+    assert held and abort_all() == 1
+    t.join(5)
+    assert not t.is_alive() and isinstance(found[0], OllamaCancelled)
+    for conn in held:
+        conn.close()

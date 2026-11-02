@@ -311,3 +311,42 @@ def test_page_pdf(store, tmp_path):
     doc = pymupdf.open(out)
     assert doc.page_count == 1 and doc[0].get_images()
     assert g.page_pdf(store, 99, 1, tmp_path / "none.pdf") is None
+
+
+def test_model_verdict_on_a_comment():
+    from omr.assist import parse_verdict, raw_suggestion
+    assert parse_verdict('{"correct": false, "comment": "Wrong loop."}') == ("Wrong loop.", False)
+    assert parse_verdict('{"correct": true, "comment": "Correct."}') == ("Correct.", True)
+    assert parse_verdict("Just text") == ("Just text", None)           # malformed: the comment is kept
+    assert parse_verdict('{"correct": "yes", "comment": "x"}')[1] is None
+    assert raw_suggestion("Correct.", None) == "Correct."
+
+
+def test_verdict_follows_the_unedited_comment(store):
+    from omr.assist import raw_suggestion
+    it = item(store, "3a")
+    copy = store.copies()[0]
+    g.set_draft(store, copy, it, 1, "Wrong loop.", suggestion=("m", raw_suggestion("Wrong loop.", False)))
+    assert g.verdict(store, copy, it, 1) is False
+    g.set_draft(store, copy, it, 1, "Wrong loop, edited.")          # an edit drops the verdict
+    assert g.verdict(store, copy, it, 1) is None
+    g.set_draft(store, copy, it, 1, "Plain", suggestion=("m", "Plain"))
+    assert g.verdict(store, copy, it, 1) is None
+
+
+def test_wrong_gaps_is_a_visual_help(store):
+    from dataclasses import replace
+    it = replace(item(store, "3a"), areas=(("", "Alpha"), ("", "été"), ("", "gamma"), ("", "delta")))
+    copy = store.copies()[0]
+    for n, text in ((1, "alpha."), (2, "ete"), (3, ""), (4, "wrong")):
+        g.save_transcription(store, copy, it, n, text, "m", "2", 0.1)
+    assert g.wrong_gaps(store, copy, it, [1, 2, 3, 4]) == {3, 4}   # case, accents, final dot don't matter; empty does
+    assert g.wrong_gaps(store, copy, it, [5]) == set()             # no such gap: not judged
+    assert g.marks_of(store, copy, it) == g.marks_of(store, copy, it)   # and no mark is made by it
+
+
+def test_empty_transcription_is_cleaned():
+    from omr.read import clean_transcription
+    assert clean_transcription(" [empty] \n") == "" and clean_transcription("[Empty]") == ""
+    assert clean_transcription('""') == "" and clean_transcription(" '' ") == "" and clean_transcription("") == ""
+    assert clean_transcription(" x = 1 ") == "x = 1" and clean_transcription('"hi"') == '"hi"'   # real quotes stay

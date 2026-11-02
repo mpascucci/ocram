@@ -4,7 +4,7 @@ Its entries are paths of the working folder, so unzipping it there (next to scan
 restores the exam:
 
     <name>.typ, <name>.pdf, <name>_solutions.pdf, the class list, README.md
-    export/exam.toml, export/<name>_copies_to_print.pdf
+    export/exam.toml, export/<name>_copies_to_print.pdf, images/ (the image cards' files)
     build/omr.typ, build/<name>.omr.csv, build/<name>.items.json, build/copies.csv, build/exam.json
     (only in the zip, not in the folder), and the rest of build/ (not build/read/)
                                   written by Make exam copies PDF (generation app): a new zip,
@@ -98,12 +98,13 @@ def check_replace(folder: Path) -> None:
 
 def _generation_files(folder: Path, source: Path, print_pdf: Path, roster: Path | None) -> list[Path]:
     """What Make exam copies PDF puts in the snapshot: the root files, export/ (exam.toml, the
-    exam copies PDF), and build/ except build/read/."""
+    exam copies PDF), images/ (the image cards' files), and build/ except build/read/."""
     root = [source, source.with_suffix(".pdf"), source.with_name(source.stem + "_solutions.pdf"), roster,
             folder / "README.md"]
     build = folder / BUILD
     built = [p for p in sorted(build.rglob("*")) if p.is_file() and (build / READ) not in p.parents]
-    return [p for p in root + [exam_file(folder), print_pdf] + built if p and p.exists()]
+    images = [p for p in sorted((folder / "images").rglob("*")) if p.is_file()]
+    return [p for p in root + [exam_file(folder), print_pdf] + images + built if p and p.exists()]
 
 
 def make(folder: Path, source: Path, layout: Layout, print_pdf: Path, copies: int, named: int,

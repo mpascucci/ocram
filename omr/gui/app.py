@@ -13,6 +13,7 @@ import asyncio
 import base64
 import colorsys
 import html
+import math
 import threading
 import zlib
 from collections.abc import Callable
@@ -29,7 +30,8 @@ from nicegui.element import Element
 
 from .. import grades, grading as g
 from ..align import PX_PER_MM, crop_mm
-from ..assist import suggest_comment, suggest_sketch_comment, transcribe
+from ..crops import GAP_PAD_Y_MM
+from ..assist import raw_suggestion, suggest_comment, suggest_sketch_comment, transcribe
 from .. import snapshot
 from ..examfolder import CORRECTION_PDF, EXPORT, config, exam_folder_of, id_label, read_dir, results_db, \
     save_config
@@ -38,7 +40,7 @@ from ..read import identify_again, read_copy
 from ..footer import PROMPT as FOOTER_PROMPT, SCHEMA as FOOTER_SCHEMA, footer_crop, has_footer, parse, save_footer
 from ..ident import id_crop, sheet_note
 from ..layout import Layout
-from ..ollama import Ollama, OllamaError, OllamaTimeout
+from ..ollama import Ollama, OllamaCancelled, OllamaError, OllamaTimeout, abort_all
 from ..scanio import read_png, write_png
 from ..store import WARNINGS, Store
 from . import settings, tablet, theme
@@ -52,10 +54,22 @@ TOOLS = {"X": "X  (1 error)", "~": "~  (½ error)", "comment": "Comment", "erase
 # on a tablet: short labels and icons (label, icon); the pen opens the handwriting dialog. Then, at
 # the right, the tools that only look: the finger does nothing (a tap to look, not to mark), zoom
 # opens the answer in a dialog
-TOUCH_TOOLS = {"X": ("X", None), "~": ("~", None), "comment": ("", "format_shapes"), "pen": ("", "draw"),
-               "erase": ("", "sym_o_ink_eraser")}
+# (stamp: the stylus writes an X or a ~ directly on the answer: 1 stroke ~, 2 strokes X)
+TOUCH_TOOLS = {"X": ("X", None), "~": ("~", None), "stamp": ("", "gesture"), "comment": ("", "format_shapes"),
+               "pen": ("", "draw"), "erase": ("", "sym_o_ink_eraser")}
 LOOK_TOOLS = {"finger": ("", "touch_app"), "zoom": ("", "zoom_in")}
 TOOL_KEYS = {"1": "X", "x": "X", "2": "~", "m": "comment", "e": "erase"}
+ERASE_RADIUS_MM = 6.0   # the eraser takes the marks and comments within this distance of the tap (shown as a disk)
+STAMP_MIN_MM, STAMP_MAX_MM = 2.0, 30.0   # the writing's size on the page: smaller is a speck, larger isn't a stamp
+
+
+def stamp_kind(strokes: int, width_mm: float, height_mm: float) -> str | None:
+    """What the Stamp pen wrote: one stroke a ~, two an X; None for another count or a size out of range."""
+    if not STAMP_MIN_MM <= max(width_mm, height_mm) <= STAMP_MAX_MM:
+        return None
+    return {1: "~", 2: "X"}.get(strokes)
+
+
 LINE_GAP_MM = 9   # omr.typ's line-gap: a written answer area is struck through once per line
 FADE_MS = 250     # a new answer fades in
 # the grading page's shortcuts, as listed by H (not while typing in a text box)
@@ -347,6 +361,14 @@ VERBS = {"transcribe": "Transcribing", "comment": "Commenting", "benchmark": "Be
          "footer": "Reading the footer of", "ident": "Identifying the student of"}
 
 
+def stop_job() -> None:
+    """The chip's Cancel: the job stops (a batch after the answer in progress) and the request in
+    flight is aborted (ollama.abort_all), so that the model is free at once."""
+    if CTX.job and CTX.job["running"]:
+        CTX.job["cancel"] = True
+        abort_all()
+
+
 def model_indicator() -> None:
     """In the header, right of the tab names: a chip with what the local model is doing, the
     same on every tab: a short verb, the count, a small progress bar and Cancel (a job over
@@ -357,8 +379,7 @@ def model_indicator() -> None:
         icon = ui.icon("check", size="xs")
         text = ui.label().classes("text-sm text-white")
         bar = ui.linear_progress(value=0, show_value=False, color="white").classes("w-12")
-        cancel = ui.button(icon="stop", on_click=lambda: CTX.job and CTX.job.update(cancel=True)
-                           ).props("flat dense round color=white size=xs").tooltip("Cancel")
+        cancel = ui.button(icon="stop", on_click=stop_job).props("flat dense round color=white size=xs").tooltip("Cancel")
         hide = ui.button(icon="close", on_click=lambda: setattr(CTX, "job", None)
                          ).props("flat dense round color=white size=xs").tooltip("Hide")
         full = ui.tooltip()   # the whole text
@@ -391,7 +412,7 @@ def model_indicator() -> None:
         if not job["running"]:
             icon.props(f"name={outcome[0]} color={outcome[1]}")
         text.set_text(short if job["running"] else outcome[2])
-        cancel.set_visibility(job["running"] and job["batch"] and not job["cancel"])
+        cancel.set_visibility(job["running"] and job is CTX.job and not job["cancel"])
         hide.set_visibility(not job["running"] and job is CTX.job)
 
     tick()
@@ -835,6 +856,8 @@ async def identify_now(job: dict, copy: int) -> None:
     try:
         await run.io_bound(task)
         job["done"] = 1
+    except OllamaCancelled:
+        job["cancel"] = True
     except OllamaTimeout:
         job["error"] = "timed out"
     except (OllamaError, ValueError):
@@ -893,6 +916,8 @@ def assign_dialog(page_id: int, done) -> None:
                     ignore.set_value(False)
                     copy.set_value(found[0])
                     page.set_value(found[1])
+            except OllamaCancelled:
+                job["cancel"] = True
             except OllamaError as e:
                 job["error"] = "model not available"
                 ui.notify(f"Model not available: {e}", type="negative")
@@ -1157,6 +1182,10 @@ class View:
     shown: Path | None = None
     sy: float | None = None
     sh: float | None = None
+    # a fill the gaps: the view is its whole text block (n = 1: its comment box), `gaps` the
+    # crops of its gaps (what the model transcribes, one by one)
+    gaps: list["View"] = field(default_factory=list)
+    wrong: set[int] = field(default_factory=set)   # the gaps shown with a zigzag (g.wrong_gaps): a visual help
 
     def __post_init__(self) -> None:
         if self.shown is None:
@@ -1181,8 +1210,40 @@ def scanned(store, copy: int, item: g.Item) -> bool:
     return any((copy, p) in images for p in item_pages(item))
 
 
+BLOCK_PAD_MM = 3.0   # around a fill the gaps' text block: what students write past it
+
+
+def text_block(item: g.Item):
+    """The text block of a fill the gaps (layout kind text-block), or None."""
+    return next((b for b in CTX.layout.boxes if b.kind == "text-block"
+                 and (b.question, b.part) == (item.question, item.part)), None)
+
+
+def gaps_view(store, copy: int, item: g.Item, crops: list) -> View | None:
+    """A fill the gaps: one view of its whole text block (printed text and handwriting), cut
+    from the aligned page once (made again if the page image is newer), with its gap crops."""
+    block = text_block(item)
+    aligned = g.page_image(store, copy, block.page)
+    if aligned is None or not Path(aligned).exists():
+        return None
+    x0, y0 = max(0.0, block.x - BLOCK_PAD_MM), max(0.0, block.y - BLOCK_PAD_MM)
+    x1 = min(CTX.layout.width, block.x + block.w + BLOCK_PAD_MM)
+    y1 = min(CTX.layout.height, block.y + block.h + BLOCK_PAD_MM)
+    path = CTX.work / "gui" / "gaps" / f"q{item.key}" / f"c{copy:03d}.png"
+    if not path.exists() or path.stat().st_mtime < Path(aligned).stat().st_mtime:
+        write_png(path, crop_mm(read_png(aligned), x0, y0, x1 - x0, y1 - y0))
+    gaps = [View(CTX.work / c["image"], c["page"], c["x"], c["y"], c["w"], c["h"], c["n"]) for c in crops]
+    wrong = g.wrong_gaps(store, copy, item, [gap.n for gap in gaps])
+    return shown_taller(store, View(path, block.page, x0, y0, x1 - x0, y1 - y0, 1, gaps=gaps, wrong=wrong),
+                        copy, item)
+
+
 def views_of(copy: int, item: g.Item) -> list[View]:
     store = db()
+    crops = g.crops_of(store, copy, item)
+    if crops and text_block(item) is not None:
+        view = gaps_view(store, copy, item, crops)
+        return [view] if view else []
     views = [shown_taller(store, View(CTX.work / c["image"], c["page"], c["x"], c["y"], c["w"], c["h"], c["n"],
                                       bool(c["sketch"])), copy, item)
              for c in g.crops_of(store, copy, item)]
@@ -1232,9 +1293,28 @@ def zero_overlay(view: View) -> str:
                 f'text-anchor="end">0 points</text>')
     if view.sketch:
         return f'<path d="M0,{top} L{w},{top + h} M0,{top + h} L{w},{top}" {stroke} />'
+    if view.gaps:   # a fill the gaps: each gap struck through, as in the annotated PDF
+        out = []
+        for gap in view.gaps:
+            (x0, y), (x1, _) = view.to_px(gap.x + CTX.layout.gap_pad_mm, gap.y + gap.h / 2), \
+                view.to_px(gap.x + gap.w - CTX.layout.gap_pad_mm, 0)
+            out.append(f'<line x1="{x0:.0f}" y1="{y:.0f}" x2="{x1:.0f}" y2="{y:.0f}" {stroke} />')
+        return "".join(out)
     n = max(1, round(view.h / LINE_GAP_MM))
     return "".join(f'<line x1="0" y1="{top + (k + 0.5) * h / n:.0f}" x2="{w}" y2="{top + (k + 0.5) * h / n:.0f}" '
                    f'{stroke} />' for k in range(n))
+
+
+def zigzag(view: View, gap: View) -> str:
+    """A red zigzag under the whole length of a gap, like a spelling checker's."""
+    (x0, y), (x1, _) = view.to_px(gap.x + CTX.layout.gap_pad_mm, gap.y + gap.h - GAP_PAD_Y_MM), \
+        view.to_px(gap.x + gap.w - CTX.layout.gap_pad_mm, 0)
+    y += 6
+    step, amp = 12, 5
+    points = [(x0 + k * step, y + (amp if k % 2 else 0)) for k in range(int((x1 - x0) / step) + 1)]
+    points.append((x1, y + (amp if len(points) % 2 == 0 else 0)))
+    return ('<polyline fill="none" stroke="#d00" stroke-width="3" stroke-linejoin="round" points="'
+            + " ".join(f"{px:.0f},{py:.0f}" for px, py in points) + '" />')
 
 
 def svg_overlay(view: View, marks: list, comments: list, hands: list = ()) -> str:
@@ -1248,6 +1328,10 @@ def svg_overlay(view: View, marks: list, comments: list, hands: list = ()) -> st
                        f'width="{h["w"] * PX_PER_MM:.1f}" height="{h["h"] * PX_PER_MM:.1f}" preserveAspectRatio="none" />')
     if any(m["kind"] == g.ZERO for m in marks):
         out.append(zero_overlay(view))
+    else:
+        for gap in view.gaps:   # a zigzag under a gap whose transcription differs from the solution
+            if gap.n in view.wrong:
+                out.append(zigzag(view, gap))
     for m in marks:
         if m["page"] != view.page or m["kind"] == g.ZERO:   # 0 points: drawn above, over the whole answer
             continue
@@ -1415,7 +1499,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             open_path(pdf)
 
     def set_item_param(field: str, value) -> None:
-        """The Points and Question weight boxes of the answer header: the item's max (errors
+        """The Error budget and Question weight boxes of the answer header: the item's max (errors
         giving 0 points) or weight changes for every copy, at each change; the bar and the score
         follow (not redrawn: the box keeps the focus)."""
         it = state["item"]
@@ -1603,9 +1687,9 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             ui.space()
             if not mode:   # on the tablet: changed on the PC (Overview, or here)
                 # the item's points and weight, for every copy (as in Overview)
-                ui.number("Points", value=it.max, min=0.5, step=0.5,
+                ui.number("Error budget", value=it.max, min=0.5, step=0.5,
                           on_change=lambda e: set_item_param("max", e.value)) \
-                    .props("dense").classes("w-14").tooltip("The number of errors that gives 0 points, for every copy")
+                    .props("dense").classes("w-24").tooltip("The number of errors that gives 0 points, for every copy")
                 ui.number("Weight", value=it.weight, min=0, step=0.5,
                           on_change=lambda e: set_item_param("weight", e.value)) \
                     .props("dense").classes("w-14").tooltip("The weight of this item in the total, for every copy")
@@ -1780,18 +1864,27 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 blank_row(view, on_click, buttons, column_mm, prompt_w)
                 continue
             # on a tablet, the transcription and comment boxes go below the image when it is wide
-            with ui.row().classes("w-full items-start gap-4" + ("" if mode else " no-wrap")):
+            # (a fill the gaps' text block is the page's width: its gaps and comment below it)
+            with ui.row().classes("w-full items-start gap-4" + ("" if mode or view.gaps else " no-wrap")):
                 with ui.element("div").classes("min-w-0").style("max-width: 100%"):
-                    ui.interactive_image(media(view.shown), content=svg_overlay(view, marks, comments, hands),
-                                         on_mouse=on_click, events=["click"], cross="red", sanitize=False
-                                         ).classes("omr-answer-image border cursor-crosshair").style(
-                                             f"width: {view.w * px_per_mm:.0f}px; max-width: 100%")
+                    image = ui.interactive_image(media(view.shown), content=svg_overlay(view, marks, comments, hands),
+                                                 on_mouse=on_click, events=["click"], cross="red", sanitize=False
+                                                 ).classes("omr-answer-image border cursor-crosshair").style(
+                                                     f"width: {view.w * px_per_mm:.0f}px; max-width: 100%")
+                    stampable(image, copy, it, view)
+
+                    def retouch(view=view, image=image) -> None:
+                        """After a gap's transcription changes: its zigzag appears or goes."""
+                        view.wrong = g.wrong_gaps(db(), copy, it, [gap.n for gap in view.gaps])
+                        image.set_content(svg_overlay(view, marks, comments, hands))
                 if view.n:
                     tbox = None
                     # transcription and comment in a row of their own: the transcription column as tall
                     # as the comment column (not the image), its box filling it, Transcribe level with Auto comment
                     with ui.row().classes("no-wrap gap-4 items-stretch shrink-0"):
-                        if not view.sketch:   # a drawing: commented from its image, not transcribed
+                        if view.gaps:   # a fill the gaps: each gap's transcription beside its solution
+                            gap_list(copy, it, view, buttons, retouch)
+                        elif not view.sketch:   # a drawing: commented from its image, not transcribed
                             with ui.column().classes("w-72 gap-1"):
                                 ui.label("Transcription (model, may be wrong: editable)").classes("text-xs text-grey-7")
                                 # corrected by hand: Comment then comments on the corrected text
@@ -1807,9 +1900,9 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                             ui.label("Comment (placed with the comment tool)").classes("text-xs text-grey-7")
                             with ui.row().classes("w-full no-wrap items-start gap-1"):
                                 box = ui.textarea(value=g.draft(store, copy, it, view.n)["text"],
-                                                  on_change=lambda e, view=view: g.set_draft(db(), copy, it, view.n,
-                                                                                            e.value or "")
+                                                  on_change=lambda e, view=view: comment_edited(e.value, copy, it, view, box)
                                                   ).classes("grow text-sm").props("outlined dense autogrow")
+                                show_verdict(box, copy, it, view)
                                 ui.button(icon="add_comment", on_click=lambda view=view, box=box:
                                           place_inline(copy, it, view, box.value)
                                           ).props("flat dense round").tooltip("Place inline (top left of the answer)")
@@ -1817,8 +1910,41 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                             gen = ui.button("Auto comment", icon="auto_awesome").props("flat dense")
                             buttons.append(gen)
                     gen.on_click(lambda view=view, box=box, tbox=tbox, gen=gen:
-                                 auto_generate(copy, it, view, box, tbox, gen))
+                                 auto_generate(copy, it, view, box, tbox, gen, refresh=bool(view.gaps)))
         model_buttons(buttons)
+
+    def gap_list(copy: int, it: g.Item, view: View, buttons: list, retouch=lambda: None) -> None:
+        """A fill the gaps: a table, one line per gap: its number, its solution in red and its
+        transcription (editable; faintly red when it is empty or differs from the solution, a
+        visual help only); Transcribe transcribes every gap again."""
+        store = db()
+
+        def tint(box, n: int) -> None:
+            if n in view.wrong:
+                box.props("bg-color=red-1")
+            else:
+                box.props(remove="bg-color")
+
+        with ui.column().classes("w-96 gap-1").mark("gap-list"):
+            with ui.element("div").classes("w-full items-center").style(
+                    "display: grid; grid-template-columns: 2rem max-content 1fr; gap: 4px 12px"):
+                for head in ("", "Solution", "Transcription (model, may be wrong: editable)"):
+                    ui.label(head).classes("text-xs text-grey-7")
+                for gap in view.gaps:
+                    _, solution = it.areas[gap.n - 1] if gap.n <= len(it.areas) else ("", "")
+                    ui.label(f"{gap.n}.").classes("text-sm text-grey-7")
+                    ui.markdown(solution or "_no solution_").classes("text-sm text-red-9")
+                    box = ui.input(value=g.transcription(store, copy, it, gap.n) or "", placeholder="not transcribed") \
+                        .classes("text-sm font-mono min-w-0").props("outlined dense").mark(f"gap-{gap.n}")
+                    tint(box, gap.n)
+
+                    def edited(e, n=gap.n, box=box) -> None:
+                        g.edit_transcription(db(), copy, it, n, e.value or "")
+                        retouch()
+                        tint(box, n)
+                    box.on_value_change(edited)
+            buttons.append(ui.button("Transcribe", icon="subject", on_click=lambda: transcribe_one(copy, it, view))
+                           .props("flat dense"))
 
     def blank_row(view: View, on_click, buttons: list, column_mm: float, prompt_w: str) -> None:
         """One blank of a list of them (row_mode), compact: the prompt, its solution in red
@@ -1838,10 +1964,11 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     ui.markdown(prompt or "_(no text)_")
                     ui.markdown(f"({solution or '_no solution_'})").classes("text-red-9")
                 with ui.element("div").classes("min-w-0 grow"):   # the rest of the line: a long answer shrinks
-                    ui.interactive_image(media(view.shown), content=svg_overlay(view, marks, comments, hands),
+                    stampable(ui.interactive_image(media(view.shown), content=svg_overlay(view, marks, comments, hands),
                                          on_mouse=on_click, events=["click"], cross="red", sanitize=False
                                          ).classes("omr-answer-image border cursor-crosshair").style(
-                                             f"width: {min(view.w, column_mm) * px_per_mm:.0f}px; max-width: 100%")
+                                             f"width: {min(view.w, column_mm) * px_per_mm:.0f}px; max-width: 100%"),
+                              copy, it, view)
             with ui.row().classes("w-full items-center no-wrap gap-1"):   # the whole width, the comment growing
                 if not view.sketch:
                     shown = ui.button(icon="subject").props("flat dense round" + big) \
@@ -1852,8 +1979,9 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 buttons.append(gen)
                 # the draft on one line, or in a dialog for a longer one; g.set_draft as the comment box does
                 box = ui.input(value=g.draft(store, copy, it, view.n)["text"], placeholder="Comment",
-                               on_change=lambda e: g.set_draft(db(), copy, it, view.n, e.value or "")) \
+                               on_change=lambda e: comment_edited(e.value, copy, it, view, box)) \
                     .classes("text-sm").style("flex: 1 1 0; min-width: 0").props("outlined dense")
+                show_verdict(box, copy, it, view)
                 ui.button(icon="edit", on_click=lambda: comment_text_dialog(it, box)) \
                     .props("flat dense round" + big).tooltip("Edit the comment in a larger box")
                 ui.button(icon="add_comment", on_click=lambda: place_inline(copy, it, view, box.value)) \
@@ -1921,6 +2049,34 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         row = state.get("compare_rows", {}).get(copy) if state["compare"] else None
         (row.refresh if row else refresh_answer)()
 
+    stamps: dict[int, tuple] = {}   # data-stamp key -> (copy, item, view) of an answer image shown
+
+    def stampable(element, copy: int, it: g.Item, view: View):
+        """Lets the Stamp pen (tablet) find which answer an image shows."""
+        if len(stamps) > 1000:
+            stamps.clear()
+        key = len(stamps) + 1 + max(stamps, default=0)
+        stamps[key] = (copy, it, view)
+        return element.props(f"data-stamp={key}")
+
+    def stamped(e) -> None:
+        """The Stamp pen wrote on an answer (JS: omr_stamp): one stroke a ~, two an X, placed at the
+        middle of the writing, like a tapped mark."""
+        a = e.args
+        found = stamps.get(a.get("key"))
+        if not found or state["tool"] != "stamp" or state.get("locked"):
+            return
+        copy, it, view = found
+        kind = stamp_kind(a["n"], a["w"] * view.w, a["h"] * view.sh)
+        if kind is None:
+            return
+        state["copy"] = copy
+        done(("mark", g.add_mark(db(), copy, it, view.page, *view.to_page(a["cx"] * view.w * PX_PER_MM,
+                                                                          a["cy"] * view.sh * PX_PER_MM), kind)))
+        redraw(copy)
+    if mode:
+        ui.on("omr_stamp", stamped)
+
     def compare_view(store, it: g.Item, cs: list[int]) -> None:
         """Compare: the item's answer in every copy (Hide confirmed doesn't apply), one below the
         other, graded there with the same tools; each copy's line: open it alone, its life bar,
@@ -1981,7 +2137,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     for view in views:
                         # the overlay in the grading view's coordinates (PX_PER_MM), over a lazy image;
                         # a tap sends its place as a share of the figure's size
-                        answer_figure(view, marks, comments, hands, f"{view.w * px_per_mm:.0f}px") \
+                        stampable(answer_figure(view, marks, comments, hands, f"{view.w * px_per_mm:.0f}px"), c, it, view) \
                             .style("max-width: 100%").classes("cursor-crosshair omr-answer-image").mark(f"figure-{c}") \
                             .on("click", lambda e, view=view: tapped(c, view, e),
                                 js_handler="(e) => { const r = e.currentTarget.getBoundingClientRect(); "
@@ -2182,11 +2338,11 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
 
     def erase_near(copy: int, it: g.Item, page: int, x: float, y: float) -> None:
         store = db()
-        near = [(abs(m["x"] - x) + abs(m["y"] - y), "mark", m["id"]) for m in g.marks_of(store, copy, it)
+        near = [(math.hypot(m["x"] - x, m["y"] - y), "mark", m["id"]) for m in g.marks_of(store, copy, it)
                 if m["page"] == page]
-        near += [(abs(c["x"] - x) + abs(c["y"] - y), "comment", c["id"]) for c in g.comments_of(store, copy, it)
+        near += [(math.hypot(c["x"] - x, c["y"] - y), "comment", c["id"]) for c in g.comments_of(store, copy, it)
                  if c["page"] == page]
-        near = [n for n in near if n[0] < 6]
+        near = [n for n in near if n[0] < ERASE_RADIUS_MM]   # the disk the eraser shows under the pointer
         if not near:   # a handwriting goes whole, when the tap touches its ink
             hand = g.handwriting_at(store, copy, it, page, x, y)
             if hand is None:
@@ -2268,7 +2424,19 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     ui.button("Add and save", on_click=lambda: add(True)).props("color=primary")
         open_once(dialog)
 
-    async def auto_generate(copy: int, it: g.Item, view: View, box, tbox, button) -> None:
+    def show_verdict(box, copy: int, it: g.Item, view: View) -> None:
+        """The comment box tinted red, with a "Model: wrong" label, while it holds the comment of a
+        model that judged the answer wrong (a hint only: it changes no mark and asks for no check)."""
+        if g.verdict(db(), copy, it, view.n) is False:
+            box.props('bg-color=red-1 label="Model: wrong"')
+        else:
+            box.props(remove="bg-color label")
+
+    def comment_edited(text: str | None, copy: int, it: g.Item, view: View, box) -> None:
+        g.set_draft(db(), copy, it, view.n, text or "")
+        show_verdict(box, copy, it, view)
+
+    async def auto_generate(copy: int, it: g.Item, view: View, box, tbox, button, refresh: bool = False) -> None:
         """Comment from the local model, written into the comment box: on the text of the
         transcription box, or, if that is empty, on a transcription made now; without a box (a
         blank, blank_row), on the stored transcription (made if missing); a sketch from its image."""
@@ -2286,7 +2454,10 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 if tbox:
                     tbox.set_value(answer_text)
             box.set_value(sug)
+            show_verdict(box, copy, it, view)
             job["done"] = 1
+        except OllamaCancelled:
+            job["cancel"] = True
         except OllamaTimeout as e:
             job["error"] = "timed out"
             ui.notify(f"The model timed out: {e} (timeouts in Settings)", type="warning")
@@ -2296,6 +2467,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         finally:
             job["running"] = False
             button.props(remove="loading")
+        if refresh:   # a fill the gaps: the gaps transcribed for the comment shown in its list
+            refresh_answer()
 
     async def transcribe_one(copy: int, it: g.Item, view: View, redraw: bool = True) -> None:
         job = claim_model("transcribe", f"{it.label}, copy {copy}", 1)
@@ -2304,6 +2477,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         try:
             await transcription_of(copy, it, view, again=True)
             job["done"] = 1
+        except OllamaCancelled:
+            job["cancel"] = True
         except OllamaTimeout as e:
             job["error"] = "timed out"
             ui.notify(f"Transcription timed out: {e} (timeout in Settings)", type="warning")
@@ -2374,6 +2549,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
       const d = {1.8 * PX_PER_MM:.1f}, shapes = {{
         'X': `<path d="M${{-d}},${{-d}} L${{d}},${{d}} M${{-d}},${{d}} L${{d}},${{-d}}" stroke="#d00" stroke-width="7" />`,
         '~': '<text x="0" y="20" fill="#d00" font-size="90" font-weight="bold" text-anchor="middle">~</text>',
+        // the eraser: the disk within which it takes a mark or a comment
+        'erase': `<circle r="{ERASE_RADIUS_MM * PX_PER_MM:.1f}" fill="#d00" fill-opacity="0.5" stroke="#d00" stroke-width="2" />`,
         // a comment: where its text will start (an inline one's top left)
         'comment': '<text x="0" y="26" font-size="30" fill="#b45309" stroke="#fff" stroke-width="6" paint-order="stroke">text</text>'}};
       document.addEventListener('pointermove', e => {{
@@ -2430,6 +2607,69 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             start = null;
           }, {passive: true});
         })();
+        </script>""")
+    if mode:
+        # the Stamp pen: the stylus writes on an answer image; its strokes show in red and each one is
+        # erased when it is too old (the setting stamp_delay after it ended). Strokes less than that
+        # apart on the same image make one writing; that long after the last one a lone stroke is sent (a second stroke sends the writing at once)
+        # (stroke count, centre and size as shares of the image). Fingers are untouched.
+        ui.add_body_html(f"""<script>
+        (() => {{
+          const GAP = {round(settings.STAMP_DELAY[CTX.settings['stamp_delay']] * 1000)}, FADE = GAP;
+          const cv = document.createElement('canvas');
+          cv.style.cssText = 'position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 9000';
+          document.addEventListener('DOMContentLoaded', () => document.body.appendChild(cv));
+          let strokes = [], group = null, timer = null, cur = null, raf = null;
+          const target = e => window.omrTool == 'stamp' && e.pointerType == 'pen' && e.target.closest
+                              && e.target.closest('.omr-answer-image[data-stamp]');
+          // a pen's touch on an image doesn't scroll the page (fingers do)
+          document.addEventListener('touchstart', e => {{
+            if (window.omrTool == 'stamp' && window.omrPointer == 'pen' && e.target.closest
+                && e.target.closest('.omr-answer-image[data-stamp]')) e.preventDefault();
+          }}, {{passive: false}});
+          const paint = () => {{
+            cv.width = innerWidth; cv.height = innerHeight;
+            const c = cv.getContext('2d'), now = Date.now();
+            strokes = strokes.filter(s => !s.end || now - s.end < FADE);
+            c.lineCap = c.lineJoin = 'round'; c.strokeStyle = '#d00000'; c.lineWidth = 4;
+            for (const s of strokes) {{
+              c.beginPath(); s.pts.forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.stroke();
+            }}
+            raf = strokes.length ? requestAnimationFrame(paint) : null;
+          }};
+          const kick = () => {{ if (!raf) raf = requestAnimationFrame(paint); }};
+          document.addEventListener('pointerdown', e => {{
+            window.omrPointer = e.pointerType;
+            const el = target(e); if (!el) return;
+            e.preventDefault(); clearTimeout(timer);
+            if (!group || group.el != el) group = {{el, n: 0, x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9}};
+            cur = {{pts: [[e.clientX, e.clientY]]}}; strokes.push(cur); group.n++; kick();
+          }}, true);
+          document.addEventListener('pointermove', e => {{
+            if (!cur || e.pointerType != 'pen') return;
+            for (const c of (e.getCoalescedEvents ? e.getCoalescedEvents() : [e])) cur.pts.push([c.clientX, c.clientY]);
+          }});
+          const up = e => {{
+            if (!cur || e.pointerType != 'pen') return;
+            cur.end = Date.now();
+            for (const [x, y] of cur.pts) {{
+              group.x0 = Math.min(group.x0, x); group.x1 = Math.max(group.x1, x);
+              group.y0 = Math.min(group.y0, y); group.y1 = Math.max(group.y1, y);
+            }}
+            cur = null;
+            const g = group;
+            const send = () => {{
+              group = null;
+              strokes = []; kick();   // the writing is replaced by the mark: its strokes go at once
+              const r = g.el.getBoundingClientRect();
+              emitEvent('omr_stamp', {{key: +g.el.dataset.stamp, n: g.n,
+                cx: ((g.x0 + g.x1) / 2 - r.left) / r.width, cy: ((g.y0 + g.y1) / 2 - r.top) / r.height,
+                w: (g.x1 - g.x0) / r.width, h: (g.y1 - g.y0) / r.height}});
+            }};
+            if (g.n >= 2) send(); else timer = setTimeout(send, GAP);   // a second stroke: an X, at once
+          }};
+          document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+        }})();
         </script>""")
     # ↑/↓ change the question here: they must not also scroll the page (except in a text box);
     # buttons don't keep the focus after a click
@@ -2504,8 +2744,20 @@ def row_mode(it: g.Item, views: list) -> bool:
     return len(it.areas) > 1 and [v.n for v in views] == list(range(1, len(it.areas) + 1))
 
 
+def gaps_answer(copy: int, it: g.Item, view: View) -> str:
+    """A fill the gaps' answer for the comment model: one line per gap, its transcription."""
+    store = db()
+    return "\n".join(f"gap {gap.n}: {g.transcription(store, copy, it, gap.n) or '(empty)'}"
+                     for gap in view.gaps)
+
+
 async def transcription_of(copy: int, it: g.Item, view: View, again: bool = False) -> str:
-    """Transcription of one answer area, made now (with the chosen model and image quality) if missing."""
+    """Transcription of one answer area, made now (with the chosen model and image quality) if missing;
+    a fill the gaps: each gap's (made if missing), one line per gap (gaps_answer)."""
+    if view.gaps:
+        for gap in view.gaps:
+            await transcription_of(copy, it, gap, again)
+        return gaps_answer(copy, it, view)
     t = None if again else g.transcription(db(), copy, it, view.n)
     if t is None:
         model = CTX.settings["transcribe_model"]
@@ -2522,20 +2774,22 @@ async def generate_comment(copy: int, it: g.Item, view: View, answer_text: str |
     model and image size (a vision model), and the comment settings otherwise."""
     if view.sketch:
         model = CTX.settings["transcribe_model"]
-        sug, _ = await run.io_bound(suggest_sketch_comment, ollama("comment"), model, it, read_png(view.image),
-                                    QUALITY[CTX.settings["quality"]])
-        g.set_draft(db(), copy, it, view.n, sug, suggestion=(model, sug))
+        sug, _, correct = await run.io_bound(suggest_sketch_comment, ollama("comment"), model, it,
+                                             read_png(view.image), QUALITY[CTX.settings["quality"]])
+        g.set_draft(db(), copy, it, view.n, sug, suggestion=(model, raw_suggestion(sug, correct)))
         return sug, ""
     if answer_text is None:
         answer_text = await transcription_of(copy, it, view)
     target = it
-    if row_mode(it, views_of(copy, it)):
+    if view.gaps:   # a fill the gaps: the model sees each gap's answer and solution
+        target = replace(it, solution="\n".join(f"gap {k}: {s}" for k, (_, s) in enumerate(it.areas, 1)))
+    elif row_mode(it, views_of(copy, it)):
         # one blank of a list: the model sees that line and its own solution
         prompt, solution = it.areas[view.n - 1]
         target = replace(it, text=f"{it.text}\n\nThis answer is for: {prompt}", solution=solution)
     model = CTX.settings["comment_model"]
-    sug, _ = await run.io_bound(suggest_comment, ollama("comment"), model, target, answer_text)
-    g.set_draft(db(), copy, it, view.n, sug, suggestion=(model, sug))
+    sug, _, correct = await run.io_bound(suggest_comment, ollama("comment"), model, target, answer_text)
+    g.set_draft(db(), copy, it, view.n, sug, suggestion=(model, raw_suggestion(sug, correct)))
     return sug, answer_text
 
 
@@ -2557,7 +2811,8 @@ def start_job(what: str, items: list[g.Item], label: str) -> None:
                 if what == "comment" and g.is_commented(store, c, it):
                     continue
                 out += [(c, it, v) for v in views_of(c, it)
-                        if what == "comment" or (not v.sketch and g.transcription(store, c, it, v.n) is None)]
+                        if what == "comment" or (not v.sketch and any(
+                            g.transcription(store, c, it, x.n) is None for x in v.gaps or [v]))]
         return out
 
     async def work() -> None:
@@ -2572,6 +2827,8 @@ def start_job(what: str, items: list[g.Item], label: str) -> None:
                         await transcription_of(c, it, v)
                     elif not g.draft(db(), c, it, v.n)["text"]:
                         await generate_comment(c, it, v)
+                except OllamaCancelled:
+                    break
                 except OllamaTimeout:
                     job["timeouts"] += 1   # model too slow: skipped (run again, or raise the timeout)
                 job["done"] += 1
@@ -3386,6 +3643,12 @@ def settings_page() -> None:
                         ui.label("0 = none · 0.7 = some · 1 = more").classes("text-xs text-grey-7")
                 number(f"{use}_timeout", "Timeout", "s", 1, 3600)
                 number(f"{use}_tokens", "Max answer length", "tokens", 16, 32768)
+    with ui.card().classes("w-full max-w-4xl"):
+        ui.label("Stamp pen").classes("text-lg font-bold")
+        ui.label("Grading on a tablet: the stylus writes an X (two strokes) or a ~ (one stroke) on an answer. "
+                 "A stroke is remembered, and shown in red, for this long after it ended: strokes closer "
+                 "than that make one writing, and the mark is placed when it has passed.").classes("text-sm text-grey-8")
+        settings_select("stamp_delay", "Stroke memory").classes("w-32")
     ui.label(f"Saved in {settings.path()}").classes("text-xs text-grey-7")
 
 

@@ -391,3 +391,32 @@ def test_identification_without_class_list(read_run, tmp_path):
         rows = {r["copy"]: r for r in csv.DictReader(f)}
     assert (rows["1"]["ID"], rows["3"]["ID"], rows["3"]["last_name"]) == ("S260", "", "De Santis")
     assert rows["2"]["identification"] == "proposed" and not any(r["identification"] == "no sheet" for r in rows.values())
+
+
+def test_gap_crops_take_just_the_blank(read_run):
+    """The gaps of a fill the gaps are cut at the blank's width (a wider margin would take the last
+    letters of the printed words around it)."""
+    from omr.crops import GAP_PAD_Y_MM, answer_crops
+    layout = read_run[0]
+    layout.gap_pad_mm = 3.1   # as recorded in the items file at build
+    gap_parts = {(b.question, b.part) for b in layout.boxes if b.kind == "text-block"}
+    assert gap_parts
+    areas = [b for b in layout.boxes if b.kind == "answer-area" and b.question]
+    n = 0
+    for b, c in zip(areas, answer_crops(layout)):
+        if (b.question, b.part) in gap_parts:
+            n += 1
+            assert c.x == pytest.approx(b.x - layout.gap_pad_mm) and c.w == pytest.approx(b.w + 2 * layout.gap_pad_mm)
+            assert c.y == pytest.approx(b.y - GAP_PAD_Y_MM) and c.h == pytest.approx(b.h + 2 * GAP_PAD_Y_MM)
+    assert n
+
+
+def test_gap_pad_is_read_from_the_items_file(tmp_path):
+    from omr.build import gap_pad_mm
+    from omr.layout import load_layout
+    assert gap_pad_mm(0.8) == 3.1 and gap_pad_mm(0) == 0
+    data = Path(__file__).parent / "data"
+    assert load_layout(data / "midterm_CP1-Fall2026.omr.csv").gap_pad_mm == 3.1
+    (tmp_path / "x.omr.csv").write_text((data / "midterm_CP1-Fall2026.omr.csv").read_text(encoding="utf-8"),
+                                        encoding="utf-8")
+    assert load_layout(tmp_path / "x.omr.csv").gap_pad_mm == 0   # no items file: no margin known

@@ -38,6 +38,7 @@ PACKAGE_DIR = Path(__file__).resolve().parent
 STYLE_SOURCE = PACKAGE_DIR / "typst" / "omr.typ"
 TEMPLATES = PACKAGE_DIR / "templates"
 TEMPLATE = TEMPLATES / "exam-template.typ"
+TEMPLATE_EMPTY = TEMPLATES / "exam-empty.typ"   # the header and one section heading, no question
 EXAM_FILE = "exam.toml"
 BUILD = "build"
 EXPORT = "export"
@@ -125,10 +126,13 @@ class ExamInfo:
                 "exam_code": self.exam_code, "term": self.term_name, "term_code": self.term_code}
 
 
-def init_exam(folder: Path, name: str, info: ExamInfo) -> Path:
+def init_exam(folder: Path, name: str, info: ExamInfo, instructions: str | None = None,
+              empty: bool = False) -> Path:
     """Initialize a folder without an exam source: the source from the template, the style,
     a README with the steps, exam.toml (the source and `info`) and scans/. Files already
-    there (a class list, scans) are kept. Returns the source."""
+    there (a class list, scans) are kept. `instructions`: the header's instructions argument
+    (Typst; the template's `auto` if None). `empty`: the header and a section
+    heading only, instead of one example question of each kind. Returns the source."""
     if not name.endswith(".typ") or Path(name).name != name:
         raise ValueError(f"{name!r}: the file name must end in .typ (no folders)")
     problem = init_problem(folder)
@@ -139,10 +143,12 @@ def init_exam(folder: Path, name: str, info: ExamInfo) -> Path:
     values = {"@COURSE@": info.course_title, "@TITLE@": info.title, "@TERM@": info.term_name,
               "@SHORT@": f"{info.course_code} {info.title}", "@CODE@": info.course_code,
               "@TERMCODE@": info.term_code, "@EXAMCODE@": info.exam_code, "@SOURCE@": name, "@STEM@": source.stem}
-    for template, out in ((TEMPLATE, source), (TEMPLATES / "README.md", folder / "README.md")):
+    for template, out in ((TEMPLATE_EMPTY if empty else TEMPLATE, source), (TEMPLATES / "README.md", folder / "README.md")):
         text = template.read_text(encoding="utf-8")
         for key, value in values.items():
             text = text.replace(key, value)
+        if out == source and instructions:
+            text = text.replace("  instructions: auto,\n", f"  instructions: {instructions},\n", 1)
         out.write_text(text, encoding="utf-8")
     (folder / BUILD).mkdir(exist_ok=True)
     shutil.copy2(STYLE_SOURCE, folder / BUILD / STYLE)
@@ -189,6 +195,17 @@ def save_config(folder: Path, values: dict) -> None:
     path = exam_file(folder)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def sync_codes(folder: Path, codes: dict[str, str]) -> None:
+    """exam.toml's course_code, term_code and exam_code follow the source's header (`codes`:
+    {"course-code": ...}, from editor.header_fields), when all three are capitals and digits."""
+    values = {k.replace("-", "_"): codes.get(k, "") for k in ("course-code", "term-code", "exam-code")}
+    current = config(folder)
+    if not exam_file(folder).exists() or not all(re.fullmatch(r"[A-Z0-9]+", v) for v in values.values()) \
+            or all(current.get(k) == v for k, v in values.items()):
+        return
+    save_config(folder, current | values)
 
 
 def exam_source(folder: Path) -> Path | None:

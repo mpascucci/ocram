@@ -5,13 +5,15 @@ Never sets marks or scores: transcriptions are a reading aid, and suggested
 comments only fill the comment text box, for the corrector to edit or discard.
 """
 
+import json
+
 import cv2
 import numpy as np
 
 from .grading import Item
 from .ollama import Ollama
 from .prompts import PROMPTS
-from .read import TRANSCRIBE_PROMPT, TRANSCRIBE_PROMPT_VERSION
+from .read import TRANSCRIBE_PROMPT, TRANSCRIBE_PROMPT_VERSION, clean_transcription
 
 SUGGEST_PROMPT_VERSION = PROMPTS["comment"]["version"]
 SUGGEST_PROMPT = PROMPTS["comment"]["text"]
@@ -29,22 +31,46 @@ def _scaled(image: np.ndarray, scale: float) -> np.ndarray:
 def transcribe(ollama: Ollama, model: str, image: np.ndarray, scale: float = 1.0) -> tuple[str, float, str]:
     """Transcription of an answer crop: (text, seconds, prompt version)."""
     text, seconds = ollama.chat_image(model, TRANSCRIBE_PROMPT, _scaled(image, scale))
-    return text.strip(), seconds, TRANSCRIBE_PROMPT_VERSION
+    return clean_transcription(text), seconds, TRANSCRIBE_PROMPT_VERSION
 
 
-def suggest_comment(ollama: Ollama, model: str, item: Item, answer: str) -> tuple[str, float]:
+COMMENT_SCHEMA = {"type": "object", "required": ["correct", "comment"],
+                  "properties": {"correct": {"type": "boolean"}, "comment": {"type": "string"}}}
+
+
+def parse_verdict(text: str) -> tuple[str, bool | None]:
+    """The model's {correct, comment} answer as (comment, correct); a malformed answer is kept
+    as the comment, with no verdict (None)."""
+    try:
+        data = json.loads(text)
+        comment, correct = data["comment"], data["correct"]
+        if isinstance(comment, str) and isinstance(correct, bool):
+            return comment.strip().strip('"'), correct
+    except (ValueError, KeyError, TypeError):
+        pass
+    return text.strip().strip('"'), None
+
+
+def raw_suggestion(comment: str, correct: bool | None) -> str:
+    """What is stored as the raw suggestion: the JSON of the verdict, else the comment alone."""
+    return json.dumps({"correct": correct, "comment": comment}) if correct is not None else comment
+
+
+def suggest_comment(ollama: Ollama, model: str, item: Item, answer: str) -> tuple[str, float, bool | None]:
     """A comment judged from the question, the solution and the answer only (not the
     corrector's marks)."""
     prompt = SUGGEST_PROMPT.format(question=item.text or item.label, solution=item.solution or "(not available)",
                                    answer=answer or "(empty)")
-    text, seconds = ollama.chat(model, prompt)
-    return text.strip().strip('"'), seconds
+    text, seconds = ollama.chat(model, prompt, COMMENT_SCHEMA)
+    comment, correct = parse_verdict(text)
+    return comment, seconds, correct
 
 
 def suggest_sketch_comment(ollama: Ollama, model: str, item: Item, image: np.ndarray,
-                           scale: float = 1.0) -> tuple[str, float]:
+                           scale: float = 1.0) -> tuple[str, float, bool | None]:
     """A comment on a sketch, from its image (a vision model: the transcription one), the
     question and the solution's text."""
     prompt = SKETCH_PROMPT.format(question=item.text or item.label, solution=item.solution or "(not available)")
-    text, seconds = ollama.chat_image(model, prompt, _scaled(image, scale))
-    return text.strip().strip('"'), seconds
+    text, seconds = ollama.chat_image(model, prompt, _scaled(image, scale), COMMENT_SCHEMA)
+    comment, correct = parse_verdict(text)
+    return comment, seconds, correct

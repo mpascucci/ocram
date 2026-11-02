@@ -470,6 +470,185 @@ def header_fields(text: str) -> dict[str, str]:
     return out
 
 
+# -- the header's arguments, for the header card's fields -------------------------------------
+
+HEADER_STRINGS = ("course", "title", "short", "course-code", "term-code", "exam-code")
+HEADER_ARGS = HEADER_STRINGS + ("instructions",)   # the fields' order
+HEADER_CODES = ("course-code", "term-code", "exam-code")
+CODE = re.compile(r"[A-Z0-9]+")
+
+
+@dataclass(frozen=True)
+class HeaderArg:
+    """A named argument of `exam.with(...)`: its value as written, and where (`start`: its name,
+    `value`..`end`: its value, in the header's text)."""
+    name: str
+    written: str
+    start: int
+    value: int
+    end: int
+
+
+def _header_call(text: str) -> tuple[int, int] | None:
+    """Where the arguments of `#show: exam.with(...)` are: after its `(`, at its `)`."""
+    m = re.search(r"^[ \t]*#show:\s*exam\.with\(", text, re.M)
+    if not m:
+        return None
+    try:
+        return m.end(), _code(text, m.end() - 1) - 1
+    except EditorError:
+        return None
+
+
+def header_args(text: str) -> dict[str, HeaderArg] | None:
+    """The named arguments of the header's `exam.with(...)` with their places (the comments
+    around them left out); None if the header has none or can't be read."""
+    call = _header_call(text)
+    if call is None:
+        return None
+    start, close = call
+    out, j, arg, last = {}, start, None, None
+
+    def done() -> None:
+        if arg is not None and last is not None:
+            m = re.match(r"([A-Za-z_][\w-]*)\s*:\s*", text[arg:last])
+            if m:
+                out[m.group(1)] = HeaderArg(m.group(1), text[arg + m.end():last], arg, arg + m.end(), last)
+    while j < close:
+        c = text[j]
+        end = _comment(text, j)
+        if end is not None:
+            j = end
+            continue
+        if c == ",":
+            done()
+            arg = last = None
+            j += 1
+            continue
+        if c.isspace():
+            j += 1
+            continue
+        if arg is None:
+            arg = j
+        if c == '"':
+            j = _string(text, j)
+        elif c in "([{":
+            j = _code(text, j) if c != "[" else _markup(text, j)
+        else:
+            j += 1
+        last = j
+    done()
+    return out
+
+
+def header_string(arg: HeaderArg | None) -> str | None:
+    """A plain string argument's text ("" when absent); None if it is more (Typst)."""
+    if arg is None:
+        return ""
+    return _unquote(arg.written) if re.fullmatch(r'"(?:[^"\\]|\\.)*"', arg.written, re.S) else None
+
+
+def set_header_arg(text: str, name: str, value: str | None) -> str:
+    """The header with the argument `name` of `exam.with(...)` set to `value` (Typst, as written;
+    None removes it, with its line and that line's comment if it has a line of its own): only that value changes, the rest
+    byte for byte. A new argument goes after the one before it in HEADER_ARGS (else first)."""
+    args = header_args(text)
+    if args is None:
+        raise ValueError("the header has no exam.with(...) the fields can read")
+    old = args.get(name)
+    if old is not None and value is not None:
+        return text[:old.value] + value + text[old.end:]
+    if old is not None:   # removed: with its comma, and its line if it is alone on it
+        a, b = old.start, old.end
+        m = re.match(r"[ \t]*,", text[b:])
+        if m:
+            b += m.end()
+        line_start = text.rfind("\n", 0, a) + 1
+        m = re.match(r"[ \t]*(//[^\n]*)?\n", text[b:])
+        if not text[line_start:a].strip() and m:   # its line goes, with its comment
+            a, b = line_start, b + m.end()
+        elif not m:   # on one line with others: the space after the comma goes too
+            b += len(text[b:]) - len(text[b:].lstrip(" \t"))
+        return text[:a] + text[b:]
+    if value is None:
+        return text
+    start, close = _header_call(text)
+    multi = "\n" in text[start:close]
+    order = HEADER_ARGS.index(name) if name in HEADER_ARGS else len(HEADER_ARGS)
+    before = [a for a in args.values() if a.name in HEADER_ARGS[:order]]
+    if before:   # after the nearest argument before it in the fields' order
+        prev = max(before, key=lambda a: HEADER_ARGS.index(a.name))
+        p = prev.end
+        if not multi:
+            return text[:p] + f", {name}: {value}" + text[p:]
+        m = re.match(r"[ \t]*,", text[p:])
+        if m:
+            p += m.end()
+        else:   # the last argument without its comma
+            text, p, close = text[:p] + "," + text[p:], p + 1, close + 1
+        eol = text.find("\n", p)
+        if eol < 0 or eol > close:   # `)` on the same line
+            return text[:p] + f" {name}: {value}" + text[p:]
+        indent = re.match(r"[ \t]*", text[text.rfind("\n", 0, prev.start) + 1:]).group(0)
+        return text[:eol] + f"\n{indent}{name}: {value}," + text[eol:]
+    if args:   # before the first one
+        first = min(args.values(), key=lambda a: a.start)
+        if multi:
+            indent = re.match(r"[ \t]*", text[text.rfind("\n", 0, first.start) + 1:]).group(0)
+            return text[:first.start] + f"{name}: {value},\n{indent}" + text[first.start:]
+        return text[:first.start] + f"{name}: {value}, " + text[first.start:]
+    return text[:start] + f"{name}: {value}" + text[start:]
+
+
+@dataclass
+class Instructions:
+    """The instructions box as the header card shows it: `kind` "default" (auto), "none", "extra"
+    (the default rules and `rules`, one per line: default-instructions[...][...]) or "own"
+    (`text`, light markup: [...])."""
+    kind: str = "default"
+    text: str = ""
+
+
+def instructions_form(arg: HeaderArg | None) -> Instructions | None:
+    """The instructions argument as the card's choice; None if it is more (Typst)."""
+    if arg is None or arg.written == "auto":
+        return Instructions()
+    w = arg.written
+    if w == "none":
+        return Instructions("none")
+    if w.startswith("["):
+        text = _content(w)
+        return Instructions("own", text) if text is not None else None
+    if w.startswith("default-instructions["):
+        rules, i = [], len("default-instructions")
+        while i < len(w):
+            if w[i] != "[":
+                return None
+            try:
+                end = _markup(w, i)
+            except EditorError:
+                return None
+            rule = unescape(w[i + 1:end - 1].strip())
+            if rule is None or "\n" in rule:
+                return None
+            rules.append(rule)
+            i = end
+        return Instructions("extra", "\n".join(rules))
+    return None
+
+
+def instructions_text(ins: Instructions) -> str:
+    """The Typst of the instructions argument; extra rules without any: auto."""
+    rules = [r.strip() for r in ins.text.splitlines() if r.strip()]
+    if ins.kind == "none":
+        return "none"
+    if ins.kind == "own":
+        return f"[{escape(ins.text.strip())}]"
+    if ins.kind == "extra" and rules:
+        return "default-instructions" + "".join(f"[{escape(r)}]" for r in rules)
+    return "auto"
+
+
 def _named(arg: str) -> tuple[str, str] | None:
     m = re.fullmatch(r"([A-Za-z_][\w-]*)\s*:\s*(.*)", arg, re.S)
     return (m.group(1), m.group(2)) if m else None
@@ -887,7 +1066,7 @@ OWN_ARGS = {"multiple-choice": ("columns",), "fill-gaps": (), "open-question": (
             "drawing": ("height", "pages")}
 BLOCKS = {"multiple-choice": (2, 3), "fill-gaps": (1, 2), "open-question": (2, 2), "drawing": (2, 2)}
 SUB_LINE = re.compile(r"([ \t]*)#(multiple-choice|fill-gaps|open-question|drawing)(?=[(\[])")
-FREE = {"text": "Text", "typst": "Typst", "table": "Table"}
+FREE = {"text": "Text", "typst": "Typst", "table": "Table", "image": "Image"}
 # the + menu's sub-questions: (function, arguments, blocks)
 SUB_TYPES = {"choice": "Multiple choice", "fill-gaps": "Fill the gaps", "open-question": "Open question",
              "drawing": "Drawing"}
@@ -1023,9 +1202,11 @@ def _sub(text: str, lead: str, func: str, before: int) -> Sub:
 
 
 def free_kind(text: str) -> str:
-    """A run of free content's box: text (light markup only), table (as the table card writes
-    it), else typst."""
-    return "text" if unescape(text) is not None else "table" if table_form(text) else "typst"
+    """A run of free content's box: text (light markup only), table or image (as their cards write
+    them), else typst."""
+    if unescape(text) is not None:
+        return "text"
+    return "table" if table_form(text) else "image" if image_form(text) else "typst"
 
 
 def group(f: dict) -> list[Element | Sub]:
@@ -1302,6 +1483,61 @@ def table_form(text: str) -> Table | None:
     t = Table(rows, header, **args,
               width="full" if m.group(2).startswith("(") else "fit")
     return t if table_text(t) == text else None
+
+
+IMAGE_POSITIONS = ("center", "left", "right")
+PLACEHOLDER = "images/placeholder.svg"   # a new image card's (a square crossed by its diagonals)
+
+
+@dataclass
+class Image:
+    """An image card: a file of the exam folder (its path from there, e.g. images/tree.png), its
+    width (% of the text width), its position, and a caption that titles the card and, shown,
+    prints under the image, numbered: "Figure 1: <caption>", empty "Figure 1" alone (written
+    `caption: auto`); show_caption False: not printed, not numbered."""
+    path: str = PLACEHOLDER
+    width: int = 50
+    position: str = "center"
+    caption: str = ""
+    show_caption: bool = True
+
+
+def image_text(im: Image) -> str:
+    """An image card as Typst (`image_form` reads it back): #image-style with the arguments that
+    aren't the default, around the #image."""
+    args = [f'position: "{im.position}"'] if im.position != "center" else []
+    if im.caption:
+        args.append(f"caption: [{escape(im.caption)}]")
+        if not im.show_caption:
+            args.append("show-caption: false")
+    elif im.show_caption:
+        args.append("caption: auto")
+    return ("#image-style" + (f"({', '.join(args)})" if args else "")
+            + f'[#image("{im.path}", width: {im.width}%)]')
+
+
+def image_form(text: str) -> Image | None:
+    """Free content that is an image as the image card writes it (`image_text`); None for any
+    other Typst (a Typst box)."""
+    m = re.fullmatch(r'#image-style(?:\((.*)\))?\[#image\("([^"\\\n]+)", width: (\d+)%\)\]', text)
+    if not m:
+        return None
+    im = Image(m.group(2), int(m.group(3)))
+    args = m.group(1) or ""
+    pos = re.match(r'position: "([a-z]+)"(?:, |$)', args)
+    if pos:
+        im.position, args = pos.group(1), args[pos.end():]
+    im.show_caption = args == "caption: auto"   # no caption: not shown
+    if args.startswith("caption: ["):
+        try:
+            end = _markup(args, len("caption: "))
+        except EditorError:
+            return None
+        im.caption = unescape(args[len("caption: ") + 1:end - 1]) or ""
+        im.show_caption = args[end:] != ", show-caption: false"
+    if im.position not in IMAGE_POSITIONS or not 1 <= im.width <= 100:
+        return None
+    return im if image_text(im) == text else None
 
 
 def last_table(blocks: list) -> Table | None:

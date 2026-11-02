@@ -43,6 +43,15 @@ def test_init_exam(tmp_path):
     assert (folder / "export" / "exam.toml").exists() and not (folder / "exam.toml").exists()
 
 
+def test_init_empty_exam(tmp_path):
+    from omr.build import build
+    source = init_exam(tmp_path / "e", QUIZ.file_name(), QUIZ, empty=True)
+    text = source.read_text(encoding="utf-8")
+    assert "@" not in text and "\n#question-block(" not in text and "= Questions" in text
+    assert 'exam-code: "Q2"' in text and "instructions: auto" in text
+    build(source)
+
+
 def test_init_needs_a_folder_without_exam(tmp_path):
     (tmp_path / "roster.csv").write_text("First name,Last name,Email address\n")   # kept
     save_config(tmp_path, {"roster": "roster.csv"})
@@ -232,6 +241,35 @@ def test_points_defaults(tmp_path):
     kinds = {b.part: b.kind for b in layout.boxes if b.kind in ("choice", "multichoice")}
     assert kinds == {"a": "choice", "b": "multichoice"}
     assert [b.label for b in layout.boxes if b.kind == "multichoice" and b.correct] == ["A", "B"]
+
+
+def test_fill_gaps_text_block(tmp_path):
+    """#fill-gaps records its whole text block (letter, text, gaps), never split across pages:
+    one taller than a page is a BuildError."""
+    source = init_exam(tmp_path, "exam.typ", QUIZ)
+    head = source.read_text(encoding="utf-8").split("= Theory questions")[0]
+    source.write_text(head + """#question-block(title: "Q")[
+  #open-question[Open.][o]
+  #fill-gaps[Fill:
+    + one #blank[1]
+    + two #blank[2]
+  ]
+]
+""", encoding="utf-8")
+    build(source)
+    layout = load_layout(tmp_path / "build" / "exam.omr.csv")
+    blocks = [b for b in layout.boxes if b.kind == "text-block"]
+    assert [(b.question, b.part) for b in blocks] == [("1", "b")]
+    gaps = [b for b in layout.boxes if b.kind == "answer-area" and b.part == "b"]
+    block = blocks[0]
+    assert len(gaps) == 2 and all(block.page == g.page and block.x <= g.x and g.x + g.w <= block.x + block.w + 0.1
+                                  and block.y <= g.y and g.y + g.h <= block.y + block.h + 0.1 for g in gaps)
+    lines = "\n".join(f"    + line {k} #blank[{k}]" for k in range(30))
+    source.write_text(head + f'#question-block(title: "Q")[\n  #fill-gaps[Long:\n{lines}\n  ]\n]\n',
+                      encoding="utf-8")
+    with pytest.raises(BuildError) as e:
+        build(source)
+    assert "question 1: a fill the gaps can't be longer than a page" in str(e.value)
 
 
 def test_bonus_sub_question(tmp_path):

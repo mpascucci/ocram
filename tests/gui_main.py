@@ -25,9 +25,9 @@ for module in (gui_calibration, gui_generate, gui_editor, gui_main):
     importlib.reload(module)
 if os.environ.get("OMR_GUI_TEST_FAKE_MODEL"):   # fixed answers instead of the local model
     gui_app.transcribe = lambda *a, **k: ("x = input()", 0.1, "test")
-    gui_app.suggest_comment = lambda ollama, model, item, answer: (f"Comment on: {answer}", 0.1)
+    gui_app.suggest_comment = lambda ollama, model, item, answer: (f"Comment on: {answer}", 0.1, False)
     gui_app.suggest_sketch_comment = lambda ollama, model, item, image, scale: (
-        f"Sketch comment by {model}, image {image.shape[1]}x{image.shape[0]}", 0.1)
+        f"Sketch comment by {model}, image {image.shape[1]}x{image.shape[0]}", 0.1, None)
 work = Path(os.environ["OMR_GUI_TEST_WORK"])
 if results_db(work).exists():
     gui_app.setup(work)

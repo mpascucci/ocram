@@ -197,6 +197,11 @@ def exam_details(source: Path) -> None:
             ui.label("  ·  ".join(rest)).classes("text-sm text-grey-8")
 
 
+def my_instructions(rules: str) -> str:
+    """The header's instructions argument for these rules (after the default ones): auto without any."""
+    return editor.instructions_text(editor.Instructions("extra", rules))
+
+
 @ui.page("/generate")
 def generate_page() -> None:
     theme.apply("generate")
@@ -295,7 +300,10 @@ def generate_page() -> None:
                 name = ui.input("File name").classes("w-72")
             ui.label("The course, term and exam codes make the exam identifier in the page QR codes "
                      "(e.g. CP1-F26-M): course code in capitals and digits only.").classes("text-sm text-grey-8")
-            ui.button("Initialize", icon="note_add", on_click=lambda: initialize(name.value, form_info))
+            content = ui.toggle({False: "Example template", True: "Empty exam"}, value=bool(A.CTX.settings["init_empty"])) \
+                .props("no-caps dense").mark("init-content") \
+                .tooltip("Example template: one question of each kind to replace. Empty exam: the header only.")
+            ui.button("Initialize", icon="note_add", on_click=lambda: initialize(name.value, form_info, content.value))
 
             def form_info() -> ExamInfo:
                 return ExamInfo(course_code=(code.value or "").strip().upper(), course_title=(course.value or "").strip(),
@@ -348,9 +356,13 @@ def generate_page() -> None:
         save_config(folder, exam_config(folder) | {"source": value})
         ui.navigate.to("/generate")
 
-    def initialize(file: str, info: Callable[[], ExamInfo]) -> None:
+    def initialize(file: str, info: Callable[[], ExamInfo], empty: bool = False) -> None:
+        A.CTX.settings["init_empty"] = bool(empty)   # remembered
+        settings.save(A.CTX.settings)
         try:
-            created = init_exam(folder, (file or "").strip(), info())
+            rules = my_instructions(A.CTX.settings["my_rules"])   # the user's own rules, if any (the editor saves them)
+            created = init_exam(folder, (file or "").strip(), info(), None if rules == "auto" else rules,
+                                 empty=bool(empty))
         except (OSError, ValueError) as e:
             ui.notify(str(e), type="negative")
             return

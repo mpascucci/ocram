@@ -353,7 +353,7 @@ def pairing_dialog() -> None:
                 with ui.column().classes("gap-1"):
                     ui.label("Scan it with the tablet's camera.").classes("text-sm")
                     ui.label("Can't scan the QR code? Use this address on the tablet:").classes("text-sm")
-                    ui.label(url).classes("font-mono text-sm break-all")
+                    ui.link(url, url, new_tab=True).classes("font-mono text-sm break-all").mark("pair-link")
                     left = max(0, int(STATE.expires - time.time()))
                     ui.label(f"Valid once, {left // 60}:{left % 60:02d} min left").classes("text-xs text-grey-7")
 

@@ -16,6 +16,7 @@ preview shows the last build.
 
 import dataclasses
 import itertools
+import json
 import re
 from pathlib import Path
 
@@ -27,7 +28,7 @@ from . import app as A, settings, theme
 from .. import editor as E, snapshot
 from .common import run_step, step_dialog, STEP
 from .generate import build_both, color_select, guide_dialog, tabs
-from ..examfolder import BUILD, TEMPLATE, exam_source
+from ..examfolder import BUILD, TEMPLATE, config as exam_config, exam_source, sync_codes
 
 KEYS = itertools.count(1)
 # the cards' left border; a skipped question's card is gray, a section's blue (omr-skipped, omr-section)
@@ -35,12 +36,13 @@ BORDERS = {"question": "var(--q-primary)", "skipped": "#9e9e9e", "section": "#1e
            "broken": "#e53935"}
 # the items of an opened question: soft backgrounds, sub-questions tinted, their fields white on it
 # free content: Text soft green, Typst soft lavender; a skipped sub-question gray
-ELEMENT_BACKGROUND = {"text": "#e8f5e9", "typst": "#f3e5f5", "table": "#ede7f6", "part": "#fff3e0", "skipped": "#eeeeee",
+ELEMENT_BACKGROUND = {"text": "#e8f5e9", "typst": "#f3e5f5", "table": "#ede7f6", "image": "#e0f2f1", "part": "#fff3e0",
+                      "skipped": "#eeeeee",
                       "in-part": "#ffffff"}
 # the type badges: a colour per type (no green, red or yellow: those mean a state)
 TYPE_COLOURS = {"Multiple choice": "#1e88e5", "Mark all that apply": "#3949ab", "Fill the gaps": "#ef6c00",
                 "Open question": "#8e24aa", "Essay": "#5e35b1", "Drawing": "#6d4c41",
-                "Text": "#00838f", "Typst": "#4a148c", "Table": "#283593"}   # the boxes of free content
+                "Text": "#00838f", "Typst": "#4a148c", "Table": "#283593", "Image": "#455a64"}   # the boxes of free content
 
 
 def type_badge(label: str) -> ui.badge:
@@ -63,13 +65,14 @@ def relabel_badge(tag: ui.badge, label: str) -> None:
     tag.style(replace=badge_style(label))
 
 
-# the (i) of a Typst box (the guide's "More Typst" has more)
-TYPST_EXAMPLES = [("#v(1cm)", "vertical space"),
-                  ("#listing[```python ... ```]", "code with line numbers"),
-                  ('#image("tree.png", width: 50%)', "an image in the working folder"),
-                  ("#align(center)[...]", "centred"),
-                  ("#table(columns: 2, [a], [b])", "a table (or Add table)"),
-                  ("#grid(columns: 2, [left], [right])", "side by side")]
+# the (i) of a Typst box (the guide's "More Typst" has more), and its quick buttons: (shown,
+# what it is, the button's label, the template it inserts at the cursor)
+TYPST_EXAMPLES = [("#v(1cm)", "vertical space", "Vertical space", "#v(1cm)"),
+                  ("#listing[```python ... ```]", "code with line numbers", "Code listing",
+                   "#listing[```python\n\n```]"),
+                  ("#align(center)[...]", "centred", "Centred content", "#align(center)[\n\n]"),
+                  ("#grid(columns: 2, [left], [right])", "side by side", "Grid",
+                   "#grid(columns: 2, [left], [right])")]
 # The table card's grid, like a spreadsheet: several cells pasted in a cell (tabs or line breaks)
 # go to Python as a block from that cell (its index in the grid); the arrows (left and right at the
 # ends of the text) and Enter (Shift+Enter: up) move between the cells
@@ -104,12 +107,16 @@ TABLE_HELP = ("Table", [], [("Ctrl+V", "in a cell: paste cells from a spreadshee
                             ("↑ ↓ ← → Enter", "move between cells"),
                             ("Caption", "printed as \"Table 1: …\"; Show off hides it"),
                             ("Style", "new tables copy the last table's")], True)
+IMAGE_HELP = ("Image", [], [("Browse", "choose the image file: copied to the exam's images/ folder"),
+                            ("Width", "a share of the text width"),
+                            ("Caption", "printed as \"Figure 1: …\" (empty: \"Figure 1\"); Show off hides it")], True)
+IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".gif", ".svg")   # what Typst's #image reads
 SUB_HELP = ("Sub-question", [], [("[[42]]", "a gap, 42 in the solutions (Fill the gaps)"),
                                  ("Make gap", "puts the selected words in [[ ]]")], True)
-QUESTION_HELP = ("Question", [], [("Add", "sub-questions, then Text, Table or Typst boxes"),
+QUESTION_HELP = ("Question", [], [("Add", "sub-questions, then Text, Image, Table or Typst boxes"),
                                   ("👁", "skip: kept in the file, not printed")], True)
 EDITOR_HELP = ("Exam editor", [], [("Visual / Source", "cards, or the Typst file"),
-                                   ("Cards", "sub-questions, plus Text, Table and Typst boxes"),
+                                   ("Cards", "sub-questions, plus Text, Image, Table and Typst boxes"),
                                    ("Apply", "code the cards can't read shows its reason: fix it, Apply"),
                                    ("Syntax guide", "in Source")], False)
 # the table card's Table style section: groups of switches (field: label, tooltip) and choices
@@ -242,6 +249,28 @@ def summary(items: list) -> str:
     return ""
 
 
+def remember_instructions(text: str) -> None:
+    """The exam's own rules or own text (its header's instructions), saved in the user settings
+    for the other exams and new ones (my_rules, my_own_text)."""
+    try:
+        header = E.parse(text)[0]
+    except (E.EditorError, IndexError):
+        return
+    args = E.header_args(header.text) if header.kind == "header" else None
+    form = E.instructions_form(args.get("instructions")) if args else None
+    key = {"extra": "my_rules", "own": "my_own_text"}.get(form.kind) if form else None
+    if key and form.text.strip() and form.text != A.CTX.settings[key]:
+        A.CTX.settings[key] = form.text
+        settings.save(A.CTX.settings)
+
+
+def header_summary(text: str) -> str:
+    """The header card's folded title: course · title · the exam identifier."""
+    d = E.header_fields(text)
+    codes = [d.get(c) for c in E.HEADER_CODES]
+    return "  ·  ".join(v for v in (d.get("course"), d.get("title"), "-".join(codes) if all(codes) else "") if v)
+
+
 def start_of(body: str, lines: int = 1) -> str:
     """The first lines of a question's body: on a folded question."""
     shown = body.strip().splitlines()
@@ -266,6 +295,41 @@ def pdf_route(solutions: bool = False):
     if pdf is None or not pdf.exists():
         raise HTTPException(404, "not built yet")
     return FileResponse(pdf, media_type="application/pdf", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/generate/edit/image/{path:path}")
+def image_route(path: str):
+    """An image of the generation section's working folder (an image card's thumbnail)."""
+    current = A.CTX.settings.get("generate_dir", "")
+    folder = Path(current).resolve() if current and Path(current).is_dir() else None
+    file = (folder / path).resolve() if folder else None
+    if file is None or folder not in file.parents or file.suffix.lower() not in IMAGE_TYPES or not file.is_file():
+        raise HTTPException(404, "no such image")
+    return FileResponse(file, headers={"Cache-Control": "no-store"})
+
+
+def store_image(folder: Path, name: str, data: bytes) -> str:
+    """An image file chosen for an image card, copied to the exam folder's images/ (another file of
+    the same name kept: this one gets -2, -3...); its path from the folder."""
+    images = folder / "images"
+    images.mkdir(exist_ok=True)
+    stem, suffix = Path(name).stem or "image", Path(name).suffix.lower()
+    stem = re.sub(r'[^\w.-]+', "-", stem).strip("-") or "image"   # no quotes or spaces in the Typst path
+    k = 1
+    while True:
+        target = images / (f"{stem}{suffix}" if k == 1 else f"{stem}-{k}{suffix}")
+        if not target.exists() or target.read_bytes() == data:
+            target.write_bytes(data)
+            return target.relative_to(folder).as_posix()
+        k += 1
+
+
+def placeholder_image(folder: Path) -> None:
+    """images/placeholder.svg (a square crossed by its diagonals) for a new image card, if missing."""
+    target = folder / E.PLACEHOLDER
+    if not target.exists():
+        target.parent.mkdir(exist_ok=True)
+        target.write_bytes((Path(E.__file__).parent / "templates" / "placeholder.svg").read_bytes())
 
 
 def shown_pdf(source: Path, solutions: bool) -> Path:
@@ -316,6 +380,7 @@ def edit_page() -> None:
                   .omr-raw .cm-editor { font-size: 12px; border: 1px solid #e0e0e0; border-radius: 4px; }
                   .omr-gaps .cm-editor { background: #ffffff; border: 1px solid #c2c2c2; border-radius: 4px; }
                   .omr-gaps .cm-gutters { display: none; }
+                  .omr-gaps.nicegui-codemirror, .omr-gaps .cm-editor { height: auto !important; }   /* as tall as the text */
                   .omr-typst .cm-editor { background: #ffffff; }
                   .omr-raw.nicegui-codemirror, .omr-raw .cm-editor { height: auto !important; }   /* as tall as the code */
                   .omr-broken { background: #ffebee; }
@@ -338,7 +403,7 @@ def edit_page() -> None:
                   .typ-escape { color: #8a8a8a; }
                   .typ-error-line { background: #ffebee; }""")
     state: dict = {"blocks": [], "keys": [], "text": "", "mtime": 0.0, "dirty": False, "open": set(), "drag": None,
-                   "folds": [], "groups": {}, "open_subs": set(), "folded_alone": set(), "header_open": False, "header_problem": None,
+                   "folds": [], "groups": {}, "open_subs": set(), "folded_alone": set(), "header_open": False, "header_problem": None, "header_typst": False,
                    "error": None, "seen_error": None, "js_dirty": False, "pdf_mtime": None,
                    # Visual (the cards) or Source (the Typst text, its text in source_text); problem:
                    # why the cards can't be shown (Source only until it is fixed)
@@ -532,37 +597,203 @@ def edit_page() -> None:
                 document.body.classList.remove('omr-dragging'); emit(); }""")
 
     def header_block(k: int, b: E.Block) -> None:
-        """The exam's details (the #import and #show: exam.with(...)) in a small code editor, folded
-        at first. A header the cards can't read any more: the reason under it, and Save refuses
-        (the view stays Visual) until it is fixed here."""
+        """The exam's details (the #show: exam.with(...) header), folded at first, its summary in
+        the fold's title: fields in three groups (the titles; the exam identifier, read-only once
+        copies were made; the instructions box), each writing only its own argument; an argument
+        the fields can't read stays Typst in its place. Typst (a switch) edits the whole header;
+        a header the fields can't read opens there with the reason, and Save refuses (the view
+        stays Visual) until it is fixed."""
         lead = b.text[:len(b.text) - len(b.text.lstrip())]
         trail = b.text[len(b.text.rstrip()):] if b.text.strip() else ""
+        locked = bool(exam_config(folder).get("copies_made"))
 
-        def typed(value: str) -> None:
-            text = lead + (value or "").strip() + trail
+        def text() -> str:
+            return state["blocks"][k].text
+
+        def set_text(new: str) -> None:
             block = state["blocks"][k]
-            if text != block.text:
-                edit(k, dataclasses.replace(block, text=text))
-                cm.decorations = typst_colours(text.strip())
+            if new != block.text:
+                edit(k, dataclasses.replace(block, text=new))
                 check()
+                summary.set_text(header_summary(new))
+
+        def set_arg(name: str, value: str | None) -> None:
+            set_text(E.set_header_arg(text(), name, value))
+
+        def typed(value: str) -> None:   # the whole header as Typst
+            set_text(lead + (value or "").strip() + trail)
+            cm.decorations = typst_colours((value or "").strip())
 
         def check() -> None:
             try:
                 E.parse(E.write(state["blocks"]))
-                state["header_problem"] = None
+                state["header_problem"] = None if E.header_args(text()) is not None \
+                    else "the fields can't read #show: exam.with(...)"
             except E.EditorError as e:
                 state["header_problem"] = str(e)
             problem.set_text(f"❌ {state['header_problem']}: fix it here (Save waits)" if state["header_problem"] else "")
             problem.set_visibility(bool(state["header_problem"]))
 
-        with ui.expansion("Exam details (header)", icon="description",
-                          value=state["header_open"] or bool(state["header_problem"]),
+        def as_typst(value: bool) -> None:
+            state["header_typst"] = value
+            if value:
+                cm.value = text().strip()
+            else:
+                fields.refresh()
+            cm.set_visibility(value)
+            fields_box.set_visibility(not value)
+
+        def group_title(title: str, note: str = "") -> None:
+            with ui.row().classes("items-baseline gap-2 pt-1"):
+                ui.label(title).classes("text-xs uppercase tracking-wide text-grey-6")
+                if note:
+                    ui.label(note).classes("text-xs text-grey-6")
+
+        def string_field(name: str, label: str, classes: str, tip: str, placeholder: str = "") -> None:
+            arg = E.header_args(text()).get(name)
+            value = E.header_string(arg)
+            if value is None:   # more than a string: Typst, as written
+                box = ui.input(f"{label} (Typst)", value=arg.written,
+                               on_change=lambda e: set_arg(name, (e.value or "").strip() or None)) \
+                    .props("outlined dense stack-label").classes(classes + " font-mono").mark(f"header-{name}")
+            else:
+                box = ui.input(label, value=value, placeholder=placeholder,
+                               on_change=lambda e: set_arg(name, E.quote(e.value) if (e.value or "").strip() else None)) \
+                    .props("outlined dense" + (" stack-label" if placeholder else "")).classes(classes) \
+                    .mark(f"header-{name}")
+            with box:
+                ui.tooltip(tip).classes("whitespace-pre-line")
+
+        def code_field(name: str, label: str, example: str, shown) -> None:
+            value = E.header_string(E.header_args(text()).get(name))
+
+            def changed(e) -> None:
+                v = (e.value or "").strip()
+                if E.CODE.fullmatch(v):
+                    set_arg(name, E.quote(v))
+                    shown()
+            box = ui.input(label, value=value if value is not None else "", placeholder=example, on_change=changed,
+                           validation={"Capitals and digits only": lambda v: bool(E.CODE.fullmatch((v or "").strip()))}) \
+                .props("outlined dense stack-label").classes("w-28 font-mono") \
+                .mark(f"header-{name}")
+            if value is None or locked:
+                box.disable()
+            with box:
+                ui.tooltip("Copies were made with this code: changing it now, the printed QR codes would "
+                           "no longer match the exam" if locked else
+                           f"Capitals and digits only (e.g. {example}): it goes in every page's QR code")
+
+        def identifier() -> str:
+            d = E.header_fields(text())
+            return "-".join(d.get(c) or "?" for c in E.HEADER_CODES)
+
+        @ui.refreshable
+        def fields() -> None:
+            args = E.header_args(text())
+            if args is None:
+                return
+            group_title("Exam")
+            string_field("course", "Course", "w-full", "Printed at the top of page 1",
+                         "CP1 – Computer Programming 1")
+            with ui.row().classes("w-full gap-3 no-wrap"):
+                string_field("title", "Title", "grow min-w-0", "Printed under the course, on page 1",
+                             "Midterm · Fall 2026")
+                string_field("short", "Running header", "w-56 shrink-0",
+                             "Printed at the top of every page after the first, before the Name line",
+                             "CP1 Midterm")
+            group_title("Exam identifier", "in the QR code of every page")
+            with ui.row().classes("items-center gap-2 no-wrap"):
+                shown = []   # the identifier's label, after the fields
+                for i, (name, label, example) in enumerate(zip(E.HEADER_CODES, ("Course code", "Term code", "Exam code"),
+                                                               ("CP1", "F26", "M"))):
+                    if i:
+                        ui.label("–").classes("text-grey-6 pb-5")
+                    code_field(name, label, example, lambda: shown and shown[0].set_text(identifier()))
+                shown.append(ui.label(identifier()).classes("font-mono text-base font-medium pl-3 pb-5")
+                             .mark("header-identifier"))
+                if locked:
+                    ui.icon("lock", size="xs").classes("text-grey-7 pb-5") \
+                        .tooltip("Copies were made: the codes are locked, so that the printed QR codes match the exam")
+            instructions_group(args.get("instructions"))
+
+        def instructions_group(arg: E.HeaderArg | None) -> None:
+            group_title("Instructions", "the box on page 1")
+            form = E.instructions_form(arg)
+            if form is None:   # more than the four choices: Typst, in its place
+                def raw(value: str) -> None:
+                    set_arg("instructions", (value or "").strip() or None)
+                    raw_cm.decorations = typst_colours(value or "")
+                raw_cm = ui.codemirror(arg.written, line_wrapping=True, on_change=lambda e: raw(e.value)) \
+                    .classes("w-full omr-raw omr-typst").mark("header-instructions-typst") \
+                    .tooltip("The instructions argument as Typst: the fields can't read it")
+                raw_cm.decorations = typst_colours(arg.written)
+                return
+            texts = {"extra": form.text if form.kind == "extra" else "", "own": form.text if form.kind == "own" else ""}
+
+            def write() -> None:
+                ins = E.Instructions(choice.value, texts.get(choice.value, ""))
+                value = E.instructions_text(ins)
+                had = E.header_args(text()).get("instructions") is not None
+                set_arg("instructions", value if had or value != "auto" else None)
+
+            def chosen(e) -> None:   # the user's own rules or text (as last saved) in an empty field
+                key = {"extra": "my_rules", "own": "my_own_text"}.get(choice.value)
+                if key and not texts[choice.value].strip():
+                    texts[choice.value] = A.CTX.settings[key]
+                write()
+                area.refresh()
+
+            def typed(e) -> None:
+                texts[choice.value] = e.value or ""
+                write()
+            choice = ui.select({"default": "Default rules", "extra": "Default rules + my rules", "own": "My own text",
+                                "none": "No instructions box"}, label="Instructions", value=form.kind,
+                               on_change=chosen) \
+                .props("outlined dense options-dense").classes("w-64").mark("header-instructions")
+
+            @ui.refreshable
+            def area() -> None:
+                if choice.value in ("default", "extra"):
+                    ui.label("Pen, not pencil · how to fill and change a choice (if there is multiple choice) · "
+                             "write only in the answer spaces · not on the QR codes and corner squares · "
+                             "hand in every page").classes("text-xs text-grey-7")
+                if choice.value == "extra":
+                    ui.textarea(value=texts["extra"], placeholder="One rule per line, after the default ones: "
+                                "Calculators allowed.", on_change=typed) \
+                        .props("outlined dense rows=1").classes("w-full omr-form omr-fit").mark("header-rules")
+                elif choice.value == "own":
+                    ui.textarea(value=texts["own"], placeholder="The whole box: your text (- at the start of a "
+                                "line: a list)", on_change=typed) \
+                        .props("outlined dense rows=1").classes("w-full omr-form omr-fit").mark("header-own")
+                elif choice.value == "none":
+                    ui.label("No instructions box").classes("text-xs text-grey-7")
+            area()
+
+        readable = E.header_args(b.text) is not None
+        if not readable:
+            state["header_typst"] = True
+        with ui.expansion(value=state["header_open"] or not readable,
                           on_value_change=lambda e: state.update(header_open=e.value)) \
-                .classes("w-full").props("dense").mark("header-fold"):
-            problem = ui.label().classes("text-xs text-negative").mark("header-problem")
-            cm = ui.codemirror(b.text.strip(), line_wrapping=True, on_change=lambda e: typed(e.value)) \
-                .classes("w-full omr-raw omr-typst").mark("header-editor")
-            cm.decorations = typst_colours(b.text.strip())
+                .classes("w-full").props("dense header-class='px-0'").mark("header-fold") as fold:
+            with fold.add_slot("header"), ui.row().classes("w-full min-w-0 items-center gap-2 no-wrap"):
+                ui.icon("description", size="sm").classes("text-grey-7")
+                ui.label("Exam details").classes("font-medium shrink-0")
+                summary = ui.label(header_summary(b.text)).classes("text-sm text-grey-7 truncate min-w-0") \
+                    .mark("header-summary")
+            with ui.column().classes("w-full gap-2 pb-2"):
+                with ui.row().classes("w-full items-center"):
+                    problem = ui.label().classes("text-xs text-negative").mark("header-problem")
+                    ui.space()
+                    ui.switch("Typst", value=state["header_typst"], on_change=lambda e: as_typst(e.value)) \
+                        .props("dense").classes("text-sm").mark("header-typst") \
+                        .tooltip("The header as Typst code (the #import and #show: exam.with(...))")
+                with ui.column().classes("w-full gap-2") as fields_box:
+                    fields()
+                fields_box.set_visibility(not state["header_typst"])
+                cm = ui.codemirror(b.text.strip(), line_wrapping=True, on_change=lambda e: typed(e.value)) \
+                    .classes("w-full omr-raw omr-typst").mark("header-editor")
+                cm.set_visibility(state["header_typst"])
+                cm.decorations = typst_colours(b.text.strip())
         check()
 
     def tools(k: int, kind: str, name: str, part: str = "all") -> None:
@@ -701,7 +932,7 @@ def edit_page() -> None:
 
         def add(item) -> None:
             items.append(item)
-            if isinstance(item, E.Sub) or item.kind in ("text", "typst", "table"):
+            if isinstance(item, E.Sub) or item.kind in ("text", "typst", "table", "image"):
                 state["open_subs"].add(id(item))   # opened, to fill in (else folded)
             write()
             block_list.refresh()
@@ -718,6 +949,8 @@ def edit_page() -> None:
                 if el.kind == "table" and (t := E.table_form(text)):   # its caption, the card's title
                     size = f"{len(t.rows)} × {len(t.rows[0])}"   # rows × columns
                     return f"{t.caption} · {size}" if t.caption.strip() else size
+                if el.kind == "image" and (im := E.image_form(text)):   # its caption and its file
+                    return f"{im.caption} · {Path(im.path).name}" if im.caption.strip() else Path(im.path).name
                 return next((line.strip() for line in text.splitlines() if line.strip()), "(empty)")
 
             def set_text(value: str) -> None:
@@ -731,8 +964,18 @@ def edit_page() -> None:
                 if el.kind == "table":
                     table_grid(el, set_text, f"{name}-{i}")
                     return
-                markup_area(el.text, set_text, "Text (kept with the sub-question after it)",
-                            (f"{name}-{i}-text", f"{name}-{i}-typst"), typst=el.kind == "typst")
+                if el.kind == "image":
+                    image_card(el, set_text, f"{name}-{i}")
+                    return
+                bar = ui.row().classes("gap-1") if el.kind == "typst" else None   # quick buttons, above the field
+                cm = markup_area(el.text, set_text, "Text (kept with the sub-question after it)",
+                                 (f"{name}-{i}-text", f"{name}-{i}-typst"), typst=el.kind == "typst")
+                if bar is not None:
+                    with bar:
+                        for code, what, label, template in TYPST_EXAMPLES:
+                            ui.button(label, on_click=lambda template=template: insert_at_cursor(cm, template)) \
+                                .props("outline dense no-caps size=sm color=grey-8").tooltip(f"{code}: {what}") \
+                                .mark(f"{name}-{i}-quick-{label}")
 
             def folded(opened: bool) -> None:   # folded to its first line, opened when just added
                 (state["open_subs"].add if opened else state["open_subs"].discard)(id(el))
@@ -744,14 +987,15 @@ def edit_page() -> None:
                     with ui.row().classes("items-center gap-0 no-wrap shrink-0").bind_visibility_from(fold, "value"):
                         if el.kind == "typst":   # the (i), after the badge: opened only
                             typst_examples(f"{name}-{i}")
-                        else:   # Text, a table: the (i) of the light markup
-                            info_button(MARKUP_HELP if el.kind == "text" else TABLE_HELP, f"{name}-{i}-info",
-                                        "Text formatting" if el.kind == "text" else "About the table card")
+                        else:   # Text, a table, an image: the (i) of the light markup, of the card
+                            info_button({"text": MARKUP_HELP, "table": TABLE_HELP, "image": IMAGE_HELP}[el.kind],
+                                        f"{name}-{i}-info", {"text": "Text formatting", "table": "About the table card",
+                                                            "image": "About the image card"}[el.kind])
                     head.append(ui.label(first_line(el.text))
-                                .classes("text-sm text-grey-8 truncate min-w-0 grow" + ("" if el.kind in ("text", "table") else " font-mono")
+                                .classes("text-sm text-grey-8 truncate min-w-0 grow" + ("" if el.kind in ("text", "table", "image") else " font-mono")
                                          + (" omr-struck" if el.skipped else ""))
                                 .bind_visibility_from(fold, "value",   # folded only; a table's caption always (its title)
-                                                       backward=lambda opened: not opened or el.kind == "table"))
+                                                       backward=lambda opened: not opened or el.kind in ("table", "image")))
                     box_skip_button(el, f"{name}-{i}")   # at the right end (ml-auto)
                 area()
 
@@ -764,7 +1008,7 @@ def edit_page() -> None:
                 with ui.menu().props("anchor='bottom right' self='top right'"), \
                         ui.column().classes("gap-1 p-3 text-sm"):
                     ui.label("Typst: some useful pieces").classes("font-medium")
-                    for code, what in TYPST_EXAMPLES:
+                    for code, what, _, _ in TYPST_EXAMPLES:
                         with ui.row().classes("items-baseline gap-2 no-wrap"):
                             ui.label(code).classes("font-mono text-xs whitespace-nowrap")
                             ui.label(what).classes("text-grey-7 text-xs")
@@ -773,6 +1017,76 @@ def edit_page() -> None:
                             .props("flat dense no-caps size=sm")
                         ui.link("Typst documentation", "https://typst.app/docs/reference/", new_tab=True) \
                             .classes("text-xs")
+
+        def image_card(el: E.Element, set_text, nm: str) -> None:
+            """An image card: its thumbnail, Browse (the file, copied to images/), its width, position
+            and caption (the card's title too, with a Show switch); written as Typst by E.image_text."""
+            im = E.image_form(el.text) or E.Image()
+            folder = source.parent
+
+            def changed() -> None:
+                set_text(E.image_text(im))
+
+            def thumb_url() -> str:
+                file = folder / im.path
+                return f"/generate/edit/image/{im.path}?v={file.stat().st_mtime if file.exists() else 0}"
+
+            async def upload(e) -> None:
+                name = e.file.name
+                if Path(name).suffix.lower() not in IMAGE_TYPES:
+                    ui.notify(f"{name}: not an image Typst reads ({', '.join(IMAGE_TYPES)})", type="warning")
+                    return
+                im.path = store_image(folder, name, await e.file.read())
+                changed()
+                thumb.set_source(thumb_url())
+                path_label.set_text(im.path)
+                dialog.close()
+
+            with ui.dialog() as dialog, ui.card().classes("w-96"):
+                ui.label("Choose the image").classes("font-bold")
+                ui.label("Copied to the images folder of the exam.").classes("text-xs text-grey-7")
+                ui.upload(on_upload=upload, auto_upload=True, max_files=1) \
+                    .props(f'accept="{",".join(IMAGE_TYPES)}" flat bordered').classes("w-full").mark(f"{nm}-upload")
+                with ui.row().classes("w-full"):
+                    ui.space()
+                    ui.button("Cancel", on_click=dialog.close).props("flat")
+            with ui.row().classes("w-full items-start gap-4 no-wrap"):
+                thumb = ui.image(thumb_url()).classes("w-40 h-40 border bg-white shrink-0") \
+                    .props("fit=contain").mark(f"{nm}-thumb")
+                with ui.column().classes("grow min-w-0 gap-2"):
+                    with ui.row().classes("items-center gap-2 no-wrap min-w-0"):
+                        ui.button("Browse", icon="folder_open", on_click=dialog.open) \
+                            .props("outline dense no-caps size=sm").mark(f"{nm}-browse")
+                        path_label = ui.label(im.path).classes("text-xs font-mono text-grey-7 truncate")
+                    with ui.row().classes("w-full items-center gap-3 no-wrap"):
+                        ui.label("Width").classes("text-sm shrink-0")
+
+                        def width(e) -> None:
+                            im.width = int(e.value)
+                            changed()
+                        slider = ui.slider(min=10, max=100, step=10, value=round(im.width, -1) or 10,
+                                           on_change=width).classes("grow").mark(f"{nm}-width")
+                        ui.label().bind_text_from(slider, "value", lambda v: f"{int(v)}% of page") \
+                            .classes("text-sm shrink-0 w-24")
+
+                    def position(e) -> None:
+                        im.position = e.value
+                        changed()
+                    with ui.row().classes("items-center gap-3 no-wrap"):
+                        ui.label("Align").classes("text-sm shrink-0")
+                        ui.toggle({"left": "Left", "center": "Centre", "right": "Right"}, value=im.position,
+                                  on_change=position).props("dense no-caps size=sm").mark(f"{nm}-position")
+                    with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                        def caption(e) -> None:
+                            im.caption = e.value or ""
+                            changed()
+
+                        def show(e) -> None:
+                            im.show_caption = e.value
+                            changed()
+                        ui.input(value=im.caption, placeholder="Caption (optional): Figure 1: …", on_change=caption) \
+                            .props("outlined dense").classes("grow").mark(f"{nm}-caption")
+                        ui.switch("Show caption", value=im.show_caption, on_change=show).mark(f"{nm}-show-caption")
 
         def table_grid(el: E.Element, set_text, nm: str) -> None:
             """A table card: a tool bar, a grid of cells (light markup) like a spreadsheet's (rows
@@ -999,6 +1313,13 @@ def edit_page() -> None:
                 .props("flat dense no-caps size=sm").mark(f"{name}-add-text") \
                 .tooltip("Free content: text with light markup (`code`, *bold*, _italic_, $math$), "
                          "kept with the sub-question after it")
+            def add_image() -> None:
+                placeholder_image(source.parent)
+                add(E.Element("image", E.image_text(E.Image())))
+            ui.button("Add image", icon="image", on_click=add_image) \
+                .props("flat dense no-caps size=sm").mark(f"{name}-add-image") \
+                .tooltip("An image: a placeholder until you Browse for the file (copied to the exam's images "
+                         "folder), its width, position and caption; kept with the sub-question after it")
             ui.button("Add table", icon="table_chart",
                       on_click=lambda: add(E.Element("table", E.table_text(new_table())))) \
                 .props("flat dense no-caps size=sm").mark(f"{name}-add-table") \
@@ -1038,8 +1359,9 @@ def edit_page() -> None:
 
         def number(key: str, value: str, pattern: str = r"\d+(\.\d+)?", unit: str = "") -> bool:
             value = (value or "").strip()
-            if not value:
+            if not value or value == "default":   # "default" typed: as empty
                 set_arg(key, None)
+                return False
             elif re.fullmatch(pattern, value) and float(value) > 0:
                 set_arg(key, value + unit)
             else:
@@ -1047,7 +1369,7 @@ def edit_page() -> None:
             return bool(value)
 
         def field(key: str, label: str, width: str = "w-16", pattern: str = r"\d+(\.\d+)?", unit: str = "",
-                  tip: str = "", clears: ui.input | None = None) -> ui.input:
+                  tip: str = "", clears: ui.input | None = None, default: str = "") -> ui.input:
             value = sub.arg(key) or ""
             if unit and value.endswith(unit):
                 value = value[:-len(unit)]
@@ -1055,15 +1377,22 @@ def edit_page() -> None:
             def changed(e) -> None:   # pages: and lines: (height:) exclude each other
                 if number(key, e.value, pattern, unit) and clears is not None and clears.value:
                     clears.value = ""
-            box = ui.input(label, value=value, on_change=changed).props("dense").classes(width).mark(f"{nm}-{key}")
-            if tip:
-                box.tooltip(tip)
+            # empty: the default in grey (a placeholder, not written to the source), the label kept above it
+            box = ui.input(label, value=value, placeholder=default, on_change=changed) \
+                .props("dense" + (" stack-label" if default else "")).classes(width).mark(f"{nm}-{key}")
+            if tip:   # one line per sentence
+                with box:
+                    ui.tooltip(tip).classes("whitespace-pre-line")
             return box
 
-        field("error-budget", "Error budget", "w-24",
-              tip="The errors before it scores 0 (empty: the correct options of a multiple choice, the gaps "
-                  "of a fill the gaps, else 1)")
-        field("weight", "Weight")
+        budget_default = {"multiple-choice": ("default", "the number of correct options"),
+                          "fill-gaps": ("default", "the number of gaps, one point per gap")}.get(sub.func, ("1", "1"))
+        field("error-budget", "Error budget", "w-24", default=budget_default[0],
+              tip="The errors the grader can take away before it scores 0.\n"
+                  "A stamp X costs 1, ~ costs 0.5.\n" + ('Empty or "default"' if budget_default[0] == "default" else "Empty")
+                  + f": {budget_default[1]}.")
+        field("weight", "Weight", default="1",
+              tip="Its weight in the exam's score:\nwhat is left of the error budget, times the weight.\nEmpty: 1.")
         ui.checkbox("Bonus", value=sub.arg("bonus") == "true",
                     on_change=lambda e: set_arg("bonus", "true" if e.value else None))
         if sub.func == "multiple-choice":
@@ -1073,7 +1402,7 @@ def edit_page() -> None:
                 .props("dense options-dense").classes("w-20").mark(f"{nm}-columns") \
                 .tooltip("Auto: on one line if they fit, else two columns")
         elif sub.func in ("open-question", "drawing"):
-            space = field("lines", "Lines", pattern=r"\d+", tip="Ruled lines (empty: 2)") if sub.func == "open-question" \
+            space = field("lines", "Lines", pattern=r"\d+", default="2", tip="Ruled lines.\nEmpty: 2.") if sub.func == "open-question" \
                 else field("height", "Height (cm)", "w-24", unit="cm", tip="The frame's height (at most one page)")
             if sub.func == "open-question":
                 ui.checkbox("Ruled", value=sub.arg("ruled") != "false",
@@ -1141,9 +1470,16 @@ def edit_page() -> None:
             markup_area(sub.blocks[1], lambda v: set_block(1, v), hint,
                         (f"{nm}-solution", f"{nm}-solution-typst"))
 
-    def markup_area(markup: str, write, placeholder: str, marks: tuple[str, str], typst: bool | None = None) -> None:
+    def insert_at_cursor(cm: ui.codemirror, text: str) -> None:
+        """`text` in a code editor at its cursor (in place of its selection), then the cursor after it."""
+        ui.run_javascript(f"const v = getElement({cm.id}).editor; "
+                          f"v.dispatch(v.state.replaceSelection({json.dumps(text)})); v.focus();")
+
+    def markup_area(markup: str, write, placeholder: str, marks: tuple[str, str],
+                    typst: bool | None = None) -> ui.codemirror | None:
         """A block as a text field of light markup (escaped when written), or as Typst text if it
-        holds more (or `typst`); `write(markup)`; marked `marks` (text, Typst: tests)."""
+        holds more (or `typst`); `write(markup)`; marked `marks` (text, Typst: tests). The Typst
+        field (a code editor) is returned."""
         text = None if typst else E.unescape(markup)
         if text is None:   # Typst: coloured as in Source, with line numbers (the raw cards' editor)
             def typed(value: str) -> None:
@@ -1152,9 +1488,10 @@ def edit_page() -> None:
             cm = ui.codemirror(markup, line_wrapping=True, on_change=lambda e: typed(e.value)) \
                 .classes("w-full omr-raw omr-typst").mark(marks[1]).tooltip(placeholder + " (Typst)")
             cm.decorations = typst_colours(markup)
-        else:
-            ui.textarea(value=text, placeholder=placeholder, on_change=lambda e: write(E.escape(e.value or ""))) \
-                .props("outlined dense rows=1").classes("w-full omr-form omr-fit").mark(marks[0])
+            return cm
+        ui.textarea(value=text, placeholder=placeholder, on_change=lambda e: write(E.escape(e.value or ""))) \
+            .props("outlined dense rows=1").classes("w-full omr-form omr-fit").mark(marks[0])
+        return None
 
     def form_rows(form: dict, key: str, cells, write, name: str, noun: str, align: str = "center",
                   style=None, with_handle: bool = False) -> None:
@@ -1463,6 +1800,8 @@ def edit_page() -> None:
             backup.parent.mkdir(exist_ok=True)
             backup.write_bytes(source.read_bytes())
             source.write_text(text, encoding="utf-8")
+        sync_codes(folder, E.header_fields(text))   # exam.toml's codes follow the header
+        remember_instructions(text)
         state.update(text=text, source_text=text, mtime=source.stat().st_mtime, dirty=False)
         dirty_label.refresh()
         if not build:

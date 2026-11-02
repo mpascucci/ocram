@@ -467,24 +467,31 @@
 
 // What every sub-question prints and records: the grading, its text and answer space
 // (`display`, lettered when its question has several), then its answer pages (`after`).
-// `record-body` is what goes to the items file. Labelled <omr-sub>, for #question-block.
-#let sub-question(name, info, budget, weight, bonus, record-body, display, after: none, measured: true) = [#{
+// `record-body` is what goes to the items file. `region`: the kind of a record of the whole
+// block (letter, text and answer space), first inside it: "text-block" for #fill-gaps, graded
+// on its whole text. Labelled <omr-sub>, for #question-block.
+#let sub-question(name, info, budget, weight, bonus, record-body, display, after: none, measured: true,
+                  region: none) = [#{
   metadata((omr-sub: info + (name: name, start: plain(record-body))))
   part-counter.step()
   in-part.update(true)
   item-record("", record-body)
   grading(budget, weight, bonus)
+  let content = { if bonus { bonus-tag; h(0.4em) }; display }
+  let shown = context if sub-total.get() > 1 {
+    let letter = text(fill: accent-text, weight: "bold", numbering("a)", part-counter.get().first()))
+    if starts-inline(content) {
+      // on the baseline of the first line, even when a gap makes that line taller
+      let w = measure(letter).width + 0.5em
+      pad(left: w, { box(width: 0pt, move(dx: -w, letter)); content })
+    } else { grid(columns: (auto, 1fr), column-gutter: 0.5em, letter, content) }
+  } else { content }
   unsplit(above: 1.1em, measured: measured, {
     start-mark("sub")
-    let content = { if bonus { bonus-tag; h(0.4em) }; display }
-    context if sub-total.get() > 1 {
-      let letter = text(fill: accent-text, weight: "bold", numbering("a)", part-counter.get().first()))
-      if starts-inline(content) {
-        // on the baseline of the first line, even when a gap makes that line taller
-        let w = measure(letter).width + 0.5em
-        pad(left: w, { box(width: 0pt, move(dx: -w, letter)); content })
-      } else { grid(columns: (auto, 1fr), column-gutter: 0.5em, letter, content) }
-    } else { content }
+    if region != none and not solutions {
+      place(top + left, layout(size => record(region, size.width, measure(block(width: size.width, shown)).height)))
+    }
+    shown
   })
   after
   in-part.update(false)
@@ -546,8 +553,9 @@
   let gaps = count-of(txt, is-blank)
   if gaps == 0 { panic("#fill-gaps needs at least one gap: write #blank[answer] where the student writes") }
   let comment-mark = if comment != none { text-mark(solution: plain(comment).trim()) }
+  // never split across pages (graded on its whole text block: the build refuses one taller than a page)
   sub-question(name, (pages: false), if error-budget == auto { gaps } else { error-budget }, weight, bonus,
-    txt + comment-mark, { gap-ends-line(txt); comment-text(comment) })
+    txt + comment-mark, { gap-ends-line(txt); comment-text(comment) }, measured: false, region: "text-block")
 }
 
 // #open-question[question][solution]: lines: ruled lines (default 2), ruled: false the same
@@ -862,6 +870,31 @@
   table-look.update((position: center, rules: true))
 }
 
+// #image-style[#image("images/tree.png", width: 50%)]: the image cards' images (and anyone's):
+// placed left, centre or right; a caption makes it a figure numbered by Typst ("Figure 1:
+// ...", `caption: auto` "Figure 1" alone); show-caption: false keeps the caption in the
+// source, not printed. The image is
+// called in the exam's file, so that its path is the exam folder's.
+#let image-style(caption: none, show-caption: true, position: "center", ..extra, body) = {
+  if extra.pos().len() + extra.named().len() > 0 {
+    panic("#image-style takes caption:, show-caption:, position: and the image in [ ]; not " + repr(extra))
+  }
+  if position not in ("center", "left", "right") {
+    panic("#image-style: position is one of \"center\", \"left\", \"right\"")
+  }
+  let pos = (center: center, left: left, right: right).at(position)
+  if caption == none or not show-caption {
+    std.align(pos, body)
+  } else {
+    show figure: set std.align(pos)
+    show figure.caption: it => text(size: 0.9em, {
+      strong[#it.supplement #context it.counter.display(it.numbering)]
+      if it.body != [] [: #it.body]
+    })
+    figure(kind: image, supplement: [Figure], caption: if caption == auto { [] } else { caption }, body)
+  }
+}
+
 #let exam(course: "", title: "", short: "", course-code: "", term-code: "", exam-code: "",
           id-label: sys.inputs.at("id-label", default: "ID"), instructions: auto, body) = {
   check-document(body)
@@ -869,7 +902,7 @@
   set document(title: course + " – " + title)
   if not solutions {
     [#metadata((kind: "exam", course: course, title: title, short: short, exam-id: exam-id,
-                id-label: id-label, margin-bottom: page-bottom.mm())) <omr>]
+                id-label: id-label, margin-top: page-top.mm(), margin-bottom: page-bottom.mm())) <omr>]
   }
   set text(font: font, size: 11pt, fill: ink)
   set par(justify: true, leading: 0.7em, spacing: 1em)

@@ -73,10 +73,12 @@ def build(source: Path, solutions: bool = False) -> Built:
         raise BuildError((getattr(e, "diagnostic", "") or str(e)).strip()) from None
     built = Built(pdf, [str(w.message) for w in warnings])
     if not solutions:
+        check_text_blocks(records, pdf)
         built.warnings += check(records) + check_margin(records, pdf)
         built.total_weight = sum(r["weight"] for r in records if r["kind"] == "grading" and not r["bonus"])
         write_layout(records, pdf, layout_file(source))
-        write_items(records, items_file(source), printconfig.typst_inputs(printconfig.load()))
+        write_items(records, items_file(source), printconfig.typst_inputs(printconfig.load()),
+                    gap_pad_mm(settings.load()["gap_pad"]))
     return built
 
 
@@ -94,6 +96,20 @@ def check(records: list[dict]) -> list[str]:
     if missing:
         raise BuildError(f"answer space without grading: {', '.join(m or '(no question)' for m in missing)}")
     return []
+
+
+def check_text_blocks(records: list[dict], pdf: Path) -> None:
+    """A #fill-gaps never splits across pages (it is graded on its whole text block): one
+    taller than a page body runs past the bottom margin, a BuildError."""
+    exam = next((r for r in records if r["kind"] == "exam"), {})
+    if "margin-bottom" not in exam:
+        return
+    with pymupdf.open(pdf) as doc:
+        body = doc[0].rect.height / PT_PER_MM - exam["margin-top"] - exam["margin-bottom"]
+    tall = sorted({_item(r) for r in records if r["kind"] == "text-block" and r["h"] > body + 0.5})
+    if tall:
+        raise BuildError("; ".join(f"question {item}: a fill the gaps can't be longer than a page: "
+                                   "split it into two sub-questions" for item in tall))
 
 
 def check_margin(records: list[dict], pdf: Path) -> list[str]:
@@ -159,12 +175,21 @@ def merged_items(records: list[dict]) -> list[dict]:
     return list(out.values())
 
 
-def write_items(records: list[dict], path: Path, printing: dict[str, str]) -> None:
+TEXT_PT = 11   # the exam's text size (omr.typ), the em of the gaps' side space
+
+
+def gap_pad_mm(gap_pad_em: float) -> float:
+    """The space before and after a gap ("Space around" in the editor's settings, in em), in mm."""
+    return round(gap_pad_em * TEXT_PT * 25.4 / 72, 2)
+
+
+def write_items(records: list[dict], path: Path, printing: dict[str, str], gap_pad: float = 0.0) -> None:
     """The items file: the exam's heading, the print settings it was built with, and every
     question and part, with its text and solutions (omr/items.py)."""
     exam = next((r for r in records if r["kind"] == "exam"), {})
     data = {"course": exam.get("course", ""), "title": exam.get("title", ""), "short": exam.get("short", ""),
             "exam": exam.get("exam-id", ""), "print": printing,
+            "gap_pad_mm": gap_pad,   # the space around a gap when built: a gap's crop includes it
             "items": merged_items(records)}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")

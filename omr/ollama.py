@@ -6,6 +6,8 @@ Only local addresses are accepted: student handwriting never leaves the machine.
 import base64
 import http.client
 import json
+import socket
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -24,6 +26,36 @@ class OllamaError(RuntimeError):
 
 class OllamaTimeout(OllamaError):
     """The model took longer than the timeout (Ollama may still finish it in the background)."""
+
+
+class OllamaCancelled(OllamaError):
+    """The request was stopped by the user (`abort_all`): Ollama stops generating when the connection closes."""
+
+
+class _Call:
+    """One request in flight, so that it can be stopped from another thread."""
+    def __init__(self, conn: http.client.HTTPConnection):
+        self.conn, self.cancelled = conn, False
+
+
+_ACTIVE: set[_Call] = set()
+_LOCK = threading.Lock()
+
+
+def abort_all() -> int:
+    """Stop every request in flight (the Cancel button): their connections are closed, which makes
+    Ollama stop generating, and each raises OllamaCancelled. Returns how many were stopped."""
+    with _LOCK:
+        calls = list(_ACTIVE)
+    for call in calls:
+        call.cancelled = True
+        try:
+            if call.conn.sock:
+                call.conn.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        call.conn.close()
+    return len(calls)
 
 
 class Ollama:
@@ -48,19 +80,39 @@ class Ollama:
         return options
 
     def _post(self, path: str, payload: dict) -> dict:
-        req = urllib.request.Request(self.url + path, data=json.dumps(payload).encode(),
-                                     headers={"Content-Type": "application/json"})
+        u = urlparse(self.url)
+        conn = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=self.timeout)
+        call = _Call(conn)
+        with _LOCK:
+            _ACTIVE.add(call)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as r:
-                return json.loads(r.read())
-        except TimeoutError as e:
-            raise OllamaTimeout(f"no answer from the model within {self.timeout:g} s") from e
-        except urllib.error.URLError as e:
-            if isinstance(e.reason, TimeoutError):
+            conn.request("POST", path, body=json.dumps(payload).encode(),
+                         headers={"Content-Type": "application/json"})
+            r = conn.getresponse()
+            status, data = r.status, r.read()
+        except Exception as e:
+            if call.cancelled:
+                raise OllamaCancelled("stopped") from e
+            if isinstance(e, TimeoutError):
                 raise OllamaTimeout(f"no answer from the model within {self.timeout:g} s") from e
-            raise OllamaError(f"cannot reach Ollama at {self.url}: {e}") from e
-        except (http.client.HTTPException, OSError) as e:   # e.g. the connection dropped
-            raise OllamaError(f"Ollama at {self.url} stopped answering: {e}") from e
+            if isinstance(e, ConnectionRefusedError):
+                raise OllamaError(f"cannot reach Ollama at {self.url}: {e}") from e
+            if isinstance(e, (http.client.HTTPException, OSError)):   # e.g. the connection dropped
+                raise OllamaError(f"Ollama at {self.url} stopped answering: {e}") from e
+            raise
+        finally:
+            with _LOCK:
+                _ACTIVE.discard(call)
+            conn.close()
+        if call.cancelled:
+            raise OllamaCancelled("stopped")
+        if status == 404 and payload.get("model"):   # Ollama answers 404 for a model it doesn't have
+            model = payload["model"]
+            raise OllamaError(f"the model {model} is not installed in Ollama: choose another in Settings "
+                              f"(or install it with `ollama pull {model}`)")
+        if status >= 400:
+            raise OllamaError(f"Ollama at {self.url} refused the request: HTTP {status}")
+        return json.loads(data)
 
     def models(self) -> set[str]:
         try:
@@ -87,10 +139,12 @@ class Ollama:
         answer = self._post("/api/chat", payload)
         return answer.get("message", {}).get("content", ""), time.time() - t
 
-    def chat(self, model: str, prompt: str) -> tuple[str, float]:
+    def chat(self, model: str, prompt: str, schema: dict | None = None) -> tuple[str, float]:
         """Text-only request; returns the answer text and the seconds taken."""
         payload = {"model": model, "messages": [{"role": "user", "content": prompt}], "stream": False,
                    "think": False, "options": self._options(), "keep_alive": "15m"}
+        if schema:
+            payload["format"] = schema
         t = time.time()
         answer = self._post("/api/chat", payload)
         return answer.get("message", {}).get("content", ""), time.time() - t

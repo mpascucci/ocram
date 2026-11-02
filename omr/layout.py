@@ -5,7 +5,8 @@ plan/1-exam-layout.md for the columns and row kinds).
 """
 
 import csv
-from dataclasses import dataclass
+import json
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .qrcodes import parse_code
@@ -55,6 +56,23 @@ class Layout:
     boxes: list[Box]
     grading: list[Grading]
     legacy_qr: bool = False   # QR codes in the older format (<exam>|v1|p3: omr/qrcodes.py)
+    _gap_pad_mm: float | None = field(default=None, repr=False, compare=False)
+
+    @property
+    def gap_pad_mm(self) -> float:
+        """The white space before and after each gap of a fill the gaps, as the exam was built
+        (the items file next to the layout file; 0 if it doesn't say)."""
+        if self._gap_pad_mm is None:
+            items = self.path.with_name(self.path.name.removesuffix(".omr.csv") + ".items.json")
+            try:
+                self._gap_pad_mm = float(json.loads(items.read_text(encoding="utf-8")).get("gap_pad_mm", 0))
+            except (OSError, ValueError, TypeError):
+                self._gap_pad_mm = 0.0
+        return self._gap_pad_mm
+
+    @gap_pad_mm.setter
+    def gap_pad_mm(self, value: float) -> None:
+        self._gap_pad_mm = value
 
     def boxes_on(self, page: int, kind: str | None = None) -> list[Box]:
         return [b for b in self.boxes if b.page == page and (kind is None or b.kind == kind)]

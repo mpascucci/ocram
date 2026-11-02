@@ -3,10 +3,13 @@
 
 [transcription]
 # Handwriting of one answer area (image), in the grading screen.
-version = "1"
+version = "3"
 text = """Transcribe the handwritten answer in this image exactly as written by the student:
 keep their spelling and mistakes, and keep line breaks and the indentation of code.
-Ignore printed text and ruled lines. Write [?] for a word you cannot read.
+Printed text (typeset letters, the exam's own words), boxes and ruled lines are not the answer:
+never transcribe them. Write [?] for a word you cannot read.
+If nothing is handwritten in the image, output exactly an empty string "" and nothing else: do not
+invent an answer and do not copy printed text to have something to output.
 Output only the transcription, nothing else."""
 
 [identification]
@@ -33,7 +36,7 @@ Give the copy number and the page number (3 in the example, not 7)."""
 #   {solution}  reference solution from the solutions PDF
 #   {answer}    transcription of the student's handwriting
 # Write {{ and }} for literal braces.
-version = "1"
+version = "2"
 text = """You help a teacher write feedback on a student's exam answer.
 
 Question:
@@ -45,13 +48,14 @@ Reference solution:
 Student's answer (transcribed from handwriting; may contain transcription errors):
 {answer}
 
-Write one comment for the student, in English: neutral and concise (one or two short
-sentences), impersonal (not "you").
+Answer in JSON with two fields: "correct" (true only if the student's answer is complete and
+correct) and "comment" (one comment for the student, in English: neutral and concise, one or
+two short sentences, impersonal, not "you").
 
-Follow these rules:
-- If the student's answer is wrong, explaining the main error rather than giving the whole solution;
-- If the student's answer is right but it does not fully answer the question, explain what is missing "The answer is incomplete because...";
-- Instead, if the student's answer is complete abd correct, only say "Correct.". """
+Follow these rules for the comment:
+- If the student's answer is wrong ("correct": false), explain the main error rather than giving the whole solution;
+- If the student's answer is right but it does not fully answer the question ("correct": false), explain what is missing: "The answer is incomplete because...";
+- If the student's answer is complete and correct ("correct": true), only say "Correct.". """
 
 [sketch_comment]
 # "Comment" on a sketch area (#drawing: a drawing, e.g. a flow chart), in the grading
@@ -61,7 +65,7 @@ Follow these rules:
 #   {question}  question text
 #   {solution}  reference solution from the solutions PDF (its text only)
 # Write {{ and }} for literal braces.
-version = "1"
+version = "2"
 text = """You help a teacher write feedback on a student's exam answer. The image is the
 student's hand-drawn answer (for example a flow chart or a diagram).
 
@@ -74,11 +78,12 @@ Reference solution:
 Look at the drawing: its boxes, shapes, arrows, labels and the order of the steps. Compare it
 with the reference solution. Ignore the printed frame around the drawing.
 
-Write one comment for the student, in English: neutral and concise (one or two short
-sentences), impersonal (not "you").
+Answer in JSON with two fields: "correct" (true only if the drawing is complete and correct)
+and "comment" (one comment for the student, in English: neutral and concise, one or two short
+sentences, impersonal, not "you").
 
-Follow these rules:
-- If the drawing is wrong, explain the main error rather than giving the whole solution;
-- If the drawing is right but incomplete, explain what is missing: "The answer is incomplete because...";
-- If the drawing is complete and correct, only say "Correct.";
-- If nothing is drawn, only say "No answer."."""
+Follow these rules for the comment:
+- If the drawing is wrong ("correct": false), explain the main error rather than giving the whole solution;
+- If the drawing is right but incomplete ("correct": false), explain what is missing: "The answer is incomplete because...";
+- If the drawing is complete and correct ("correct": true), only say "Correct.";
+- If nothing is drawn ("correct": false), only say "No answer."."""

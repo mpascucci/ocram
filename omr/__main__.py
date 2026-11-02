@@ -29,7 +29,7 @@ def cmd_init(args: argparse.Namespace) -> None:
                         year=args.year, number=args.number)
     except ValueError as e:
         sys.exit(f"omr init: {e}")
-    source = init_exam(folder, args.name or info.file_name(), info)
+    source = init_exam(folder, args.name or info.file_name(), info, empty=args.empty)
     print(f"{source}: write the questions, then build with omr build {folder} "
           f"(or omr generate-gui); the steps are in {folder / 'README.md'}")
 
@@ -86,6 +86,7 @@ def main(argv: list[str] | None = None, command: str | None = None, dev: bool = 
     p.add_argument("--year", type=int, required=True, help="year of the term, e.g. 2026")
     p.add_argument("--name", help="file name of the exam source (default from the fields, e.g. "
                                   "midterm_CP1-F26.typ)")
+    p.add_argument("--empty", action="store_true", help="an empty exam (header only) instead of the example questions")
     p.add_argument("--allow-synced", action="store_true", help="don't warn about OneDrive folders")
     p.set_defaults(func=cmd_init)
 

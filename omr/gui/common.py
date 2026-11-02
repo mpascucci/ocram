@@ -94,32 +94,60 @@ def scan_files(folder: Path) -> list[Path]:
 
 # -- choosers -----------------------------------------------------------------------
 
+def has_snapshot(folder: Path) -> bool:
+    """A working folder whose exam copies were made: it holds the exam's snapshot zip."""
+    try:
+        return any(folder.glob("*_snapshot_*.zip"))
+    except OSError:
+        return False
+
+
+def is_exam_folder(folder: Path) -> bool:
+    """A working folder initialized with an exam (its export/exam.toml), copies made or not."""
+    try:
+        return (folder / "export" / "exam.toml").is_file()
+    except OSError:
+        return False
+
+
 def pick_path(start: str, on_pick: Callable[[str], None], files: set[str] | None = None) -> None:
     """Dialog to browse this computer (the apps run locally) and choose a folder, or
     with `files` (extensions) a file. It starts at `start` (or its folder), else at the exams
-    root folder of the settings."""
+    root folder of the settings. A click selects a folder or file (highlighted); a double click or
+    Open enters a folder (Enter on the selected one too); Choose takes the selection, else the
+    folder you are in. The places (Home, Exams, Desktop, Downloads) are on the left, the folder's
+    path above as a trail whose parts can be clicked."""
+    from .theme import ORANGE   # (theme imports this module)
     root = settings.exams_root(settings.load())
     first = Path(start).expanduser() if start else root
     here = {"dir": first if first.is_dir() else first.parent if first.parent.is_dir() else root}
+    selected: dict = {"path": None}
+    rows: dict[Path, ui.element] = {}   # the listed entries, to highlight the selected one without redrawing
+    places = [(label, icon, path) for label, icon, path in (
+        ("Home", "home", Path.home()), ("Exams", "folder_special", root),
+        ("Desktop", "desktop_windows", Path.home() / "Desktop"), ("Downloads", "download", Path.home() / "Downloads"))
+        if path.is_dir()]
+    places = [p for k, p in enumerate(places) if all(p[2] != q[2] for q in places[:k])]   # Exams may be Home
 
-    with ui.dialog() as dialog, ui.card().classes("w-[40rem]"):
+    with ui.dialog() as dialog, ui.card().classes("w-[46rem]"):
         @ui.refreshable
         def listing() -> None:
             d = here["dir"]
-            ui.label(str(d)).classes("font-mono text-sm break-all")
-            with ui.row().classes("gap-1"):
-                ui.button(icon="refresh", on_click=lambda: listing.refresh()).props("flat dense") \
-                    .tooltip("Update the list (folders and files made outside the app)")
-                ui.button("Up", icon="arrow_upward", on_click=lambda: go(d.parent)).props("flat dense")
-                ui.button("Home", icon="home", on_click=lambda: go(Path.home())).props("flat dense")
-                if root != Path.home():
-                    ui.button("Exams", icon="folder_special", on_click=lambda: go(root)).props("flat dense")
-                downloads = Path.home() / "Downloads"
-                if downloads.is_dir():
-                    ui.button("Downloads", icon="download", on_click=lambda: go(downloads)).props("flat dense")
+            rows.clear()
+            with ui.row().classes("w-full items-center gap-0 no-wrap"):
+                with ui.row().classes("grow items-center gap-0").style("flex-wrap: wrap"):   # the trail
+                    parts = d.parts
+                    for k, part in enumerate(parts):
+                        target = Path(*parts[:k + 1])
+                        if k:
+                            ui.icon("chevron_right").classes("text-grey-6")
+                        ui.button(part.rstrip("/\\") or part,
+                                  on_click=lambda target=target: go(target)).props("flat dense no-caps")
                 if not files:
-                    ui.button("New folder", icon="create_new_folder", on_click=lambda: new_row.set_visibility(True)) \
-                        .props("flat dense")
+                    ui.button(icon="create_new_folder", on_click=lambda: new_row.set_visibility(True)) \
+                        .props("flat dense round").tooltip("New folder")
+                ui.button(icon="refresh", on_click=lambda: listing.refresh()).props("flat dense round") \
+                    .tooltip("Update the list (folders and files made outside the app)")
             if not files:
                 # the name of a new folder inside this one; created, then opened
                 with ui.row().classes("items-center gap-2 w-full no-wrap") as new_row:
@@ -139,20 +167,58 @@ def pick_path(start: str, on_pick: Callable[[str], None], files: set[str] | None
             subdirs = sorted((p for p in entries if p.is_dir()), key=lambda p: p.name.lower())
             found = sorted((p for p in entries if files and p.is_file() and p.suffix.lower() in files),
                            key=lambda p: p.name.lower())
-            with ui.scroll_area().classes("h-72 w-full border"):
-                for sub in subdirs:
-                    with ui.item(on_click=lambda sub=sub: go(sub)).props("clickable dense"):
-                        ui.icon("folder").classes("mr-2 text-amber-8")
-                        ui.label(sub.name)
-                for f in found:
-                    with ui.item(on_click=lambda f=f: choose(f)).props("clickable dense"):
-                        ui.icon("description").classes("mr-2 text-grey-7")
-                        ui.label(f.name)
-                if not subdirs and not found:
-                    ui.label("(empty)").classes("text-grey-7 text-sm p-2")
+            with ui.row().classes("w-full no-wrap gap-2"):
+                with ui.column().classes("w-36 gap-0 shrink-0"):   # the places
+                    for label, icon, path in places:
+                        ui.button(label, icon=icon, on_click=lambda path=path: go(path)) \
+                            .props("flat dense no-caps align=left").classes("w-full")
+                with ui.scroll_area().classes("h-72 grow border"):
+                    for sub in subdirs:
+                        with ui.item(on_click=lambda sub=sub: select(sub)).props("clickable dense") \
+                                .mark(f"entry-{sub.name}") as row:
+                            if has_snapshot(sub):   # a working folder with exam copies made
+                                ui.icon("folder_zip", size="24px").classes("mr-2 text-blue-8") \
+                                    .tooltip("An exam with its copies made (it has a snapshot)")
+                            elif is_exam_folder(sub):   # an exam being written, no copies made yet
+                                ui.icon("snippet_folder", size="24px").classes("mr-2").style(f"color: {ORANGE}") \
+                                    .tooltip("An exam (no copies made yet)")
+                            else:
+                                ui.icon("folder", size="24px").classes("mr-2 text-amber-5")
+                            ui.label(sub.name)
+                        row.on("dblclick", lambda sub=sub: go(sub))
+                        row.on("keydown.enter", lambda sub=sub: go(sub))
+                        rows[sub] = row
+                    for f in found:
+                        with ui.item(on_click=lambda f=f: select(f)).props("clickable dense") \
+                                .mark(f"entry-{f.name}") as row:
+                            ui.icon("description", size="24px").classes("mr-2 text-grey-7")
+                            ui.label(f.name)
+                        row.on("dblclick", lambda f=f: choose(f))
+                        rows[f] = row
+                    if not subdirs and not found:
+                        ui.label("(empty)").classes("text-grey-7 text-sm p-2")
+            show_selection()
+
+        def show_selection() -> None:
+            """The highlight and the buttons follow the selection."""
+            sel = selected["path"]
+            for path, row in rows.items():
+                row.classes(add="bg-blue-1" if path == sel else "", remove="" if path == sel else "bg-blue-1")
+            is_dir = sel is not None and sel.is_dir()
+            open_button.set_enabled(is_dir)
+            if files:
+                pick_button.set_text(f"Choose {_short(sel.name)}" if sel is not None and sel.is_file() else "Choose")
+                pick_button.set_enabled(sel is not None and sel.is_file())
+            else:
+                pick_button.set_text(f"Choose “{_short(sel.name)}”" if sel is not None else "Choose this folder")
+
+        def select(p: Path) -> None:
+            selected["path"] = p
+            show_selection()
 
         def go(d: Path) -> None:
             here["dir"] = d
+            selected["path"] = None
             listing.refresh()
 
         def create(value: str) -> None:
@@ -170,18 +236,29 @@ def pick_path(start: str, on_pick: Callable[[str], None], files: set[str] | None
                 ui.notify(f"Cannot create {value}: {e}", type="negative")
                 return
             ui.notify(f"Folder created: {value}")
-            listing.refresh()   # stays on this folder: the new one in its list
+            selected["path"] = new
+            listing.refresh()   # stays on this folder: the new one in its list, selected
 
         def choose(p: Path) -> None:
             on_pick(str(p))
             dialog.close()
 
-        listing()
-        with ui.row().classes("w-full"):
+        def choose_selection() -> None:
+            sel = selected["path"]
+            choose(sel if sel is not None else here["dir"])
+
+        def _short(name: str) -> str:
+            return name if len(name) <= 24 else name[:23] + "…"
+
+        body = ui.column().classes("w-full gap-1")   # the listing, above the buttons
+        with ui.row().classes("w-full items-center no-wrap"):   # never wraps, whatever the label of Choose
             ui.space()
             ui.button("Cancel", on_click=dialog.close).props("flat")
-            if not files:
-                ui.button("Choose this folder", icon="check", on_click=lambda: choose(here["dir"])).props("color=primary")
+            open_button = ui.button("Open", icon="folder_open",
+                                    on_click=lambda: go(selected["path"]) if selected["path"] else None).props("flat")
+            pick_button = ui.button("Choose", icon="check", on_click=choose_selection).props("color=primary")
+        with body:
+            listing()
     open_once(dialog)
 
 

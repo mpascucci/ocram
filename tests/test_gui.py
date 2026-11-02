@@ -242,10 +242,13 @@ def test_grading_clicks(work):
     async def scenario(user):
         await user.open("/grade?item=2&copy=2")
         await user.should_see("Copy 2")
-        # click on one inline answer (image pixels) with the default X tool (Q2 has 8 answer areas,
-        # so 8 images: target one of them, as a real click would)
+        # Q2 is a fill the gaps of 8 gaps: one image, its whole text block, the gaps listed beside
+        # their solutions; a click anywhere on it (image pixels) with the default X tool
         images = sorted(user.find(ui.interactive_image).elements, key=lambda e: e.id)
-        assert len(images) == 8
+        assert len(images) == 1
+        await user.should_see(marker="gap-list")
+        await user.should_see(marker="gap-8")
+        await user.should_see("expression, float")   # gap 1's solution, beside its transcription
         UserInteraction(user, {images[0]}, None).trigger("mouse", {"type": "click", "image_x": 300, "image_y": 60})
         await user.should_see("1 / 8 errors")         # the X counts as one error
         await user.should_see("Open page")
@@ -274,7 +277,7 @@ def test_grading_tablet_view(work):
         await user.should_see("Leave tablet view")
         await user.should_see("Copy 2")
         await user.should_not_see(marker="shortcuts")       # no keyboard on a tablet
-        await user.should_not_see("Points")                 # the item's points and weight: on the PC
+        await user.should_not_see("Error budget")           # the item's error budget and weight: on the PC
         links = [b for b in user.find(ui.button).elements if "href" in b.props]
         assert links and links[0].props["href"].startswith("/grade/page/2/")
         click_image(user, 500, 60)                          # a tap places a mark as a click does
@@ -302,12 +305,10 @@ def test_grading_tablet_tools(work):
         await user.should_see(marker="zero")             # icons only, still there
         await user.should_see(marker="confirm")
         icons = {tuple(o.get("icon") for o in t.props["options"]) for t in user.find(ui.toggle).elements}
-        assert icons == {(None, None, "format_shapes", "draw", "sym_o_ink_eraser"), ("touch_app", "zoom_in")}
+        assert icons == {(None, None, "gesture", "format_shapes", "draw", "sym_o_ink_eraser"), ("touch_app", "zoom_in")}
         set_tool(user, "finger")                          # a tap does nothing
         click_image(user, 500, 60)
-        set_tool(user, "pen")                             # several crops: a tap on one opens the dialog
-        await user.should_see("Tap the answer to write on")
-        click_image(user, 500, 60)
+        set_tool(user, "pen")                             # one image (a fill the gaps' text block): the dialog at once
         await user.should_see(kind=ui.button, content="Save")   # (drawing: on the tablet)
         user.find(kind=ui.button, content="Cancel").click()
         await user.should_not_see(kind=ui.button, content="Save")
@@ -487,6 +488,38 @@ def test_comment_button_fills_the_transcription(work, tmp_path, monkeypatch):
         values = await comment("Comment on: name = input()")
         assert "name = input()" in values          # not transcribed again
     run_gui(own, scenario)
+
+
+def test_fill_gaps_comment_on_every_gap(work, tmp_path, monkeypatch):
+    """A fill the gaps (Q2, 8 gaps): Auto comment transcribes every gap missing (one model call
+    each, on the gap's crop) and comments on them all, one line per gap; the gap list shows them."""
+    own = tmp_path / "build" / "read"
+    shutil.copytree(work, own)
+    s = Store(own)
+    with s.db:
+        s.db.execute("DELETE FROM transcriptions WHERE copy = 1 AND question = '2'")
+    s.close()
+    monkeypatch.setenv("OMR_GUI_TEST_FAKE_MODEL", "1")
+    expected = "Comment on: " + "\n".join(f"gap {k}: x = input()" for k in range(1, 9))
+
+    async def scenario(user):
+        await user.open("/grade?item=2&copy=1")
+        await user.should_see(marker="gap-list")
+        button = max((b for b in user.find(kind=ui.button).elements if b.props.get("label") == "Auto comment"),
+                     key=lambda b: b.id)
+        UserInteraction(user, {button}, None).click()
+        for _ in range(40):   # the model runs in the background, then the answer is redrawn
+            gaps = [e.value for k in range(1, 9) for e in user.find(marker=f"gap-{k}").elements]
+            if gaps == ["x = input()"] * 8 and expected in [t.value for t in user.find(ui.textarea).elements]:
+                return
+            await asyncio.sleep(0.1)
+        raise AssertionError(f"gaps {gaps}")
+    run_gui(own, scenario)
+    s = Store(own)
+    assert len(s.db.execute("SELECT * FROM transcriptions WHERE copy = 1 AND question = '2'").fetchall()) == 8
+    assert s.db.execute("SELECT text FROM comment_drafts WHERE copy = 1 AND question = '2' AND n = 1"
+                        ).fetchone()["text"] == expected
+    s.close()
 
 
 def test_sketch_comment_from_the_image(work, tmp_path, monkeypatch):
@@ -864,13 +897,16 @@ def test_import_class_list(tmp_path):
         items = [i for i in user.find(kind=ui.item).elements
                  if any(getattr(c, "text", "") == name for c in i.descendants())]
         assert items, f"{name} not in the browse dialog"
-        UserInteraction(user, set(items), None).click()
+        UserInteraction(user, set(items), None).click()   # selects it
+        button = max((b for b in user.find(kind=ui.button).elements
+                      if str(b.props.get("label", "")).startswith("Choose")), key=lambda b: b.id)
+        UserInteraction(user, {button}, None).click()
 
     async def scenario(user: UserInteraction):
         await user.open("/generate")
         await user.should_see("No class list")
         press(user, "Import class list")
-        press(user, "Up")
+        press(user, tmp_path.parent.name)   # the parent folder in the path trail
         await user.should_see(export.name)
         pick(user, export.name)
         await user.should_see("2 students")
@@ -892,7 +928,7 @@ def test_import_class_list(tmp_path):
     async def replace(user: UserInteraction):
         await user.open("/generate")
         press(user, "Import class list")
-        press(user, "Up")
+        press(user, tmp_path.parent.name)   # the parent folder in the path trail
         await user.should_see(export.name)
         pick(user, export.name)
         await user.should_see("2 students")
@@ -1245,6 +1281,8 @@ def test_exam_editor_groups(tmp_path):
         user.find(marker="q9-2-text").elements.pop().value = "That's *all*."
         user.find(marker="q9-add-typst").click()        # written as typed, not escaped
         await user.should_see(marker="q9-3-typst")
+        for label in ("Vertical space", "Code listing", "Centred content", "Grid"):   # quick buttons above it
+            await user.should_see(marker=f"q9-3-quick-{label}")
         user.find(marker="q9-3-typst").elements.pop().value = "#v(1cm)"
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
@@ -1466,6 +1504,49 @@ def test_exam_editor_table(tmp_path):
         [["Name", "", "", "Type [1]"], ["`x`", "", "", ""]])
 
 
+def test_exam_editor_image(tmp_path):
+    """Add image: an image card with the placeholder (images/placeholder.svg, copied there), its
+    width and caption set, written as #image-style around an #image; it builds; read back as an
+    image card. A chosen file is copied to images/, another of the same name kept."""
+    from nicegui import ElementFilter
+    from omr import editor as E
+    from omr.build import build
+    from omr.examfolder import ExamInfo, init_exam
+    from omr.gui.editor import store_image
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+
+    def marked(user, end):
+        with user.client:
+            return next(m for e in ElementFilter() for m in e._markers if m.startswith("q1-") and m.endswith(end))
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("Q8")
+        user.find(marker="q1-fold").elements.pop().value = True
+        user.find(marker="q1-add-image").click()
+        await asyncio.sleep(0.1)
+        nm = marked(user, "-thumb").removesuffix("-thumb")
+        await user.should_see(marker=f"{nm}-browse")
+        user.find(marker=f"{nm}-width").elements.pop().value = 30
+        user.find(marker=f"{nm}-caption").elements.pop().value = "A tree"
+        user.find(marker="save").click()
+        await user.should_see("Saved quiz.typ")
+        await user.should_see(marker=f"{nm}-thumb")   # still an image card
+
+    run_gui(tmp_path, scenario)
+    assert (tmp_path / "images" / "placeholder.svg").exists()
+    q1 = next(b for b in E.parse(source.read_text(encoding="utf-8")) if b.kind == "question")
+    images = [it for it in E.group(E.fields(q1)) if isinstance(it, E.Element) and it.kind == "image"]
+    assert len(images) == 1 and E.image_form(images[0].text) == E.Image(width=30, caption="A tree")
+    build(source)
+    import pymupdf
+    text = "".join(page.get_text() for page in pymupdf.open(source.with_suffix(".pdf")))
+    assert "Figure 1: A tree" in text
+    assert store_image(tmp_path, "my tree.PNG", b"1") == "images/my-tree.png"
+    assert store_image(tmp_path, "my tree.png", b"1") == "images/my-tree.png"   # the same file
+    assert store_image(tmp_path, "my tree.png", b"2") == "images/my-tree-2.png"
+
+
 def test_exam_editor_table_erase(tmp_path):
     """The table card's Erase: asks first when a cell has text; Cancel keeps it, Erase empties
     every cell, the rows and columns kept."""
@@ -1562,33 +1643,108 @@ def test_exam_editor_info_panels(tmp_path):
     run_gui(tmp_path, scenario)
 
 def test_exam_editor_header(tmp_path):
-    """The header card: its code edited; a header the cards can't read stays in Visual with the
-    reason, Save refuses it; fixed, Save writes it."""
-    from omr.examfolder import ExamInfo, init_exam
+    """The header card: its fields write their own argument (a code not in capitals and digits
+    isn't written), the instructions choice; Typst edits the whole header: one the fields can't
+    read stays in Visual with the reason, Save refuses it; fixed, Save writes it and exam.toml's
+    codes follow."""
+    from omr.examfolder import ExamInfo, config, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
     original = source.read_text(encoding="utf-8")
 
     async def scenario(user: UserInteraction):
         await user.open("/generate/edit")
         await user.should_see("Q8")
+        await user.should_see("CS999-S27-Q")                     # the summary, folded
         user.find(marker="header-fold").elements.pop().value = True
+        user.find(marker="header-title").elements.pop().value = "Final"
+        user.find(marker="header-exam-code").elements.pop().value = "f1"   # refused: not written
+        user.find(marker="header-course-code").elements.pop().value = "CS998"
+        await user.should_see("CS998-S27-Q")
+        user.find(marker="header-instructions").elements.pop().value = "extra"
+        await user.should_see(marker="header-rules")
+        user.find(marker="header-rules").elements.pop().value = "Calculators allowed.\nNo phones."
+        user.find(marker="header-typst").elements.pop().value = True
+        await user.should_see(marker="header-editor")
         code = user.find(marker="header-editor").elements.pop()
         good = code.value
+        assert 'title: "Final"' in good and 'exam-code: "Q"' in good
         code.value = good.replace("exam.with(", "exam.with([", 1)   # a bracket never closed
         await user.should_see(marker="header-problem")
         user.find(marker="save").click()
         await user.should_see("Not saved: the header")
         assert source.read_text(encoding="utf-8") == original
         await user.should_see("Q8")                                  # still the cards
-        code.value = good.replace("CS999", "CS998")
+        code.value = good
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
 
     run_gui(tmp_path, scenario)
     from omr import editor as E
-    blocks = E.parse(source.read_text(encoding="utf-8"))
-    assert blocks[0].kind == "header" and "CS998" in blocks[0].text and "CS999" not in blocks[0].text
+    text = source.read_text(encoding="utf-8")
+    blocks = E.parse(text)
+    assert blocks[0].kind == "header"
+    d = E.header_fields(text)
+    assert d["course-code"] == "CS998" and d["title"] == "Final" and d["exam-code"] == "Q"
+    assert "instructions: default-instructions[Calculators allowed.][No phones.]," in blocks[0].text
+    # only the edited values changed: the template's comments kept
+    assert blocks[0].text.count("//") == E.parse(original)[0].text.count("//")
     assert E.write(blocks[1:]) == E.write(E.parse(original)[1:])   # the questions untouched
+    assert config(tmp_path)["course_code"] == "CS998"
+    from omr.gui import settings
+    saved = settings.load()   # the rules kept for the other exams
+    assert saved["my_rules"] == "Calculators allowed.\nNo phones."
+    settings.save(saved | {"my_rules": ""})
+
+
+def test_exam_editor_my_instructions(tmp_path):
+    """The user's own rules and text (the settings) fill the empty field when chosen; the text
+    saved with the file; a new exam starts with the rules."""
+    from omr import editor as E
+    from omr.examfolder import ExamInfo, init_exam
+    from omr.gui import settings
+    before = settings.load()
+    settings.save(before | {"my_rules": "Open book.", "my_own_text": "Old 'text'\nline 2"})
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        user.find(marker="header-fold").elements.pop().value = True
+        user.find(marker="header-instructions").elements.pop().value = "extra"
+        await user.should_see(marker="header-rules")
+        assert user.find(marker="header-rules").elements.pop().value == "Open book."
+        user.find(marker="header-instructions").elements.pop().value = "own"
+        await user.should_see(marker="header-own")
+        own = user.find(marker="header-own").elements.pop()
+        assert own.value == "Old 'text'\nline 2"
+        own.value = "New text"
+        user.find(marker="save").click()
+        await user.should_see("Saved quiz.typ")
+
+    try:
+        run_gui(tmp_path, scenario)
+        saved = settings.load()
+        assert saved["my_own_text"] == "New text" and saved["my_rules"] == "Open book."
+        assert "instructions: [New text]," in source.read_text(encoding="utf-8")
+        new = init_exam(tmp_path / "other", "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027),
+                        E.instructions_text(E.Instructions("extra", saved["my_rules"])))
+        assert "  instructions: default-instructions[Open book.],\n" in new.read_text(encoding="utf-8")
+    finally:
+        settings.save(before)
+
+
+def test_exam_editor_header_locked(tmp_path):
+    """Once copies were made, the codes are read-only."""
+    from omr.examfolder import ExamInfo, config, init_exam, save_config
+    init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+    save_config(tmp_path, config(tmp_path) | {"copies_made": "2027-01-01T10:00:00"})
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        user.find(marker="header-fold").elements.pop().value = True
+        assert not user.find(marker="header-course-code").elements.pop().enabled
+        assert user.find(marker="header-title").elements.pop().enabled
+
+    run_gui(tmp_path, scenario)
 
 
 def test_exam_editor(tmp_path):
@@ -1672,3 +1828,24 @@ def test_exam_editor(tmp_path):
         assert source.read_text(encoding="utf-8").endswith("// edited outside\n")
 
     run_gui(tmp_path, scenario)
+
+
+def test_stamp_kind():
+    """The Stamp pen: one stroke a ~, two an X; a speck, a huge writing or three strokes nothing."""
+    from omr.gui.app import stamp_kind
+    assert stamp_kind(1, 6, 4) == "~"
+    assert stamp_kind(2, 6, 6) == "X"
+    assert stamp_kind(3, 6, 6) is None
+    assert stamp_kind(1, 0.5, 0.5) is None
+    assert stamp_kind(2, 60, 5) is None
+
+
+def test_stamp_images_are_findable(work):
+    """On the tablet every answer image carries the key the Stamp pen's writing is sent with."""
+    async def scenario(user):
+        await user.open("/grade?item=2&copy=2&touch=1")
+        await user.should_see("Copy 2")
+        set_tool(user, "stamp")
+        keyed = [e for e in user.find(ui.interactive_image).elements if "data-stamp" in e.props]
+        assert keyed
+    run_gui(work, scenario)

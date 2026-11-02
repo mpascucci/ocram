@@ -87,13 +87,13 @@ A new working folder starts from a template with one question of each kind (`omr
 
 The identification block has character boxes for the first and last name and a line for the student's identifier: a student ID or an email address, whichever the class list holds. The label before that line is set by the generation app when you import the class list ("Student ID" or "Email", as the list holds), so the source needs nothing. Without a class list it is "ID", so that every student writes the same kind of identifier. `id-label: "..."` in `exam.with(...)` overrides it.
 
-Below the identification, a box of instructions for the students: a black or blue pen, how to fill in and cancel a multiple-choice answer (only if the exam has multiple choice, with a circle and a square drawn filled and crossed out), writing only in the answer spaces, not writing on the QR codes or the corner squares, handing in every page. `instructions:` in `exam.with(...)` changes it: `auto` (the default), `none` (no box), your own text (`[...]`), or the default rules followed by yours: `instructions: default-instructions[Calculators are allowed.][No phones on the desk.]`. The solutions PDF has no instructions.
+Below the identification, a box of instructions for the students: a black or blue pen, how to fill in and cancel a multiple-choice answer (only if the exam has multiple choice, with a circle and a square drawn filled and crossed out), writing only in the answer spaces, not writing on the QR codes or the corner squares, handing in every page. `instructions:` in `exam.with(...)` changes it: `auto` (the default), `none` (no box), your own text (`[...]`), or the default rules followed by yours: `instructions: default-instructions[Calculators are allowed.][No phones on the desk.]`. The solutions PDF has no instructions. In the Exam editor, the Exam details card has these choices in a list; your own rules and your own text are remembered when you save, offered in your other exams, and new exams start with your rules.
 
 ## Questions
 
 - `#question-block(title: "Loops")[...]`: a question, numbered Q1, Q2... with its bold title. It holds one or more **sub-questions**, one function per type (below): one prints no letter (the question looks like a single one), several are lettered a), b)... A `#question-block` has no points and no answer space of its own: they are on its sub-questions. Every argument is named (`title: "..."`). `skip: true` leaves the whole question out of both PDFs: not numbered, not graded, kept in the source to put back later.
 - **Free content**: any Typst without answer space (text, a `#listing`, a table, `#pagebreak()`, `#v(...)`) may stand before, between and after the sub-questions. The text before the first one is the question's intro. Each run of free content stays on the page of the sub-question after it; in the texts shown while grading, it goes with that sub-question (the intro with the question, a run after the last sub-question with the last one). The Exam editor shows each run as a box (Text, table or Typst), folded to its first line; when two boxes follow each other with no sub-question between them, it writes the line `// --- (box delimiter, added by editor) ---` between them (a comment, ignored by Typst) so that they stay two boxes. Any box (Text, table or Typst) can be skipped with its eye: the editor writes the line `// --- (box delimiter, added by editor) --- (skipped)` and the box's lines after it commented out (`// `), so Typst leaves them out; the eye puts them back.
-- A sub-question never splits across pages: if it doesn't fit, it moves to the next page whole, with its answer space and the free content and heading kept with it. Only one taller than a page splits.
+- A sub-question never splits across pages: if it doesn't fit, it moves to the next page whole, with its answer space and the free content and heading kept with it. Only one taller than a page splits, except fill the gaps, which never splits: the build stops on one longer than a page (split it into two sub-questions).
 - A sub-question outside a `#question-block`, a `#question-block` inside another, or one without sub-questions: the build stops with an error.
 
 ## Sub-questions
@@ -142,6 +142,8 @@ The options are a list (`-` or `+` items, lettered A, B, C... either way); `#cor
 
 A sentence with gaps, or a list of expressions with a gap each. A gap is as long as its answer printed, times a factor for handwriting (1.6), plus 5 mm, at least 1.5 cm, with 0.8 em of space before and after it (the factor, the minimum and the space: the gear of the Exam editor's tool bar); the gap that ends a list item (nothing after it but spaces) runs on to the end of the line (`#blank(width: 5cm)[...]`: that long). `#blank` is valid only in the text of `#fill-gaps`, and the text needs at least one. A `;` right after `#blank[...]` ends the Typst call and is not printed: write `#blank[x]\;`. Gaps inside code (in backticks) are not possible yet: the build stops if it finds `#blank[` or `#correct[` in code.
 
+A fill the gaps never splits across pages (the build stops on one longer than a page: split it into two sub-questions). In Grading it shows as one image, its whole text with the student's writing in the gaps, the gaps listed beside it with their transcription and their solution: put the X and ~ stamps anywhere on it. A stamp costs its value wherever it is, two X on one gap cost 2, and a gap can't count double by itself: a gap worth more needs two gaps (or a higher `error-budget:`).
+
 ### Open question
 
 ```typst
@@ -188,6 +190,7 @@ Free content (before, between and after the sub-questions) can be any Typst with
 | horizontal space | `#h(2em)` |
 | code with line numbers | ``#listing[```python ... ```]`` |
 | an image (a file in the working folder) | `#image("tree.png", width: 50%)` |
+| an image placed, with a numbered caption | `#image-style(position: "left", caption: [A tree])[#image("images/tree.png", width: 50%)]` (below) |
 | centred | `#align(center)[...]` (also `right`) |
 | a table | `#table(columns: 2, [*Input*], [*Output*], [`3`], [`9`])` |
 | a table with column widths | `#table(columns: (auto, 1fr), align: (left, center), ...)` |
@@ -201,6 +204,8 @@ Free content (before, between and after the sub-questions) can be any Typst with
 | math, Typst's (not LaTeX) | `$x^2 + frac(a, b) + sqrt(x)$`, `$ sum_(i=1)^n i $` on its own line |
 
 `#table-style(...)[#table(...)]` (what the table card writes) styles the table inside it in shades of the exam colour. Its arguments, all optional: `caption:` (`[text]`, printed under the table as "Table 1: text"; `auto`: "Table 1" alone; numbered across the exam), `show-caption: false` (not printed, not numbered), `first-column: true` (bold on a tint), `borders:` (`"none"`, the default: a rule above and below; `"horizontal"`; `"grid"`), `stripes: false` (no alternating rows), `header-colour: true` (the header's text in the colour), `position: "left"`, `size: "small"`, `spacing: "compact"`, `align:` (`"left"`, `"center"`, `"right"`). A `table.header(...)` row is bold on a tint and repeated on the next page. Full width: `columns: (1fr,) * 3`. A table outside it is centred, with a rule above and below and every other row tinted.
+
+`#image-style(...)[#image("images/tree.png", width: 50%)]` (what the image card writes) places the image: `position:` (`"center"`, the default, `"left"`, `"right"`), `caption:` (`[text]`, printed under it as "Figure 1: text", numbered across the exam), `show-caption: false` (kept, not printed). The image card (Add image, in a question) starts with a placeholder, a square crossed by its diagonals (`images/placeholder.svg`); Browse copies the chosen file to the `images/` folder of the exam (PNG, JPEG, GIF or SVG), which goes into the snapshot with the exam.
 
 Typst's own documentation (online): the [reference](https://typst.app/docs/reference/), and for layout the [guide for LaTeX users](https://typst.app/docs/guides/guide-for-latex-users/).
 

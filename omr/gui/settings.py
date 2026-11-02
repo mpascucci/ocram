@@ -7,7 +7,9 @@ transcription, comment suggestions, student identification. Timeouts are in
 seconds; max lengths are in tokens (Ollama's num_predict).
 """
 
+import json
 import os
+import re
 import tomllib
 from pathlib import Path
 
@@ -19,6 +21,9 @@ DISPLAY = {"small": 4.0, "normal": 5.5, "big": 7.5}
 QUALITY = {"original": 1.0, "1/2": 1 / 2, "1/3": 1 / 3}
 # grading: seconds the Done button is seen filled before the next answer opens
 DONE_DELAY = {"0 s": 0.0, "0.2 s": 0.2, "0.4 s": 0.4, "0.7 s": 0.7, "1 s": 1.0, "1.5 s": 1.5}
+# the Stamp pen (tablet grading): seconds a stroke is remembered, and shown, after it ended: strokes
+# closer than that make one writing, and each is erased when it is older
+STAMP_DELAY = {"0.3 s": 0.3, "0.5 s": 0.5, "0.7 s": 0.7, "1 s": 1.0}
 # the main colour of the exam PDFs (titles, numbers, the heading band), a light and a dark version
 # of each; the style writes in a darker shade of a light colour, and in black on it (white on a dark one)
 EXAM_COLORS = {
@@ -56,8 +61,13 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "editor_solutions": False,   # exam editor: the preview shows the solutions PDF (else the proof-reading exam PDF)
             "editor_split": 0.55,     # exam editor: the cards' share of the width, the rest the preview
             "exam_color": "#1E40AF",   # the main colour of the exam PDFs (EXAM_COLORS)
+            # the instructions box: the user's own rules (after the default ones, one per line) and
+            # own text, as last saved in an exam; offered to the other exams and new ones
+            "my_rules": "", "my_own_text": "",
+            "init_empty": False,   # Initialize: an empty exam instead of the example template
             "auto_next": True,  # grading: the next answer opens when one is marked done
             "shown_pad": True,  # grading: answers shown with half a line of the page more above and below
+            "stamp_delay": "0.5 s",   # grading, Stamp pen: how long a stroke is remembered and shown (STAMP_DELAY)
             "done_delay": "0.4 s",   # grading: after Done, before the next answer opens (DONE_DELAY)
             "scan_advice_open": True,  # scan and read: the How to scan card unfolded
             "ident_filter": "all",    # identification: the sheets listed (IDENT_FILTERS)
@@ -72,7 +82,7 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "export_grade_pdfs": False}  # export: the grade on the annotated PDFs
 
 
-CHOICES = {"display": DISPLAY, "quality": QUALITY, "done_delay": DONE_DELAY, "exam_color": EXAM_COLORS,
+CHOICES = {"display": DISPLAY, "quality": QUALITY, "done_delay": DONE_DELAY, "stamp_delay": STAMP_DELAY, "exam_color": EXAM_COLORS,
            "grade_method": grades.METHODS, "export_format": EXPORT_FORMATS,
            "ident_filter": IDENT_FILTERS}
 # numbers with their own bounds (the editor's settings dialog): (lowest, highest, step)
@@ -140,5 +150,7 @@ def save(settings: dict) -> None:
     lines = ["# omr grading GUI settings (written by the GUI)"]
     # literal strings ('...'): Windows paths keep their backslashes
     lines += [f"{key} = {str(settings[key]).lower()}" if key in BOOLS else
-              f"{key} = {settings[key]}" if key in NUMBERS | FRACTIONS | set(GAP_RANGES) else f"{key} = '{settings[key]}'" for key in DEFAULTS]
+              f"{key} = {settings[key]}" if key in NUMBERS | FRACTIONS | set(GAP_RANGES) else
+              f"{key} = '{settings[key]}'" if not re.search(r"['\n\r\t]", str(settings[key])) else
+              f"{key} = {json.dumps(str(settings[key]))}" for key in DEFAULTS]   # quotes, lines: a basic string
     p.write_text("\n".join(lines) + "\n", encoding="utf-8")

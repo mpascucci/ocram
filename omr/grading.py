@@ -9,6 +9,7 @@ Scoring (plan/4-gui.md):
 
 import csv
 import json
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -297,6 +298,19 @@ def draft(store: Store, copy: int, item: Item, n: int) -> dict:
                               WHERE copy = ? AND question = ? AND part = ? AND n = ?""",
                            (copy, item.question, item.part, n)).fetchone()
     return dict(row) if row else {"text": "", "model": None, "raw": None}
+
+
+def verdict(store: Store, copy: int, item: Item, n: int) -> bool | None:
+    """The model's verdict (correct or not) on an answer area, while its comment box still
+    holds the model's comment (an edited comment is no longer its verdict); None if unknown."""
+    d = draft(store, copy, item, n)
+    try:
+        data = json.loads(d["raw"] or "")
+        if data["comment"].strip() == (d["text"] or "").strip() and isinstance(data["correct"], bool):
+            return data["correct"]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return None
 
 
 def set_draft(store: Store, copy: int, item: Item, n: int, text: str,
@@ -611,6 +625,26 @@ def transcription(store: Store, copy: int, item: Item, n: int) -> str | None:
     row = store.db.execute("""SELECT text FROM transcriptions WHERE copy = ? AND question = ? AND part = ?
                               AND n = ?""", (copy, item.question, item.part, n)).fetchone()
     return row["text"] if row else None
+
+
+def _same_answer(a: str, b: str) -> bool:
+    """Two short answers compared ignoring case, accents, spacing and final punctuation."""
+    def norm(t: str) -> str:
+        t = unicodedata.normalize("NFKD", t.casefold())
+        return " ".join("".join(ch for ch in t if not unicodedata.combining(ch)).split()).strip(" .,;:!")
+    return norm(a) == norm(b)
+
+
+def wrong_gaps(store: Store, copy: int, item: Item, gaps: list[int]) -> set[int]:
+    """The gaps (by number) whose transcription is empty or differs from the solution: a visual help
+    for the corrector only, never a mark. A gap not transcribed yet is not judged."""
+    wrong = set()
+    for n in gaps:
+        text = transcription(store, copy, item, n)
+        solution = item.areas[n - 1][1] if n <= len(item.areas) else ""
+        if text is not None and solution and not _same_answer(text, solution):
+            wrong.add(n)
+    return wrong
 
 
 def model_progress(store: Store, item: Item) -> tuple[int, int, int]:

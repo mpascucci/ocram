@@ -31,6 +31,15 @@ from .store import Store
 
 TRANSCRIBE_PROMPT_VERSION = PROMPTS["transcription"]["version"]
 TRANSCRIBE_PROMPT = PROMPTS["transcription"]["text"]
+# what the model writes when nothing is handwritten: nothing, or the two quote characters the prompt
+# names ("" or ''); [empty] from the first version of the prompt
+EMPTY_ANSWERS = ('""', "''", "“”", "[empty]")
+
+
+def clean_transcription(text: str) -> str:
+    """The model's transcription, stripped; "" when it says nothing is handwritten."""
+    text = text.strip()
+    return "" if text.lower() in EMPTY_ANSWERS else text
 
 
 @dataclass
@@ -213,6 +222,7 @@ def transcribe_answers(store: Store, items: set[tuple[str, str]], ollama: Ollama
         log(f"  transcribing {len(rows)} answers with {model} (resumable: Ctrl+C and re-run)")
     for n, r in enumerate(rows, 1):
         text, seconds = ollama.chat_image(model, TRANSCRIBE_PROMPT, read_png(store.work / r["image"]))
+        text = clean_transcription(text)
         with store.db:
             store.db.execute("INSERT OR REPLACE INTO transcriptions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                              (r["copy"], r["question"], r["part"], r["n"], text.strip(), model,
