@@ -248,6 +248,9 @@ def test_grading_clicks(work):
         assert len(images) == 1
         await user.should_see(marker="gap-list")
         await user.should_see(marker="gap-8")
+        await user.should_see(marker="solution-line")   # the card folded: the solution on one line
+        line = user.find(marker="solution-line").elements.pop().text
+        assert line and "\n" not in line
         await user.should_see("expression, float")   # gap 1's solution, beside its transcription
         UserInteraction(user, {images[0]}, None).trigger("mouse", {"type": "click", "image_x": 300, "image_y": 60})
         await user.should_see("1 / 8 errors")         # the X counts as one error
@@ -278,6 +281,7 @@ def test_grading_tablet_view(work):
         await user.should_see("Copy 2")
         await user.should_not_see(marker="shortcuts")       # no keyboard on a tablet
         await user.should_see("Error budget")               # the item's error budget and weight: in the question card
+        await user.should_not_see(marker="solution-line")   # PC only
         links = [b for b in user.find(ui.button).elements if "href" in b.props]
         assert links and links[0].props["href"].startswith("/grade/page/2/")
         set_tool(user, "X")                                 # the tablet opens with the Stamp pen
@@ -648,8 +652,12 @@ def test_overview_edits_flags_and_export(work):
         finally:
             s.close()
         await user.open("/export")
-        user.find(kind=ui.button, content="Export").click()
+        user.find(marker="export-scores").click()            # the summary table alone
         await user.should_see("Exported to", retries=50)
+        export = work.parent.parent / "export"
+        assert (export / "CP1_Midterm_Exam_Fall_2026_scores.xlsx").exists() and not (export / "correction-pdf").exists()
+        user.find(marker="export-pdfs").click()              # then the PDFs: the table stays
+        await user.should_see("annotated PDFs", retries=50)
     run_gui(work, scenario)
     q1 = query(work, "SELECT error_budget, edited FROM items WHERE question = '1'")[0]
     assert q1 == {"error_budget": 3, "edited": 1}
@@ -887,13 +895,11 @@ def test_grade_scale_and_export_tab(work):
 
     async def scenario(user):
         await user.open("/results")
-        await user.should_see("Grading")
+        await user.should_see("Grading method")
         fold = next(e for e in user.find(kind=ui.expansion).elements if not e.value)   # Grading: closed by default
         fold.set_value(True)
-        await user.should_see("the default grading (Settings)")
         letters = [e for e in user.find(ui.input).elements if e.value == "A"]
         letters[0].set_value("A+")
-        await user.should_see("this exam's own grading")
         assert config(folder)["grade_scale"].startswith("A+=90 B=80") and config(folder)["grade_method"] == "scale"
         # a boundary of the scale dragged on the plot and released (drag_plot.js's event): B from 89.5
         from omr.gui.app import DragPlot
@@ -919,19 +925,24 @@ def test_grade_scale_and_export_tab(work):
         boxes = sorted((e for e in user.find(ui.number).elements if not e.props.get("label")), key=lambda e: e.id)
         assert [b.value for b in boxes[:3]] == [85, 75, 70]
         await user.open("/export")
-        await user.should_see("What to export")
+        await user.should_see("Export documents")
         from omr.gui import settings
-        sheet = user.find(kind=ui.checkbox, content="The letter grades in a separate sheet").elements.pop()
-        assert sheet.enabled                                     # Excel by default
+        sheet = user.find(kind=ui.checkbox, content="Letter grades in a separate sheet").elements.pop()
+        assert sheet.parent_slot.parent.visible                  # Excel by default: the workbook's choices
         fmt = user.find(kind=ui.toggle).elements.pop()
         fmt.set_value("csv")
-        assert settings.load()["export_format"] == "csv" and not sheet.enabled
+        assert settings.load()["export_format"] == "csv" and not sheet.parent_slot.parent.visible
+        fmt.set_value("ods")
+        assert settings.load()["export_format"] == "ods" and sheet.parent_slot.parent.visible
         fmt.set_value("xlsx")
-        pdfs = user.find(kind=ui.checkbox, content="The annotated PDFs").elements.pop()
-        on_pdfs = user.find(kind=ui.checkbox, content="The letter grades on them").elements.pop()
-        pdfs.set_value(False)
-        assert settings.load()["export_pdfs"] is False and not on_pdfs.enabled
-        pdfs.set_value(True)
+        plots = user.find(kind=ui.checkbox, content="Charts sheet").elements.pop()
+        plots.set_value(False)
+        assert settings.load()["export_plots"] is False
+        plots.set_value(True)
+        percent = user.find(kind=ui.checkbox, content="Add percent score").elements.pop()
+        percent.set_value(False)
+        assert settings.load()["export_percent_pdfs"] is False
+        percent.set_value(True)
     run_gui(work, scenario)
 
 
@@ -1094,6 +1105,31 @@ def test_handwriting_address_changes_with_its_png():
     assert svg_overlay(view, [], [], [old]) != svg_overlay(view, [], [], [new])
 
 
+def test_grade_override(work):
+    """Results' Override column: a letter chosen for a sheet is saved in the store and is the letter
+    exported (the Grade column keeps the computed one); "—" removes it."""
+    from omr.gui.app import exam_grading, final_letters, sheet_letters
+    store = Store(work)
+    copy = store.copies()[0]
+
+    async def scenario(user):
+        await user.open("/results")
+        await user.should_see("Sheets")
+        table = next(t for t in user.find(kind=ui.table).elements if any(c["name"] == "override" for c in t.columns))
+        UserInteraction(user, {table}, None).trigger("override", {"copy": copy, "letter": "F"})
+        assert g.grade_overrides(Store(work)) == {copy: "F"}
+        scores = {c: g.sheet_score(store, c) for c in store.copies()}
+        assert final_letters(store, exam_grading()[0], scores)[copy] == "F"
+        await asyncio.sleep(0.1)   # the table drawn again
+        table = next(t for t in user.find(kind=ui.table).elements
+                     if not t.is_deleted and any(c["name"] == "override" for c in t.columns))
+        row = next(r for r in table.rows if r["copy"] == copy)
+        assert row["override"] == "F" and row["grade"] == sheet_letters(exam_grading()[0], scores)[copy]   # computed
+        UserInteraction(user, {table}, None).trigger("override", {"copy": copy, "letter": ""})
+        assert g.grade_overrides(Store(work)) == {}
+    run_gui(work, scenario)
+
+
 def test_status_grid(work):
     """The grid button: a square per item and copy, green when confirmed; a click on one opens
     that item at that copy."""
@@ -1105,7 +1141,7 @@ def test_status_grid(work):
         user.find(marker="status-grid").click()
         await user.should_see("a row per question, a column per copy")
         grid = next(e for e in user.find(ui.html).elements if "omr-grid" in e.content)
-        assert grid.content.count("<td ") == len(g.items(Store(work))) * len(copies)
+        assert grid.content.count('class="omr-cell') == len(g.items(Store(work))) * len(copies)
         UserInteraction(user, {grid}, None).trigger("click", ["10", copies[-1]])
         await user.should_see(f"Copy {copies[-1]}/")
         (selector,) = user.find(marker="item").elements
@@ -1303,6 +1339,10 @@ def test_exam_editor_settings(tmp_path):
         user.find(marker="gap_scale").elements.pop().value = 2
         user.find(marker="gap_min").elements.pop().value = 2.5
         user.find(marker="gap_pad").elements.pop().value = 0.5
+        user.find(marker="points_open-question_budget").elements.pop().value = "x"   # refused
+        user.find(marker="settings-ok").click()
+        await user.should_see("Points: a number above 0")
+        user.find(marker="points_open-question_budget").elements.pop().value = "3"
         user.find(marker="settings-ok").click()
         await user.should_see("Built: the proof-reading exam PDF", retries=200)
         assert source.with_suffix(".pdf").exists()
@@ -1311,6 +1351,7 @@ def test_exam_editor_settings(tmp_path):
         run_gui(tmp_path, scenario)
         saved = settings.load()
         assert (saved["gap_scale"], saved["gap_min"], saved["editor_build_on_save"]) == (2.0, 2.5, False)
+        assert (saved["points_open-question_budget"], saved["points_open-question_weight"]) == ("3", "")
         assert {"gap-scale": "2.0", "gap-min": "2.5", "gap-pad": "0.5"}.items() <= build.inputs(tmp_path, False).items()
         settings.path().write_text("gap_scale = 7\ngap_min = 2.0\n", encoding="utf-8")
         assert (settings.load()["gap_scale"], settings.load()["gap_min"]) == (1.6, 2.0)
@@ -1726,7 +1767,7 @@ def test_exam_editor_info_panels(tmp_path):
 
 def test_exam_editor_header(tmp_path):
     """The header card: its fields write their own argument (a code not in capitals and digits
-    isn't written), the instructions choice; Typst edits the whole header: one the fields can't
+    isn't written, a date only once whole), the instructions choice; Typst edits the whole header: one the fields can't
     read stays in Visual with the reason, Save refuses it; fixed, Save writes it and exam.toml's
     codes follow."""
     from omr.examfolder import ExamInfo, config, init_exam
@@ -1739,6 +1780,8 @@ def test_exam_editor_header(tmp_path):
         await user.should_see("CS999-S27-Q")                     # the summary, folded
         user.find(marker="header-fold").elements.pop().value = True
         user.find(marker="header-title").elements.pop().value = "Final"
+        user.find(marker="header-date").elements.pop().value = "2026-12"      # not whole: not written
+        user.find(marker="header-date").elements.pop().value = "2026-12-15"
         user.find(marker="header-exam-code").elements.pop().value = "f1"   # refused: not written
         user.find(marker="header-course-code").elements.pop().value = "CS998"
         await user.should_see("CS998-S27-Q")
@@ -1767,6 +1810,7 @@ def test_exam_editor_header(tmp_path):
     assert blocks[0].kind == "header"
     d = E.header_fields(text)
     assert d["course-code"] == "CS998" and d["title"] == "Final" and d["exam-code"] == "Q"
+    assert d["date"] == "2026-12-15"
     assert "instructions: default-instructions[Calculators allowed.][No phones.]," in blocks[0].text
     # only the edited values changed: the template's comments kept
     assert blocks[0].text.count("//") == E.parse(original)[0].text.count("//")
@@ -1961,3 +2005,181 @@ def test_life_hearts():
     assert red(life_hearts(5, 3, 3)) == 3 * 40        # past the budget
     many = life_hearts(7, 20, 3)                      # beyond 10: each heart is worth two points
     assert many.count("<svg") == 10 and red(many) == 3.5 * 40
+
+def test_exam_editor_convert(tmp_path):
+    """Convert, the Chat tab: a chat's answer pasted, Check shows each question (the comment of
+    #fill-gaps removed, a question without #correct with its reason); Append with it adds the
+    questions to the editor, Save refusing the broken one (left unsaved, to fix); fixed in the
+    answer, Append to exam without Check adds them after the last question (cleaned), saves and
+    builds."""
+    from omr import convert, editor as E
+    from omr.examfolder import ExamInfo, init_exam
+    from omr.gui import settings
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027), empty=True)
+    before = source.read_text(encoding="utf-8")
+    answer = ('Here it is:\n```typst\n#question-block(title: "Loops")[\n'
+              '  #fill-gaps[A loop that never ends is an #blank[infinite] loop.][- infinite]\n]\n\n'
+              '#question-block(title: "Bad")[\n  #multiple-choice[Which?][\n    - a\n    - b\n  ]\n]\n```\n')
+
+    async def convert_with(user: UserInteraction, text: str) -> None:
+        user.find(marker="convert").click()
+        await user.should_see("Copy complete prompt")
+        await user.should_see(convert.guide_file(True)[0])
+        user.find(marker="convert-answer").elements.pop().value = text
+        user.find(marker="convert-check").click()
+        await user.should_see("comment block of #fill-gaps removed", retries=50)
+        user.find(marker="convert-append").click()
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await convert_with(user, answer)
+        await user.should_see("Not saved", retries=50)
+        assert source.read_text(encoding="utf-8") == before
+        await user.open("/generate/edit")   # left without saving
+        user.find(marker="convert").click()
+        await user.should_see("Copy complete prompt")
+        user.find(marker="convert-answer").elements.pop().value = answer.replace("    - a", "    - #correct[a]")
+        user.find(marker="convert-append-now").click()   # without Check
+        await user.should_see("Built: the proof-reading exam PDF", retries=200)
+
+    try:
+        settings.save(settings.DEFAULTS | {"editor_build_on_save": False})
+        run_gui(tmp_path, scenario)
+        text = source.read_text(encoding="utf-8")
+        assert "#blank[infinite] loop.]\n]" in text and "[- infinite]" not in text
+        blocks = [b for b in E.parse(text) if b.kind == "question"]
+        assert [E.fields(b)["title"] for b in blocks][-2:] == ["Loops", "Bad"]
+    finally:
+        settings.save(settings.DEFAULTS | {"editor_build_on_save": False})
+
+def test_exam_editor_clear(tmp_path):
+    """Clear, confirmed: only the header is left in the editor, written by Save."""
+    from omr import editor as E
+    from omr.examfolder import ExamInfo, init_exam
+    from omr.gui import settings
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+    header = next(b for b in E.parse(source.read_text(encoding="utf-8")) if b.kind == "header").text
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("Q3")
+        user.find(marker="clear").click()
+        await user.should_see("Clear the exam?")
+        user.find(marker="clear-confirm").click()
+        await user.should_see("Unsaved changes")
+        await user.should_not_see("Q3")
+        user.find(marker="save").click()
+        await user.should_see("Saved quiz.typ")
+
+    try:
+        settings.save(settings.DEFAULTS | {"editor_build_on_save": False})
+        run_gui(tmp_path, scenario)
+        text = source.read_text(encoding="utf-8")
+        assert text.startswith(header) and [b.kind for b in E.parse(text) if b.kind != "glue"] == ["header"]
+    finally:
+        settings.save(settings.DEFAULTS | {"editor_build_on_save": False})
+
+def test_exam_editor_free_content(tmp_path):
+    """Free content at the root: Add free content at the end, a Text box in it, saved after the
+    last question; read back as a free content card."""
+    from omr import editor as E
+    from omr.examfolder import ExamInfo, init_exam
+    from omr.gui import settings
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+    blocks = E.parse(source.read_text(encoding="utf-8"))
+    k = len(E.insert(blocks, len(blocks), E.Block("free", ""))) - 1   # the new block's index
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("Q3")
+        user.find(marker="add-free").click()
+        await user.should_see(marker=f"block{k}-add-text")
+        user.find(marker=f"block{k}-add-text").click()
+        await user.should_see(marker=f"block{k}-0-text")
+        user.find(marker=f"block{k}-0-text").elements.pop().value = "Write one *script* for Part 2."
+        user.find(marker="save").click()
+        await user.should_see("Saved quiz.typ")
+        await user.open("/generate/edit")
+        await user.should_see("Free content")
+
+    try:
+        settings.save(settings.DEFAULTS | {"editor_build_on_save": False})
+        run_gui(tmp_path, scenario)
+        text = source.read_text(encoding="utf-8")
+        assert text.endswith("]\n\nWrite one *script* for Part 2.\n")
+        assert E.parse(text)[-1].kind == "free"
+    finally:
+        settings.save(settings.DEFAULTS | {"editor_build_on_save": False})
+
+def test_exam_editor_convert_details(tmp_path):
+    """Convert: an answer with the exam's header (the complete prompt): the popup lists its details,
+    and the dialog's switch, on, writes its course and title into the exam's header on Append."""
+    from omr import editor as E
+    from omr.examfolder import ExamInfo, init_exam
+    from omr.gui import settings
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027), empty=True)
+    answer = ('#show: exam.with(course: "Python 101", title: "Midterm")\n\n'
+              '#question-block(title: "Loops")[\n  #open-question[Why?][Because.]\n]\n')
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        user.find(marker="convert").click()
+        await user.should_see("Copy complete prompt")
+        user.find(marker="convert-answer").elements.pop().value = answer
+        user.find(marker="convert-check").click()
+        await user.should_see(marker="convert-details-found", retries=50)
+        user.find(marker="convert-append").click()
+        await user.should_see("Built: the proof-reading exam PDF", retries=200)
+
+    try:
+        settings.save(settings.DEFAULTS | {"editor_build_on_save": False})
+        run_gui(tmp_path, scenario)
+        args = E.header_args(source.read_text(encoding="utf-8"))
+        assert (E.header_string(args["course"]), E.header_string(args["title"])) == ("Python 101", "Midterm")
+    finally:
+        settings.save(settings.DEFAULTS | {"editor_build_on_save": False})
+
+def test_exam_editor_wrap(tmp_path):
+    """A sub-question at the root: a raw card with the reason and Wrap, which makes it a question."""
+    from omr import editor as E
+    from omr.examfolder import ExamInfo, init_exam
+    from omr.gui import settings
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027), empty=True)
+    source.write_text(source.read_text(encoding="utf-8") + "\n#open-question[Why?][Because.]\n", encoding="utf-8")
+    k = next(i for i, b in enumerate(E.parse(source.read_text(encoding="utf-8"))) if b.reason == E.OUTSIDE)
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see(marker=f"block{k}-wrap")
+        user.find(marker=f"block{k}-wrap").click()
+        await user.should_see(marker="q1-card")
+        user.find(marker="save").click()
+        await user.should_see("Saved quiz.typ")
+
+    try:
+        settings.save(settings.DEFAULTS | {"editor_build_on_save": False})
+        run_gui(tmp_path, scenario)
+        assert source.read_text(encoding="utf-8").endswith(
+            '#question-block(title: "Question")[\n  #open-question[Why?][Because.]\n]\n')
+    finally:
+        settings.save(settings.DEFAULTS | {"editor_build_on_save": False})
+
+def test_zero_overlay():
+    """0 points on screen: an answer of one line struck through, of several lines crossed out like
+    a sketch; a fill the gaps each gap struck (its text block is several lines tall); the bubbles
+    of a multiple choice: "0 points" written."""
+    from omr.gui.app import View, zero_overlay
+    one = View(Path("a.png"), 1, 20, 50, 150, 13.5, 1)   # one line, with the crop's margins
+    many = View(Path("a.png"), 1, 20, 50, 150, 36, 1)
+    assert zero_overlay(one).count("<line") == 1 and "<path" not in zero_overlay(one)
+    assert "<path" in zero_overlay(many) and "<line" not in zero_overlay(many)
+    assert "0 points" in zero_overlay(View(Path("a.png"), 1, 20, 50, 150, 20, 0))
+    import types
+    from omr.gui import app as A
+    saved, A.CTX.layout = A.CTX.layout, types.SimpleNamespace(gap_pad_mm=0)
+    try:   # a fill the gaps, its whole text block (several lines tall): each gap struck, no cross
+        block = View(Path("a.png"), 1, 20, 50, 150, 36, 1, gaps=[View(Path("g.png"), 1, 40, 60, 30, 7.5, 2),
+                                                                View(Path("g.png"), 1, 40, 70, 30, 7.5, 3)])
+        assert zero_overlay(block).count("<line") == 2 and "<path" not in zero_overlay(block)
+    finally:
+        A.CTX.layout = saved

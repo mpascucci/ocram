@@ -10,22 +10,27 @@ Any text editor will do for the whole file. One with a Typst preview (VS Code wi
 
 ## Cheat sheet
 
-The whole syntax of the questions on one screen (the details below). Every question is a `#question-block` holding one or more sub-questions:
+The whole syntax of the questions. Every question is a `#question-block` holding one or more sub-questions:
 
-```typst
+````typst
 #question-block(title: "Loops")[
-  An optional intro sentence.
+  Given the following code:
 
-  #multiple-choice[Which loop always runs at least once?][
-    - `for`
-    - #correct[`do-while`]
-    - `while`
+  ```python
+  for i in range(3):
+      print(i)
+  ```
+
+  #multiple-choice[What does this code print first?][
+    - #correct[`0`]
+    - `1`
+    - `3`
   ]
 
-  #multiple-choice(weight: 2)[Which values are true with `bool()`?][
-    - #correct[`1`]
-    - `0`
-    - #correct[`"False"`]
+  #multiple-choice(weight: 2)[Which of these are Python loops?][
+    - #correct[`for`]
+    - `repeat`
+    - #correct[`while`]
   ]
 
   #fill-gaps[A loop that never ends is an #blank[infinite] loop.]
@@ -36,7 +41,7 @@ The whole syntax of the questions on one screen (the details below). Every quest
 
   #drawing(height: 6cm)[Draw the flow chart of the loop.][Start → test → body → back to test; exit when false.]
 ]
-```
+````
 
 | Function | Blocks, in order | The student gets |
 |---|---|---|
@@ -48,16 +53,15 @@ The whole syntax of the questions on one screen (the details below). Every quest
 Rules:
 
 1. Every argument is named: `title: "..."`, `lines: 4`, `weight: 2`.
-2. Sub-questions go only inside a `#question-block`, after its optional intro sentence.
-3. Options are a list of `-` items; mark the right ones with `#correct[...]`. One `#correct`: one answer. Two or more: "mark all that apply". At least one `#correct`. There is no argument for this: for a "mark all that apply" question, mark two or more options `#correct`.
+2. Sub-questions go only inside a `#question-block`, after its optional intro.
+3. Options are a list of `-` items. Mark the right ones with `#correct[...]`, at least one: one `#correct` makes a one-answer question, two or more make "mark all that apply".
 4. `#blank[answer]` goes only inside `#fill-gaps`, one per gap. Never write `____` for a gap. Inside a ``` code block of `#fill-gaps`, a gap is `<<answer>>`, on one line.
 5. `#fill-gaps` takes one block only: the answers are inside the `#blank`, don't add a second block.
 6. `#correct[...]` and `#blank[...]` are never inside backticks: `` #correct[`x = 1`] ``, not `` `#correct[x = 1]` ``.
-7. Points, optional, on the sub-questions only (never on `#question-block`): `weight:` (default 1) and `error-budget:` (how many errors before the sub-question scores 0). `bonus: true` makes it a bonus.
-8. `pages: 2` on `#open-question` or `#drawing` gives two full answer pages; only when it is the only sub-question of its `#question-block`. `#open-question` takes `lines:` or `pages:`, never both.
-9. Inline code in backticks: `` `x = 1` ``.
-10. Math in `$...$` is Typst math, not LaTeX: `frac(a, b)` or `a/b`, `sin(x)`, `sqrt(x)`, `x^2`, `x_1`; no backslashes.
-11. Close every `[` with its `]`: each `#question-block[...]` ends with its own `]`.
+7. Points, optional: `weight: 2` on a sub-question (default 1), never on `#question-block`.
+8. Code: inline in backticks, `` `x = 1` ``; a block in triple backticks with its language, ```` ```python ```` … ```` ``` ````, in the intro, a question's text or a solution.
+9. Math in `$...$` is Typst math, not LaTeX: `frac(a, b)` or `a/b`, `sin(x)`, `sqrt(x)`, `x^2`, `x_1`; no backslashes.
+10. Close every `[` with its `]`: each `#question-block[...]` ends with its own `]`.
 
 ## Skeleton
 
@@ -70,6 +74,7 @@ A new working folder starts from a template with one question of each kind (`omr
   course: "CP1 – Computer Programming 1",
   title: "Midterm · Fall 2026",
   short: "CP1 Midterm",          // running header text
+  date: "2026-12-15",            // optional: printed after the title
   // the exam identifier in the QR codes, CP1-F26-M: capitals and digits only
   course-code: "CP1",
   term-code: "F26",
@@ -83,7 +88,7 @@ A new working folder starts from a template with one question of each kind (`omr
 ]
 ```
 
-`= ...` starts a section. Text is written as in Typst: `*bold*`, `_italic_`, `` `code` ``, `$x^2$` for math, `+` for a numbered list and `-` for a bulleted one.
+`date:` is optional, written `"YYYY-MM-DD"` (the Exam details card has a calendar): it is printed after the title, "MIDTERM · FALL 2026 · 15 DECEMBER 2026". `= ...` starts a section. Text is written as in Typst: `*bold*`, `_italic_`, `` `code` ``, `$x^2$` for math, `+` for a numbered list and `-` for a bulleted one.
 
 The identification block has character boxes for the first and last name and a line for the student's identifier: a student ID or an email address, whichever the class list holds. The label before that line is set by the generation app when you import the class list ("Student ID" or "Email", as the list holds), so the source needs nothing. Without a class list it is "ID", so that every student writes the same kind of identifier. `id-label: "..."` in `exam.with(...)` overrides it.
 
@@ -93,6 +98,7 @@ Below the identification, a box of instructions for the students: a black or blu
 
 - `#question-block(title: "Loops")[...]`: a question, numbered Q1, Q2... with its bold title. It holds one or more **sub-questions**, one function per type (below): one prints no letter (the question looks like a single one), several are lettered a), b)... A `#question-block` has no points and no answer space of its own: they are on its sub-questions. Every argument is named (`title: "..."`). `skip: true` leaves the whole question out of both PDFs: not numbered, not graded, kept in the source to put back later.
 - **Free content**: any Typst without answer space (text, a `#listing`, a table, `#pagebreak()`, `#v(...)`) may stand before, between and after the sub-questions. The text before the first one is the question's intro. Each run of free content stays on the page of the sub-question after it; in the texts shown while grading, it goes with that sub-question (the intro with the question, a run after the last sub-question with the last one). The Exam editor shows each run as a box (Text, table or Typst), folded to its first line; when two boxes follow each other with no sub-question between them, it writes the line `// --- (box delimiter, added by editor) ---` between them (a comment, ignored by Typst) so that they stay two boxes. Any box (Text, table or Typst) can be skipped with its eye: the editor writes the line `// --- (box delimiter, added by editor) --- (skipped)` and the box's lines after it commented out (`// `), so Typst leaves them out; the eye puts them back.
+- **Free content at the root**: the same, outside any `#question-block`, between sections and questions: a section's description, the instructions of a part, a table, an image. It has no answer space and isn't shown while grading (it belongs to no question). The Exam editor shows each run of it as a **Free content** card with the same boxes (Text, table, image, Typst); **Add free content** at the end, or *Free content* in the menu of a question's + button, adds one. A sub-question there is an error.
 - A sub-question never splits across pages: if it doesn't fit, it moves to the next page whole, with its answer space and the free content and heading kept with it. Only one taller than a page splits, except fill the gaps, which never splits: the build stops on one longer than a page (split it into two sub-questions).
 - A sub-question outside a `#question-block`, a `#question-block` inside another, or one without sub-questions: the build stops with an error.
 
@@ -115,6 +121,8 @@ Every sub-question takes:
 - `weight:` — default 1. Weights can add up to any number: the final score is normalized to a percentage; the build reports the total weight.
 - `bonus: true` — a BONUS tag; its weight is not counted in the total, so it can push the score above 100%.
 - `skip: true` — left out of both PDFs; it takes no letter (the following ones shift).
+
+In the Exam editor, the gear's **Points of a new sub-question** sets, per type, the error budget and weight written into a sub-question added with Add sub-question (empty: the default above, not written); existing sub-questions don't change.
 
 An unknown argument stops the build with the list of the accepted ones.
 
@@ -237,3 +245,12 @@ Print from the generation app (Make exam copies PDF): it writes a snapshot of th
 Edit the working folder's copy (`build/omr.typ`) for one exam, or the package's (`omr/typst/omr.typ`) for new exams. Marker and QR code size and position, box sizes and paper size need no code change: the layout file follows. Exception: the **bubble size** (4 mm), since bubble reading measures ink within 1.3 mm of the centre and in a ring 2.4–3.4 mm around it (`omr/bubbles.py`).
 
 Print settings (font, gray levels, outline thickness) come from the printer calibration and are given to the style at each build: don't hard-code them in the style.
+
+## Importing an exam
+
+**Import Exam**, in the Exam editor's tool bar, rewrites an existing exam in this syntax with a language model, and appends its questions after the last one.
+
+- **Chat**: copy the **complete** prompt (this guide's sections from the cheat sheet to the page breaks, for large online models), paste it into a chat, give the chat your exam (paste it or attach the file), and paste its answer back into the dialog. The solutions of open questions and drawings are left empty where the exam gives none, unless **Ask the model to write the solutions** is on (remembered). The syntax guide can also be downloaded as a Markdown file, to attach to a chat. The complete prompt asks for each figure an image card with the placeholder (`images/placeholder.svg`) and a caption: replace it with Browse in the image card.
+- **Offline model**: a text, Markdown, LaTeX, PDF or Word file, or pasted text, converted by the local model chosen there (Ollama; the largest qwen3.5 the memory allows: 9b with 16 GB, 4b with 8 GB), with the basic prompt (the cheat sheet: its copy and download buttons are at the top right of the tab, to read it or use it in a small model's chat), in one request. Images, and the formulas of PDF and Word files, are not carried over. **Discard the model's solutions** (on by default) empties the solutions of open questions and drawings it writes (small models invent them when the exam has none); the right options and the gaps' answers stay, since the build needs them: check them.
+
+**Check** opens a list of the questions of the answer, each with ✓ or ✗ and the reason (the build is tried with them appended; the exam is not changed): **Back** to fix the answer in the dialog, or **Append to the exam**. With the complete prompt, the chat also writes the exam's header: with **Update the exam's details** (a switch in the Chat tab, on by default), Append writes its course, title, running header and date into your exam's header (the codes of the exam identifier never change); the popup lists them. The local model is never asked for the header. **Append to exam**, beside Cancel, appends without the check. The second block of `#fill-gaps`, which models add with the answers again, is removed. **Append** adds the questions and saves (and builds): a question Save refuses is left unsaved in the editor, to fix there; code the cards can't read becomes a Typst card with its reason.

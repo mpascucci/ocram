@@ -9,6 +9,9 @@ again: `write(parse(text)) == text` for every file, broken ones included. Blocks
   `//` comment lines just above it;
 - `pagebreak`: a line `#if not solutions { pagebreak() }` (the proof-reading exam PDF only) or
   `#pagebreak()` (both PDFs);
+- `free`: free content at the root, between the other blocks (a section's text, a table, an
+  image...): the lines that aren't broken, the blank lines between them included; its boxes as a
+  question's free content (`free_items`, `write_free`);
 - `raw`: any other Typst code, kept byte for byte; `reason` says why a broken one isn't a card;
 - `glue`: blank lines between them.
 
@@ -361,7 +364,7 @@ def parse(text: str) -> list[Block]:
         i = j
     if header_at is not None:   # what comes before the show rule is part of the header
         blocks[:header_at + 1] = [Block("header", "".join(b.text for b in blocks[:header_at + 1]))]
-    return _merge(_attach_comments(blocks))
+    return _free(_merge(_attach_comments(blocks)))
 
 
 def _attach_comments(blocks: list[Block]) -> list[Block]:
@@ -387,6 +390,58 @@ def _merge(blocks: list[Block]) -> list[Block]:
         else:
             out.append(b)
     return out
+
+
+# the reason of a raw block holding a sub-question at the root (the editor's Wrap puts it in a question)
+OUTSIDE = "a sub-question outside a #question-block: put it inside one"
+
+
+def wrap(block: Block, title: str = "Question") -> Block:
+    """A raw block with a sub-question at the root (OUTSIDE) wrapped in a #question-block: its
+    lines, indented, as the question's body (free content around the sub-question included)."""
+    return Block("question", f"#question-block(title: {quote(title)})[{indent(block.text)}]\n")
+
+
+def _free(blocks: list[Block]) -> list[Block]:
+    """Free content at the root (between sections, questions and page breaks: a section's text, a
+    table, an image...): the Typst lines that aren't broken, with the blank lines between them, as
+    one `free` block, its boxes those of a question's free content (`free_items`). One holding a
+    sub-question stays raw, with the reason."""
+    out: list[Block] = []
+    k = 0
+    while k < len(blocks):
+        b = blocks[k]
+        if b.kind != "raw" or b.reason:
+            out.append(b)
+            k += 1
+            continue
+        end = k + 1   # after the run's last raw line, the blank lines between kept inside
+        j = k + 1
+        while j < len(blocks) and (blocks[j].kind == "glue" or (blocks[j].kind == "raw" and not blocks[j].reason)):
+            if blocks[j].kind == "raw":
+                end = j + 1
+            j += 1
+        text = "".join(x.text for x in blocks[k:end])
+        items = free_items(Block("free", text))
+        if any(isinstance(it, Sub) for it in items):
+            out.append(Block("raw", text, OUTSIDE))
+        elif write_free(items, text) != text:   # not read back as written: a Typst card as before
+            out.append(Block("raw", text))
+        else:
+            out.append(Block("free", text))
+        k = end
+    return out
+
+
+def free_items(block: Block) -> list["Element | Sub"]:
+    """A root `free` block's boxes, as in a question's body (`group`)."""
+    return group({"body": block.text.rstrip("\n")})
+
+
+def write_free(items: list["Element | Sub"], old: str = "\n") -> str:
+    """A `free` block's text from its boxes, ending as `old` (its newlines after the last line)."""
+    body = write_group(items)
+    return body + "\n" * max(len(old) - len(old.rstrip("\n")), 1) if body else ""
 
 
 def write(blocks: list[Block]) -> str:
@@ -472,7 +527,7 @@ def header_fields(text: str) -> dict[str, str]:
 
 # -- the header's arguments, for the header card's fields -------------------------------------
 
-HEADER_STRINGS = ("course", "title", "short", "course-code", "term-code", "exam-code")
+HEADER_STRINGS = ("course", "title", "short", "date", "course-code", "term-code", "exam-code")
 HEADER_ARGS = HEADER_STRINGS + ("instructions",)   # the fields' order
 HEADER_CODES = ("course-code", "term-code", "exam-code")
 CODE = re.compile(r"[A-Z0-9]+")
@@ -1350,10 +1405,17 @@ def write_group(items: list[Element | Sub]) -> str:
     return "\n".join(lines)
 
 
-def new_sub(kind: str) -> Sub:
-    """A new sub-question of that kind (SUB_TYPES): empty texts, its answer space, default points."""
+def new_sub(kind: str, error_budget: str = "", weight: str = "") -> Sub:
+    """A new sub-question of that kind (SUB_TYPES): empty texts, its answer space; its points the
+    style's defaults, or `error_budget` and `weight` written (the editor's settings, as numbers)."""
     func, args, blocks = NEW_SUBS[kind]
-    sub = Sub(func, list(args), list(blocks), edited=True)
+    args = list(args)
+    if error_budget:
+        args = [f"error-budget: {error_budget}"] + args
+    if weight:
+        args = _set_arg(args, "weight", weight)
+        args.insert(1 if error_budget else 0, args.pop())
+    sub = Sub(func, args, list(blocks), edited=True)
     sub.text = sub.write()
     return sub
 

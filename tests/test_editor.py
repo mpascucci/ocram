@@ -82,11 +82,35 @@ def test_broken_header():
 
 
 def test_plain_raw_and_comments():
-    """Typst code between questions is one raw block without a reason; the comment just above a
-    question goes with it; a page break and a section."""
+    """Typst code between questions is one free block (free content at the root); the comment just
+    above a question goes with it; a page break and a section."""
     text = HEAD + "#let x = 1\n#let y = [two\nlines]\n\n// about A\n" + q("A") + "#pagebreak()\n\n= Part 2\n\n" + q("B")
-    assert shown(text) == [("raw", ""), ("question", "A"), ("pagebreak", ""), ("section", ""), ("question", "B")]
+    assert shown(text) == [("free", ""), ("question", "A"), ("pagebreak", ""), ("section", ""), ("question", "B")]
     assert E.question(next(b for b in E.parse(text) if b.kind == "question")).comment == "// about A\n"
+
+
+def test_free_content_at_root():
+    """Free content at the root: the lines after a section, blank lines between them included, one
+    free block whose boxes are a question's free content (written back as read, and after an edit);
+    a sub-question outside a #question-block stays raw with the reason."""
+    run = "Create one script named Full-Name.py.\n\n#table(columns: 2, [a], [b])\n"
+    text = HEAD + "= Part 2\n\n" + run + "\n" + q("A") + "\n#open-question[Why?][Because.]\n"
+    blocks = E.parse(text)
+    assert E.write(blocks) == text
+    assert [(b.kind, b.reason) for b in blocks if b.kind != "glue"][1:] == [
+        ("section", ""), ("free", ""), ("question", ""),
+        ("raw", "a sub-question outside a #question-block: put it inside one")]
+    free = next(b for b in blocks if b.kind == "free")
+    assert free.text == run
+    items = E.free_items(free)
+    assert [it.kind for it in items] == ["typst"] and E.write_free(items, free.text) == run
+    items.append(E.Element("text", "Use *Python* 3."))
+    assert E.write_free(items, free.text) == run.rstrip("\n") + "\n" + E.BOX_DELIMITER + "\nUse *Python* 3.\n"
+    assert E.write_free([], free.text) == ""
+    raw = next(b for b in blocks if b.reason == E.OUTSIDE)
+    wrapped = E.wrap(raw)
+    assert wrapped.text == '#question-block(title: "Question")[\n  #open-question[Why?][Because.]\n]\n'
+    assert [b.kind for b in E.parse(HEAD + wrapped.text) if b.kind != "glue"][1:] == ["question"]
 
 
 def test_items_and_free_content():
@@ -343,14 +367,17 @@ def test_header_args():
     from omr.examfolder import TEMPLATE
     head = E.parse(TEMPLATE.read_text(encoding="utf-8"))[0].text
     args = E.header_args(head)
-    assert list(args) == list(E.HEADER_ARGS) and args["instructions"].written == "auto"
+    assert list(args) == [a for a in E.HEADER_ARGS if a != "date"] and args["instructions"].written == "auto"
+    dated = E.set_header_arg(head, "date", '"2026-12-15"')   # after the running header, before the date's comment
+    assert '  short: "@SHORT@",                // running header text\n  date: "2026-12-15",\n  // date:' in dated
+    assert E.header_fields(dated)["date"] == "2026-12-15"
     changed = E.set_header_arg(head, "title", '"Final"')
     assert changed == head.replace('"@TITLE@ · @TERM@"', '"Final"')
     removed = E.set_header_arg(head, "short", None)
     assert "short" not in removed and "running header text" not in removed
     assert removed.replace('\n  course-code', '') != removed   # the next lines kept
     back = E.set_header_arg(removed, "short", '"S"')
-    assert '  title: "@TITLE@ · @TERM@",\n  short: "S",\n  // the exam identifier' in back
+    assert '  title: "@TITLE@ · @TERM@",\n  short: "S",\n  // date: "2026-12-15"' in back
     assert E.set_header_arg('#show: exam.with(course: "a")\n', "title", '"T"') == '#show: exam.with(course: "a", title: "T")\n'
     assert E.set_header_arg('#show: exam.with(title: "a")\n', "course", '"C"') == '#show: exam.with(course: "C", title: "a")\n'
     assert E.set_header_arg('#show: exam.with()\n', "course", '"C"') == '#show: exam.with(course: "C")\n'
@@ -373,3 +400,10 @@ def test_instructions_form():
     for ins in (E.Instructions("none"), E.Instructions("own", "A #1 rule"), E.Instructions("extra", "A\nB")):
         assert form(E.instructions_text(ins)) == ins
     assert E.instructions_text(E.Instructions("extra", "  \n")) == "auto"
+
+
+def test_new_sub_points():
+    """A new sub-question with the editor's default points: written before its own arguments."""
+    assert E.new_sub("open-question").write() == "#open-question[][]"
+    assert E.new_sub("open-question", "3", "2").write() == "#open-question(error-budget: 3, weight: 2)[][]"
+    assert E.new_sub("drawing", "", "2").write().startswith("#drawing(weight: 2, height: 6cm)")

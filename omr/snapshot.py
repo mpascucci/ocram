@@ -143,23 +143,26 @@ def make(folder: Path, source: Path, layout: Layout, print_pdf: Path, copies: in
     return out
 
 
-def add_results(folder: Path, work: Path, scores: Path, pdfs: list[Path]) -> Path:
-    """After an Export: put the results store, the scores and the annotated PDFs in the
-    snapshot, replacing the ones of the previous export. The entries written by Make
+def add_results(folder: Path, work: Path, scores: Path | None, pdfs: list[Path] | None) -> Path:
+    """After an Export: put the results store, the scores and the annotated PDFs in the snapshot,
+    replacing the ones of the previous export; `scores` or `pdfs` None: not exported this time, the
+    snapshot's kept. The entries written by Make
     exam copies PDF are copied unchanged. Returns the snapshot."""
     snap = current(folder)
     if snap is None:
         raise ValueError("no snapshot of the exam (make the exam copies PDF in the generation app)")
     data = info(snap)
     generation = set(data.get("files", []))
-    ours = {RESULTS, f"{EXPORT}/{scores.name}"} | {f"{EXPORT}/{CORRECTION_PDF}/{p.name}" for p in pdfs}
+    ours = {RESULTS} | ({f"{EXPORT}/{scores.name}"} if scores else set()) \
+        | {f"{EXPORT}/{CORRECTION_PDF}/{p.name}" for p in pdfs or []}
     if ours & generation:
         raise ValueError(f"export entries clash with the exam as printed: {', '.join(sorted(ours & generation))}")
 
     def exported(name: str) -> bool:
         """An entry of a previous export (replaced now)."""
-        return name == RESULTS or name.startswith(f"{EXPORT}/{CORRECTION_PDF}/") or (
-            name.startswith(f"{EXPORT}/") and name.endswith(("_scores.csv", "_scores.xlsx")) and name not in generation)
+        return name == RESULTS or (pdfs is not None and name.startswith(f"{EXPORT}/{CORRECTION_PDF}/")) or (
+            scores is not None and name.startswith(f"{EXPORT}/")
+            and name.endswith(("_scores.csv", "_scores.xlsx", "_scores.ods")) and name not in generation)
 
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
         # a consistent copy of the store, even while the app has it open
@@ -176,8 +179,9 @@ def add_results(folder: Path, work: Path, scores: Path, pdfs: list[Path]) -> Pat
                 if not exported(entry.filename):
                     z.writestr(entry, old.read(entry.filename))   # same bytes, same date
             z.write(db, RESULTS)
-            z.write(scores, f"{EXPORT}/{scores.name}")
-            for p in pdfs:
+            if scores:
+                z.write(scores, f"{EXPORT}/{scores.name}")
+            for p in pdfs or []:
                 z.write(p, f"{EXPORT}/{CORRECTION_PDF}/{p.name}")
         os.replace(new, snap)
     return snap

@@ -205,6 +205,7 @@ def my_instructions(rules: str) -> str:
 @ui.page("/generate")
 def generate_page() -> None:
     theme.apply("generate")
+    ui.query(".nicegui-content").classes("max-w-5xl mx-auto")   # this page's content: centred, at most so wide
     current = A.CTX.settings.get("generate_dir", "")
     folder = Path(current) if current and Path(current).is_dir() else None
 

@@ -27,22 +27,18 @@ Related tools: [Auto Multiple Choice](https://www.auto-multiple-choice.net/) (La
 - **Scan**: any copier, any page order or orientation; pages are straightened and grouped by copy, and pages that can't be recognised are flagged.
 - **Read**: multiple choice read and scored, open answers cropped, students identified from the name boxes and the student ID or email (matched to the class list).
 - **Grade**: by question, with X / ~ marks, comments, handwriting transcriptions and suggested comments.
-- **Export**: the scores (CSV or Excel) and one annotated PDF per student; the exam as printed and its results are archived in one zip.
+- **Export**: the summary table (OpenOffice, Excel or CSV; in a workbook a sheet of letter grades and one of charts) and one annotated PDF per student; the exam as printed and its results are archived in one zip.
 - **Calibrate**: a one-page test sheet tunes fonts, outline darkness and bubble thresholds to your printer, scanner and pen.
 
 ## Quick start
 
-Requirements: Python 3.11+ (Typst, which builds the exams, is installed with the package), and, to identify students and transcribe answers, [Ollama](https://ollama.com) with a vision model.
+Requirements: Python 3.11+ (Typst, which builds the exams, is installed with the package), and, for the offline AI features, [Ollama](https://ollama.com) with a vision model (see [Local language models](#local-language-models-offline-ai-features)).
 
 ```sh
 git clone <repository URL> omr && cd omr
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install .
-
-ollama pull qwen3.5:2b             # identification (fast)
-ollama pull qwen3.5:4b             # identification (strong) and transcription
-ollama pull qwen2.5-coder:3b       # comment suggestions
 ```
 
 Try it on fake filled-in scans, then open the app:
@@ -55,6 +51,29 @@ omr gui                                  # home screen: generation, correction, 
 In Correct an exam, choose `~/omr-demo` in Scan and read, then grade; in Generate an exam, start your own exam. `omr generate-gui`, `omr correct-gui` and `omr calibrate-gui` open the app on that section.
 
 Run the tests with `pip install ".[test]"` and `pytest`; they don't need Ollama.
+
+### Local language models (offline AI features)
+
+Some features use language models that run offline, on your computer: reading the students' names, transcribing handwritten answers, suggesting comments and importing existing exams. Everything else works without them. To turn them on:
+
+1. Install and start Ollama, the program that runs the models: [Download Ollama](https://ollama.com/download) · [Setup and docs](https://docs.ollama.com/).
+2. Download at least one [vision model](https://ollama.com/search?c=local&c=vision) to read handwriting. To download, open a terminal and type:
+   ```sh
+   ollama pull <model name>
+   ```
+3. Optionally, download [other models](https://ollama.com/search?c=local) for specific tasks, such as commenting answers.
+4. Choose each task's model and its parameters in the application settings (the gear, top right).
+
+**Recommended model size**: what your computer runs comfortably depends on its memory (on a PC with an NVIDIA card, the card's own memory). Larger models answer better, but more slowly, and may not load at all. The home screen's Local language models card gives the size for your computer, with an estimate of its speed.
+
+| Memory | Model size |
+|---|---|
+| 8 GB | up to about 4B parameters |
+| 16 GB | up to about 9B |
+| 32 GB | up to about 20B |
+| 64 GB or more | up to about 30B |
+
+**One model for all tasks is faster**: Ollama keeps the current model in memory, and switching to another one means loading it first, which takes several seconds each time (longer on a small computer).
 
 ## How it works
 

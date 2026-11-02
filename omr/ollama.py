@@ -60,10 +60,11 @@ def abort_all() -> int:
 
 class Ollama:
     def __init__(self, url: str = DEFAULT_URL, timeout: float = 600, num_predict: int | None = None,
-                 temperature: float = 0):
+                 temperature: float = 0, num_ctx: int | None = None):
         """`timeout`: longest wait for one answer, seconds; `num_predict`: longest
         answer, tokens (None: the model's own limit); `temperature`: 0 for the most likely
-        answer, more for answers that change from one request to the next."""
+        answer, more for answers that change from one request to the next; `num_ctx`: the
+        context, prompt and answer, in tokens (None: Ollama's default, a few thousand)."""
         host = urlparse(url).hostname
         if host not in LOCAL_HOSTS:
             raise ValueError(f"Ollama address {url} is not local; only {', '.join(sorted(LOCAL_HOSTS))} "
@@ -72,11 +73,14 @@ class Ollama:
         self.timeout = timeout
         self.num_predict = num_predict
         self.temperature = temperature
+        self.num_ctx = num_ctx
 
     def _options(self) -> dict:
         options = {"temperature": self.temperature}
         if self.num_predict:
             options["num_predict"] = self.num_predict
+        if self.num_ctx:
+            options["num_ctx"] = self.num_ctx
         return options
 
     def _post(self, path: str, payload: dict) -> dict:

@@ -397,6 +397,13 @@ class SheetScore:
         return self.raw / self.total_weight * 100 if self.total_weight else 0.0
 
     @property
+    def graded_percent(self) -> float:
+        """The points of the answers graded so far (those to grade count 0) over the exam's total:
+        `percent` once the sheet is fully graded."""
+        graded = sum(s for k, s in self.items.items() if self.status[k] not in ("todo", "started"))
+        return graded / self.total_weight * 100 if self.total_weight else 0.0
+
+    @property
     def to_grade(self) -> int:
         return sum(1 for s in self.status.values() if s in ("todo", "started"))
 
@@ -431,6 +438,20 @@ def candidates(store: Store, copy: int) -> list:
     return store.db.execute("""SELECT c.*, s.first_name, s.last_name FROM candidates c
                                LEFT JOIN students s ON s.identifier = c.identifier WHERE copy = ? ORDER BY rank""",
                             (copy,)).fetchall()
+
+
+def grade_overrides(store: Store) -> dict[int, str]:
+    """{copy: letter} the letters chosen in Results over the computed ones."""
+    return {r["copy"]: r["letter"] for r in store.db.execute("SELECT copy, letter FROM grade_overrides")}
+
+
+def set_grade_override(store: Store, copy: int, letter: str | None) -> None:
+    """A copy's letter grade chosen by the corrector; None or "": the computed one again."""
+    with store.db:
+        if letter:
+            store.db.execute("INSERT OR REPLACE INTO grade_overrides VALUES (?, ?)", (copy, letter))
+        else:
+            store.db.execute("DELETE FROM grade_overrides WHERE copy = ?", (copy,))
 
 
 def confirm_student(store: Store, copy: int, identifier: str) -> None:

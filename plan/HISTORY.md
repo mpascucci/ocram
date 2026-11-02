@@ -186,3 +186,127 @@
 2026-11-02 14:05 — Grading on a tablet opens with the Stamp pen (freehand error marker) as the tool, not X; with the Stamp pen, a second stroke waits 0.2 s before the strokes go and the X is placed
 2026-11-02 14:25 — Grading (PC): the Error budget and Weight boxes moved from the answer header to the header of the question and solution card, replacing the figures of its label (the tablet too)
 2026-11-02 12:58 Grading: a change of Error budget or Weight redraws the Compare view's life bars
+2026-11-02 13:21 — Exam editor: Convert (plan/13-conversion.md): a dialog with a Chat tab (copy the basic or complete prompt, download the syntax guides as Markdown) and an Offline model tab (a txt/md/tex/pdf/docx file or pasted text, an installed Ollama model chosen and remembered, one call); the answer checked (each question ✓/✗ by a trial build, the #fill-gaps comment block removed) and appended; omr/convert.py, Ollama num_ctx; tests
+2026-11-02 13:21 — Exam editor tool bar: no Show logs button; the Preview switch left of the file name
+2026-11-02 13:24 — Convert dialog: Complete first, then Basic, each download with its label (for strong / for weak AI chatbots); Check off the event loop with a spinner, against the editor's text (unsaved edits too); the dialog persistent, Cancel stops the model
+2026-11-02 13:31 — Convert dialog: Check shows its results in a popup (Back, Append to the exam); the answer field a fixed height, scrolling inside; the exam text field 6 rows
+2026-11-02 13:33 — Exam editor: Clear, right of Save, asking first: removes every question, section and free content, the header kept; not saved (Save, or Discard to undo); test
+2026-11-02 13:36 — Convert dialog: Append to exam, right of Cancel, appends without Check (the answer cleaned: its Typst only, no #fill-gaps comment blocks); test
+2026-11-02 13:45 — Exam editor: free content at the root (between sections and questions: a section's text, a table, an image) is a Free content card (block kind free, editor.free_items/write_free) with the boxes of a question's free content; Add free content at the end and in the + menu; a sub-question there stays a raw card with the reason; the guide and the complete conversion prompt (version 2) say where such text goes; tests
+2026-11-02 13:50 — Convert: the complete prompt (version 3) asks the chat for the exam's header (course, title, short), the basic one not; the check popup's switch Update the exam's details (on) writes them into the exam's header on Append (codes unchanged); tests
+2026-11-02 13:55 — Exam editor: a raw card holding a sub-question outside a #question-block has a Wrap button: the code put in a new #question-block (title "Question"), a question card, opened; tests
+2026-11-02 14:51 — Cheat sheet for small models simplified (no error-budget:, bonus:, pages:; code blocks in the rule and the example; shorter multiple-choice rule; plain examples); conversion prompt version 5: no header in the basic prompt (section headings allowed), no invented solutions (empty [] for open questions and drawings); Offline model tab: Discard the model's solutions (on, remembered); tests
+2026-11-02 15:03 — Convert dialog: the switch Update the exam's details moved from the check popup to the dialog, beside Check (on); it applies to both Appends, right-aligned before Cancel; the popup lists the details found
+2026-11-02 15:10 — The exam's date: exam.with(date: "YYYY-MM-DD"), optional, printed in the heading band after the title ("QUIZ 1 · SPRING 2027 · 5 DECEMBER 2026"; a wrong one stops the build); the Exam details card's Date field with a calendar (written once whole); the template's commented example; the complete conversion prompt (version 6) asks for it; guide; tests
+2026-11-02 15:12 — Conversion prompt version 7: the numbers and letters of questions and parts (1., a), b)...) not copied into the text (both prompts); the date converted to YYYY-MM-DD with an example (complete prompt)
+2026-11-02 15:18 — Exam editor: Convert renamed Import Exam (button, dialog title "Import an exam", docs); the Free content card folds like a question (folded: the start of its text; opened when just added); the import dialog says a chat's file can be dropped onto the answer field
+2026-11-02 15:20 — Solutions PDF: no Name and Date lines on page 1, and no Name line in the running header of the next pages (SOLUTIONS only)
+2026-11-02 15:23 — Import Exam dialog: Update the exam's details moved to the Chat tab (used only from it: the local model never updates the header); Chat tab switch Ask the model to write the solutions (remembered; prompt version 8, the solutions rule exam_solutions or model_solutions); test
+2026-11-02 15:25 — Import Exam: the switch reads Update the exam's details (course, title, running header, date)
+2026-11-02 15:28 — Import Exam: the basic prompt's line removed from the Chat tab; in the Offline model tab, right of Browse: Basic syntax prompt with copy and download icon buttons
+2026-11-02 15:29 — Import Exam, Offline model tab: the label reads Simplified-syntax prompt
+2026-11-02 15:30 — Import Exam dialog: no explanatory text above the tabs
+2026-11-02 15:31 — Import Exam, Chat tab: the label reads (requires a strong AI chatbot)
+2026-11-02 15:32 — Import Exam, Chat tab: "Copy the prompt into a chat..."
+2026-11-02 15:33 — Import Exam: the answer field's label reads The answer of the model:
+2026-11-02 15:35 — Import Exam, Chat tab: Output: In the chat | As a file (remembered); the copied prompt (version 9) asks for one code block in the chat, or a file exam.typ to download; the local model keeps plain Typst; test
+2026-11-02 15:36 — Import Exam, Chat tab: the toggle's label reads Reply:
+2026-11-02 15:43 — Grading (PC): the question and solution card, folded, shows the solution on one line (its lines joined by "; "); the solutions in the grading app green, not red (the card, the gap list, the blanks); test
+2026-11-02 15:48 — Exam editor settings (gear): Points of a new sub-question, per type the error budget and weight written into a sub-question added with Add sub-question (empty: the style's default, not written; gui.toml points_<type>_budget/_weight); editor.new_sub takes them; guide; tests
+2026-11-02 15:52 — 0 points: a written answer of one line struck through, of several lines (answer pages too) crossed out like a drawing, in Grading and the annotated PDFs; test
+2026-11-02 15:55 — Fix: 0 points on a fill the gaps in Grading struck each gap again (its text block, several lines tall, was crossed out since the last change); test
+2026-11-02 15:56 — Fix: 0 points in Grading on a one-line open question struck through again (its crop's margins made it count as two lines); test
+2026-11-02 15:58 — Results: the Score distribution's bands in descending order (the best scores first)
+2026-11-02 15:59 — Results, Score distribution: the standard deviation (Std dev, percentage points) beside the mean and median
+2026-11-02 16:08 — Results: two columns, the Sheets table on the left, the Score distribution and Grading cards on the right (stacked when the window is narrow)
+2026-11-02 16:09 — Results, Sheets table: Graded XX/TT, TT the exam's number of graded items (sub-questions), not the answers read
+2026-11-02 16:09 — Results, Sheets table: the Graded column aligned right
+2026-11-02 16:10 — Results, Sheets table: narrower (max width 0.8 of before), alternate rows shaded
+2026-11-02 16:11 — Results: the right column wider (max width 1.2 of before), the two columns centred on the page
+2026-11-02 16:13 — Results, Sheets table: Graded in red while a sheet's grading is incomplete (XX ≠ TT)
+2026-11-02 16:15 — Results: the Grading card renamed Grading method, without its right label (this exam's own / the default grading); test
+2026-11-02 16:20 — tests/synth.py --graded: the demo also read (no model, every name printed) and graded at random (0 to the error budget errors per answer, about one sheet in eight half graded), to look at Results
+2026-11-02 16:22 — Scan and read: the page's content at most 64rem wide (max-w-5xl), centred
+2026-11-02 16:25 — Results: a sheet's score (and its letter by a scale) counts the answers still to grade as 0, over the exam's total weighted points (SheetScore.graded_percent); before, an ungraded answer counted full points
+2026-11-02 16:27 — Results: every sheet gets a letter grade, on a curve too (sheets partly graded were left out), from its score so far
+2026-11-02 16:28 — Results, Sheets table: sorted by score, best first, by default (the score sorted as a number); the Grade column not sortable
+2026-11-02 16:29 — Results, Sheets table: a letter with + or - the colour of its letter (A+, A, A- one green)
+2026-11-02 16:30 — Results, Sheets table: the letter grades bold, coloured from red (F) to green (A) as in the grading plots
+2026-11-02 16:31 — Results, Sheets table: the letter colours fixed per letter (A green, B yellow, C orange, D, E and F red; + and - as their letter)
+2026-11-02 16:32 — Results, Sheets table: F black, D dark red, E red
+2026-11-02 16:33 — Results, Sheets table: D red, E dark red, F black
+2026-11-02 16:35 — tests/synth.py --graded: the errors of each answer drawn from a truncated geometric distribution (0 the most likely, each error more half as likely), not uniform
+2026-11-02 16:36 — tests/synth.py --graded: half errors too (~ marks), the errors drawn by halves
+2026-11-02 16:39 — Results, Sheets table: letter colours F to D black to red, D to B red to yellowish green, A bright green
+2026-11-02 16:39 — Results, Sheets table: letter colours F black, E red, D orange, C yellow, B yellowish green, A bright green
+2026-11-02 16:40 — Results, Sheets table: letter colours D red, E dark red (C yellow)
+2026-11-02 16:41 — Grading method, the curve's histogram: each letter written in its part of the bars, at the bottom (when it fits)
+2026-11-02 16:43 — tests/handwriting.py: 27 demo names (synth.py up to 25 copies)
+2026-11-02 16:46 — Folder and file dialog: the Choose button always reads Choose (no name of the selection, no Choose this folder)
+2026-11-02 16:47 — Grading method, Scale plot: every sheet's score as a tick (the partly graded ones too, with the answers to grade at 0), as the letters
+2026-11-02 16:51 — Results: above the Sheets table, a red warning while answers are left to grade (how many, on how many sheets; they count 0)
+2026-11-02 16:53 — Grading: ↑ and ↓ (the arrow buttons, the vertical swipe) go to the previous or next item of the same copy, not the first copy; the shortcuts list says so
+2026-11-02 16:58 — Grading (PC): after an arrow (key or button) the grid map shows small in the bottom right corner for 1 s, the answer open outlined in thick blue, then fades out in 0.5 s; the grid drawn as a CSS grid (squares of one size)
+2026-11-02 17:01 — Export: the page's content centred (at most max-w-4xl); the card What to export renamed Export documents; test
+2026-11-02 17:12 — Export: two subsections, Summary table (format OpenOffice .ods / Excel / CSV; for a workbook: letter grades in a separate sheet, Plots sheet with statistics and native charts, open the file when done) and Annotated PDFs for students (add percent score, add letter grades); all remembered in gui.toml; new dependency odfpy 1.4.1 (with defusedxml, pure Python, no network); tests
+2026-11-02 17:20 — Results: an Override column right of Grade, a narrow drop-down per sheet (no, or a letter of the grading method), saved in the store (table grade_overrides, in export.EXPORTED): the letter exported; Grading method card folded shows the method chosen; test
+2026-11-02 17:21 — Results, Override column: no override grey, an override black and bold
+2026-11-02 17:22 — Results, Override column: fix, "no" grey (the drop-down's text took the field's colour)
+2026-11-02 17:23 — Results, Grading method card folded: the method's label right after the title
+2026-11-02 17:23 — Results, Grading method card folded: the method in parentheses
+2026-11-02 17:24 — Results, Sheets table: lower rows (the Override drop-down 22 px high)
+2026-11-02 17:25 — Export: Summary table a checkbox (on, remembered: export_scores); off, no scores file (an earlier one removed, none in the snapshot) and its options greyed
+2026-11-02 17:27 — Export: two cards, Summary table and Annotated PDFs for students (titles, not checkboxes), each with its own Export button exporting only that document (the other's files and snapshot entries kept); export_pdfs setting removed; tests
+2026-11-02 17:28 — Export: Open file in the Summary table card (the last table exported), Open folder in the Annotated PDFs card, left of each Export
+2026-11-02 17:28 — Export: a third card, All documents: Export all (the table and the PDFs) and Open folder (export/); the separate Open export folder button gone
+2026-11-02 17:29 — Export, All documents card: its text only the export folder's path
+2026-11-02 17:29 — Export, All documents card: "Documents are exported in <path>"
+2026-11-02 17:29 — Export all: never opens the summary table (Open the file when done: the Summary table card's Export only)
+2026-11-02 17:30 — Export: the Plots sheet renamed Charts (the option Charts sheet, the workbook's sheet Charts)
+2026-11-02 17:31 — Export, Charts sheet: the score distribution only (no letter grades chart)
+2026-11-02 17:32 — Results, Sheets table: the student in two columns, Name and First name
+2026-11-02 17:36 — Results, Score distribution: Skewness and (excess) Kurtosis after Max, with tooltips on reading them
+2026-11-02 17:37 — Results, Score distribution: the statistics in a vertical list, a column right of the histogram
+2026-11-02 17:37 — Results, Score distribution: an (i) bubble beside Skewness and Kurtosis (a click) explaining how to read them
+2026-11-02 17:40 — Results, Score distribution: Q-Q r (the correlation of the sorted scores with the Gaussian quantiles) after Kurtosis, with its bubble
+2026-11-02 17:41 — Results, Score distribution: a Q-Q plot (the sorted scores against a Gaussian of the same mean and std dev, the line where equal) between the histogram and the statistics
+2026-11-02 17:41 — Results, Score distribution: more room right of the Q-Q plot
+2026-11-02 17:41 — Results, Score distribution: the Q-Q plot taller (250 by 180)
+2026-11-02 17:42 — Results, Score distribution: the Q-Q plot taller (250 by 180)
+2026-11-02 17:42 — Results, Score distribution: the Q-Q plot square again (equal axes), as tall as the histogram
+2026-11-02 17:44 — Results, Score distribution: the Q-Q plot captioned, with its (i) bubble (how to read it)
+2026-11-02 17:47 — Results, Q-Q plot bubble: the axes named X and Y
+2026-11-02 17:48 — Results, Q-Q plot bubble: "exam" for "class"
+2026-11-02 17:50 — Results, Score distribution: Skewness (|s| > 0.5), Kurtosis (|k| > 1) and Q-Q r (< 0.96) in red beyond the Gaussian thresholds of their bubbles
+2026-11-02 17:52 — Results, Score distribution: Skewness, Kurtosis and Q-Q r yellow past the threshold, red far past it (|s| 0.5/1, |k| 1/2, r 0.96/0.94)
+2026-11-02 17:53 — Results, Score distribution: Skewness, Kurtosis and Q-Q r green when close to a Gaussian
+2026-11-02 17:55 — Results, Grading method, Scale: each letter shown below its upper bound ("B below 90%", the best letter no box), the scale saved as before (lowest percentages)
+2026-11-02 17:57 — Export: the dialog after a card's own Export has only Close (Open export folder after Export all only)
+2026-11-02 18:01 — Export, Charts sheet: a second chart, the average score of each question (% of its weight, the answers on missing pages left out); test
+2026-11-02 18:02 — Results, Score distribution: a foldable row below, Average score per question (horizontal bars, % of each question's weight over its graded answers; remembered averages_open)
+2026-11-02 18:03 — Results, Average score per question: an error bar of ± the standard deviation on each bar
+2026-11-02 18:04 — Results, Average score per question: the start of each question's text after its percentage (cut to fit, whole in the tooltip)
+2026-11-02 18:05 — Results, Average score per question: no error bars, each percentage right after its bar, the bars 0.8 as long
+2026-11-02 18:06 — Results, Average score per question: percentages bold, the bars 0.8 as long again (100% over 45% of the row)
+2026-11-02 18:06 — Results, Average score per question: the question texts in blue
+2026-11-02 18:06 — Results, Average score per question: the question's title in blue, then the start of its text in grey
+2026-11-02 18:07 — Results, Average score per question: the title no longer repeated at the start of the grey text
+2026-11-02 18:08 — Results, Average score per question: the part's letter, (a), in blue in the grey text
+2026-11-02 18:10 — Generate: the page's content at most 64rem wide (max-w-5xl), centred
+2026-11-02 18:14 — Home: a Local language models card below the calibration (install Ollama, a vision model for transcription and identification, others for comments; model settings; changing model is slow; links to Ollama's download, docs and models), with a flag: green when Ollama answers, yellow when it can't be reached (checked after the page shows)
+2026-11-02 18:15 — Home, Local language models: Model settings no longer opens Settings, it points to the header's gear (an orange arrow under it, bouncing, fading after 3 s)
+2026-11-02 18:15 — Home: the arrow pointing to the settings twice as big
+2026-11-02 18:16 — Home: the settings arrow thicker (an outline stroke) and bigger (144 px)
+2026-11-02 18:17 — Home, Local language models: no model names; the size this computer runs comfortably, from its memory (2B, 4B, 9B, 14–20B, 30B)
+2026-11-02 18:18 — Home, Local language models: the links in their steps (Download Ollama and Setup and docs, Vision models, All models)
+2026-11-02 18:29 — Home, Local language models: steps reworded (Install Ollama; at least one vision model, the list filtered to the recommended size; other models optional; settings), links inside the steps; Recommended model size from the memory or an NVIDIA card's (nvidia-smi), Apple Silicon noted; Using the same model across tasks is faster
+2026-11-02 18:30 — Home, Local language models: the card folds (remembered: models_card_open); "(offline AI features)" right of its title, shown folded too
+2026-11-02 18:31 — Home, Local language models: no Model settings button; "application settings" in step 4 a link pointing to the gear (the arrow)
+2026-11-02 18:32 — Home, Local language models: both model library links filtered by size, s = the recommended size, at least 8
+2026-11-02 18:35 — Home, Recommended model size: no "(the size in a model's name)"; a rough speed after the hardware (est. N tokens/s, from a typical bandwidth: Apple Silicon, NVIDIA, CPU)
+2026-11-02 18:36 — Home, Local language models: the card's wording reviewed for readability (intro, steps starting with their verb, the size line, one model for all tasks, the Ollama warning)
+2026-11-02 18:38 — Home, Local language models: a sub-item under the vision model step, "To download, open a terminal (link for this system) and type: ollama pull <model name>" (monospace)
+2026-11-02 18:38 — Home, Local language models: no terminal link in the sub-item
+2026-11-02 18:38 — Home, Local language models: the card folded by default
+2026-11-02 18:40 — Home, Local language models: "AI features disabled" in bold amber beside the yellow flag
+2026-11-02 18:41 — README: a Local language models (offline AI features) section in the Quick start, worded as the home card (steps, recommended size table by memory, one model for all tasks); no specific model names in the install commands

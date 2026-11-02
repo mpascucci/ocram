@@ -24,7 +24,7 @@ from . import app as A, theme
 from .. import grading as g, snapshot
 from .common import (ROSTER_EXT, check_folder, class_list_dialog, open_once, open_path, pick_path, process_rows,
                      run_step, scan_files, step_dialog)
-from ..export import export_state
+from ..export import FORMATS, export_state
 from ..examfolder import CLASS_LIST, EXPORT, config as exam_config, copies_file, exam_source, items_file, layout_file, \
     read_dir, results_db, roster_path, save_config
 from ..items import heading
@@ -182,8 +182,8 @@ def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | str | 
 
 
 def scores_files(folder: Path) -> list[Path]:
-    """The scores of the exports in export/ (CSV or Excel)."""
-    return [p for ext in (".csv", ".xlsx") for p in (folder / EXPORT).glob(f"*scores{ext}")]
+    """The scores of the exports in export/ (CSV, Excel or OpenDocument)."""
+    return [p for ext in FORMATS for p in (folder / EXPORT).glob(f"*scores{ext}")]
 
 
 def process_signature(folder: Path | None) -> tuple:
@@ -363,6 +363,7 @@ def register() -> None:
     async def scan_page() -> None:
         theme.apply("correct")
         A.header("Scan and read")
+        ui.query(".nicegui-content").classes("max-w-5xl mx-auto")   # this page's content: centred, at most so wide
         folder = exam_dir()
 
         # 1. scanning on the copier: folded or not, remembered

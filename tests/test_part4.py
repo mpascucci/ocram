@@ -2,6 +2,7 @@
 sheets, read and identified with a fake model."""
 
 import csv
+import re
 
 import pymupdf
 import pytest
@@ -172,8 +173,10 @@ def test_grades_on_a_curve():
 
 def test_export_grades_and_no_pdfs(store, tmp_path):
     """With letters: a grade column in the scores CSV (left out with grade_in_scores=False), the grade
-    on the annotated PDFs only when asked; pdfs=False: the scores CSV alone. excel=True: a workbook
-    with a "Grades" sheet, the CSV of an earlier export removed."""
+    on the annotated PDFs only when asked (the percent left out with percent_in_pdfs=False); pdfs=False:
+    the scores CSV alone. fmt=".xlsx": a workbook with a "Grades" sheet (and "Charts" with plots=True,
+    its charts), the CSV of an earlier export removed; fmt=".ods" the same as an OpenDocument
+    spreadsheet, the Excel file removed."""
     from omr import grades
     from omr.export import export_all
     scale = grades.parse(grades.DEFAULT)
@@ -187,21 +190,34 @@ def test_export_grades_and_no_pdfs(store, tmp_path):
     summary = export_all(store, tmp_path / "b", letters=letters, grade_in_scores=False, grade_in_pdfs=True)
     with open(summary.scores, encoding="utf-8-sig") as f:
         assert "grade" not in next(csv.reader(f))
-    assert "Grade:" in pymupdf.open(summary.pdfs[0])[0].get_text()
+    text = pymupdf.open(summary.pdfs[0])[0].get_text()
+    assert "Grade:" in text and re.search(r"Score: [\d.]+%", text)
+    summary = export_all(store, tmp_path / "c", letters=letters, grade_in_pdfs=True, percent_in_pdfs=False)
+    text = pymupdf.open(summary.pdfs[0])[0].get_text()
+    assert "Grade:" in text and "%" not in text.split("Score:")[1].split("\n")[0]   # "Score: 14.5 / 20 points"
     import openpyxl
     csv_path = summary.scores
-    summary = export_all(store, tmp_path / "b", letters=letters, pdfs=False, excel=True)
+    summary = export_all(store, tmp_path / "c", letters=letters, pdfs=False, fmt=".xlsx", plots=True)
     assert summary.scores.suffix == ".xlsx" and not csv_path.exists()
     book = openpyxl.load_workbook(summary.scores)
-    assert book.sheetnames == ["Scores", "Grades"]
+    assert book.sheetnames == ["Scores", "Grades", "Charts"]
     assert "grade" not in [c.value for c in book["Scores"][1]]
     assert book["Grades"]["F2"].value == letters[book["Grades"]["A2"].value]
+    assert book["Charts"]["B2"].value == len(store.copies()) and len(book["Charts"]._charts) == 2
+    xlsx_path = summary.scores
+    summary = export_all(store, tmp_path / "c", letters=letters, pdfs=False, fmt=".ods", plots=True)
+    assert summary.scores.suffix == ".ods" and not xlsx_path.exists()
+    from odf.opendocument import load
+    from odf.table import Table
+    ods = load(str(summary.scores))
+    assert [t.getAttribute("name") for t in ods.spreadsheet.getElementsByType(Table)] == ["Scores", "Grades", "Charts"]
+    assert len(ods.childobjects) == 2                                   # the two charts
 
 
 def test_export_removes_old_pdfs(store, tmp_path, monkeypatch):
     """The PDFs of an earlier export go (one under a student's old name too), other files stay;
-    with the PDFs off the folder goes when empty. A PDF that can't be moved (open in another
-    program on Windows) stops the export with nothing deleted."""
+    an export of the scores alone leaves the PDFs as they were. A PDF that can't be moved (open in
+    another program on Windows) stops the export with nothing deleted."""
     from pathlib import Path
     from omr.export import export_all
     pdf_dir = tmp_path / "correction-pdf"
@@ -212,7 +228,7 @@ def test_export_removes_old_pdfs(store, tmp_path, monkeypatch):
     assert sorted(pdf_dir.glob("*.pdf")) == sorted(summary.pdfs) and (pdf_dir / "notes.txt").exists()
     (pdf_dir / "notes.txt").unlink()
     export_all(store, tmp_path, pdfs=False)
-    assert not pdf_dir.exists()
+    assert sorted(pdf_dir.glob("*.pdf")) == sorted(summary.pdfs)
     summary = export_all(store, tmp_path)
     locked, rename = summary.pdfs[1], Path.rename
 

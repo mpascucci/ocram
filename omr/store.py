@@ -194,6 +194,10 @@ CREATE TABLE IF NOT EXISTS answers_done (  -- answers the corrector has finished
     question TEXT NOT NULL, part TEXT NOT NULL,
     PRIMARY KEY (copy, question, part)
 );
+CREATE TABLE IF NOT EXISTS grade_overrides (  -- a letter grade chosen by the corrector (Results), over the computed one
+    copy   INTEGER PRIMARY KEY,
+    letter TEXT NOT NULL
+);
 """
 
 # The flags, all about pages, recomputed from the whole pages table (after a scan run, and

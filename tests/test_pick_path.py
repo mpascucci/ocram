@@ -36,8 +36,7 @@ def test_choose_takes_the_folder_shown_without_selection(tmp_path):
     out = tmp_path / "out.txt"
 
     async def scenario(user):
-        await user.should_see("Choose this folder")
-        user.find("Choose this folder").click()
+        user.find(kind=ui.button, content="Choose").click()
     run(tmp_path, out, scenario)
     assert out.read_text() == str(tmp_path)
 
@@ -49,8 +48,7 @@ def test_click_selects_and_choose_takes_it(tmp_path):
 
     async def scenario(user):
         user.find(marker="entry-exam2").click()
-        await user.should_see("Choose “exam2”")
-        user.find(content="Choose “exam2”").click()
+        user.find(kind=ui.button, content="Choose").click()
     run(tmp_path, out, scenario)
     assert out.read_text() == str(tmp_path / "exam2")      # selected, not entered
 
@@ -64,8 +62,7 @@ def test_open_enters_the_selected_folder(tmp_path):
         user.find(marker="entry-exam1").click()
         user.find("Open").click()
         await user.should_see("inner")
-        await user.should_see("Choose this folder")
-        user.find("Choose this folder").click()
+        user.find(kind=ui.button, content="Choose").click()
     run(tmp_path, out, scenario)
     assert out.read_text() == str(tmp_path / "exam1")
 
@@ -79,7 +76,7 @@ def test_file_mode_needs_a_selected_file(tmp_path):
         await user.should_see("class.csv")
         await user.should_not_see("other.txt")
         user.find(marker="entry-class.csv").click()
-        user.find(content="Choose class.csv").click()
+        user.find(kind=ui.button, content="Choose").click()
     run(tmp_path, out, scenario, files=True)
     assert out.read_text() == str(tmp_path / "class.csv")
 

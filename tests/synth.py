@@ -13,7 +13,11 @@ Also runnable, to produce a demo working folder for the correction app:
 By default: the exam template (one question of each kind) built with Typst, 3
 copies, the first two printed with the student's name, the last one with the name
 written by hand (identified by the local model). --layout uses an exam already
-built instead; --copies and --named change the counts.
+built instead; --copies and --named change the counts. --graded also reads the
+scans (no model: every name printed, so it implies --named = --copies) and grades
+them at random, to look at Results:
+
+    python tests/synth.py --out ~/Downloads/omr-results-demo --copies 18 --graded
 
 (demos go in Downloads: local, not synced by OneDrive)
 """
@@ -194,6 +198,59 @@ def make_exam(out: Path, layout_file: str | None) -> tuple[Path, Layout]:
     return out / exam.name, load_layout(out / BUILD / given.path.name)
 
 
+def read_and_grade(out: Path, seed: int) -> list[int]:
+    """--graded: scan and read as the app does (no model: names printed, no transcription),
+    every student confirmed, every answer graded with 0 to its error budget errors in steps of a
+    half (X and ~ marks; a truncated geometric distribution: 0 the most likely, each error more
+    half as likely);
+    about one sheet in eight graded only in its first half. Returns those sheets."""
+    from omr import grading as g, snapshot
+    from omr.examfolder import CLASS_LIST, read_dir
+    from omr.printing import read_copies
+    from omr.read import run_read
+    from omr.roster import load_roster
+    from omr.scan import run_scan
+    from omr.store import Store
+    snap = snapshot.current(out)
+    path = snapshot.extract(snap, out)
+    info = snapshot.info(snap)
+    layout = load_layout(path)
+    work = read_dir(out)
+    run_scan(layout, work, [out / "scans"], log=lambda _: None, drop_missing=True)
+    store = Store(work)
+    with store.db:
+        store.db.execute("INSERT OR REPLACE INTO meta VALUES ('snapshot', ?)", (snap.name,))
+    store.close()
+    run_read(layout, work, load_roster(out / CLASS_LIST), source=path.with_name(path.name.removesuffix(".omr.csv") + ".typ"),
+             identify_students=False, printed=read_copies(path.parent / "copies.csv"), log=lambda _: None,
+             texts=snapshot.item_texts(info), thresholds=info.get("print", {}).get("bubbles"))
+    store = Store(work)
+    try:
+        rng = np.random.default_rng(seed)
+        items = g.items(store)
+        copies = store.copies()
+        partial = sorted(rng.choice(copies, size=max(1, len(copies) // 8), replace=False).tolist())
+        with store.db:
+            store.db.execute("DELETE FROM marks")   # the reading's automatic marks: the random ones instead
+        for c in copies:
+            sheet = g.sheet(store, c)
+            if sheet and sheet["identifier"]:
+                g.confirm_student(store, c, sheet["identifier"])
+            for n, item in enumerate(items):
+                if g.answer_status(store, c, item) == "absent" or (c in partial and n >= len(items) // 2):
+                    continue
+                crop = g.crops_of(store, c, item)
+                page, x, y = (crop[0]["page"], crop[0]["x"] + 5, crop[0]["y"] + 3) if crop else (1, 20, 20)
+                odds = 0.5 ** (np.arange(int(item.error_budget * 2) + 1) / 2)   # by half errors
+                halves = int(rng.choice(len(odds), p=odds / odds.sum()))
+                for kind in ["X"] * (halves // 2) + ["~"] * (halves % 2):
+                    g.add_mark(store, c, item, page, x, y, kind)
+                g.set_done(store, c, item)
+    finally:
+        store.close()
+    return partial
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", required=True, help="the demo working folder (new): exam files, snapshot, scans/")
@@ -202,7 +259,11 @@ def main() -> None:
                         "(default: all but the last, whose student writes it by hand)")
     parser.add_argument("--layout", help="an exam already built (its layout file) instead of the template")
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--graded", action="store_true", help="also read the scans and grade them at random "
+                        "(every name printed; no model): a folder to look at Results")
     args = parser.parse_args()
+    if args.graded:
+        args.named = args.copies
     from omr import snapshot
     from omr.examfolder import BUILD, CLASS_LIST, save_class_list
     from omr.printing import write_copies
@@ -244,6 +305,10 @@ def main() -> None:
           f"page {upside[1]} upside down, 1 blank, 1 page of extra writing)\n"
           f"  {CLASS_LIST}  {len(students)} students (2 without a sheet; one with an email outside the university domain)\n"
           f"  truth.json  who wrote which copy, and their multiple-choice answers")
+    if args.graded:
+        partial = read_and_grade(out, args.seed)
+        print(f"  build/read/  read and graded at random (0 to the error budget errors per answer, few more likely); "
+              f"partly graded: copies {', '.join(map(str, partial))}")
 
 
 if __name__ == "__main__":

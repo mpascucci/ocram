@@ -885,12 +885,6 @@
   })
 }
 
-#let name-date-lines() = block(above: 1em, below: 1.2em, {
-  small-label[Name]; h(0.5em); box(width: 48%, line(length: 100%, stroke: 0.5pt + ink))
-  h(1fr)
-  small-label[Date]; h(0.5em); box(width: 20%, line(length: 100%, stroke: 0.5pt + ink))
-})
-
 // ---- The document -------------------------------------------------------------
 // ---- Tables ---------------------------------------------------------------------
 // #table-style[#table(...)]: the table cards' tables (and anyone's), in nuances of the exam colour.
@@ -965,9 +959,22 @@
   }
 }
 
-#let exam(course: "", title: "", short: "", course-code: "", term-code: "", exam-code: "",
+// The exam's date, "2026-12-15" (the editor's date picker): "15 December 2026"; none: nothing
+#let exam-date(date) = {
+  if date == none or date == "" { return none }
+  let parts = if type(date) == str { date.split("-") } else { () }
+  if parts.len() != 3 or parts.any(p => p.len() == 0 or p.codepoints().any(c => c not in "0123456789")) {
+    panic("exam.with(date: ...) is a date written \"YYYY-MM-DD\", like \"2026-12-15\"; not " + repr(date))
+  }
+  let d = datetime(year: int(parts.at(0)), month: int(parts.at(1)), day: int(parts.at(2)))
+  if d == none { panic("exam.with(date: " + repr(date) + "): not a date") }
+  d.display("[day padding:none] [month repr:long] [year]")
+}
+
+#let exam(course: "", title: "", short: "", date: none, course-code: "", term-code: "", exam-code: "",
           id-label: sys.inputs.at("id-label", default: "ID"), instructions: auto, body) = {
   check-document(body)
+  let shown-date = exam-date(date)
   let exam-id = (course-code, term-code, exam-code).join("-")
   set document(title: course + " – " + title)
   if not solutions {
@@ -980,11 +987,12 @@
     header: context if here().page() > 1 {
       set text(size: 0.85em, fill: muted)
       short
-      if solutions { h(1.5em); text(fill: solution-red, weight: "bold")[SOLUTIONS] }
-      h(1.5em)
-      [Name:]
-      h(0.4em)
-      box(width: 1fr, line(length: 100%, stroke: 0.4pt + muted))
+      if solutions { h(1.5em); text(fill: solution-red, weight: "bold")[SOLUTIONS] } else {
+        h(1.5em)
+        [Name:]
+        h(0.4em)
+        box(width: 1fr, line(length: 100%, stroke: 0.4pt + muted))
+      }
     },
     footer: context {
       let t = text(size: 0.85em, fill: muted, counter(page).display("1 / 1", both: true))
@@ -1009,11 +1017,11 @@
   }
 
   block(width: 100%, fill: accent, inset: (x: 12pt, y: 10pt), radius: 3pt, text(fill: on-accent, {
-    text(size: 0.85em, upper(title))
+    text(size: 0.85em, upper(if shown-date == none { title } else { title + " · " + shown-date }))
     linebreak()
     text(size: 1.6em, weight: "bold", course)
   }))
-  if solutions { name-date-lines() } else {
+  if solutions { v(0.6em) } else {
     identification(id-label)
     // instructions: auto (the default rules), none, or own content
     instructions-box(if instructions == auto { default-instructions() } else { instructions })

@@ -37,7 +37,7 @@ def home_button() -> None:
 def settings_button() -> None:
     """Last in every header: the Settings page, shared by the sections."""
     ui.button(icon="settings", on_click=lambda: ui.navigate.to("/settings")).props("flat round dense color=white") \
-        .tooltip("Settings: exams root folder, local models, display")
+        .classes("omr-settings").tooltip("Settings: exams root folder, local models, display")   # found by point_to_settings
 
 
 PROCESS_ICONS = {"done": ("check_circle", "positive"), "todo": ("radio_button_unchecked", "grey-6"),
@@ -206,11 +206,8 @@ def pick_path(start: str, on_pick: Callable[[str], None], files: set[str] | None
                 row.classes(add="bg-blue-1" if path == sel else "", remove="" if path == sel else "bg-blue-1")
             is_dir = sel is not None and sel.is_dir()
             open_button.set_enabled(is_dir)
-            if files:
-                pick_button.set_text(f"Choose {_short(sel.name)}" if sel is not None and sel.is_file() else "Choose")
+            if files:   # Choose: always this label
                 pick_button.set_enabled(sel is not None and sel.is_file())
-            else:
-                pick_button.set_text(f"Choose “{_short(sel.name)}”" if sel is not None else "Choose this folder")
 
         def select(p: Path) -> None:
             selected["path"] = p
@@ -247,11 +244,8 @@ def pick_path(start: str, on_pick: Callable[[str], None], files: set[str] | None
             sel = selected["path"]
             choose(sel if sel is not None else here["dir"])
 
-        def _short(name: str) -> str:
-            return name if len(name) <= 24 else name[:23] + "…"
-
         body = ui.column().classes("w-full gap-1")   # the listing, above the buttons
-        with ui.row().classes("w-full items-center no-wrap"):   # never wraps, whatever the label of Choose
+        with ui.row().classes("w-full items-center no-wrap"):
             ui.space()
             ui.button("Cancel", on_click=dialog.close).props("flat")
             open_button = ui.button("Open", icon="folder_open",
@@ -447,11 +441,12 @@ def step_state() -> str:
     return "running" if STEP["running"] else "stopped" if STEP["stopped"] else "failed" if STEP["error"] else "done"
 
 
-def step_dialog(buttons: list, close_after: float = 1.0, every: float = 0.5) -> ui.button:
+def step_dialog(buttons: list, close_after: float = 1.0, every: float = 0.5,
+                show_button: bool = True) -> ui.button | None:
     """The progress of the current step in a dialog, opened while it runs (also when coming back to
     the page), with Stop; Close once it ended (by itself `close_after` seconds after a success;
     checked every `every` seconds). `buttons` disabled while it runs. Returns a button that opens
-    it again (hidden before any step)."""
+    it again (hidden before any step), unless `show_button` is False (None)."""
     with ui.dialog().props("persistent") as dialog, ui.card().classes("w-[48rem] max-w-full"):
         title = ui.label().classes("text-lg font-bold")
         with ui.row().classes("items-center gap-3 w-full no-wrap"):
@@ -465,7 +460,7 @@ def step_dialog(buttons: list, close_after: float = 1.0, every: float = 0.5) -> 
             stop = ui.button("Stop", icon="stop", on_click=lambda: request_stop()).props("color=negative outline") \
                 .tooltip("Stops after the current page or sheet; what is done is kept")
             close = ui.button("Close", on_click=dialog.close)
-    show = ui.button("Show logs", icon="receipt_long", on_click=dialog.open).props("flat dense")
+    show = ui.button("Show logs", icon="receipt_long", on_click=dialog.open).props("flat dense") if show_button else None
     seen = {"lines": 0, "key": None, "running": False}
 
     def request_stop() -> None:
@@ -475,7 +470,8 @@ def step_dialog(buttons: list, close_after: float = 1.0, every: float = 0.5) -> 
     def tick() -> None:
         for b in buttons:
             b.set_enabled(not STEP["running"])
-        show.set_visibility(bool(STEP["name"]) and not STEP["running"])
+        if show:
+            show.set_visibility(bool(STEP["name"]) and not STEP["running"])
         if not STEP["name"]:
             return
         state = step_state()

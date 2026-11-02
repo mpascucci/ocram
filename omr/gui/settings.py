@@ -41,7 +41,7 @@ EXAM_COLORS = {
     "#B08968": "Brown (light)", "#7C4A1E": "Brown (dark)",
     "#9CA3AF": "Grey (light)", "#374151": "Grey (dark)",
 }
-EXPORT_FORMATS = {"csv": "CSV", "xlsx": "Excel"}
+EXPORT_FORMATS = {"ods": "OpenOffice", "xlsx": "Excel", "csv": "CSV"}   # the summary table (export.FORMATS)
 # identification: the sheets listed
 IDENT_FILTERS = {"to_confirm": "To confirm", "confirmed": "Confirmed", "all": "All"}
 DEFAULTS = {"display": "normal", "quality": "original",
@@ -51,6 +51,13 @@ DEFAULTS = {"display": "normal", "quality": "original",
                                       # (transcription and identification stay at 0)
             "ident_model": "qwen3.5:2b", "ident_model2": "qwen3.5:4b",   # second model: "" for none
             "ident_timeout": 120, "ident_tokens": 200,
+            # converting an exam (the Exam editor's Convert dialog): the model chosen there ("": the
+            # largest qwen3.5 the memory allows, convert.default_model); timeout and answer length not
+            # shown in the app
+            "conversion_model": "", "conversion_timeout": 600, "conversion_tokens": 8192,
+            "conversion_discard": True,   # Convert, offline model: the solutions it writes emptied
+            "conversion_solutions": False,   # Import, chat: the prompt asks the model to write the solutions
+            "conversion_file": False,   # Import, chat: the prompt asks for a file to download (else in the chat)
             "generate_dir": "",   # the working folder of the generation section
             "correct_dir": "",    # the working folder of the correction section (Scan and read)
             "exams_root": "",  # where the file dialogs start when nothing else is known ("": the home folder)
@@ -60,6 +67,10 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "gap_scale": 1.6,   # fill the gaps: a gap is the answer's printed width times this, plus 5 mm
             "gap_min": 1.5,     # fill the gaps: the shortest gap, in cm (all three: GAP_RANGES)
             "gap_pad": 0.8,     # fill the gaps: the space before and after a gap, in em
+            # the points written into a new sub-question (Add sub-question), per type (editor.SUB_TYPES):
+            # error budget and weight, "" for the style's default (not written)
+            **{f"points_{kind}_{what}": "" for kind in ("choice", "fill-gaps", "open-question", "drawing")
+               for what in ("budget", "weight")},
             "editor_solutions": False,   # exam editor: the preview shows the solutions PDF (else the proof-reading exam PDF)
             "editor_split": 0.55,     # exam editor: the cards' share of the width, the rest the preview
             "exam_color": "#1E40AF",   # the main colour of the exam PDFs (EXAM_COLORS)
@@ -77,12 +88,16 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "ident_filter": "all",    # identification: the sheets listed (IDENT_FILTERS)
             "grading_open": False,    # results: the Grading card unfolded
             "distribution_open": True,   # results: the Score distribution card unfolded
+            "averages_open": True,       # results: its Average score per question unfolded
+            "models_card_open": False,   # home: the Local language models card unfolded (folded by default)
             # letter grades (grades.py): the method, scale or distribution, and the settings of both;
             # an exam's own in its exam.toml
             **grades.DEFAULT_SPEC,
-            "export_format": "xlsx",     # export: the scores file, CSV or Excel (EXPORT_FORMATS)
-            "export_grade_sheet": True,  # export: the letter grades in a sheet of the Excel file
-            "export_pdfs": True,         # export: the annotated PDFs
+            "export_format": "xlsx",     # export: the summary table, OpenOffice, Excel or CSV (EXPORT_FORMATS)
+            "export_grade_sheet": True,  # export: the letter grades in a sheet of the workbook (not CSV)
+            "export_plots": True,        # export: a sheet of statistics and charts in the workbook (not CSV)
+            "export_open": False,        # export: the workbook opened when done (not CSV)
+            "export_percent_pdfs": True,  # export: the percent score on the annotated PDFs
             "export_grade_pdfs": False}  # export: the grade on the annotated PDFs
 
 

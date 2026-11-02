@@ -24,10 +24,11 @@ FONT_FILES = ["Inkfree.ttf", "segoepr.ttf", "segoesc.ttf", "LHANDW.TTF", "BRADHI
               "Bradley Hand Bold.ttf", "Comic Sans MS.ttf", "Chalkduster.ttf"]   # Windows, then macOS
 FONT_DIRS = [Path("C:/Windows/Fonts"), Path("/System/Library/Fonts/Supplemental")]
 FIRST = ["Ana", "Bob", "Chiara", "Dario", "Elena", "Federico", "Giulia", "Hassan", "Irene", "Jacopo",
-         "Kenji", "Laura", "Marco", "Nadia", "Omar", "Paola", "Riccardo", "Sofia", "Tommaso", "Valeria"]
+         "Kenji", "Laura", "Marco", "Nadia", "Omar", "Paola", "Riccardo", "Sofia", "Tommaso", "Valeria",
+         "Amira", "Bruno", "Carla", "Diego", "Emma", "Luca", "Mei"]
 LAST = ["Lopez", "Marino", "De Santis", "Rossi", "Bianchi", "Conti", "Ferrari", "Haddad", "Esposito",
         "Romano", "Tanaka", "Gallo", "Greco", "Ricci", "Khan", "Bruno", "Colombo", "Moretti", "Fontana",
-        "D'Angelo"]
+        "D'Angelo", "Barbieri", "Costa", "Mancini", "Lombardi", "Silva", "Novak", "Pellegrini"]
 
 
 @dataclass
