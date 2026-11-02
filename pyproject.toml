@@ -39,4 +39,4 @@ include = ["omr*"]
 [tool.setuptools.package-data]
 # the Typst style and exam template copied into new working folders, the model prompts, the calibration sheet,
 # the GUI's own browser components, the guide to writing exams (shown in the generation app)
-omr = ["typst/*.typ", "templates/*", "prompts.toml", "calibration/*", "gui/*.js", "docs/*.md"]
+omr = ["typst/*.typ", "templates/*", "prompts.toml", "models.csv", "calibration/*", "gui/*.js", "docs/*.md"]

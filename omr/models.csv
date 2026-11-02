@@ -1,0 +1,5 @@
+name,size,vision,download name
+Qwen 3.5 (2B),2,yes,qwen3.5:2b
+Qwen 3.5 (4B),4,yes,qwen3.5:4b
+Qwen 3.5 (9B),9,yes,qwen3.5:9b
+Qwen 3.5 (27B),27,yes,qwen3.5:27b

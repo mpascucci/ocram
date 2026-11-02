@@ -310,3 +310,17 @@
 2026-11-02 18:38 — Home, Local language models: the card folded by default
 2026-11-02 18:40 — Home, Local language models: "AI features disabled" in bold amber beside the yellow flag
 2026-11-02 18:41 — README: a Local language models (offline AI features) section in the Quick start, worded as the home card (steps, recommended size table by memory, one model for all tasks); no specific model names in the install commands
+2026-11-02 18:46 — Home, Local language models: the yellow flag also when Ollama has no model; a step Refresh this page (a link reloading it) before the optional models; the steps numbered
+2026-11-02 18:48 — Home card and README: the link after Download Ollama is Quickstart (docs.ollama.com/quickstart)
+2026-11-02 19:03 — Model setup dialog (plan/14-model-wizard.md): steps Ollama (found, started on Mac/Windows, Linux hint), Model (one Ollama has, or from models.csv / a typed name; recommended size), Download (through Ollama, progress, Cancel), Tasks (every task ticked; vision tasks need a vision model); from the home card's Set up (and its yellow line) and Settings' Set up a model…; omr/ollamasetup.py, omr/models.csv, gui/modelsetup.py, Ollama.pull/capabilities; tests
+2026-11-02 19:05 — Model setup dialog: no Tasks step; the model chosen (or downloaded) is set for every task at once (the image tasks only with a vision model) and the dialog closes; test
+2026-11-02 19:11 — Model setup: models.csv is package data only (no user copy next to gui.toml); the list edited by the user (8 vision models)
+2026-11-02 19:14 — Model setup dialog: the model drop-down in two groups, Downloaded models and Proposed models for download (headings)
+2026-11-02 19:19 — Model setup dialog: with models in Ollama only those are listed (Downloaded models); with none, the list (Proposed models for download) with the first vision model that fits this computer chosen; test
+2026-11-02 19:20 — Model setup dialog: vision models only (Ollama's /api/show capabilities; an Ollama that doesn't say: all), in both the downloaded and the proposed list
+2026-11-02 19:21 — Model setup dialog: the list headed Available vision models; with none, the largest model of the list that fits this computer proposed
+2026-11-02 19:22 — Model setup dialog: no Download step: with no vision model in Ollama the Model step downloads the one chosen itself (Download, Cancel, progress); with some, Use this model; test
+2026-11-02 19:24 — Model setup: Start Ollama runs its server silently (ollama serve in the background, no window or icon; Mac and Windows), not its app
+2026-11-02 19:25 — Model setup: Start Ollama starts its app without its window (Mac open -g -j; Windows the app, in the tray), not the server alone
+2026-11-02 19:30 — omr starts Ollama's app (no window) at its start when installed and not running (Mac, Windows; a thread, never delays). Home card: the warning names the cause, Disabled: Ollama not installed / Ollama is not running / No offline model selected (the reading models not in Ollama), with Start Ollama or Set up beside it (no other Set up button, no yellow line inside); "run the setup wizard" a link in the card's text
+2026-11-02 19:31 — Home: the card renamed Offline AI features, no subtitle

@@ -28,6 +28,20 @@ if os.environ.get("OMR_GUI_TEST_FAKE_MODEL"):   # fixed answers instead of the l
     gui_app.suggest_comment = lambda ollama, model, item, answer: (f"Comment on: {answer}", 0.1, False)
     gui_app.suggest_sketch_comment = lambda ollama, model, item, image, scale: (
         f"Sketch comment by {model}, image {image.shape[1]}x{image.shape[0]}", 0.1, None)
+if os.environ.get("OMR_GUI_TEST_FAKE_OLLAMA"):   # the model setup dialog: a running Ollama, one model or none
+
+    class FakeOllama:
+        def models(self):
+            return set() if os.environ["OMR_GUI_TEST_FAKE_OLLAMA"] == "empty" else {"have:4b"}
+
+        def capabilities(self, model):
+            return {"completion", "vision"}
+
+        def pull(self, model, progress=None, stop=None):
+            for done in (0, 50, 100):
+                if progress:
+                    progress("pulling", done, 100)
+    gui_app.ollama = lambda use="": FakeOllama()
 work = Path(os.environ["OMR_GUI_TEST_WORK"])
 if results_db(work).exists():
     gui_app.setup(work)

@@ -5,21 +5,21 @@ exam generation (generate.py, orange, /generate), exam correction (app.py and sc
 leads to them. omr gui, or a section directly: omr generate-gui, correct-gui, calibrate-gui.
 """
 
+import asyncio
 import logging
-import platform
-import shutil
-import subprocess
 import sys
+import threading
 from pathlib import Path
 
 from nicegui import app, run, ui
 
 from .. import printconfig
 from ..convert import ram_gb
-from ..ollama import OllamaError
+from .. import ollamasetup
 from . import app as A
 from . import calibration, editor, generate, tablet   # their pages register on import
 from .common import open_once, settings_button
+from .modelsetup import comfortable_size, gpu_memory_gb, setup_dialog
 from .theme import BLUE, ORANGE, TEAL
 
 
@@ -105,10 +105,11 @@ def model_steps(size: int) -> tuple:
     s = max(8, size)
     return (
         ["Install and start Ollama, the program that runs the models: ",
-         ("Download Ollama", "https://ollama.com/download"), " · ", ("Setup and docs", "https://docs.ollama.com/")],
+         ("Download Ollama", "https://ollama.com/download"), " · ", ("Quickstart", "https://docs.ollama.com/quickstart")],
         ["Download at least one ", ("vision model", f"https://ollama.com/search?c=local&c=vision&s={s}"),
          " to read handwriting."],
         [SUB, "To download, open a terminal and type: ", {"code": "ollama pull <model name>"}],
+        [("Refresh this page", lambda: ui.navigate.reload()), ": the flag above turns green."],
         ["Optionally, download ", ("other models", f"https://ollama.com/search?c=local&s={s}"),
          " for specific tasks, such as commenting answers."],
         ["Choose each task's model and its parameters in the ", ("application settings", point_to_settings),
@@ -136,39 +137,6 @@ def point_to_settings() -> None:
     ui.run_javascript(POINT_JS)
 
 
-def gpu_memory_gb() -> float | None:
-    """An NVIDIA graphics card's memory, in GB, from nvidia-smi (installed with its driver, run locally);
-    None without one (Apple Silicon shares the computer's memory; other cards aren't detected)."""
-    exe = shutil.which("nvidia-smi")
-    if not exe:
-        return None
-    try:
-        out = subprocess.run([exe, "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
-                             capture_output=True, text=True, timeout=5).stdout
-        return max(float(v) for v in out.split()) / 1024
-    except (OSError, ValueError, subprocess.SubprocessError):
-        return None
-
-
-def comfortable_size(ram: float | None, gpu: float | None) -> tuple[int, str]:
-    """The model size this computer runs comfortably, in billions of parameters, and what it is based on
-    with a rough speed of such a model (typical bandwidths: Apple Silicon, an NVIDIA card, a PC's processor):
-    Ollama's default (4-bit) versions, about 0.6 GB per billion parameters, with room left for the system,
-    the app and the model's context; an NVIDIA card's own memory when there is one, else the computer's."""
-    apple = sys.platform == "darwin" and platform.machine() == "arm64"
-    # a typical memory bandwidth, GB/s: what limits the speed (each token reads the whole model)
-    bandwidth = 400 if gpu else 100 if apple else 40
-    if gpu:
-        basis, memory = f"{gpu:.0f} GB on the NVIDIA graphics card", gpu + 4   # the card's memory, all for the model
-    elif ram is None:
-        basis, memory = "memory size unknown, assumed 8 GB", 8.0
-    else:
-        basis, memory = f"{ram:.0f} GB of memory" + (", shared with the Apple Silicon GPU" if apple else ""), ram
-    size = 2 if memory < 7.5 else 4 if memory < 15 else 9 if memory < 31 else 20 if memory < 63 else 30
-    speed = 0.6 * bandwidth / (0.6 * size)   # about 60% of the bandwidth used, 0.6 GB per billion parameters
-    return size, f"{basis}; est. {max(5, round(speed / 5) * 5)} tokens/s"
-
-
 def local_models_card() -> None:
     """How to install the local models that the language model features need (Ollama, a vision model
     for transcription and identification, others for comments), with a flag: green when Ollama answers,
@@ -179,29 +147,44 @@ def local_models_card() -> None:
             .props("dense header-class='px-0'") as fold:
         with fold.add_slot("header"), ui.row().classes("items-center gap-3 w-full no-wrap"):   # shown folded too
             ui.icon("memory", size="md", color="grey-8")
-            ui.label("Local language models").classes("text-lg font-bold")
-            ui.label("(offline AI features)").classes("text-grey-7")
+            ui.label("Offline AI features").classes("text-lg font-bold")
             flag = ui.icon("hourglass_empty", color="grey-5", size="2.25rem").tooltip("Looking for Ollama...")
-            disabled = ui.label("AI features disabled").classes("font-bold text-amber-8")   # beside the yellow flag
-            disabled.set_visibility(False)
-        status = ui.label().classes("text-sm font-bold")
-        status.set_visibility(False)
+            # beside the yellow flag: why the features are off, and what to press
+            disabled = ui.label().classes("font-bold text-amber-8")
+            ui.space()
+            start_button = ui.button("Start Ollama", icon="play_arrow", on_click=lambda: start_ollama()) \
+                .on("click", js_handler="(e) => e.stopPropagation()").mark("start-ollama")
+            setup_button = ui.button("Set up", icon="auto_fix_high", on_click=lambda: setup_dialog(ui.navigate.reload)) \
+                .props("outline").on("click", js_handler="(e) => e.stopPropagation()").mark("model-setup") \
+                .tooltip("The setup wizard: start Ollama, download a model")
+            for element in (disabled, start_button, setup_button):
+                element.set_visibility(False)
         with ui.column().classes("gap-1 text-sm"):
             ui.label("Some features use language models that run offline, on this computer: reading the students' "
                      "names, transcribing handwritten answers, suggesting comments and importing existing exams. "
-                     "Everything else works without them. To turn them on:")
+                     "Everything else works without them.")
+            with ui.element("div"):
+                ui.label("To turn them on, ").classes("inline")
+                ui.label("run the setup wizard").classes("inline text-primary underline cursor-pointer") \
+                    .on("click", lambda: setup_dialog(ui.navigate.reload))
+                ui.label(" or follow these steps:").classes("inline")
             size, basis = comfortable_size(ram_gb(), gpu_memory_gb())
+            number = 0
             for parts in model_steps(size):
                 sub = parts[0] == SUB
                 with ui.row().classes("items-start gap-2 no-wrap" + (" ml-8" if sub else "")):
-                    ui.icon("subdirectory_arrow_right" if sub else "check", color="grey-7").classes("mt-0.5")
+                    if sub:
+                        ui.icon("subdirectory_arrow_right", color="grey-7").classes("mt-0.5")
+                    else:   # a numbered list
+                        number += 1
+                        ui.label(f"{number}.").classes("font-bold text-grey-8 w-4 text-right")
                     with ui.element("div"):
                         for part in parts[sub:]:
                             if isinstance(part, dict):   # something to type
                                 ui.label(part["code"]).classes("inline font-mono bg-grey-2 px-1 rounded")
-                            elif isinstance(part, tuple) and callable(part[1]):   # points to the gear
+                            elif isinstance(part, tuple) and callable(part[1]):   # an action: the arrow, a reload
                                 ui.label(part[0]).classes("inline text-primary underline cursor-pointer") \
-                                    .on("click", part[1]).tooltip("Show where")
+                                    .on("click", part[1])
                             elif isinstance(part, tuple):
                                 ui.link(part[0], part[1], new_tab=True).classes("inline")
                             else:
@@ -215,20 +198,62 @@ def local_models_card() -> None:
                 ui.label("Ollama keeps the current model in memory, and switching to another one means loading it "
                          "first, which takes several seconds each time (longer on a small computer).").classes("inline")
 
+    def off(why: str, start: bool = False) -> None:
+        """The yellow flag: the AI features can't run, why, and the button that fixes it."""
+        flag.props("name=warning color=amber-8").tooltip(why)
+        disabled.set_text(f"Disabled: {why}")
+        for element, shown in ((disabled, True), (start_button, start), (setup_button, not start)):
+            element.set_visibility(shown)
+        card.style("border-left: 6px solid #ffb300")
+
     async def check() -> None:
-        try:
-            await run.io_bound(lambda: A.ollama().models())
-        except OllamaError:
-            flag.props("name=warning color=amber-8").tooltip("Ollama can't be reached")
-            disabled.set_visibility(True)
-            card.style("border-left: 6px solid #ffb300")
-            status.set_text("Ollama isn't running or isn't installed, so these features are off.")
-            status.classes("text-amber-10")
-            status.set_visibility(True)
+        client = A.ollama()
+        state = await run.io_bound(ollamasetup.state, client)
+        if state == "missing":
+            off("Ollama not installed")
             return
-        flag.props("name=check_circle color=positive").tooltip("Ollama is running")
+        if state == "installed":   # Linux: no start from omr, the wizard says how
+            off("Ollama is not running", start=ollamasetup.can_start())
+            return
+        models = await run.io_bound(client.models)
+        chosen = {A.CTX.settings[k] for k in ("ident_model", "transcribe_model")} & models
+        if not chosen:   # the models set for reading aren't in Ollama
+            off("No offline model selected")
+            return
+        for element in (disabled, start_button, setup_button):
+            element.set_visibility(False)
+        card.style("border-left: 6px solid #9e9e9e")
+        flag.props("name=check_circle color=positive").tooltip(
+            f"Ollama is running, {len(models)} model{'s' * (len(models) > 1)}")
+
+    async def start_ollama() -> None:
+        start_button.disable()
+        n = ui.notification("Starting Ollama...", spinner=True, timeout=None)
+        try:
+            await run.io_bound(ollamasetup.start)
+            for _ in range(40):   # up to 20 s for its server to answer
+                if await run.io_bound(ollamasetup.state, A.ollama()) == "running":
+                    break
+                await asyncio.sleep(0.5)
+        except OSError as e:
+            ui.notify(f"Ollama couldn't be started ({e}): start it by hand", type="warning", multi_line=True)
+        finally:
+            n.dismiss()
+            start_button.enable()
+        await check()
 
     ui.timer(0.1, check, once=True)
+
+
+def start_ollama_quietly() -> None:
+    """At omr's start: Ollama's app, without its window, if it is installed and not running (Mac and
+    Windows; on Linux a service). A failure is only printed: the home card says Ollama isn't running."""
+    try:
+        if ollamasetup.can_start() and ollamasetup.state(A.ollama()) == "installed":
+            ollamasetup.start()
+            print("Ollama started")
+    except OSError as e:
+        print(f"Ollama couldn't be started: {e}")
 
 
 class _DroppedConnection(logging.Filter):
@@ -249,6 +274,7 @@ def start(page: str = "/", work: Path | None = None, port: int = 8080, model: st
     if sys.platform == "win32":
         logging.getLogger("asyncio").addFilter(_DroppedConnection())
     A.setup(work, model, ollama_url)
+    threading.Thread(target=start_ollama_quietly, daemon=True).start()   # never delays the app
     tablet.keep_pairings(dev and tablet_grading)
     if dev:
         print("Development mode: reloads on code changes, tablet pairings kept on disk; don't use it with real exams")

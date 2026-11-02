@@ -10,6 +10,7 @@ import socket
 import threading
 import time
 import urllib.error
+from collections.abc import Callable
 import urllib.request
 from urllib.parse import urlparse
 
@@ -30,6 +31,18 @@ class OllamaTimeout(OllamaError):
 
 class OllamaCancelled(OllamaError):
     """The request was stopped by the user (`abort_all`): Ollama stops generating when the connection closes."""
+
+
+def pull_error(model: str, error: str) -> str:
+    """Ollama's error for a download, in plain words."""
+    low = error.lower()
+    if "file does not exist" in low or "not found" in low or "manifest" in low and "unknown" in low:
+        return f"Ollama's library has no model named {model}: check the name"
+    if "no space" in low or "disk" in low:
+        return f"not enough disk space to download {model} ({error})"
+    if any(w in low for w in ("dial tcp", "lookup", "no such host", "network", "timeout", "connection")):
+        return f"Ollama couldn't reach its library to download {model} (is this computer online?): {error}"
+    return f"Ollama couldn't download {model}: {error}"
 
 
 class _Call:
@@ -152,6 +165,64 @@ class Ollama:
         t = time.time()
         answer = self._post("/api/chat", payload)
         return answer.get("message", {}).get("content", ""), time.time() - t
+
+    def capabilities(self, model: str) -> set[str]:
+        """What an installed model can do, as Ollama says (`/api/show`): "completion", "vision"...;
+        empty if Ollama doesn't say (older versions)."""
+        try:
+            return set(self._post("/api/show", {"model": model}).get("capabilities") or [])
+        except OllamaError:
+            return set()
+
+    def pull(self, model: str, progress: Callable[[str, int, int], None] | None = None,
+             stop: threading.Event | None = None) -> None:
+        """Download a model into Ollama (`/api/pull`; Ollama itself downloads it from its library,
+        this client only talks to the local server). `progress(status, done, total)` in bytes over
+        every layer seen so far; `stop` set: the download stops (OllamaCancelled; what was downloaded
+        stays in Ollama's cache and is resumed by the next pull)."""
+        u = urlparse(self.url)
+        conn = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=60)   # between two lines
+        call = _Call(conn)
+        with _LOCK:
+            _ACTIVE.add(call)
+        layers: dict[str, tuple[int, int]] = {}   # digest -> (completed, total)
+        try:
+            conn.request("POST", "/api/pull", body=json.dumps({"model": model, "stream": True}).encode(),
+                         headers={"Content-Type": "application/json"})
+            r = conn.getresponse()
+            if r.status >= 400 and r.status != 500:
+                raise OllamaError(f"Ollama refused to download {model}: HTTP {r.status}")
+            for line in r:
+                if stop is not None and stop.is_set():
+                    call.cancelled = True
+                    raise OllamaCancelled("stopped")
+                if not line.strip():
+                    continue
+                msg = json.loads(line)
+                if "error" in msg:
+                    raise OllamaError(pull_error(model, msg["error"]))
+                if msg.get("digest") and msg.get("total"):
+                    layers[msg["digest"]] = (int(msg.get("completed") or 0), int(msg["total"]))
+                if progress:
+                    progress(msg.get("status", ""), sum(c for c, _ in layers.values()),
+                             sum(t for _, t in layers.values()))
+                if msg.get("status") == "success":
+                    return
+            raise OllamaError(f"the download of {model} stopped before the end")
+        except (OllamaError, json.JSONDecodeError):
+            raise
+        except Exception as e:
+            if call.cancelled or (stop is not None and stop.is_set()):
+                raise OllamaCancelled("stopped") from e
+            if isinstance(e, ConnectionRefusedError):
+                raise OllamaError(f"cannot reach Ollama at {self.url}: {e}") from e
+            if isinstance(e, (http.client.HTTPException, OSError)):
+                raise OllamaError(f"the download of {model} stopped: {e}") from e
+            raise
+        finally:
+            with _LOCK:
+                _ACTIVE.discard(call)
+            conn.close()
 
     def unload(self, model: str) -> None:
         """Free the memory of a model (before loading another one)."""

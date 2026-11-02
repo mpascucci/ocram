@@ -1130,6 +1130,49 @@ def test_grade_override(work):
     run_gui(work, scenario)
 
 
+def test_model_setup_dialog(work, monkeypatch):
+    """Settings' Set up a model…: Ollama running (a fake). With a model in it: only the models it has,
+    the one picked set for every task at once. With none: the list, the largest vision model that fits
+    this computer proposed, downloaded (the fake reports progress), then set for every task too."""
+    from omr import ollamasetup
+    from omr.gui import settings
+    from omr.gui.modelsetup import comfortable_size, gpu_memory_gb
+    from omr.convert import ram_gb
+    keys = ("ident_model", "transcribe_model", "comment_model", "conversion_model")
+    before = {k: settings.load()[k] for k in keys}
+    size = comfortable_size(ram_gb(), gpu_memory_gb())[0]
+    fits = max((m for m in ollamasetup.load_list()[0] if m.vision and m.size <= size), key=lambda m: m.size).download
+
+    async def open_model_step(user):
+        await user.open("/settings")
+        user.find(marker="model-setup").click()
+        await user.should_see("Ollama is running.")
+        user.find(marker="next-ollama").click()
+        await user.should_see("Recommended size")
+        return user.find(marker="model-choice").elements.pop()
+
+    async def installed(user):
+        choice = await open_model_step(user)
+        assert list(choice.options) == ["have:have:4b"] and choice.value == "have:have:4b"   # Ollama's only
+        user.find(marker="next-model").click()          # Ollama has it: set, no more steps
+        await asyncio.sleep(0.2)
+        assert all(settings.load()[k] == "have:4b" for k in keys)
+
+    async def none_yet(user):
+        choice = await open_model_step(user)
+        assert choice.value == f"get:{fits}"            # the one that best fits this computer, proposed
+        user.find(marker="download").click()            # downloaded in the same step
+        await user.should_see(f"{fits} is ready", retries=30)
+        assert all(settings.load()[k] == fits for k in keys)
+    try:
+        monkeypatch.setenv("OMR_GUI_TEST_FAKE_OLLAMA", "1")
+        run_gui(work, installed)
+        monkeypatch.setenv("OMR_GUI_TEST_FAKE_OLLAMA", "empty")
+        run_gui(work, none_yet)
+    finally:
+        settings.save(settings.load() | before)
+
+
 def test_status_grid(work):
     """The grid button: a square per item and copy, green when confirmed; a click on one opens
     that item at that copy."""

@@ -4167,6 +4167,11 @@ def settings_page() -> None:
         with ui.row().classes("items-center gap-2 no-wrap"):
             ui.icon("warning", color="orange")
             ui.label(f"{problem}. The model lists are empty until Ollama runs.").classes("text-orange-9")
+    with ui.row().classes("items-center gap-2"):   # the dialog of the home screen's card (gui/modelsetup.py)
+        from .modelsetup import setup_dialog
+        ui.button("Set up a model…", icon="auto_fix_high", on_click=lambda: setup_dialog(ui.navigate.reload)) \
+            .props("outline").mark("model-setup")
+        ui.label("Start Ollama, download a model, choose the tasks that use it.").classes("text-sm text-grey-8")
     groups = (
         ("Answer transcription", "Reads the handwriting of written answers (Grading, Overview).", "transcribe"),
         ("Comment suggestions", "Writes a comment from the transcription and the solution "

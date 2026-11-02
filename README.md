@@ -32,7 +32,7 @@ Related tools: [Auto Multiple Choice](https://www.auto-multiple-choice.net/) (La
 
 ## Quick start
 
-Requirements: Python 3.11+ (Typst, which builds the exams, is installed with the package), and, for the offline AI features, [Ollama](https://ollama.com) with a vision model (see [Local language models](#local-language-models-offline-ai-features)).
+Requirements: Python 3.11+ (Typst, which builds the exams, is installed with the package), and, for the offline AI features, [Ollama](https://ollama.com) with a vision model (see [Offline AI features](#offline-ai-features)).
 
 ```sh
 git clone <repository URL> omr && cd omr
@@ -52,11 +52,13 @@ In Correct an exam, choose `~/omr-demo` in Scan and read, then grade; in Generat
 
 Run the tests with `pip install ".[test]"` and `pytest`; they don't need Ollama.
 
-### Local language models (offline AI features)
+### Offline AI features
 
 Some features use language models that run offline, on your computer: reading the students' names, transcribing handwritten answers, suggesting comments and importing existing exams. Everything else works without them. To turn them on:
 
-1. Install and start Ollama, the program that runs the models: [Download Ollama](https://ollama.com/download) · [Setup and docs](https://docs.ollama.com/).
+omr starts Ollama by itself (Mac and Windows) when it is installed. The home screen's setup wizard (also in Settings: Set up a model…) does steps 2 to 4 for you: it starts Ollama, downloads a model through it with a progress bar, and sets it for every task. By hand:
+
+1. Install and start Ollama, the program that runs the models: [Download Ollama](https://ollama.com/download) · [Quickstart](https://docs.ollama.com/quickstart).
 2. Download at least one [vision model](https://ollama.com/search?c=local&c=vision) to read handwriting. To download, open a terminal and type:
    ```sh
    ollama pull <model name>
@@ -64,7 +66,7 @@ Some features use language models that run offline, on your computer: reading th
 3. Optionally, download [other models](https://ollama.com/search?c=local) for specific tasks, such as commenting answers.
 4. Choose each task's model and its parameters in the application settings (the gear, top right).
 
-**Recommended model size**: what your computer runs comfortably depends on its memory (on a PC with an NVIDIA card, the card's own memory). Larger models answer better, but more slowly, and may not load at all. The home screen's Local language models card gives the size for your computer, with an estimate of its speed.
+**Recommended model size**: what your computer runs comfortably depends on its memory (on a PC with an NVIDIA card, the card's own memory). Larger models answer better, but more slowly, and may not load at all. The home screen's Offline AI features card gives the size for your computer, with an estimate of its speed.
 
 | Memory | Model size |
 |---|---|

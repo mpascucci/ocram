@@ -89,7 +89,7 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "grading_open": False,    # results: the Grading card unfolded
             "distribution_open": True,   # results: the Score distribution card unfolded
             "averages_open": True,       # results: its Average score per question unfolded
-            "models_card_open": False,   # home: the Local language models card unfolded (folded by default)
+            "models_card_open": False,   # home: the Offline AI features card unfolded (folded by default)
             # letter grades (grades.py): the method, scale or distribution, and the settings of both;
             # an exam's own in its exam.toml
             **grades.DEFAULT_SPEC,
