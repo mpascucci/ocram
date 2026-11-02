@@ -373,7 +373,8 @@ def test_tablet_pairing_dialog(work):
         user.find(marker="tablet").click()
         await user.should_see("Valid once")
         await user.should_see(marker="pair-qr")
-        await user.should_see(f"/pair?code={tablet.STATE.code}")   # the fallback address
+        await user.should_see(marker="pair-link")                  # the fallback: the address, then the code
+        await user.should_see(f"{tablet.STATE.code[:4]} {tablet.STATE.code[4:]}")
         user.find(kind=ui.button, content="Close").click()
         assert not tablet.code_valid()                   # closed: the code with it
         user.find(marker="tablet").click()
@@ -457,17 +458,17 @@ def test_comment_and_erase(work):
 
 
 def test_live_comment_offers_used_comments(work):
-    from omr.gui import app as gui_app
     async def scenario(user):
-        gui_app.RECENT_COMMENTS[:] = ["Old remark"]
         await user.open("/grade?item=10&copy=1")
         await user.should_see("Copy 1")
         set_tool(user, "comment")
         click_image(user, 300, 120)
-        await user.should_see(marker="live-comment-list")          # the combo's list of used comments
+        user.find(marker="live-comment").type("Old remark").trigger("keydown.enter")
+        await user.should_see("Old remark")
+        click_image(user, 300, 250)                                 # a second one: the first is offered
+        await user.should_see(marker="live-comment-used")
         user.find(marker="live-comment").type("Fresh remark").trigger("keydown.enter")
         await user.should_see("Fresh remark")
-        assert gui_app.RECENT_COMMENTS[:2] == ["Fresh remark", "Old remark"]
     run_gui(work, scenario)
 
 
@@ -475,7 +476,7 @@ def test_place_button_puts_the_comment_as_it_is(work):
     async def scenario(user):
         await user.open("/grade?item=10&copy=1")
         await user.should_see("Copy 1")
-        box = min(user.find(ui.textarea).elements, key=lambda e: e.id)   # the page's comment box
+        box = max(user.find(ui.textarea).elements, key=lambda e: e.id)   # the page's comment box (after the transcription's)
         box.set_value("Sent by the place button.")
         (place,) = [b for b in user.find(ui.button).elements if b.props.get("icon") == "add_comment"]
         UserInteraction(user, {place}, None).click()
@@ -493,7 +494,7 @@ def test_live_comment_is_a_dialog_on_a_tablet(work):
         await user.open("/grade?item=10&copy=1&touch=1")
         await user.should_see("Copy 1")
         set_tool(user, "comment")
-        click_image(user, 300, 220)
+        click_image(user, 900, 40)                                  # far from the comments of the other tests
         await user.should_see("Inline comment")                    # in the middle of the page, not on the image
         user.find(marker="live-comment").type("Typed on the tablet.")
         user.find(marker="live-comment-save").click()
@@ -508,9 +509,9 @@ def test_note_uses_the_dialog(work):
         await user.open("/grade?item=10&copy=1")
         await user.should_see("Copy 1")
         set_tool(user, "note")
-        click_image(user, 400, 200)
+        click_image(user, 60, 330)                                  # far from the comments of the other tests
         await user.should_see("Comment on Q10, copy 1")
-        dialog_text(user).type("A numbered note.")
+        dialog_text(user).clear().type("A numbered note.")      # (the box starts with the comment draft)
         user.find(kind=ui.button, content="Add and save").click()
         await user.should_see("A numbered note.")
     run_gui(work, scenario)
@@ -1913,4 +1914,21 @@ def test_stamp_images_are_findable(work):
         set_tool(user, "stamp")
         keyed = [e for e in user.find(ui.interactive_image).elements if "data-stamp" in e.props]
         assert keyed
+    run_gui(work, scenario)
+
+
+def test_home_screen_entry(work):
+    """The manifest and the blue icons (Add to Home Screen on the tablet; plain HTTP: no install offer)."""
+    import cv2
+    import numpy as np
+
+    async def scenario(user):
+        manifest = (await user.http_client.get("/manifest.webmanifest")).json()
+        assert manifest["start_url"] == "/grade" and manifest["display"] == "standalone"
+        for icon in manifest["icons"]:
+            png = (await user.http_client.get(icon["src"])).content
+            img = cv2.imdecode(np.frombuffer(png, np.uint8), cv2.IMREAD_COLOR)
+            assert img.shape[:2] == (int(icon["sizes"].split("x")[0]),) * 2
+            assert img[3, 3, 0] > img[3, 3, 2]            # blue (BGR) in the corner
+        assert (await user.http_client.get("/apple-touch-icon.png")).status_code == 200
     run_gui(work, scenario)

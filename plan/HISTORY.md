@@ -160,3 +160,6 @@
 2026-11-02 09:18 — Tablet mode: the Comment tool's box opens as a dialog in the middle of the page (Cancel / Save, the list of used comments as on the computer), not on the image; test
 2026-11-02 09:19 — Tablet comment dialog: its title is "Inline comment"
 2026-11-02 09:20 — Comments placed with the button beside Auto comment are not added to the used comments list
+2026-11-02 09:36 — Tablet pairing dialog: the fallback on two lines: the address (http://<address>:<port>/pair, a link) and "enter the code XXXX XXXX"; the QR code is unchanged
+2026-11-02 09:50 — Tablet: home-screen entry (plain HTTP: no install offer): /manifest.webmanifest, a blue icon (192, 512, Apple 180, drawn in code), head tags on the pairing page and Grading (tablet only), served to a pairing or paired device; docs; test
+2026-11-02 09:56 — Tablet zoom tool: the answer opens at 1.5 times the dialog's width (ZOOM_START), scrolled to centre the tapped place

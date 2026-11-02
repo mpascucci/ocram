@@ -36,6 +36,45 @@ CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O, 1/I: easy to type
 LOCAL = {"127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"}
 # what a paired device may load: Grading, NiceGUI's own files and websocket, the work folder's files
 TABLET_PATHS = ("/grade", "/_nicegui", "/work", "/favicon.ico")
+# the app's home-screen entry (Add to Home Screen): the manifest and its icons, served to a device that is
+# pairing or paired. Plain HTTP: browsers don't offer a real install there, only this shortcut.
+PWA_PATHS = ("/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png")
+PWA_HEAD = """<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#1565c0">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Grading">"""
+MANIFEST = {"name": "Exam grading", "short_name": "Grading", "start_url": "/grade", "scope": "/",
+            "display": "standalone", "orientation": "any", "background_color": "#1565c0", "theme_color": "#1565c0",
+            "icons": [{"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+                      {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}]}
+
+
+def icon_png(size: int) -> bytes:
+    """The app's icon, a PNG of `size` pixels: a blue square (full bleed, the system rounds it) with a white
+    sheet holding a check mark and lines of text. Drawn at 4 times the size and reduced, for smooth edges;
+    everything within the central 80% (the maskable safe zone)."""
+    import cv2
+    import numpy as np
+    big = size * 4
+    img = np.zeros((big, big, 3), np.uint8)
+    top, bottom = np.array([229, 136, 30]), np.array([161, 71, 13])   # BGR: #1e88e5 down to #0d47a1
+    img[:] = (top + (bottom - top) * np.linspace(0, 1, big)[:, None, None]).astype(np.uint8)
+    u = lambda v: int(round(v * big))   # a share of the icon's side, in pixels
+    x0, y0, x1, y1, r = u(0.26), u(0.2), u(0.74), u(0.8), u(0.06)
+    white = (255, 255, 255)
+    cv2.rectangle(img, (x0 + r, y0), (x1 - r, y1), white, -1)   # the sheet: a rectangle with round corners
+    cv2.rectangle(img, (x0, y0 + r), (x1, y1 - r), white, -1)
+    for cx, cy in ((x0 + r, y0 + r), (x1 - r, y0 + r), (x0 + r, y1 - r), (x1 - r, y1 - r)):
+        cv2.circle(img, (cx, cy), r, white, -1, cv2.LINE_AA)
+    blue = (192, 101, 21)   # #1565c0
+    cv2.polylines(img, [np.array([(u(0.36), u(0.40)), (u(0.45), u(0.49)), (u(0.64), u(0.31))])], False, blue,
+                  u(0.055), cv2.LINE_AA)
+    for y, end in ((0.58, 0.64), (0.66, 0.64), (0.74, 0.52)):   # lines of text
+        cv2.line(img, (u(0.36), u(y)), (u(end), u(y)), (232, 201, 179), u(0.03), cv2.LINE_AA)
+    small = cv2.resize(img, (size, size), interpolation=cv2.INTER_AREA)
+    ok, data = cv2.imencode(".png", small)
+    return data.tobytes()
 
 
 @dataclass
@@ -219,6 +258,7 @@ def is_tablet(request) -> bool:
 
 PAIR_PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>omr: pair this tablet</title>
+{pwa}
 <style>body{{font-family:system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem;color:#1f2937}}
 h1{{font-size:1.4rem}} input{{font-size:1.6rem;letter-spacing:.2em;width:100%;padding:.4rem;text-transform:uppercase}}
 button{{font-size:1.2rem;margin-top:1rem;padding:.6rem 1.2rem;background:#1565c0;color:#fff;border:0;border-radius:6px}}
@@ -277,11 +317,13 @@ class Gate:
             return
         if not paired and not code_valid():   # no pairing dialog open on the PC: closed
             return await _send(send, 403, CLOSED_PAGE)
+        if path in PWA_PATHS:
+            return await self.app(scope, receive, send)
         if path == "/pair":
             return await self.pair(scope, send, headers, client)
         if not paired:
             return await _send(send, 403, PAIR_PAGE.format(
-                message='<p class="error">This device isn\'t paired with omr.</p>'))
+                pwa=PWA_HEAD, message='<p class="error">This device isn\'t paired with omr.</p>'))
         if path.startswith(TABLET_PATHS):
             return await self.app(scope, receive, send)
         await _send(send, 303, headers=[("location", "/grade")])   # any other page: Grading
@@ -289,10 +331,10 @@ class Gate:
     async def pair(self, scope, send, headers, client) -> None:
         code = _query(scope).get("code")
         if code is None:
-            return await _send(send, 200, PAIR_PAGE.format(message=""))
+            return await _send(send, 200, PAIR_PAGE.format(pwa=PWA_HEAD, message=""))
         token = pair(code, headers.get("user-agent", ""), client[0] if client else "")
         if token is None:
-            return await _send(send, 403, PAIR_PAGE.format(message=(
+            return await _send(send, 403, PAIR_PAGE.format(pwa=PWA_HEAD, message=(
                 f'<p class="error">The code {html.escape(code[:16])} is wrong, used or expired: '
                 "show a new one on the PC.</p>")))
         await _send(send, 303, headers=[
@@ -352,8 +394,13 @@ def pairing_dialog() -> None:
                 ui.html(segno.make(url, error="m").svg_inline(scale=5, dark="#000"), sanitize=False).mark("pair-qr")
                 with ui.column().classes("gap-1"):
                     ui.label("Scan it with the tablet's camera.").classes("text-sm")
-                    ui.label("Can't scan the QR code? Use this address on the tablet:").classes("text-sm")
-                    ui.link(url, url, new_tab=True).classes("font-mono text-sm break-all").mark("pair-link")
+                    ui.label("Can't scan the QR code? On the tablet:").classes("text-sm")
+                    # two lines: the address (the QR code's, without the code), then the code to type
+                    address = f"http://{choice['address']}:{STATE.port}/pair"
+                    ui.link(address, address, new_tab=True).classes("font-mono text-sm break-all").mark("pair-link")
+                    with ui.row().classes("items-baseline gap-2"):
+                        ui.label("enter the code").classes("text-sm")
+                        ui.label(f"{STATE.code[:4]} {STATE.code[4:]}").classes("font-mono font-bold text-lg").mark("pair-code")
                     left = max(0, int(STATE.expires - time.time()))
                     ui.label(f"Valid once, {left // 60}:{left % 60:02d} min left").classes("text-xs text-grey-7")
 

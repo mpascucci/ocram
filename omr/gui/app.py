@@ -12,6 +12,7 @@ local models, their timeouts and answer lengths, the display).
 import asyncio
 import base64
 import colorsys
+import functools
 import html
 import json
 import math
@@ -24,7 +25,7 @@ from statistics import NormalDist
 from types import SimpleNamespace
 
 import cv2
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from nicegui import app, background_tasks, events, run, ui
 from nicegui.element import Element
@@ -68,6 +69,7 @@ TOUCH_TOOLS = {"X": ("X", None), "~": ("~", None), "stamp": ("", "gesture"), "co
 LOOK_TOOLS = {"finger": ("", "touch_app"), "zoom": ("", "zoom_in")}
 TOOL_KEYS = {"1": "X", "x": "X", "2": "~", "m": "comment", "e": "erase"}
 RECENT_COMMENTS: list[str] = []   # the comments used since the app started, latest first (not saved)
+ZOOM_START = 1.5   # the zoom tool opens the answer at this times the dialog's width
 ERASE_RADIUS_MM = 6.0   # the eraser takes the marks and comments within this distance of the tap (shown as a disk)
 STAMP_MIN_MM, STAMP_MAX_MM = 2.0, 30.0   # the writing's size on the page: smaller is a speck, larger isn't a stamp
 
@@ -1383,6 +1385,27 @@ def svg_overlay(view: View, marks: list, comments: list, hands: list = ()) -> st
     return "".join(out)
 
 
+@app.get("/manifest.webmanifest")
+def manifest_route():
+    """The tablet's home-screen entry (Add to Home Screen): name, start page, colours, icons."""
+    return Response(json.dumps(tablet.MANIFEST), media_type="application/manifest+json")
+
+
+@app.get("/icon-192.png")
+@app.get("/icon-512.png")
+@app.get("/apple-touch-icon.png")
+def icon_route(request: Request):
+    """The app's blue icon: 192 and 512 pixels for the manifest, 180 for the Apple home screen."""
+    name = request.url.path
+    size = 512 if "512" in name else 192 if "192" in name else 180
+    return Response(icon_cached(size), media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@functools.lru_cache(maxsize=4)
+def icon_cached(size: int) -> bytes:
+    return tablet.icon_png(size)
+
+
 @app.get("/grade/handwriting/{hand_id}.png")
 def hand_route(hand_id: int):
     """A handwriting's PNG (svg_overlay), cached: its address carries the PNG's checksum."""
@@ -1421,6 +1444,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     ui.add_css(""".omr-groups-touch .q-btn:nth-child(4), .omr-groups-touch .q-btn:nth-child(7),
                   .omr-groups-pc .q-btn:nth-child(3), .omr-groups-pc .q-btn:nth-child(5) { margin-left: 18px; }""")
     head_classes = "items-center gap-2 w-full" if mode else "omr-answer-head items-center gap-1 w-full no-wrap"
+    if mode == "tablet":   # Add to Home Screen: the app's name, blue icon, no browser bars
+        ui.add_head_html(tablet.PWA_HEAD)
     if mode:   # no hover on a tablet: a tooltip would stay after a tap
         # no pinch zoom and no pull-to-refresh on the page (two fingers change the item; zoom: its dialog)
         ui.add_css("""html, body { touch-action: pan-x pan-y; overscroll-behavior-y: none; }
@@ -2076,7 +2101,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         elif state["tool"] == "zoom":
             store = db()
             zoom_dialog(view, g.marks_of(store, copy, it), g.comments_of(store, copy, it),
-                        g.handwriting_of(store, copy, it))
+                        g.handwriting_of(store, copy, it), (px / (view.w * PX_PER_MM), py / (view.sh * PX_PER_MM)))
         elif state["tool"] == "erase":
             erase_near(copy, it, view.page, x, y)
         # the finger: nothing
@@ -2194,9 +2219,10 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     sanitize=False).classes("absolute inset-0 w-full h-full")
         return figure
 
-    def zoom_dialog(view: View, marks, comments, hands) -> None:
-        """The zoom tool: the answer at the dialog's full width, read-only; pinched with two
-        fingers or enlarged with + / − (it then scrolls)."""
+    def zoom_dialog(view: View, marks, comments, hands, at: tuple[float, float] = (0.5, 0.5)) -> None:
+        """The zoom tool: the answer read-only, opened at ZOOM_START times the dialog's width and
+        scrolled to centre the tapped place `at` (shares of the image's width and height); pinched with
+        two fingers or enlarged with + / − (it then scrolls)."""
         with ui.dialog().props("full-width") as dialog, ui.card().classes("w-full gap-2"):
             with ui.row().classes("items-center w-full gap-1"):
                 ui.button(icon="zoom_out", on_click=lambda: resize(1 / 1.5)).props("flat dense" + big)
@@ -2206,7 +2232,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             # one finger scrolls, two fingers enlarge the answer (not the page): below
             with ui.element("div").classes("w-full overflow-auto").style(
                     "max-height: 80vh; touch-action: pan-x pan-y") as box:
-                figure = answer_figure(view, marks, comments, hands, "100%")
+                figure = answer_figure(view, marks, comments, hands, f"{100 * ZOOM_START:.0f}%")
         # the width as a percentage of the box, 100–400 %
         size = f"(f, k) => f.style.width = Math.max(100, Math.min(400, (parseFloat(f.style.width) || 100) * k)) + '%'"
 
@@ -2223,7 +2249,12 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
               e.preventDefault();
               const now = gap(e); size(fig, now / last); last = now;
             }}, {{passive: false}});
-            box.addEventListener('touchend', e => {{ if (e.touches.length < 2) last = null; }});"""))
+            box.addEventListener('touchend', e => {{ if (e.touches.length < 2) last = null; }});
+            // the tapped place in the middle of the box (the browser keeps it within the scrollable part)
+            requestAnimationFrame(() => {{
+              box.scrollLeft = {at[0]} * fig.offsetWidth - box.clientWidth / 2;
+              box.scrollTop = {at[1]} * fig.offsetHeight - box.clientHeight / 2;
+            }});"""))
         open_once(dialog)
 
     def done(action: tuple[str, int]) -> None:
@@ -2439,7 +2470,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                             .on("pointerdown", lambda: menu_open.append(1))
                         with ui.menu().on("hide", lambda: (menu_open.clear(), None if finished else box.run_method("focus"))):
                             for used in RECENT_COMMENTS[:30]:
-                                ui.menu_item(used.replace("\n", " ⏎ ")[:80], on_click=lambda used=used: pick(used))
+                                ui.menu_item(used.replace("\n", " ⏎ ")[:80], on_click=lambda used=used: pick(used)) \
+                                    .mark("live-comment-used")
                 if mode:
                     with ui.row().classes("w-full items-center"):
                         ui.space()
