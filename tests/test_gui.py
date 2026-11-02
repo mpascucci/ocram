@@ -1200,7 +1200,7 @@ def test_exam_editor_checkboxes_form(tmp_path):
 
 
 def test_exam_editor_gaps_field(tmp_path):
-    """Fill the gaps as one text field, each gap [[answer]]: the text and the gaps edited (escaped
+    """Fill the gaps as one text field, each gap <<answer>>: the text and the gaps edited (escaped
     in the source, brackets inside a gap kept), the number of gaps under it; Save refuses a gap
     not closed, a gap without an answer, a text without gaps."""
     from omr.examfolder import ExamInfo, init_exam
@@ -1211,25 +1211,33 @@ def test_exam_editor_gaps_field(tmp_path):
         await user.should_see("Q3")
         user.find(marker="q3-fold").elements.pop().value = True
         field = user.find(marker="q3-0-text").elements.pop()
-        assert field.value == ('Write the value of each expression.\n+ `7 // 2` [[`3`]]\n+ `"ab" * 2` [[`"abab"`]]\n'
-                               '+ `len([1, 2, 3])` [[`3`]]')
+        assert field.value == ('Write the value of each expression.\n+ `7 // 2` <<`3`>>\n+ `"ab" * 2` <<`"abab"`>>\n'
+                               '+ `len([1, 2, 3])` <<`3`>>')
         await user.should_see("3 gaps: error budget 3, one per gap, unless set above")
-        field.value = "Write #1.\n+ `7 % 2` [[`1`]]\n+ `a[0]` of `[[1]]` [[ [1] ]]"
+        field.value = "Write #1.\n+ `7 % 2` <<`1`>>\n+ `a[0]` of `<<1>>` << [1] >>"
         await user.should_see("2 gaps: error budget 2, one per gap, unless set above")
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
         assert nth_sub(source, 2) == ("#fill-gaps(weight: 3)[\n  Write \\#1.\n  + `7 % 2` #blank[`1`]\n"
-                                      "  + `a[0]` of `[[1]]` #blank[[1]]\n]")
-        field.value = "A loop that never ends is an [[infinite loop."
-        await user.should_see("This text has a gap not closed: '[[' without ']]'")
+                                      "  + `a[0]` of `<<1>>` #blank[[1]]\n]")
+        field.value = "A loop that never ends is an <<infinite loop."
+        await user.should_see("This text has a gap not closed: '<<' without '>>'")
         user.find(marker="save").click()
-        await user.should_see("Not saved: Q3a has a gap not closed: '[[' without ']]'")
-        field.value = "A loop that never ends is an [[]] loop."
+        await user.should_see("Not saved: Q3a has a gap not closed: '<<' without '>>'")
+        field.value = "A loop that never ends is an <<>> loop."
         user.find(marker="save").click()
         await user.should_see("Not saved: Q3a has a gap without an answer")
         field.value = "No gap here."
         user.find(marker="save").click()
-        await user.should_see("Not saved: Q3a needs at least one gap: [[answer]]")
+        await user.should_see("Not saved: Q3a needs at least one gap: <<answer>>")
+        field.value = "Complete:\n```\nfor i in <<range>>(3): x = 1 << 2\n```"
+        await user.should_see("This text has a gap in the code not closed on its line: '<<' without '>>' (line 3)")
+        field.value = "Complete <<the>> loop:\n```\nfor i in <<range>>(3): x = 1 >> 2\n```"
+        await user.should_see("2 gaps: error budget 2, one per gap, unless set above")
+        user.find(marker="save").click()
+        await user.should_see("Saved quiz.typ")
+        assert nth_sub(source, 2) == ("#fill-gaps(weight: 3)[\n  Complete #blank[the] loop:\n  ```\n"
+                                      "  for i in <<range>>(3): x = 1 >> 2\n  ```\n]")
 
     run_gui(tmp_path, scenario)
 
@@ -1237,11 +1245,11 @@ def test_exam_editor_gaps_field(tmp_path):
 
 def test_exam_editor_make_gap(tmp_path, monkeypatch):
     """Make gap wraps the selection (the browser's reply faked: the tests run no JavaScript) and the
-    count follows; inside `code` the brackets would be text, not a gap: refused, the text unchanged."""
+    count follows; inside `code` the marks would be text, not a gap: refused, the text unchanged."""
     from nicegui import ui
     from omr.examfolder import ExamInfo, init_exam
     init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
-    rest = "\n+ `7 // 2` [[`3`]]\n+ `\"ab\" * 2` [[`\"abab\"`]]\n+ `len([1, 2, 3])` [[`3`]]"
+    rest = "\n+ `7 // 2` <<`3`>>\n+ `\"ab\" * 2` <<`\"abab\"`>>\n+ `len([1, 2, 3])` <<`3`>>"
     reply = []
 
     async def fake(code, *args, **kwargs):
@@ -1262,8 +1270,14 @@ def test_exam_editor_make_gap(tmp_path, monkeypatch):
         reply[:] = ["Write the value ", "of", " each expression." + rest]
         user.find(marker="q3-0-make-gap").click()
         await asyncio.sleep(0.1)
-        assert field.value.startswith("Write the value [[of]] each")
+        assert field.value.startswith("Write the value <<of>> each")
         assert user.find(marker="q3-0-gaps").elements.pop().text == "4 gaps: error budget 4, one per gap, unless set above"
+        field.value = text = "Complete:\n```python\nfor i in range(3):\n```"     # in a code block: the code's gap
+        head, tail = text.split("range", 1)
+        reply[:] = [head, "range", tail]
+        user.find(marker="q3-0-make-gap").click()
+        await asyncio.sleep(0.1)
+        assert field.value == "Complete:\n```python\nfor i in <<range>>(3):\n```"
 
     run_gui(tmp_path, scenario)
 
@@ -1411,10 +1425,10 @@ def test_exam_editor_skip(tmp_path):
         user.find(marker="skip4-skip").click()   # block 4: the first question (after the header and the section)
         await user.should_see("Q8")
         user.find(marker="q4-fold").elements.pop().value = True   # Lists: an intro and three sub-questions
-        assert letters(user) == ["a)", "b)"] + ["a)", "b)", "c)"]   # Fill the gaps (Q3), then Lists
+        assert letters(user) == ["a)", "b)", "c)"] + ["a)", "b)", "c)"]   # Fill the gaps (Q3), then Lists
         user.find(marker="q4-1-skip").click()   # the eye: on the sub-question's line, folded too
         await asyncio.sleep(0.1)
-        assert letters(user) == ["a)", "b)"] + ["a)", "b)"]
+        assert letters(user) == ["a)", "b)", "c)"] + ["a)", "b)"]
         user.find(marker="q4-0-skip").click()   # the intro, a Text box: commented out
         await asyncio.sleep(0.1)
         user.find(marker="save").click()
@@ -1691,8 +1705,8 @@ def test_exam_editor_table_style(tmp_path):
     assert second.caption == "" and second.style() == style
 
 def test_exam_editor_info_panels(tmp_path):
-    """The (i) panels: short notes; a question's has a Text formatting button opening the
-    formatting table in a dialog of its own."""
+    """The (i) panels: short notes; a sub-question's has a Text formatting button opening the
+    formatting table in a dialog of its own. The question card has none."""
     from omr.examfolder import ExamInfo, init_exam
     init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
 
@@ -1700,9 +1714,10 @@ def test_exam_editor_info_panels(tmp_path):
         await user.open("/generate/edit")
         await user.should_see("Q8")
         user.find(marker="q1-fold").elements.pop().value = True
-        user.find(marker="q1-info").click()
-        await user.should_see("skip: kept in the file, not printed")
-        user.find(marker="q1-info-formatting").click()
+        await user.should_not_see(marker="q1-info")
+        user.find(marker="q1-0-info").click()
+        await user.should_see("puts the selected words in << >>")
+        user.find(marker="q1-0-info-formatting").click()
         await user.should_see("Text formatting")
         await user.should_see("Anything else prints as typed.")
 

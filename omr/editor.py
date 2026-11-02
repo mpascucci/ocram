@@ -932,10 +932,13 @@ def _content(arg: str) -> str | None:
 GAP = "\ue000"   # a gap's place while the text around it is escaped or unescaped
 
 
+GAP_OPEN, GAP_CLOSE = "<<", ">>"   # a gap in the card's field, and in code blocks by default (the style's)
+
+
 def gaps_text(body: str) -> str | None:
     """A fill-gaps text as the card's field: light markup, each `#blank[answer]` written
-    `[[answer]]` (light markup inside, balanced brackets allowed); None if it holds more (a
-    `#blank` with arguments, code, a literal `[[`...)."""
+    `<<answer>>` (light markup inside); code blocks as written (their gaps the style's); None if
+    it holds more (a `#blank` with arguments, code, a literal `<<`...)."""
     rest, gaps, i = [], [], 0
     while i < len(body):
         c = body[i]
@@ -951,8 +954,8 @@ def gaps_text(body: str) -> str | None:
             except EditorError:
                 return None
             gap = unescape(body[i + 7:end - 1].strip(), brackets=True)
-            try:   # `[[...]]` must read back as this gap (an unbalanced `]` wouldn't)
-                if gap is None or split_gaps(f"[[{gap}]]") != (GAP, [gap]):
+            try:   # `<<...>>` must read back as this gap (an answer holding `>>` wouldn't)
+                if gap is None or split_gaps(f"{GAP_OPEN}{gap}{GAP_CLOSE}") != (GAP, [gap]):
                     return None
             except ValueError:
                 return None
@@ -965,80 +968,118 @@ def gaps_text(body: str) -> str | None:
         rest.append(c)
         i += 1
     text = unescape("".join(rest))
-    try:   # a `[[` of the text itself would read as a gap
+    try:   # a `<<` of the text itself would read as a gap
         if text is None or split_gaps(text)[1]:
             return None
     except ValueError:
         return None
     for gap in gaps:
-        text = text.replace(GAP, f"[[{gap}]]", 1)
+        text = text.replace(GAP, f"{GAP_OPEN}{gap}{GAP_CLOSE}", 1)
     return text
 
 
 def gap_spans(text: str) -> tuple[list[tuple[int, int]], list[tuple[int, int]], int | None]:
-    """Where the gaps of the card's field are: each `[[...]]` (start, end), the raw text and math
-    (start, end: they hold no gap), and where a `[[` never closed starts (None if none). A gap
-    closes at the first `]]` outside the brackets opened inside it (`[[a[0]]]` is `a[0]`)."""
+    """Where the gaps of the card's field are: each `<<...>>` (start, end; it closes at the first
+    `>>`), the raw text and math (start, end: they hold no such gap), and where a `<<` never
+    closed starts (None if none)."""
     gaps, verbatim, i = [], [], 0
     while i < len(text):
-        end = _verbatim(text, i) if text[i] in "`$" else None   # raw text and math hold no gap
+        end = _verbatim(text, i) if text[i] in "`$" else None
         if end is not None:
             verbatim.append((i, end))
             i = end
             continue
-        if not text.startswith("[[", i):
+        if not text.startswith(GAP_OPEN, i):
             i += 1
             continue
-        j, depth = i + 2, 0
-        while j < len(text):
-            if text[j] == "[":
-                depth += 1
-            elif text[j] == "]":
-                if depth == 0 and text.startswith("]]", j):
-                    break
-                depth = max(depth - 1, 0)
-            j += 1
-        else:
+        j = text.find(GAP_CLOSE, i + len(GAP_OPEN))
+        if j < 0:
             return gaps, verbatim, i
-        gaps.append((i, j + 2))
-        i = j + 2
+        gaps.append((i, j + len(GAP_CLOSE)))
+        i = j + len(GAP_CLOSE)
     return gaps, verbatim, None
+
+
+def delimiters(sub: "Sub") -> tuple[str, str]:
+    """The pair that marks a gap in the code blocks of a fill-gaps (`gap-delimiters:`, written
+    as two plain strings), else the default."""
+    m = re.fullmatch(r'\(\s*"([^"\\]+)"\s*,\s*"([^"\\]+)"\s*\)', (sub.arg("gap-delimiters") or "").strip())
+    return (m[1], m[2]) if m else (GAP_OPEN, GAP_CLOSE)
+
+
+def code_gap_spans(text: str, pair: tuple[str, str] = (GAP_OPEN, GAP_CLOSE)) -> tuple[list[tuple[int, int]], int | None]:
+    """The gaps in the code blocks (```) of the field, as the style reads them: on one line,
+    `pair[0]` up to the next `pair[1]` (start, end); where one never closed on its line starts."""
+    spans, (_, verbatim, _) = [], gap_spans(text)
+    opening, closing = pair
+    for a, b in verbatim:
+        if not text.startswith("```", a):
+            continue
+        i = text.find("\n", a, b) + 1 or b   # the code starts after the ```lang line
+        while (i := text.find(opening, i, b)) >= 0:
+            line_end = text.find("\n", i, b)
+            line_end = b - 3 if line_end < 0 else line_end
+            j = text.find(closing, i + len(opening), line_end)
+            if j < 0:
+                return spans, i
+            spans.append((i, j + len(closing)))
+            i = j + len(closing)
+    return spans, None
 
 
 def split_gaps(text: str) -> tuple[str, list[str]]:
     """The card's field as its text with a GAP mark per gap, and the gaps' answers (`gap_spans`).
-    Raises ValueError when a `[[` is never closed."""
+    Raises ValueError when a `<<` is never closed."""
     spans, _, unclosed = gap_spans(text)
     if unclosed is not None:
         where = f" (line {text.count(chr(10), 0, unclosed) + 1})" if "\n" in text else ""
-        raise ValueError("has a gap not closed: '[[' without ']]'" + where)
+        raise ValueError(f"has a gap not closed: '{GAP_OPEN}' without '{GAP_CLOSE}'" + where)
     rest, gaps, i = [], [], 0
     for a, b in spans:
         rest.append(text[i:a] + GAP)
-        gaps.append(text[a + 2:b - 2].strip())
+        gaps.append(text[a + len(GAP_OPEN):b - len(GAP_CLOSE)].strip())
         i = b
     rest.append(text[i:])
     return "".join(rest), gaps
 
 
-def gap_marks(text: str) -> list[tuple[int, int, str]]:
-    """The colours of the card's field: (start, end, class) for each gap's brackets and answer,
-    the raw text and math, and a `[[` never closed (to the end of its line)."""
-    spans, verbatim, unclosed = gap_spans(text)
-    marks = [(a, b, "raw" if text[a] == "`" else "math") for a, b in verbatim]
-    for a, b in spans:
-        marks += [(a, a + 2, "gap-bracket"), (b - 2, b, "gap-bracket")]
-        if b - 2 > a + 2:
-            marks.append((a + 2, b - 2, "gap-answer"))
+def code_gaps(text: str, pair: tuple[str, str] = (GAP_OPEN, GAP_CLOSE)) -> list[str]:
+    """The answers of the gaps in the code blocks. Raises ValueError when one isn't closed on
+    its line."""
+    spans, unclosed = code_gap_spans(text, pair)
     if unclosed is not None:
-        line_end = text.find("\n", unclosed)
-        marks.append((unclosed, len(text) if line_end < 0 else line_end, "gap-error"))
+        raise ValueError(f"has a gap in the code not closed on its line: '{pair[0]}' without '{pair[1]}' "
+                         f"(line {text.count(chr(10), 0, unclosed) + 1})")
+    return [text[a + len(pair[0]):b - len(pair[1])].strip() for a, b in spans]
+
+
+def all_gaps(text: str, pair: tuple[str, str] = (GAP_OPEN, GAP_CLOSE)) -> list[str]:
+    """Every gap's answer, in the text and in the code (ValueError: one not closed)."""
+    return split_gaps(text)[1] + code_gaps(text, pair)
+
+
+def gap_marks(text: str, pair: tuple[str, str] = (GAP_OPEN, GAP_CLOSE)) -> list[tuple[int, int, str]]:
+    """The colours of the card's field: (start, end, class) for each gap's delimiters and answer
+    (in the text and in code blocks), the raw text and math, and a gap never closed (to the end
+    of its line)."""
+    spans, verbatim, unclosed = gap_spans(text)
+    code, code_unclosed = code_gap_spans(text, pair)
+    marks = [(a, b, ("raw-block" if text.startswith("```", a) else "raw") if text[a] == "`" else "math")
+             for a, b in verbatim]
+    for (a, b), (o, c) in [(g, (len(GAP_OPEN), len(GAP_CLOSE))) for g in spans] + [(g, tuple(map(len, pair))) for g in code]:
+        marks += [(a, a + o, "gap-bracket"), (b - c, b, "gap-bracket")]
+        if b - c > a + o:
+            marks.append((a + o, b - c, "gap-answer"))
+    for start in (unclosed, code_unclosed):
+        if start is not None:
+            line_end = text.find("\n", start)
+            marks.append((start, len(text) if line_end < 0 else line_end, "gap-error"))
     return sorted(marks)
 
 
 def gaps_body(text: str) -> str:
     """The fill-gaps text written from the card's field (`gaps_text` reads it back): the text
-    escaped, each `[[answer]]` a `#blank[answer]`. Raises ValueError (`split_gaps`)."""
+    escaped, each `<<answer>>` a `#blank[answer]` (code blocks as written). Raises ValueError (`split_gaps`)."""
     rest, gaps = split_gaps(text.replace(GAP, ""))
     out = escape(rest.strip())
     for gap in gaps:
@@ -1062,7 +1103,7 @@ def _escape_gap(gap: str) -> str:
 TYPES = {"multiple-choice": "Multiple choice", "fill-gaps": "Fill the gaps", "open-question": "Open question",
          "drawing": "Drawing"}
 POINTS = ("error-budget", "weight", "bonus", "skip")
-OWN_ARGS = {"multiple-choice": ("columns",), "fill-gaps": (), "open-question": ("lines", "ruled", "pages"),
+OWN_ARGS = {"multiple-choice": ("columns",), "fill-gaps": ("gap-delimiters",), "open-question": ("lines", "ruled", "pages"),
             "drawing": ("height", "pages")}
 BLOCKS = {"multiple-choice": (2, 3), "fill-gaps": (1, 2), "open-question": (2, 2), "drawing": (2, 2)}
 SUB_LINE = re.compile(r"([ \t]*)#(multiple-choice|fill-gaps|open-question|drawing)(?=[(\[])")
@@ -1126,7 +1167,7 @@ class Sub:
     lead: str = ""
     readable: bool = True
     edited: bool = False
-    gaps_error: str = ""   # the fill-gaps card's field can't be written (a `[[` not closed)
+    gaps_error: str = ""   # the fill-gaps card's field can't be written (a `<<` not closed)
 
     @property
     def multi(self) -> bool:
@@ -1594,11 +1635,15 @@ def sub_problems(sub: Sub, alone: bool = True) -> list[str]:
             out.append(sub.gaps_error)
         else:
             text = gaps_text(sub.blocks[0])
-            gaps = split_gaps(text)[1] if text is not None else None
-            if gaps is not None and any(not gap for gap in gaps):
-                out.append("has a gap without an answer")
-            elif gaps == [] or (gaps is None and "#blank" not in sub.blocks[0]):
-                out.append("needs at least one gap: [[answer]]")
+            try:
+                gaps = all_gaps(text, delimiters(sub)) if text is not None else None
+            except ValueError as e:
+                out.append(str(e))
+            else:
+                if gaps is not None and any(not gap for gap in gaps):
+                    out.append("has a gap without an answer")
+                elif gaps == [] or (gaps is None and "#blank" not in sub.blocks[0]):
+                    out.append("needs at least one gap: <<answer>>")
     if sub.arg("pages") and not alone:
         out.append("has pages: but isn't alone in its question")
     return out

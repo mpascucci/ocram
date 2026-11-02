@@ -163,3 +163,6 @@
 2026-11-02 09:36 — Tablet pairing dialog: the fallback on two lines: the address (http://<address>:<port>/pair, a link) and "enter the code XXXX XXXX"; the QR code is unchanged
 2026-11-02 09:50 — Tablet: home-screen entry (plain HTTP: no install offer): /manifest.webmanifest, a blue icon (192, 512, Apple 180, drawn in code), head tags on the pairing page and Grading (tablet only), served to a pairing or paired device; docs; test
 2026-11-02 09:56 — Tablet zoom tool: the answer opens at 1.5 times the dialog's width (ZOOM_START), scrolled to centre the tapped place
+2026-11-02 10:17 — Fill the gaps: gaps in code blocks, written <<answer>> on one line (gap-delimiters: another pair for code that uses << or >>), the line as tall as a gap, the answer as code (red in the solutions PDF); the Exam editor card writes every gap <<answer>> (was [[answer]]), counts and colours the code gaps, Make gap in a code block; template Q3 c), docs, tests
+2026-11-02 10:20 — Exam editor: selected text inside `code` (and on error marks) is highlighted again: the marks' backgrounds are translucent (an opaque one hid the selection, drawn behind the text)
+2026-11-02 10:31 — Exam editor: a code block (```) in the fill-gaps field has a white background (inline code keeps its tint); the question card has no (i) any more (the sub-questions keep theirs)

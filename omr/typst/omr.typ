@@ -293,36 +293,36 @@
 #let gap-scale = float(sys.inputs.at("gap-scale", default: "1.6"))
 #let gap-min = float(sys.inputs.at("gap-min", default: "1.5")) * 1cm
 #let gap-pad = float(sys.inputs.at("gap-pad", default: "0.8")) * 1em
-#let gap(body, width, fill) = {
-  metadata((omr-text: " " + area-mark, omr-solution: plain(body).trim(), omr-sketch: false,
-            omr-kind: "blank", omr-body: body, omr-width: width))
+#let gap-mark(body, width) = metadata((omr-text: " " + area-mark, omr-solution: plain(body).trim(),
+  omr-sketch: false, omr-kind: "blank", omr-body: body, omr-width: width))
+// what a gap draws (pad: false in a code line, its spaces are the code's own)
+#let gap-draw(body, width, fill, pad: true) = {
   let gap-line(width, rec) = box(width: width, height: 7.5mm, baseline: 1.5mm, {
     rec
     place(bottom + left, dy: -1.5mm + 0.7mm, line(length: 100%, stroke: 0.5pt + rule-gray))
   })
-  visual({
-    h(gap-pad, weak: true)
-    if solutions {
-      box(width: if width == auto { auto } else { width }, text(fill: solution-red, body))
-      if not fill { h(gap-pad, weak: true) }
+  if pad { h(gap-pad, weak: true) }
+  if solutions {
+    box(width: if width == auto { auto } else { width }, text(fill: solution-red, body))
+    if not fill and pad { h(gap-pad, weak: true) }
+  }
+  else { context {
+    let len = if width != auto { width } else {
+      calc.ceil(calc.max(gap-min, gap-scale * measure(body).width + 5mm).mm() / 5) * 5mm
     }
-    else { context {
-      let len = if width != auto { width } else {
-        calc.ceil(calc.max(gap-min, gap-scale * measure(body).width + 5mm).mm() / 5) * 5mm
-      }
-      if not fill { gap-line(len, layout(size => record("answer-area", size.width, 7.5mm))); h(gap-pad, weak: true) }
-      else {
-        // its length, then what is left of the line (1fr), never broken apart (a word joiner): one area
-        gap-line(len, none)
-        "\u{2060}"
-        gap-line(1fr, layout(size => context {
-          let pos = here().position()
-          entry("answer-area", pos.page, pos.x - len, pos.y, size.width + len, 7.5mm, item: current-item())
-        }))
-      }
-    } }
-  })
+    if not fill { gap-line(len, layout(size => record("answer-area", size.width, 7.5mm))); if pad { h(gap-pad, weak: true) } }
+    else {
+      // its length, then what is left of the line (1fr), never broken apart (a word joiner): one area
+      gap-line(len, none)
+      "\u{2060}"
+      gap-line(1fr, layout(size => context {
+        let pos = here().position()
+        entry("answer-area", pos.page, pos.x - len, pos.y, size.width + len, 7.5mm, item: current-item())
+      }))
+    }
+  } }
 }
+#let gap(body, width, fill) = { gap-mark(body, width); visual(gap-draw(body, width, fill)) }
 #let blank(width: auto, body) = gap(body, width, false)
 
 // The text of #fill-gaps with the gap that ends a list item (only spaces after it) rebuilt to
@@ -346,6 +346,61 @@
     return if f == enum.item and c.has("number") { enum.item(c.number, body) } else { f(body) }
   }
   if c.has("children") and blank-of(c) == none { return c.children.map(gap-ends-line).join() }
+  c
+}
+
+// Gaps in code blocks (raw text can't hold a #blank): the text of #fill-gaps with each code
+// block that holds `open` rebuilt line by line, each open…close a gap of a line's height, its
+// answer as code (in red in the solutions PDF). A line with a gap is as tall as the gap; each
+// piece of code is highlighted on its own. The item text is the code with a mark per gap.
+#let code-gaps(c, open, close) = {
+  if type(c) != content { return c }
+  let f = c.func()
+  if f == raw and c.at("block", default: false) and c.text.contains(open) {
+    let lang = c.at("lang", default: none)
+    // pieces of a line: labelled, without the background box of inline code (#exam)
+    let code(s, lang: lang) = [#(if lang == none { raw(s) } else { raw(s, lang: lang) })<omr-code>]
+    let marks = ()   // the item text: text-marks and gap marks, in order
+    let lines = ()   // what each line draws
+    let pending = "\n```\n"
+    for (k, line) in c.text.split("\n").enumerate() {
+      let drawn = ()
+      let rest = line
+      while rest.contains(open) {
+        let i = rest.position(open)
+        let after = rest.slice(i + open.len())
+        let j = after.position(close)
+        if j == none {
+          panic("#fill-gaps: a gap in the code is not closed on its line (" + quote(line) + "): write "
+            + open + "answer" + close + "; if " + open + " is part of the code, choose other delimiters, e.g. "
+            + "#fill-gaps(gap-delimiters: (\"[[\", \"]]\"))")
+        }
+        let answer = after.slice(0, j).trim()
+        if answer == "" { panic("#fill-gaps: an empty gap in the code (" + quote(line) + "): write its answer between " + open + " and " + close) }
+        let before = rest.slice(0, i)
+        if before != "" { drawn.push(code(before)) }
+        drawn.push(gap-draw(code(answer, lang: "txt"), auto, false, pad: false))   // red, not highlighted
+        marks.push(text-mark(text: pending + before))
+        marks.push(gap-mark(code(answer), auto))
+        pending = ""
+        rest = after.slice(j + close.len())
+      }
+      if rest != "" or drawn.len() == 0 { drawn.push(code(rest)) }
+      pending += rest + "\n"
+      lines.push(drawn.join())
+    }
+    marks.push(text-mark(text: pending + "```\n"))
+    return marks.join() + visual(block(width: 100%, fill: code-bg, inset: 6pt, radius: 2pt, {
+      set par(justify: false, first-line-indent: 0pt)
+      set align(left)
+      lines.join(linebreak())
+    }))
+  }
+  if f in (enum.item, list.item) {
+    let body = code-gaps(c.body, open, close)
+    return if f == enum.item and c.has("number") { enum.item(c.number, body) } else { f(body) }
+  }
+  if f == [].func() and c.at("label", default: none) == none { return c.children.map(x => code-gaps(x, open, close)).join() }
   c
 }
 
@@ -537,12 +592,24 @@
     txt + mark + comment-mark, { txt; shown; comment-text(comment) })
 }
 
-// #fill-gaps[text with #blank[answer] gaps][comment, optional]: one point per gap
-#let fill-gaps(error-budget: auto, weight: 1, bonus: false, skip: false, ..args) = {
+// #fill-gaps[text with #blank[answer] gaps][comment, optional]: one point per gap; in a code
+// block a gap is <<answer>> (gap-delimiters: the pair, for code that uses << or >>)
+#let fill-gaps(error-budget: auto, weight: 1, bonus: false, skip: false, gap-delimiters: ("<<", ">>"), ..args) = {
   let name = "#fill-gaps"
-  check-args(name, ("error-budget", "weight", "bonus", "skip"), args, 1, 2, "[text with #blank[answer] gaps][comment, optional]")
+  check-args(name, ("error-budget", "weight", "bonus", "skip", "gap-delimiters"), args, 1, 2, "[text with #blank[answer] gaps][comment, optional]")
   if skip { return skipped }
+  let d = gap-delimiters
+  if type(d) != array or d.len() != 2 or d.any(x => type(x) != str or x.trim() == "") or d.first() == d.last() {
+    panic("#fill-gaps: gap-delimiters: is two different strings, the opening and the closing mark of a gap "
+      + "in the code, e.g. (\"<<\", \">>\"), not " + repr(d))
+  }
   let (txt, comment) = (..args.pos(), none).slice(0, 2)
+  let txt = code-gaps(txt, ..d)
+  let left = find(txt, x => x.func() == raw and x.at("block", default: false) and x.text.contains(d.first()))
+  if left != none {
+    panic("#fill-gaps: a code block with gaps goes directly in the text (or a list item), not inside "
+      + "#listing, a box or a table (" + quote(left.text) + ")")
+  }
   check-number(name, "error-budget", error-budget)
   check-number(name, "weight", weight)
   for c in (txt, comment) { check-raw(c); no-correct(c, "in #fill-gaps") }
@@ -551,7 +618,7 @@
       + "the gaps go in the text, the first block; the answers are inside the #blank")
   }
   let gaps = count-of(txt, is-blank)
-  if gaps == 0 { panic("#fill-gaps needs at least one gap: write #blank[answer] where the student writes") }
+  if gaps == 0 { panic("#fill-gaps needs at least one gap: write #blank[answer] where the student writes (<<answer>> in a code block)") }
   let comment-mark = if comment != none { text-mark(solution: plain(comment).trim()) }
   // never split across pages (graded on its whole text block: the build refuses one taller than a page)
   sub-question(name, (pages: false), if error-budget == auto { gaps } else { error-budget }, weight, bonus,
@@ -927,7 +994,8 @@
   show heading.where(level: 1): it => block(above: 1.8em, below: 1em, width: 100%,
     stroke: (bottom: 0.8pt + accent.lighten(75%)), inset: (bottom: 3pt),
     text(size: 1.2em, fill: accent-text, weight: "bold", it.body))
-  show raw.where(block: false): it => box(fill: code-bg, outset: (x: 1.5pt, y: 2.5pt), radius: 2pt, it)
+  show raw.where(block: false): it => if it.at("label", default: none) == <omr-code> { it } else {
+    box(fill: code-bg, outset: (x: 1.5pt, y: 2.5pt), radius: 2pt, it) }
   show raw.where(block: true): it => block(width: 100%, fill: code-bg, inset: 6pt, radius: 2pt, it)
   set raw(lang: "python")
   set enum(numbering: n => text(fill: accent-text, weight: "bold", size: 0.9em)[#n.])

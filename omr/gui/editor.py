@@ -111,10 +111,8 @@ IMAGE_HELP = ("Image", [], [("Browse", "choose the image file: copied to the exa
                             ("Width", "a share of the text width"),
                             ("Caption", "printed as \"Figure 1: …\" (empty: \"Figure 1\"); Show off hides it")], True)
 IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".gif", ".svg")   # what Typst's #image reads
-SUB_HELP = ("Sub-question", [], [("[[42]]", "a gap, 42 in the solutions (Fill the gaps)"),
-                                 ("Make gap", "puts the selected words in [[ ]]")], True)
-QUESTION_HELP = ("Question", [], [("Add", "sub-questions, then Text, Image, Table or Typst boxes"),
-                                  ("👁", "skip: kept in the file, not printed")], True)
+SUB_HELP = ("Sub-question", [], [("<<42>>", "a gap, 42 in the solutions (Fill the gaps; in ``` code blocks too)"),
+                                 ("Make gap", "puts the selected words in << >>")], True)
 EDITOR_HELP = ("Exam editor", [], [("Visual / Source", "cards, or the Typst file"),
                                    ("Cards", "sub-questions, plus Text, Image, Table and Typst boxes"),
                                    ("Apply", "code the cards can't read shows its reason: fix it, Apply"),
@@ -388,12 +386,14 @@ def edit_page() -> None:
                   .omr-gaps .cm-content { font-family: inherit; font-size: 14px; }
                   .typ-gap-bracket { color: #9e9e9e; }
                   .typ-gap-answer { color: #c62828; font-weight: 500; }
-                  .typ-gap-error { background: #ffcdd2; }
+                  .typ-gap-error { background: rgba(229, 57, 53, 0.25); }
                   .typ-comment { color: #8a8a8a; font-style: italic; }
-                  .typ-unmatched { color: #d32f2f !important; font-weight: 700; background: #ffcdd2; }
-                  .cm-line.typ-unmatched-line { background: #fff1f1; }
+                  .typ-unmatched { color: #d32f2f !important; font-weight: 700; background: rgba(229, 57, 53, 0.25); }
+                  .cm-line.typ-unmatched-line { background: rgba(255, 0, 0, 0.055); }
                   .typ-string { color: #2e7d32; }
-                  .typ-raw { color: #6d4c41; background: #f5f0eb; }
+                  /* backgrounds translucent: CodeMirror draws the selection behind the text, an opaque one hides it */
+                  .typ-raw { color: #6d4c41; background: rgba(109, 76, 65, 0.09); }
+                  .typ-raw-block { color: #6d4c41; }   /* a code block in the fill-gaps field: white */
                   .typ-math { color: #00838f; }
                   .typ-func { color: #1565c0; }
                   .typ-keyword { color: #8e24aa; }
@@ -401,7 +401,7 @@ def edit_page() -> None:
                   .typ-number { color: #ad1457; }
                   .typ-heading { color: #e65100; font-weight: bold; }
                   .typ-escape { color: #8a8a8a; }
-                  .typ-error-line { background: #ffebee; }""")
+                  .typ-error-line { background: rgba(244, 67, 54, 0.1); }""")
     state: dict = {"blocks": [], "keys": [], "text": "", "mtime": 0.0, "dirty": False, "open": set(), "drag": None,
                    "folds": [], "groups": {}, "open_subs": set(), "folded_alone": set(), "header_open": False, "header_problem": None, "header_typst": False,
                    "error": None, "seen_error": None, "js_dirty": False, "pdf_mtime": None,
@@ -878,8 +878,6 @@ def edit_page() -> None:
                     ui.label("—" if number is None else f"Q{number}") \
                         .classes("font-bold w-8 shrink-0 " + ("text-grey-6" if number is None else "text-primary"))
                     type_badge(E.kind(b)).classes("shrink-0")
-                    info_button(QUESTION_HELP, f"{name}-info", "About questions") \
-                        .bind_visibility_from(fold, "value")   # opened only
                     if number is None:
                         ui.badge("SKIPPED").props("color=grey-6").classes("shrink-0").mark(f"{name}-skipped")
                     struck = " omr-struck" if number is None else ""
@@ -1594,12 +1592,13 @@ def edit_page() -> None:
 
     def gaps_field(sub: E.Sub, text: str, update, name: str) -> None:
         """Fill the gaps as one text field of light markup (a small CodeMirror), each gap
-        `[[answer]]` (a list: lines starting with `+`), the gaps coloured (`editor.gap_marks`); Make
-        gap wraps the selection; the number of gaps under it, or why it can't be written (Save
-        refuses it: `sub.gaps_error`); `name` marks them (tests)."""
+        `<<answer>>` (a list: lines starting with `+`; in a code block the question's
+        `gap-delimiters`), the gaps coloured (`editor.gap_marks`); Make gap wraps the selection;
+        the number of gaps under it, or why it can't be written (Save refuses it:
+        `sub.gaps_error`); `name` marks them (tests)."""
         def count(value: str) -> str:
             try:
-                n = len(E.split_gaps(value)[1])
+                n = len(E.all_gaps(value, E.delimiters(sub)))
             except ValueError as e:
                 return f"❌ This text {e}"
             budget = sub.arg("error-budget")
@@ -1608,11 +1607,12 @@ def edit_page() -> None:
 
         def colours(value: str) -> list[dict]:
             return [{"kind": "mark", "from": a, "to": z, "class": "typ-" + c}
-                    for a, z, c in E.gap_marks(value)]
+                    for a, z, c in E.gap_marks(value, E.delimiters(sub))]
 
         def changed(value: str) -> None:
             try:
                 body = E.gaps_body(value)
+                E.code_gaps(value, E.delimiters(sub))
             except ValueError as e:
                 sub.gaps_error, sub.edited = str(e), True
             else:
@@ -1627,17 +1627,19 @@ def edit_page() -> None:
                 f"const v = getElement({field.id}).editor, d = v.state.doc.toString(), s = v.state.selection.main; "
                 "return [d.slice(0, s.from), d.slice(s.from, s.to), d.slice(s.to)];")
             before, selected, after = parts
-            value = f"{before}[[{selected}]]{after}"
-            try:   # inside `code` or $math$ the brackets are text, not a gap
-                inside = len(E.split_gaps(value)[1]) <= len(E.split_gaps(field.value or "")[1])
-            except ValueError:
-                inside = False
-            if inside:
+            span = next(((a, b) for a, b in E.gap_spans(before + selected + after)[1] if a < len(before) < b), None)
+            in_code = span is not None and (before + selected)[span[0]:span[0] + 3] == "```"
+            if span is not None and not in_code:   # inside `code` or $math$ the marks are text, not a gap
                 ui.notify("A gap can't be inside `code` or $math$: select the whole `code` "
                           "(the backticks too) to make it the answer", type="warning")
                 return
+            if in_code and "\n" in selected:
+                ui.notify("A gap in a code block is on one line", type="warning")
+                return
+            opening, closing = E.delimiters(sub) if in_code else (E.GAP_OPEN, E.GAP_CLOSE)
+            value = f"{before}{opening}{selected}{closing}{after}"
             field.value = value
-            caret = utf16(value, len(before + "[[" + selected) + (2 if selected else 0))
+            caret = utf16(value, len(before + opening + selected) + (len(closing) if selected else 0))
             ui.run_javascript(f"setTimeout(() => {{ const v = getElement({field.id}).editor; v.focus(); "
                               f"v.dispatch({{selection: {{anchor: Math.min({caret}, v.state.doc.length)}}}}); }}, 100)")
 
@@ -1646,9 +1648,9 @@ def edit_page() -> None:
         field.decorations = colours(text)
         with ui.row().classes("w-full items-center gap-2"):
             ui.button("Make gap", icon="space_bar", on_click=make_gap).props("flat dense no-caps size=sm") \
-                .tooltip("Wraps the selected text in [[ ]]: a gap, its answer inside (shown in the solutions PDF). "
-                         "Example: In Python, a loop that never ends is an [[infinite]] loop. A list: lines "
-                         "starting with +") \
+                .tooltip("Wraps the selected text in << >>: a gap, its answer inside (shown in the solutions PDF). "
+                         "Example: In Python, a loop that never ends is an <<infinite>> loop. A list: lines "
+                         "starting with +. In a ``` code block too: for i in <<range>>(10):") \
                 .mark(f"{name}-make-gap")
             info = ui.label(count(text)).classes("text-xs text-grey-7").mark(f"{name}-gaps")
 

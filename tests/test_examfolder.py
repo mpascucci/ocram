@@ -113,13 +113,13 @@ def test_skipped_question(tmp_path):
 def test_initialized_exam_builds(tmp_path):
     source = init_exam(tmp_path, "exam.typ", QUIZ)
     built = build(source)
-    assert built.pdf == tmp_path / "exam.pdf" and built.warnings == [] and built.total_weight == 47
+    assert built.pdf == tmp_path / "exam.pdf" and built.warnings == [] and built.total_weight == 48
     assert build(source, solutions=True).pdf == tmp_path / "exam_solutions.pdf"
     assert (tmp_path / "exam_solutions.pdf").exists() and not list((tmp_path / "build").glob("*.pdf"))
     layout = load_layout(tmp_path / "build" / "exam.omr.csv")
     assert layout.pdf_path() == tmp_path / "exam.pdf"
     assert layout.exam == "CS999-S27-Q2" and layout.n_pages >= 1 and not layout.legacy_qr
-    assert sum(g.weight for g in layout.grading if not g.bonus) == 47
+    assert sum(g.weight for g in layout.grading if not g.bonus) == 48
     # one box of each kind, the bubbles with their correct choice
     kinds = {b.kind for b in layout.boxes}
     assert {"firstname", "lastname", "identifier", "choice", "multichoice", "answer-area", "marker", "qr",
@@ -272,6 +272,52 @@ def test_fill_gaps_text_block(tmp_path):
     assert "question 1: a fill the gaps can't be longer than a page" in str(e.value)
 
 
+def test_fill_gaps_in_code(tmp_path):
+    """In a code block of #fill-gaps a gap is <<answer>> (gap-delimiters: another pair): one answer
+    area each, the item text the code with a mark per gap, the answers as code; the errors."""
+    import json
+    source = init_exam(tmp_path, "exam.typ", QUIZ)
+    head = source.read_text(encoding="utf-8").split("= Theory questions")[0]
+
+    def exam(fill: str) -> None:
+        source.write_text(head + f'#question-block(title: "Q")[\n  {fill}\n]\n', encoding="utf-8")
+
+    exam("""#fill-gaps[Complete, then #blank[go]:
+    ```python
+    for i in <<range>>(10):
+        total <<+=>> i  # a = [[1,2],[3,4]]
+    print(total >> 1)
+    ```
+  ]""")
+    build(source)
+    layout = load_layout(tmp_path / "build" / "exam.omr.csv")
+    assert len([b for b in layout.boxes if b.kind == "answer-area"]) == 3
+    item = json.loads((tmp_path / "build" / "exam.items.json").read_text(encoding="utf-8"))["items"][0]
+    assert item["areas"] == ["go", "`range`", "`+=`"]
+    assert "for i in \u0001(10):" in item["text"] and "[[1,2],[3,4]]" in item["text"]
+    build(source, solutions=True)
+
+    exam("""#fill-gaps(gap-delimiters: ("[[", "]]"))[
+    ```
+    x = 1 << [[2]]
+    ```
+  ]""")
+    build(source)
+    item = json.loads((tmp_path / "build" / "exam.items.json").read_text(encoding="utf-8"))["items"][0]
+    assert item["areas"] == ["`2`"]
+
+    for fill, message in [
+            ("#fill-gaps[\n```\nx = 1 << 2\n```\n  ]", "a gap in the code is not closed on its line"),
+            ("#fill-gaps[\n```\nx = << >>\n```\n  ]", "an empty gap in the code"),
+            ('#fill-gaps(gap-delimiters: ("<<", "<<"))[#blank[a]]', "gap-delimiters: is two different strings"),
+            ("#fill-gaps[#listing[\n```\nx = <<1>>\n```\n]]", "a code block with gaps goes directly in the text"),
+            ("#fill-gaps[\n```\nx = 1 >> 2\n```\n  ]", "#fill-gaps needs at least one gap")]:
+        exam(fill)
+        with pytest.raises(BuildError) as e:
+            build(source)
+        assert message in str(e.value), fill
+
+
 def test_bonus_sub_question(tmp_path):
     """A bonus sub-question: the BONUS tag, recorded as bonus, its weight out of the total, its
     points above it."""
@@ -405,7 +451,7 @@ def test_app_build(tmp_path):
         app_build(source, solutions)(lines.append, lambda *_: None)
     assert (tmp_path / "exam.pdf").exists() and (tmp_path / "exam_solutions.pdf").exists()
     assert (tmp_path / "build" / "exam.omr.csv").exists() and (tmp_path / "build" / "exam.items.json").exists()
-    assert lines[0] == "built exam.pdf and build/exam.omr.csv; total weight of the graded items: 47"
+    assert lines[0] == "built exam.pdf and build/exam.omr.csv; total weight of the graded items: 48"
 
 
 def test_read_dir(tmp_path):

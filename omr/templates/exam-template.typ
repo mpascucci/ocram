@@ -52,7 +52,8 @@
 ]
 
 // Fill the gaps: a #blank[answer] per gap, one point each; a list of expressions (the gap that
-// ends an item runs on to the end of the line), or a text (each gap as long as its answer)
+// ends an item runs on to the end of the line), or a text (each gap as long as its answer); in a
+// code block a gap is <<answer>> (gap-delimiters: ("[[", "]]") for code that uses << or >>)
 #question-block(title: "Fill the gaps")[
   #fill-gaps(weight: 3)[Write the value of each expression.
     + `7 // 2` #blank[`3`]
@@ -60,6 +61,15 @@
     + `len([1, 2, 3])` #blank[`3`]
   ]
   #fill-gaps(weight: 2)[Traceback is the name of #blank[error] #blank[messages] in Python. It contains useful information such as the #blank[name] of the file, the #blank[line] number and a comment.]
+  #fill-gaps[Complete the function so that it returns the sum of the list.
+    ```python
+    def total(nums):
+        result = <<0>>
+        for n in nums:
+            result <<+=>> n
+        return result
+    ```
+  ]
 ]
 
 // A question of several sub-questions, lettered a), b)...: an intro, then each sub-question

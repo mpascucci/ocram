@@ -41,7 +41,7 @@ The whole syntax of the questions on one screen (the details below). Every quest
 | Function | Blocks, in order | The student gets |
 |---|---|---|
 | `#multiple-choice` | `[question][options]` | bubbles or boxes |
-| `#fill-gaps` | `[text with #blank[answer] gaps]`, one block only | a blank line per gap |
+| `#fill-gaps` | `[text with #blank[answer] gaps]`, one block only; in a ``` code block a gap is `<<answer>>` | a blank line per gap |
 | `#open-question` | `[question][solution]` | `lines:` ruled lines (default 2); `ruled: false`: the same space without lines |
 | `#drawing` | `[question][solution]` | an empty frame, `height:` high |
 
@@ -50,7 +50,7 @@ Rules:
 1. Every argument is named: `title: "..."`, `lines: 4`, `weight: 2`.
 2. Sub-questions go only inside a `#question-block`, after its optional intro sentence.
 3. Options are a list of `-` items; mark the right ones with `#correct[...]`. One `#correct`: one answer. Two or more: "mark all that apply". At least one `#correct`. There is no argument for this: for a "mark all that apply" question, mark two or more options `#correct`.
-4. `#blank[answer]` goes only inside `#fill-gaps`, one per gap. Never write `____` for a gap.
+4. `#blank[answer]` goes only inside `#fill-gaps`, one per gap. Never write `____` for a gap. Inside a ``` code block of `#fill-gaps`, a gap is `<<answer>>`, on one line.
 5. `#fill-gaps` takes one block only: the answers are inside the `#blank`, don't add a second block.
 6. `#correct[...]` and `#blank[...]` are never inside backticks: `` #correct[`x = 1`] ``, not `` `#correct[x = 1]` ``.
 7. Points, optional, on the sub-questions only (never on `#question-block`): `weight:` (default 1) and `error-budget:` (how many errors before the sub-question scores 0). `bonus: true` makes it a bonus.
@@ -140,7 +140,18 @@ The options are a list (`-` or `+` items, lettered A, B, C... either way); `#cor
 ]
 ```
 
-A sentence with gaps, or a list of expressions with a gap each. A gap is as long as its answer printed, times a factor for handwriting (1.6), plus 5 mm, at least 1.5 cm, with 0.8 em of space before and after it (the factor, the minimum and the space: the gear of the Exam editor's tool bar); the gap that ends a list item (nothing after it but spaces) runs on to the end of the line (`#blank(width: 5cm)[...]`: that long). `#blank` is valid only in the text of `#fill-gaps`, and the text needs at least one. A `;` right after `#blank[...]` ends the Typst call and is not printed: write `#blank[x]\;`. Gaps inside code (in backticks) are not possible yet: the build stops if it finds `#blank[` or `#correct[` in code.
+A sentence with gaps, or a list of expressions with a gap each. A gap is as long as its answer printed, times a factor for handwriting (1.6), plus 5 mm, at least 1.5 cm, with 0.8 em of space before and after it (the factor, the minimum and the space: the gear of the Exam editor's tool bar); the gap that ends a list item (nothing after it but spaces) runs on to the end of the line (`#blank(width: 5cm)[...]`: that long). `#blank` is valid only in the text of `#fill-gaps`, and the text needs at least one. A `;` right after `#blank[...]` ends the Typst call and is not printed: write `#blank[x]\;`. A `#blank` can't go inside code (the build stops if it finds `#blank[` or `#correct[` in backticks): in a code block (```` ``` ````), write a gap `<<answer>>` instead, on one line:
+
+````typst
+#fill-gaps[Complete the loop.
+  ```python
+  for i in <<range>>(10):
+      total <<+=>> i
+  ```
+]
+````
+
+The line of a gap is as tall as a gap; the answer is shown as code, in red in the solutions PDF. For code that uses `<<` or `>>` itself (bit shifts, C++ streams, Bash here-documents), choose another pair for that question: `#fill-gaps(gap-delimiters: ("[[", "]]"))[...]`. A gap in code must close on its line, and the code block must be directly in the text of `#fill-gaps` or in one of its list items (not inside `#listing`, a box or a table). Gaps in inline code (single backticks) are not possible: write `` `x = ` #blank[`3`] ``. In the Exam editor's card, every gap is written `<<answer>>`, in the text and in the code blocks.
 
 A fill the gaps never splits across pages (the build stops on one longer than a page: split it into two sub-questions). In Grading it shows as one image, its whole text with the student's writing in the gaps, the gaps listed beside it with their transcription and their solution: put the X and ~ stamps anywhere on it. A stamp costs its value wherever it is, two X on one gap cost 2, and a gap can't count double by itself: a gap worth more needs two gaps (or a higher `error-budget:`).
 
