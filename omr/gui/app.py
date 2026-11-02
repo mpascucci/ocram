@@ -4110,6 +4110,7 @@ def settings_page() -> None:
     answer; remembered in the user config file and used everywhere in the app (the
     printer and scanner calibration is a section of its own: calibration.py)."""
     settings_header()
+    theme.apply("settings")
     try:
         installed = sorted(ollama().models())
         problem = ""
@@ -4145,83 +4146,100 @@ def settings_page() -> None:
         settings.save(CTX.settings)
         ui.notify(f"Exams root folder: {value or Path.home()}")
 
-    with ui.card().classes("w-full max-w-4xl"):
-        ui.label("Exams root folder").classes("text-lg font-bold")
-        ui.label("Where the file and folder dialogs start when nothing else is known (e.g. the folder that "
-                 "holds your exams' working folders). Empty: your home folder.").classes("text-sm text-grey-8")
-        with ui.row().classes("items-center gap-2 w-full no-wrap"):
-            root = ui.input("Exams root folder", value=CTX.settings["exams_root"],
-                            placeholder=str(Path.home())).classes("grow")
-            ui.button("Browse", icon="folder_open", on_click=lambda: pick_path(
-                root.value, lambda p: (root.set_value(p), use_root(p)))).props("outline")
-            ui.button("Use", icon="check", on_click=lambda: use_root(root.value))
+    folds = {"Exams root folder": "settings_root_open", "Grading scales": "settings_scales_open",
+             "GUI settings": "settings_gui_open", "Offline AI features": "settings_ai_open"}
 
-    with ui.card().classes("w-full max-w-4xl"):
-        ui.label("Grades").classes("text-lg font-bold")
-        ui.label("The letter grades of every exam, unless an exam has its own grading (set in its Results tab).") \
-            .classes("text-sm text-grey-8")
-        grading_editor({k: CTX.settings[k] for k in grades.SPEC_KEYS},
-                       lambda spec: [save(k, v) for k, v in spec.items()])
+    def fold(title: str, icon: str, hint: str | None = None):
+        """A card of the page, folded by a click on its title; its state remembered (`folds`)."""
+        key = folds[title]
+        return theme.fold_card(title, icon, CTX.settings[key], lambda v: (CTX.settings.__setitem__(key, v),
+                                                                           settings.save(CTX.settings)), hint=hint)
 
-    if problem:
-        with ui.row().classes("items-center gap-2 no-wrap"):
-            ui.icon("warning", color="orange")
-            ui.label(f"{problem}. The model lists are empty until Ollama runs.").classes("text-orange-9")
-    with ui.row().classes("items-center gap-2"):   # the dialog of the home screen's card (gui/modelsetup.py)
-        from .modelsetup import setup_dialog
-        ui.button("Set up a model…", icon="auto_fix_high", on_click=lambda: setup_dialog(ui.navigate.reload)) \
-            .props("outline").mark("model-setup")
-        ui.label("Start Ollama, download a model, choose the tasks that use it.").classes("text-sm text-grey-8")
-    groups = (
-        ("Answer transcription", "Reads the handwriting of written answers (Grading, Overview).", "transcribe"),
-        ("Comment suggestions", "Writes a comment from the transcription and the solution "
-                                "(text only, no image). For sketch comments the model and the image size are "
-                                "taken from the transcription settings (a vision model, sent the drawing).",
-         "comment"),
-        ("Student identification", "Reads the name boxes of page 1 (Read, in Scan and read). The second "
-                                   "model reads again the sheets the first can't match to the class list.",
-         "ident"))
-    for title, text, use in groups:
-        with ui.card().classes("w-full max-w-4xl"):
-            ui.label(title).classes("text-lg font-bold")
-            ui.label(text).classes("text-sm text-grey-8")
-            with ui.row().classes("items-center gap-4"):
-                if use == "ident":
-                    model("ident_model", "Model")
-                    model("ident_model2", "Second model", none=True)
-                else:
-                    model(f"{use}_model", "Model")
-                if use == "transcribe":
-                    # original, 1/2, 1/3: the answer images are shrunk before they are sent to the model
-                    settings_select("quality", "Image size for the model").classes("w-48")
-                if use == "comment":
-                    # the model's temperature: 0 the same comment at each click, up to 1 more varied
-                    with ui.column().classes("gap-0 w-56"):
-                        ui.label("Variety").classes("text-xs text-grey-7")
-                        ui.slider(min=0, max=1, step=0.1, value=CTX.settings["comment_variety"],
-                                  on_change=lambda e: save("comment_variety", round(float(e.value), 1))
-                                  ).props("label")
-                        ui.label("0 = none · 0.7 = some · 1 = more").classes("text-xs text-grey-7")
-                number(f"{use}_timeout", "Timeout", "s", 1, 3600)
-                number(f"{use}_tokens", "Max answer length", "tokens", 16, 32768)
-    with ui.card().classes("w-full max-w-4xl"):
-        ui.label("Stamp pen").classes("text-lg font-bold")
-        ui.label("Grading on a tablet: the stylus writes an X (two strokes) or a ~ (one stroke) on an answer. "
-                 "A stroke is remembered, and shown in red, for this long after it ended: strokes closer "
-                 "than that make one writing, and the mark is placed when it has passed.").classes("text-sm text-grey-8")
-        settings_select("stamp_delay", "Stroke memory").classes("w-32")
-    with ui.card().classes("w-full max-w-4xl"):
-        ui.label("Error life bar").classes("text-lg font-bold")
-        ui.label("Grading: the errors of an answer as a bar, or as pixel hearts (one per error point, at most "
-                 "10; green while kept, red where lost). Applies when an answer is opened again."
-                 ).classes("text-sm text-grey-8")
-        settings_select("life_style", "Style").classes("w-32")
-    with ui.card().classes("w-full max-w-4xl"):
-        ui.label("Comments on the answers").classes("text-lg font-bold")
-        ui.label("Inline comments are drawn on the answer image in lines of at most this many characters "
-                 "(their own line breaks are kept).").classes("text-sm text-grey-8")
-        number("comment_wrap", "Wrap inline comments at", "characters", 20, 200)
-    ui.label(f"Saved in {settings.path()}").classes("text-xs text-grey-7")
+    def entry(title: str, text: str, hint: str = "") -> None:
+        """A setting inside a card: its bold title (and an (i) with `hint`), a short line."""
+        with ui.row().classes("items-center gap-1 no-wrap mt-2"):
+            ui.label(title).classes("font-bold")
+            if hint:
+                with ui.icon("info_outline", size="xs", color="grey-6").classes("cursor-help"):
+                    ui.tooltip(hint).classes("text-sm max-w-md")
+        ui.label(text).classes("text-sm text-grey-8")
+
+    # two columns on a wide window (general and grading left, the offline AI right), one below
+    with ui.element("div").classes("grid grid-cols-1 xl:grid-cols-2 gap-6 w-full max-w-7xl mx-auto items-start"):
+        with ui.column().classes("gap-4 w-full min-w-0"):
+            with fold("Exams root folder", "folder", hint="Where the file and folder dialogs start when "
+                            "nothing else is known (e.g. the folder that holds your exams' working folders)."):
+                ui.label("Empty: your home folder.").classes("text-sm text-grey-8")
+                with ui.row().classes("items-center gap-2 w-full no-wrap"):
+                    root = ui.input("Exams root folder", value=CTX.settings["exams_root"],
+                                    placeholder=str(Path.home())).classes("grow")
+                    ui.button("Browse", icon="folder_open", on_click=lambda: pick_path(
+                        root.value, lambda p: (root.set_value(p), use_root(p)))).props("outline")
+                    ui.button("Use", icon="check", on_click=lambda: use_root(root.value))
+
+            with fold("GUI settings", "tune", hint="How Grading looks and behaves."):
+                entry("Stamp pen", "On a tablet, the stylus writes an X (two strokes) or a ~ (one stroke) on an answer.",
+                      "A stroke is remembered, and shown in red, for this long after it ended: strokes closer "
+                      "than that make one writing, and the mark is placed when it has passed.")
+                settings_select("stamp_delay", "Stroke memory").classes("w-32")
+                ui.separator()
+                entry("Error life bar", "The errors of an answer as a bar, or as pixel hearts.",
+                      "Hearts: one per error point, at most 10; green while kept, red where lost. "
+                      "Applies when an answer is opened again.")
+                settings_select("life_style", "Style").classes("w-32")
+                ui.separator()
+                entry("Comments on the answers", "Inline comments are drawn on the answer image in lines of "
+                      "at most this many characters.", "Their own line breaks are kept.")
+                number("comment_wrap", "Wrap inline comments at", "characters", 20, 200)
+            with fold("Grading scales", "workspace_premium",
+                            hint="An exam can have its own grading, set in its Results tab."):
+                ui.label("The letter grades of every exam.").classes("text-sm text-grey-8")
+                grading_editor({k: CTX.settings[k] for k in grades.SPEC_KEYS},
+                               lambda spec: [save(k, v) for k, v in spec.items()])
+
+        with ui.column().classes("gap-4 w-full min-w-0"):
+            with fold("Offline AI features", "auto_awesome",
+                            hint="The models run in Ollama, on this computer: no data leaves it."):
+                if problem:
+                    theme.status("warning", f"{problem}. The model lists are empty until Ollama runs.")
+                with ui.row().classes("items-center gap-2"):   # the dialog of the home screen's card (gui/modelsetup.py)
+                    from .modelsetup import setup_dialog
+                    ui.button("Setup wizard", icon="auto_fix_high",
+                              on_click=lambda: setup_dialog(ui.navigate.reload)).props("outline").mark("model-setup")
+                    ui.label("Start Ollama, download a model, choose the tasks that use it.") \
+                        .classes("text-sm text-grey-8")
+                groups = (
+                    ("Answer transcription", "Reads the handwriting of written answers (Grading, Overview).",
+                     "", "transcribe"),
+                    ("Comment suggestions", "Writes a comment from the transcription and the solution.",
+                     "Text only, no image. For sketch comments the model and the image size are taken from the "
+                     "transcription settings (a vision model, sent the drawing).", "comment"),
+                    ("Student identification", "Reads the name boxes of page 1 (Read, in Scan and read).",
+                     "The second model reads again the sheets the first can't match to the class list.", "ident"))
+                for title, text, hint, use in groups:
+                    ui.separator()
+                    entry(title, text, hint)
+                    with ui.row().classes("items-center gap-4"):
+                        if use == "ident":
+                            model("ident_model", "Model")
+                            model("ident_model2", "Second model", none=True)
+                        else:
+                            model(f"{use}_model", "Model")
+                        if use == "transcribe":
+                            # original, 1/2, 1/3: the answer images are shrunk before they are sent to the model
+                            settings_select("quality", "Image size for the model").classes("w-48")
+                        if use == "comment":
+                            # the model's temperature: 0 the same comment at each click, up to 1 more varied
+                            with ui.column().classes("gap-0 w-56"):
+                                ui.label("Variety").classes("text-xs text-grey-7")
+                                ui.slider(min=0, max=1, step=0.1, value=CTX.settings["comment_variety"],
+                                          on_change=lambda e: save("comment_variety", round(float(e.value), 1))
+                                          ).props("label")
+                                ui.label("0 = none · 0.7 = some · 1 = more").classes("text-xs text-grey-7")
+                    with ui.row().classes("items-center gap-4"):
+                        number(f"{use}_timeout", "Timeout", "s", 1, 3600)
+                        number(f"{use}_tokens", "Max answer length", "tokens", 16, 32768)
+    ui.label(f"Saved in {settings.path()}").classes("text-xs text-grey-7 w-full text-center")
 
 
 # -- start -----------------------------------------------------------------------

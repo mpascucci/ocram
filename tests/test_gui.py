@@ -1131,7 +1131,7 @@ def test_grade_override(work):
 
 
 def test_model_setup_dialog(work, monkeypatch):
-    """Settings' Set up a model…: Ollama running (a fake). With a model in it: only the models it has,
+    """Settings' Setup wizard: Ollama running (a fake). With a model in it: only the models it has,
     the one picked set for every task at once. With none: the list, the largest vision model that fits
     this computer proposed, downloaded (the fake reports progress), then set for every task too."""
     from omr import ollamasetup

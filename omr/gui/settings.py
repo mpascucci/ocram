@@ -90,6 +90,9 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "distribution_open": True,   # results: the Score distribution card unfolded
             "averages_open": True,       # results: its Average score per question unfolded
             "models_card_open": False,   # home: the Offline AI features card unfolded (folded by default)
+            # the settings page: its cards unfolded
+            "settings_root_open": True, "settings_scales_open": True, "settings_gui_open": True,
+            "settings_ai_open": True,
             # letter grades (grades.py): the method, scale or distribution, and the settings of both;
             # an exam's own in its exam.toml
             **grades.DEFAULT_SPEC,

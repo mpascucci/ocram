@@ -324,3 +324,7 @@
 2026-11-02 19:25 — Model setup: Start Ollama starts its app without its window (Mac open -g -j; Windows the app, in the tray), not the server alone
 2026-11-02 19:30 — omr starts Ollama's app (no window) at its start when installed and not running (Mac, Windows; a thread, never delays). Home card: the warning names the cause, Disabled: Ollama not installed / Ollama is not running / No offline model selected (the reading models not in Ollama), with Start Ollama or Set up beside it (no other Set up button, no yellow line inside); "run the setup wizard" a link in the card's text
 2026-11-02 19:31 — Home: the card renamed Offline AI features, no subtitle
+2026-11-02 19:35 — Settings page restyled: theme cards with icons and (i) hints, grey accent; two columns on a wide window (General, Grades with the card renamed Grading scales, Grading with one GUI settings card (Stamp pen, Error life bar, Comments on the answers); Offline AI in one Offline AI features card (Set up a model, then transcription, comments, identification), timeout and max length on a row of their own), one column below
+2026-11-02 19:38 — Settings: no group labels above the cards; Set up a model… renamed Setup wizard (README too)
+2026-11-02 19:40 — Settings: the four cards fold (a click on the title), their state remembered in the user settings (settings_*_open); theme.fold_card takes a hint
+2026-11-02 19:41 — Settings: Grading scales below GUI settings (left column: Exams root folder, GUI settings, Grading scales)

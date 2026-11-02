@@ -56,7 +56,7 @@ Run the tests with `pip install ".[test]"` and `pytest`; they don't need Ollama.
 
 Some features use language models that run offline, on your computer: reading the students' names, transcribing handwritten answers, suggesting comments and importing existing exams. Everything else works without them. To turn them on:
 
-omr starts Ollama by itself (Mac and Windows) when it is installed. The home screen's setup wizard (also in Settings: Set up a model…) does steps 2 to 4 for you: it starts Ollama, downloads a model through it with a progress bar, and sets it for every task. By hand:
+omr starts Ollama by itself (Mac and Windows) when it is installed. The home screen's setup wizard (also in Settings: Setup wizard) does steps 2 to 4 for you: it starts Ollama, downloads a model through it with a progress bar, and sets it for every task. By hand:
 
 1. Install and start Ollama, the program that runs the models: [Download Ollama](https://ollama.com/download) · [Quickstart](https://docs.ollama.com/quickstart).
 2. Download at least one [vision model](https://ollama.com/search?c=local&c=vision) to read handwriting. To download, open a terminal and type:
