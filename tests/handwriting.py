@@ -18,6 +18,7 @@ from omr.layout import Box, Layout
 from omr.roster import Student
 
 PT = 72 / 25.4  # points per mm
+GAP_H = 8.0     # an answer area this low is a gap (7.5 mm): its answer written on its line
 PEN = [(0.08, 0.12, 0.45), (0.05, 0.05, 0.08), (0.15, 0.15, 0.2)]  # blue, black, grey-black
 FONT_FILES = ["Inkfree.ttf", "segoepr.ttf", "segoesc.ttf", "LHANDW.TTF", "BRADHITC.TTF", "comic.ttf",
               "Bradley Hand Bold.ttf", "Comic Sans MS.ttf", "Chalkduster.ttf"]   # Windows, then macOS
@@ -172,21 +173,29 @@ def fill_answers(w: Writer, layout: Layout, solutions: dict[tuple[str, str], lis
             continue
         lines = texts if len(texts) == len(areas) else ["\n".join(texts)] + [""] * (len(areas) - 1)
         for area, text in zip(areas, lines):
-            if text:
+            if text and area.h < GAP_H and "\n" not in text:   # a gap: on its line
+                w.text(area.page, area.x + 1.5, area.y + area.h - 2.2, typo(text, rng), 12)
+            elif text:
                 w.box_text(area, "\n".join(typo(t, rng) for t in text.split("\n")))
 
 
 def area_solutions(layout: Layout, source: Path) -> dict[tuple[str, str], list[str]]:
-    """Text to write in the answer areas of each item: one solution per inline area,
-    or the whole solution (code without its backticks)."""
+    """Text to write in the answer areas of each item: one solution per area when the items
+    file has one for each (the gaps of a fill the gaps, inline areas), else the whole solution
+    in the first area (code without its backticks)."""
     items = parse_items(source)
     out: dict[tuple[str, str], list[str]] = {}
     for g in layout.grading:
         item = items.get((g.question, g.part))
-        if not item or not item.solution or item.solution.startswith("Correct:"):
+        if not item:
+            continue
+        areas = sum(1 for b in layout.boxes if b.kind == "answer-area" and (b.question, b.part) == (g.question, g.part))
+        if areas > 1 and len(item.areas) == areas and all(s for _, s in item.areas):
+            out[(g.question, g.part)] = [s.replace("`", "") for _, s in item.areas]
+            continue
+        if not item.solution or item.solution.startswith("Correct:"):
             continue
         sol = item.solution.replace("```\n", "").replace("\n```", "").replace("`", "")
-        areas = sum(1 for b in layout.boxes if b.kind == "answer-area" and (b.question, b.part) == (g.question, g.part))
         lines = sol.split("\n")
         out[(g.question, g.part)] = lines if areas > 1 and len(lines) == areas else [sol]
     return out

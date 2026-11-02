@@ -13,7 +13,7 @@ restores the exam:
                                   added (or replaced) by each Export (correction app)
 
 exam.json: when it was made, the exam's heading, pages, copies, the generation entries,
-and every graded item with its text, solution, max and weight. Read takes the exam as
+and every graded item with its text, solution, error budget and weight. Read takes the exam as
 printed from the zip, unpacked into build/read/exam/, so editing or rebuilding the exam
 afterwards can't change how its scans are read and graded; the results store records
 which snapshot it used. Once scans have been read, a new snapshot is refused (the
@@ -118,7 +118,7 @@ def make(folder: Path, source: Path, layout: Layout, print_pdf: Path, copies: in
     course, title = heading(items_file(source))
     texts = parse_items(source)
     items = [asdict(texts.get((g.question, g.part)) or ItemText(g.question, g.part))
-             | {"max": g.max, "weight": g.weight, "bonus": g.bonus} for g in layout.grading]
+             | {"error_budget": g.error_budget, "weight": g.weight, "bonus": g.bonus} for g in layout.grading]
     files = _generation_files(folder, source, print_pdf, roster)
     names = [p.relative_to(folder).as_posix() for p in files if p != folder / EXAM_JSON]
     data = {"created": created.isoformat(timespec="seconds"), "course": course, "title": title,

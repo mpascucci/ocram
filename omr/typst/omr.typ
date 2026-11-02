@@ -69,8 +69,8 @@
 }
 
 // The grading of the current sub-question; prints nothing
-#let grading(max, weight, bonus) = if not solutions {
-  context [#metadata((kind: "grading", max: max, weight: weight, bonus: bonus, ..current-item())) <omr>]
+#let grading(error_budget, weight, bonus) = if not solutions {
+  context [#metadata((kind: "grading", error_budget: error_budget, weight: weight, bonus: bonus, ..current-item())) <omr>]
 }
 
 // ---- Corner markers and QR square -------------------------------------------
@@ -295,22 +295,22 @@
 #let gap-pad = float(sys.inputs.at("gap-pad", default: "0.8")) * 1em
 #let gap-mark(body, width) = metadata((omr-text: " " + area-mark, omr-solution: plain(body).trim(),
   omr-sketch: false, omr-kind: "blank", omr-body: body, omr-width: width))
-// what a gap draws (pad: false in a code line, its spaces are the code's own)
-#let gap-draw(body, width, fill, pad: true) = {
+// what a gap draws, with the space before and after it (in a code line too: the crops take it)
+#let gap-draw(body, width, fill) = {
   let gap-line(width, rec) = box(width: width, height: 7.5mm, baseline: 1.5mm, {
     rec
     place(bottom + left, dy: -1.5mm + 0.7mm, line(length: 100%, stroke: 0.5pt + rule-gray))
   })
-  if pad { h(gap-pad, weak: true) }
+  h(gap-pad, weak: true)
   if solutions {
     box(width: if width == auto { auto } else { width }, text(fill: solution-red, body))
-    if not fill and pad { h(gap-pad, weak: true) }
+    if not fill { h(gap-pad, weak: true) }
   }
   else { context {
     let len = if width != auto { width } else {
       calc.ceil(calc.max(gap-min, gap-scale * measure(body).width + 5mm).mm() / 5) * 5mm
     }
-    if not fill { gap-line(len, layout(size => record("answer-area", size.width, 7.5mm))); if pad { h(gap-pad, weak: true) } }
+    if not fill { gap-line(len, layout(size => record("answer-area", size.width, 7.5mm))); h(gap-pad, weak: true) }
     else {
       // its length, then what is left of the line (1fr), never broken apart (a word joiner): one area
       gap-line(len, none)
@@ -355,6 +355,9 @@
 // piece of code is highlighted on its own. The item text is the code with a mark per gap.
 #let code-gaps(c, open, close) = {
   if type(c) != content { return c }
+  // content without such a code block stays as it is: rebuilt (joined), a #blank would merge into
+  // its neighbours and gap-ends-line would no longer see the gap that ends a list item
+  if find(c, x => x.func() == raw and x.at("block", default: false) and x.text.contains(open)) == none { return c }
   let f = c.func()
   if f == raw and c.at("block", default: false) and c.text.contains(open) {
     let lang = c.at("lang", default: none)
@@ -379,7 +382,7 @@
         if answer == "" { panic("#fill-gaps: an empty gap in the code (" + quote(line) + "): write its answer between " + open + " and " + close) }
         let before = rest.slice(0, i)
         if before != "" { drawn.push(code(before)) }
-        drawn.push(gap-draw(code(answer, lang: "txt"), auto, false, pad: false))   // red, not highlighted
+        drawn.push(gap-draw(code(answer, lang: "txt"), auto, false))   // red, not highlighted
         marks.push(text-mark(text: pending + before))
         marks.push(gap-mark(code(answer), auto))
         pending = ""

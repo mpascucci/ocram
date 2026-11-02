@@ -40,7 +40,7 @@ class Box:
 class Grading:
     question: str
     part: str
-    max: float
+    error_budget: float
     weight: float
     bonus: bool
 
@@ -106,7 +106,7 @@ def load_layout(path: str | Path) -> Layout:
         for row in csv.DictReader(f):
             kind = row["kind"]
             if kind == "grading":
-                grading.append(Grading(row["question"], row["part"], _float(row["max"]),
+                grading.append(Grading(row["question"], row["part"], _float(row["error_budget"]),
                                        _float(row["weight"]), row["bonus"] == "1"))
                 continue
             page = int(row["page"])

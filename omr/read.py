@@ -1,7 +1,7 @@
 """Part 3: optical reading of the aligned pages produced by part 2 (`scan.run_scan`).
 
 Steps, all safe to re-run (manual decisions are kept):
-    items      max, weight, question text and solution of each graded item
+    items      error_budget, weight, question text and solution of each graded item
     bubbles    multiple choice reading and automatic error marks
     crops      answer areas cut per item, for grading by question
     identify   student identification (local vision model + roster)
@@ -31,9 +31,11 @@ from .store import Store
 
 TRANSCRIBE_PROMPT_VERSION = PROMPTS["transcription"]["version"]
 TRANSCRIBE_PROMPT = PROMPTS["transcription"]["text"]
-# what the model writes when nothing is handwritten: nothing, or the two quote characters the prompt
-# names ("" or ''); [empty] from the first version of the prompt
-EMPTY_ANSWERS = ('""', "''", "“”", "[empty]")
+# what the model writes when nothing is handwritten: NO_HANDWRITING, the token the prompt asks for (any
+# case, in quotes or with a final full stop too). Replaced by "" as soon as the transcription arrives,
+# before it is stored: the comment model never sees it. Nothing else counts as empty ("", [] and _ are
+# real answers in code)
+EMPTY_ANSWERS = ("no_handwriting", "no_handwriting.", '"no_handwriting"')
 
 
 def clean_transcription(text: str) -> str:
@@ -74,14 +76,14 @@ def load_items(store: Store, layout: Layout, source: Path | None, log: Callable[
         for g in layout.grading:
             t = texts.get((g.question, g.part))
             store.db.execute(
-                """INSERT INTO items (question, part, max, weight, bonus, text, solution, title, areas, section)
+                """INSERT INTO items (question, part, error_budget, weight, bonus, text, solution, title, areas, section)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT (question, part) DO UPDATE SET
-                       max = CASE WHEN edited THEN max ELSE excluded.max END,
+                       error_budget = CASE WHEN edited THEN error_budget ELSE excluded.error_budget END,
                        weight = CASE WHEN edited THEN weight ELSE excluded.weight END,
                        bonus = excluded.bonus, text = excluded.text, solution = excluded.solution,
                        title = excluded.title, areas = excluded.areas, section = excluded.section""",
-                (g.question, g.part, g.max, g.weight, int(g.bonus),
+                (g.question, g.part, g.error_budget, g.weight, int(g.bonus),
                  t.text if t else None, t.solution if t else None, t.title if t else None,
                  json.dumps(t.areas) if t else None, t.section if t else None))
     return len(layout.grading)

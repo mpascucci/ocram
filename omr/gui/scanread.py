@@ -367,7 +367,7 @@ def register() -> None:
 
         # 1. scanning on the copier: folded or not, remembered
         with theme.fold_card("1. How to scan", "print", A.CTX.settings["scan_advice_open"],
-                             lambda value: A.remember("scan_advice_open", value)):
+                             lambda value: A.remember("scan_advice_open", value), narrow=folder is None):
             for line in SCAN_ADVICE:
                 with ui.row().classes("items-start gap-2 no-wrap"):
                     ui.icon("check", color="primary")
@@ -379,7 +379,7 @@ def register() -> None:
                 "Outside OneDrive and outside this project.")
         if info and info["printed"]:
             hint += f" Read uses the exam as printed: {info['printed']}."
-        with theme.card("2. Exam", "folder", hint):
+        with theme.card("2. Exam", "folder", hint, narrow=folder is None):
             if folder:
                 line = theme.folder_line(folder, lambda: (line.set_visibility(False), chooser.set_visibility(True)))
             else:

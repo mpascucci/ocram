@@ -14,6 +14,8 @@ from .common import home_button, open_path
 ORANGE = "#ea580c"   # generation
 BLUE = "#1565c0"     # correction (bg-blue-8)
 TEAL = "#0d9488"     # calibration
+NARROW = "max-w-3xl"   # the width of `card(narrow=True)`
+
 SECTIONS = {"generate": ORANGE, "correct": BLUE, "calibration": TEAL, "home": "#212121"}
 
 # status lines: icon, its colour, the text's colour class
@@ -54,10 +56,11 @@ def header(section: str, title: str, subtitle: str = "", tabs: list[tuple[str, s
 
 @contextmanager
 def card(title: str, icon: str | None = None, hint: str | None = None,
-         right: Callable[[], None] | None = None) -> Iterator[ui.card]:
+         right: Callable[[], None] | None = None, narrow: bool = False) -> Iterator[ui.card]:
     """A card with a left border in the section's colour and a title row: icon, bold title, an
-    info icon with the longer explanation as tooltip, and what `right` draws at its right end."""
-    with ui.card().classes("w-full").style("border-left: 4px solid var(--q-primary)") as c:
+    info icon with the longer explanation as tooltip, and what `right` draws at its right end.
+    `narrow`: at most NARROW wide (a page with only its first cards, before a folder is chosen)."""
+    with ui.card().classes("w-full" + (" " + NARROW if narrow else "")).style("border-left: 4px solid var(--q-primary)") as c:
         with ui.row().classes("items-center gap-2 no-wrap" + (" w-full" if right else "")):
             if icon:
                 ui.icon(icon, size="sm", color="primary")
@@ -72,10 +75,11 @@ def card(title: str, icon: str | None = None, hint: str | None = None,
 
 
 @contextmanager
-def fold_card(title: str, icon: str | None, value: bool, on_change: Callable[[bool], None]) -> Iterator[ui.expansion]:
+def fold_card(title: str, icon: str | None, value: bool, on_change: Callable[[bool], None],
+              narrow: bool = False) -> Iterator[ui.expansion]:
     """A card as `card` that folds to its title row (a click on it); `on_change` gets the new state,
     to remember it."""
-    with ui.card().classes("w-full").style("border-left: 4px solid var(--q-primary)"), \
+    with ui.card().classes("w-full" + (" " + NARROW if narrow else "")).style("border-left: 4px solid var(--q-primary)"), \
             ui.expansion(value=value, on_value_change=lambda e: on_change(e.value)).classes("w-full") \
             .props("dense header-class='px-0'") as fold:
         with fold.add_slot("header"), ui.row().classes("w-full items-center gap-2 no-wrap"):

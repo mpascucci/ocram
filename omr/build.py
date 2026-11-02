@@ -27,7 +27,7 @@ from .examfolder import id_label, items_file, layout_file
 from .gui import settings
 
 PT_PER_MM = 72 / 25.4
-COLUMNS = ["page", "question", "part", "kind", "label", "x", "y", "w", "h", "correct", "max", "weight", "bonus"]
+COLUMNS = ["page", "question", "part", "kind", "label", "x", "y", "w", "h", "correct", "error_budget", "weight", "bonus"]
 ANSWER_KINDS = ("answer-area", "choice", "multichoice")
 
 
@@ -138,14 +138,14 @@ def write_layout(records: list[dict], pdf: Path, path: Path) -> None:
                      "w": _mm(page.rect.width / PT_PER_MM), "h": _mm(page.rect.height / PT_PER_MM)})
     for r in records:
         if r["kind"] == "grading":
-            rows.append({"question": r["question"], "part": r["part"], "kind": "grading", "max": r["max"],
+            rows.append({"question": r["question"], "part": r["part"], "kind": "grading", "error_budget": r["error_budget"],
                          "weight": r["weight"], "bonus": int(r["bonus"])})
         elif "page" in r:
             rows.append({"page": r["page"], "question": r["question"], "part": r["part"], "kind": r["kind"],
                          "label": r["label"], "x": _mm(r["x"]), "y": _mm(r["y"]), "w": _mm(r["w"]),
                          "h": _mm(r["h"]), "correct": int(r["correct"]) if r["kind"] in ANSWER_KINDS else ""})
     with open(path, "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, COLUMNS, restval="")
+        w = csv.DictWriter(f, COLUMNS, restval="", lineterminator="\n")   # LF, as git stores it
         w.writeheader()
         w.writerows(rows)
 
@@ -192,4 +192,4 @@ def write_items(records: list[dict], path: Path, printing: dict[str, str], gap_p
             "gap_pad_mm": gap_pad,   # the space around a gap when built: a gap's crop includes it
             "items": merged_items(records)}
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")

@@ -1,4 +1,4 @@
-page,question,part,kind,label,x,y,w,h,correct,max,weight,bonus
+page,question,part,kind,label,x,y,w,h,correct,error_budget,weight,bonus
 1,,,page,,0,0,210.00,297.00,,,,
 2,,,page,,0,0,210.00,297.00,,,,
 3,,,page,,0,0,210.00,297.00,,,,

@@ -3,12 +3,13 @@
 
 [transcription]
 # Handwriting of one answer area (image), in the grading screen.
-version = "3"
+version = "7"
 text = """Transcribe the handwritten answer in this image exactly as written by the student:
 keep their spelling and mistakes, and keep line breaks and the indentation of code.
 Printed text (typeset letters, the exam's own words), boxes and ruled lines are not the answer:
 never transcribe them. Write [?] for a word you cannot read.
-If nothing is handwritten in the image, output exactly an empty string "" and nothing else: do not
+If the image contains only one horizontal line, the line is printed and the image has no handwriting.
+If nothing is handwritten in the image, output exactly NO_HANDWRITING and nothing else: do not
 invent an answer and do not copy printed text to have something to output.
 Output only the transcription, nothing else."""
 

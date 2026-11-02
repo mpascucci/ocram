@@ -2,7 +2,7 @@
 identification decisions and flags. Used by the GUI and by the exports.
 
 Scoring (plan/4-gui.md):
-    item score  = (max - errors) / max * weight, floored at 0
+    item score  = (error_budget - errors) / error_budget * weight, floored at 0
     errors      = sum of marks: X = 1, ~ = 0.5, 0 = all of the item's points
     exam score  = sum of item scores / W * 100, W = total weight of the non-bonus items
 """
@@ -51,7 +51,7 @@ def wrap_comment(text: str, width: int) -> list[str]:
 class Item:
     question: str
     part: str
-    max: float
+    error_budget: float
     weight: float
     bonus: bool
     text: str
@@ -94,7 +94,7 @@ def _sort_key(q: str, p: str) -> tuple:
 
 def items(store: Store) -> list[Item]:
     rows = store.db.execute("SELECT * FROM items").fetchall()
-    return sorted((Item(r["question"], r["part"], r["max"], r["weight"], bool(r["bonus"]), r["text"] or "",
+    return sorted((Item(r["question"], r["part"], r["error_budget"], r["weight"], bool(r["bonus"]), r["text"] or "",
                         r["solution"] or "", r["comment_mode"] or "inline", r["title"] or "",
                         tuple(tuple(a) for a in json.loads(r["areas"] or "[]")), r["section"] or "")
                    for r in rows),
@@ -102,15 +102,15 @@ def items(store: Store) -> list[Item]:
 
 
 def item_score(item: Item, errors: float) -> float:
-    if item.max <= 0:
+    if item.error_budget <= 0:
         return 0.0
-    return max(0.0, (item.max - errors) / item.max * item.weight)
+    return max(0.0, (item.error_budget - errors) / item.error_budget * item.weight)
 
 
 def errors_of(marks: list, item: Item) -> float:
     """Errors counted by a list of marks (rows with a `kind`)."""
     if any(m["kind"] == ZERO for m in marks):
-        return item.max
+        return item.error_budget
     return sum(MARK_VALUES.get(m["kind"], 0.0) for m in marks)
 
 
@@ -369,10 +369,10 @@ def comment_library(store: Store, item: Item) -> list[str]:
 
 # -- items -------------------------------------------------------------------
 
-def set_item_params(store: Store, item: Item, max_: float, weight: float) -> None:
+def set_item_params(store: Store, item: Item, error_budget: float, weight: float) -> None:
     with store.db:
-        store.db.execute("UPDATE items SET max = ?, weight = ?, edited = 1 WHERE question = ? AND part = ?",
-                         (max_, weight, item.question, item.part))
+        store.db.execute("UPDATE items SET error_budget = ?, weight = ?, edited = 1 WHERE question = ? AND part = ?",
+                         (error_budget, weight, item.question, item.part))
 
 
 def set_comment_mode(store: Store, item: Item, mode: str) -> None:
@@ -649,8 +649,12 @@ def transcription(store: Store, copy: int, item: Item, n: int) -> str | None:
 
 
 def _same_answer(a: str, b: str) -> bool:
-    """Two short answers compared ignoring case, accents, spacing and final punctuation."""
+    """Two short answers compared ignoring case, accents, spacing and final punctuation, and the
+    backticks of an answer written as code (`3`: the solutions keep them, transcriptions don't)."""
     def norm(t: str) -> str:
+        t = t.strip()
+        if len(t) > 1 and t[0] == t[-1] == "`":
+            t = t[1:-1]
         t = unicodedata.normalize("NFKD", t.casefold())
         return " ".join("".join(ch for ch in t if not unicodedata.combining(ch)).split()).strip(" .,;:!")
     return norm(a) == norm(b)

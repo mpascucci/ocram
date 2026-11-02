@@ -236,7 +236,7 @@ def test_points_defaults(tmp_path):
 """, encoding="utf-8")
     assert build(source).total_weight == 6.5
     layout = load_layout(tmp_path / "build" / "exam.omr.csv")
-    assert [(r.part, r.max, r.weight) for r in layout.grading] == [("a", 1, 1), ("b", 2, 1), ("c", 3, 1),
+    assert [(r.part, r.error_budget, r.weight) for r in layout.grading] == [("a", 1, 1), ("b", 2, 1), ("c", 3, 1),
                                                                    ("d", 1, 1), ("e", 3, 2.5)]
     kinds = {b.part: b.kind for b in layout.boxes if b.kind in ("choice", "multichoice")}
     assert kinds == {"a": "choice", "b": "multichoice"}
@@ -295,7 +295,34 @@ def test_fill_gaps_in_code(tmp_path):
     item = json.loads((tmp_path / "build" / "exam.items.json").read_text(encoding="utf-8"))["items"][0]
     assert item["areas"] == ["go", "`range`", "`+=`"]
     assert "for i in \u0001(10):" in item["text"] and "[[1,2],[3,4]]" in item["text"]
+    gaps = [b for b in layout.boxes if b.kind == "answer-area"]
+    assert gaps[0].w < 50 and gaps[1].w < 50   # sized by their answer
+    # every gap's crop, in the text and in the code, holds no printed character (the same space
+    # beside a gap in code as in text: the crop's side margin)
+    import pymupdf
+    from omr.crops import answer_crops
+    pdf = pymupdf.open(tmp_path / "exam.pdf")
+    k = 72 / 25.4
+    for c in answer_crops(layout):
+        rect = pymupdf.Rect(c.x * k, c.y * k, (c.x + c.w) * k, (c.y + c.h) * k)
+        printed = [ch["c"] for block in pdf[c.page - 1].get_text("rawdict", clip=rect)["blocks"]
+                   for line in block.get("lines", []) for span in line["spans"] for ch in span["chars"]
+                   if pymupdf.Rect(ch["bbox"]).intersects(rect) and ch["c"].strip()]
+        assert not printed, (c.n, printed)
     build(source, solutions=True)
+
+    # a gap that ends a list item runs on to the end of the line, also with code gaps in the text
+    exam("""#fill-gaps[
+    + First #blank[one]
+    + Second #blank[two] here
+    ```
+    x = <<1>>
+    ```
+  ]""")
+    build(source)
+    first, second, code_gap = [b for b in load_layout(tmp_path / "build" / "exam.omr.csv").boxes
+                               if b.kind == "answer-area"]
+    assert first.x + first.w > 180 and second.w < 50 and code_gap.w < 50
 
     exam("""#fill-gaps(gap-delimiters: ("[[", "]]"))[
     ```

@@ -24,6 +24,8 @@ DONE_DELAY = {"0 s": 0.0, "0.2 s": 0.2, "0.4 s": 0.4, "0.7 s": 0.7, "1 s": 1.0, 
 # the Stamp pen (tablet grading): seconds a stroke is remembered, and shown, after it ended: strokes
 # closer than that make one writing, and each is erased when it is older
 STAMP_DELAY = {"0.3 s": 0.3, "0.5 s": 0.5, "0.7 s": 0.7, "1 s": 1.0}
+# grading: how the points of an answer are drawn, a bar or pixel hearts (one per error point)
+LIFE_STYLES = {"Bar": "bar", "Hearts": "hearts"}
 # the main colour of the exam PDFs (titles, numbers, the heading band), a light and a dark version
 # of each; the style writes in a darker shade of a light colour, and in black on it (white on a dark one)
 EXAM_COLORS = {
@@ -69,6 +71,7 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "shown_pad": True,  # grading: answers shown with half a line of the page more above and below
             "comment_wrap": 60,   # grading: the characters per line of an inline comment drawn on the answer
             "stamp_delay": "0.5 s",   # grading, Stamp pen: how long a stroke is remembered and shown (STAMP_DELAY)
+            "life_style": "Hearts",   # grading: the error life bar (LIFE_STYLES)
             "done_delay": "0.4 s",   # grading: after Done, before the next answer opens (DONE_DELAY)
             "scan_advice_open": True,  # scan and read: the How to scan card unfolded
             "ident_filter": "all",    # identification: the sheets listed (IDENT_FILTERS)
@@ -83,7 +86,7 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "export_grade_pdfs": False}  # export: the grade on the annotated PDFs
 
 
-CHOICES = {"display": DISPLAY, "quality": QUALITY, "done_delay": DONE_DELAY, "stamp_delay": STAMP_DELAY, "exam_color": EXAM_COLORS,
+CHOICES = {"display": DISPLAY, "quality": QUALITY, "done_delay": DONE_DELAY, "stamp_delay": STAMP_DELAY, "life_style": LIFE_STYLES, "exam_color": EXAM_COLORS,
            "grade_method": grades.METHODS, "export_format": EXPORT_FORMATS,
            "ident_filter": IDENT_FILTERS}
 # numbers with their own bounds (the editor's settings dialog): (lowest, highest, step)

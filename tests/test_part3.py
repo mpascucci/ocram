@@ -295,7 +295,7 @@ def test_rerun_keeps_manual_work_and_calls_no_model(read_run):
         store.db.execute("INSERT INTO marks (copy, question, part, page, x, y, kind, source) "
                          "VALUES (2, '3', 'a', 2, 50, 50, '~', 'manual')")
         store.db.execute("UPDATE sheets SET status = 'confirmed' WHERE copy = 1")
-        store.db.execute("UPDATE items SET max = 9, edited = 1 WHERE question = '2'")
+        store.db.execute("UPDATE items SET error_budget = 9, edited = 1 WHERE question = '2'")
     store.close()
     model = FakeModel()
     summary = run_read(layout, work, students, source=SOURCE, transcribe="10", ollama=ollama,
@@ -304,7 +304,7 @@ def test_rerun_keeps_manual_work_and_calls_no_model(read_run):
     marks = query(work, "SELECT kind, source FROM marks WHERE copy = 2 AND question = '3'")
     assert sorted((m["kind"], m["source"]) for m in marks) == [("X", "auto"), ("~", "manual")]
     assert query(work, "SELECT status FROM sheets WHERE copy = 1")[0]["status"] == "confirmed"
-    assert query(work, "SELECT max FROM items WHERE question = '2'")[0]["max"] == 9
+    assert query(work, "SELECT error_budget FROM items WHERE question = '2'")[0]["error_budget"] == 9
 
 
 def test_personalized_copies(read_run, tmp_path):

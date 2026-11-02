@@ -277,9 +277,10 @@ def test_grading_tablet_view(work):
         await user.should_see("Leave tablet view")
         await user.should_see("Copy 2")
         await user.should_not_see(marker="shortcuts")       # no keyboard on a tablet
-        await user.should_not_see("Error budget")           # the item's error budget and weight: on the PC
+        await user.should_see("Error budget")               # the item's error budget and weight: in the question card
         links = [b for b in user.find(ui.button).elements if "href" in b.props]
         assert links and links[0].props["href"].startswith("/grade/page/2/")
+        set_tool(user, "X")                                 # the tablet opens with the Stamp pen
         click_image(user, 500, 60)                          # a tap places a mark as a click does
         user.find(kind=ui.button, content="Leave tablet view").click()
         await user.should_see(marker="shortcuts")
@@ -353,7 +354,7 @@ def test_pen_on_one_crop(work):
         assert "unelevated" in bold.props and "flat" not in bold.props
         user.find(marker="larger-crops").click()
         (toggle,) = [t for t in user.find(ui.toggle).elements if "pen" in t.options and "X" in t.options]
-        assert toggle.value == "X"
+        assert toggle.value == "stamp"   # the tablet's first tool, back after the pen
         user.find(kind=ui.button, content="Cancel").click()
     run_gui(work, scenario)
 
@@ -628,7 +629,7 @@ def test_overview_edits_flags_and_export(work):
     async def scenario(user):
         await user.open("/overview")
         numbers = sorted(user.find(ui.number).elements, key=lambda e: e.id)
-        numbers[0].set_value(3)                      # max of the first item (Q1)
+        numbers[0].set_value(3)                      # error budget of the first item (Q1)
         # multiple choice read unclearly (copy 3: two answers to Q1): a warning in Grading, not a flag
         await user.open("/grade?item=1&copy=3")
         await user.should_see("2 answers marked (B, C) where one is asked")
@@ -650,8 +651,8 @@ def test_overview_edits_flags_and_export(work):
         user.find(kind=ui.button, content="Export").click()
         await user.should_see("Exported to", retries=50)
     run_gui(work, scenario)
-    q1 = query(work, "SELECT max, edited FROM items WHERE question = '1'")[0]
-    assert q1 == {"max": 3, "edited": 1}
+    q1 = query(work, "SELECT error_budget, edited FROM items WHERE question = '1'")[0]
+    assert q1 == {"error_budget": 3, "edited": 1}
     export = work.parent.parent / "export"           # in the working folder, next to build/
     assert (export / "CP1_Midterm_Exam_Fall_2026_scores.xlsx").exists()   # Excel by default
     assert len(list((export / "correction-pdf").glob("*.pdf"))) == 3
@@ -1947,3 +1948,16 @@ def test_home_screen_entry(work):
             assert img[3, 3, 0] > img[3, 3, 2]            # blue (BGR) in the corner
         assert (await user.http_client.get("/apple-touch-icon.png")).status_code == 200
     run_gui(work, scenario)
+
+
+def test_life_hearts():
+    """The hearts life bar: always 10 hearts, one per error point (grey past the budget), lost from the right, by halves."""
+    from omr.gui.app import life_hearts
+    red = lambda h: h.count("#C10015")
+    assert life_hearts(0, 3, 3).count("<svg") == 10 and red(life_hearts(0, 3, 3)) == 0   # 7 grey
+    assert life_hearts(0, 3, 3).count("#D1D5DB") == 7 * 40
+    assert red(life_hearts(0.5, 3, 3)) == 20          # half a heart
+    assert red(life_hearts(3, 3, 3)) == 3 * 40        # all lost
+    assert red(life_hearts(5, 3, 3)) == 3 * 40        # past the budget
+    many = life_hearts(7, 20, 3)                      # beyond 10: each heart is worth two points
+    assert many.count("<svg") == 10 and red(many) == 3.5 * 40

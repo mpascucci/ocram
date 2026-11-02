@@ -2,7 +2,7 @@
 state shared by the sections: the settings, the working folder, the local model.
 
 Screens: scan and read (working folder, what it holds, parts 2-3) in scanread.py;
-overview (progress, item max/weight, model over all answers), identification
+overview (progress, item error budget/weight, model over all answers), identification
 (confirm the proposed student of each sheet), flags (page and bubble problems),
 grading by question (marks, comments, transcription and comment suggestions
 from the local model), results (export, sheet scores), settings (shared by the sections: the
@@ -83,6 +83,8 @@ def stamp_kind(strokes: int, width_mm: float, height_mm: float) -> str | None:
 
 # the grader's handle on an inline comment: a pin whose tip is its hot point (its top left, where a tap
 # edits or erases it); drawn on the screen only, never in the annotated PDF
+# on screen only, never in the annotated PDFs (the zigzag, the pins, the eraser): blue, not the marks' red
+SCREEN_ONLY = theme.BLUE
 PIN_PATH = ("M0,0 C-4,-10 -11,-16 -11,-25 a11,11 0 1 1 22,0 C11,-16 4,-10 0,0 Z")
 LINE_GAP_MM = 9   # omr.typ's line-gap: a written answer area is struck through once per line
 FADE_MS = 250     # a new answer fades in
@@ -533,13 +535,13 @@ def overview_page() -> None:
 
             def save(item=item, field=None, value=None):
                 current = next(i for i in g.items(db()) if i.key == item.key)
-                g.set_item_params(db(), current, value if field == "max" else current.max,
+                g.set_item_params(db(), current, value if field == "error_budget" else current.error_budget,
                                   value if field == "weight" else current.weight)
                 total[0].set_text(total_text(g.items(db())))
             dense = "dense borderless hide-bottom-space"
             with ui.element("div").classes(cell):
-                ui.number(value=item.max, min=0.5, step=0.5,
-                          on_change=lambda e, item=item: e.value and save(item, "max", e.value)
+                ui.number(value=item.error_budget, min=1, step=1,
+                          on_change=lambda e, item=item: e.value and save(item, "error_budget", e.value)
                           ).classes("w-12").props(dense)
             with ui.element("div").classes(cell):
                 ui.number(value=item.weight, min=0, step=0.5,
@@ -1320,14 +1322,14 @@ def zero_overlay(view: View) -> str:
 
 
 def zigzag(view: View, gap: View) -> str:
-    """A red zigzag under the whole length of a gap, like a spelling checker's."""
+    """A blue zigzag under the whole length of a gap, like a spelling checker's."""
     (x0, y), (x1, _) = view.to_px(gap.x + CTX.layout.gap_pad_mm, gap.y + gap.h - GAP_PAD_Y_MM), \
         view.to_px(gap.x + gap.w - CTX.layout.gap_pad_mm, 0)
     y += 6
     step, amp = 12, 5
     points = [(x0 + k * step, y + (amp if k % 2 else 0)) for k in range(int((x1 - x0) / step) + 1)]
     points.append((x1, y + (amp if len(points) % 2 == 0 else 0)))
-    return ('<polyline fill="none" stroke="#d00" stroke-width="3" stroke-linejoin="round" points="'
+    return (f'<polyline fill="none" stroke="{SCREEN_ONLY}" stroke-width="3" stroke-linejoin="round" points="'
             + " ".join(f"{px:.0f},{py:.0f}" for px, py in points) + '" />')
 
 
@@ -1380,7 +1382,7 @@ def svg_overlay(view: View, marks: list, comments: list, hands: list = ()) -> st
                        + block(cx + 32, cy + 10))
         else:   # inline: the text alone, from where it was placed (its top left, as in the PDF)
             out.append(block(cx, cy + 26)
-                       + f'<g transform="translate({cx},{cy})"><path d="{PIN_PATH}" fill="#d00" stroke="#fff" stroke-width="2" />'
+                       + f'<g transform="translate({cx},{cy})"><path d="{PIN_PATH}" fill="{SCREEN_ONLY}" stroke="#fff" stroke-width="2" />'
                          '<circle cy="-25" r="4" fill="#fff" /></g>')
     return "".join(out)
 
@@ -1483,7 +1485,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                      "Go to Flags" if flags else "Go to Identification", "/flags" if flags else "/ident")
         return
     state = {"item": next((i for i in items if i.key == item), items[0]), "copy": copy or None,
-             "tool": "X", "only_todo": False, "names": False, "compare": False}
+             "tool": "stamp" if mode else "X", "only_todo": False, "names": False, "compare": False}
 
     def to_grade(store, c: int, it: g.Item) -> bool:
         """Not confirmed yet (multiple choice read automatically included), and on a scanned page."""
@@ -1547,26 +1549,31 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             open_path(pdf)
 
     def set_item_param(field: str, value) -> None:
-        """The Error budget and Question weight boxes of the answer header: the item's max (errors
+        """The Error budget and Weight boxes of the question and solution card: the item's error budget (errors
         giving 0 points) or weight changes for every copy, at each change; the bar and the score
         follow (not redrawn: the box keeps the focus)."""
         it = state["item"]
-        old = it.max if field == "max" else it.weight
-        if value is None or value < (0.5 if field == "max" else 0) or value == old:
+        old = it.error_budget if field == "error_budget" else it.weight
+        if value is None or value < (0.5 if field == "error_budget" else 0) or value == old:
             return
-        g.set_item_params(db(), it, float(value) if field == "max" else it.max,
+        g.set_item_params(db(), it, float(value) if field == "error_budget" else it.error_budget,
                           float(value) if field == "weight" else it.weight)
         state["item"] = it = next(i for i in g.items(db()) if i.key == it.key)
-        info.refresh()
         if state["copy"] is not None and state.get("points"):
             score_bar(g.sheet_score(db(), state["copy"], [it]), it)
 
     def score_bar(score, it: g.Item) -> None:
         """The life bar and the score of the answer header, for this score."""
         points = score.items[it.key]
-        state["kept"].style(f"width: {100 * points / it.weight if it.weight else 100:.1f}%")
-        state["errors"].set_text(f"{score.errors[it.key]:g} / {it.max:g} errors")
-        state["points"].set_text(f"{points:.2f} / {it.weight:g} w.pts")
+        if state.get("hearts") is not None:
+            state["hearts"].set_content(life_hearts(score.errors[it.key], it.error_budget, 3))
+        else:
+            state["kept"].style(f"width: {100 * points / it.weight if it.weight else 100:.1f}%")
+        state["errors"].set_text(f"{score.errors[it.key]:g} / {it.error_budget:g} errors")
+        if state.get("hearts") is not None:
+            state["points"].set_text(life_label(score.errors[it.key], it.error_budget, points))
+        else:
+            state["points"].set_text(f"{points:.2f} / {it.weight:g} w.pts")
 
     def set_zero(on: bool) -> None:
         """The 0 points button (or `0`): pressed, red, until clicked again."""
@@ -1726,21 +1733,21 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             copy_nav(copy)
             ui.space()
             # the points as a life bar: green while kept, red where lost; the errors in its tooltip
-            with ui.element("div").classes("w-48 h-3 rounded-full bg-red-5 overflow-hidden"):
-                state["kept"] = ui.element("div").classes("h-full bg-positive")
-                state["errors"] = ui.tooltip()
-            state["points"] = ui.label().classes("text-sm font-bold ml-2") \
+            if hearts_style():
+                with ui.element("div"):
+                    state["hearts"] = ui.html("", sanitize=False)
+                    state["errors"] = ui.tooltip()
+            else:
+                state["hearts"] = None
+                with ui.element("div").classes("w-48 h-3 rounded-full bg-red-5 overflow-hidden"):
+                    state["kept"] = ui.element("div").classes("h-full bg-positive")
+                    state["errors"] = ui.tooltip()
+            # a fixed width with the hearts: the centred bar doesn't move when the label's text changes
+            state["points"] = ui.label().classes("text-sm font-bold ml-2" + (" w-64 whitespace-nowrap" if hearts_style() else "")) \
                 .tooltip("weighted points = points × weight")
             score_bar(score, it)
+            state["points"].set_visibility(not (mode and state["hearts"] is not None))   # hearts on the tablet: no label
             ui.space()
-            if not mode:   # on the tablet: changed on the PC (Overview, or here)
-                # the item's points and weight, for every copy (as in Overview)
-                ui.number("Error budget", value=it.max, min=0.5, step=0.5,
-                          on_change=lambda e: set_item_param("max", e.value)) \
-                    .props("dense").classes("w-24").tooltip("The number of errors that gives 0 points, for every copy")
-                ui.number("Weight", value=it.weight, min=0, step=0.5,
-                          on_change=lambda e: set_item_param("weight", e.value)) \
-                    .props("dense").classes("w-14").tooltip("The weight of this item in the total, for every copy")
             pages = sorted({v.page for v in views}) or item_pages(it)
             for page in pages:
                 label = "" if len(pages) == 1 else f"p. {page}"
@@ -1783,7 +1790,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             compare = ui.switch("Compare", value=False, on_change=lambda e: set_compare(e.value)) \
                 .tooltip("Every copy's answer to this item, one below the other; click one to grade it (v)")
             # on the tablet: large buttons for the finger or the pen, short labels and icons
-            tool = (IconToggle(TOUCH_TOOLS, value="X", on_change=lambda e: pick_tool(e.value, look))
+            tool = (IconToggle(TOUCH_TOOLS, value="stamp", on_change=lambda e: pick_tool(e.value, look))
                     .props("size=lg").classes("omr-tools omr-groups-touch") if mode   # apart, not one bar (CSS above)
                     else ui.toggle(TOOLS, value="X", on_change=lambda e: (state.update(tool=e.value),
                                                                            tell_tool(e.value))).classes("omr-groups-pc"))
@@ -1823,8 +1830,20 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     @ui.refreshable
     def info() -> None:
         it = state["item"]
-        with ui.expansion(f"{it.label}: question and solution   (points {it.max:g}, weight {it.weight:g})",
-                          value=False).classes("w-full bg-white").props("switch-toggle-side"):   # arrow first
+        with ui.expansion(f"{it.label}: question and solution   (points {it.error_budget:g}, weight {it.weight:g})",
+                          value=False).classes("w-full bg-white").props("switch-toggle-side") as box:   # arrow first
+            # the item's error budget and weight, for every copy (as in Overview), in place of the
+            # label's figures; a click or key in a box doesn't fold the card
+            with box.add_slot("header"), ui.row().classes("items-center gap-4 w-full no-wrap"):
+                ui.label(f"{it.label}: question and solution")
+                ui.number("Error budget", value=it.error_budget, min=1, step=1,
+                          on_change=lambda e: set_item_param("error_budget", e.value)) \
+                    .props("dense").classes("w-28").tooltip("The number of errors that gives 0 points, for every copy") \
+                    .on("click.stop", lambda: None).on("keyup.stop", lambda: None)
+                ui.number("Weight", value=it.weight, min=0, step=0.5,
+                          on_change=lambda e: set_item_param("weight", e.value)) \
+                    .props("dense").classes("w-20").tooltip("The weight of this item in the total, for every copy") \
+                    .on("click.stop", lambda: None).on("keyup.stop", lambda: None)
             with ui.row().classes("w-full no-wrap gap-6"):
                 ui.markdown(question_markdown(it)).classes("w-1/2 text-sm")
                 ui.markdown(f"**Solution**\n\n{it.solution or '_no solution_'}").classes("w-1/2 text-sm text-red-9")
@@ -1931,11 +1950,12 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     tbox = None
                     # transcription and comment in a row of their own: the transcription column as tall
                     # as the comment column (not the image), its box filling it, Transcribe level with Auto comment
+                    side = "w-72" if mode else "w-[27rem]"   # the text columns: wider on the desktop
                     with ui.row().classes("no-wrap gap-4 items-stretch shrink-0"):
                         if view.gaps:   # a fill the gaps: each gap's transcription beside its solution
                             gap_list(copy, it, view, buttons, retouch)
                         elif not view.sketch:   # a drawing: commented from its image, not transcribed
-                            with ui.column().classes("w-72 gap-1"):
+                            with ui.column().classes(f"{side} gap-1"):
                                 ui.label("Transcription (model, may be wrong: editable)").classes("text-xs text-grey-7")
                                 # corrected by hand: Comment then comments on the corrected text
                                 tbox = ui.textarea(value=g.transcription(store, copy, it, view.n) or "",
@@ -1946,7 +1966,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                                 buttons.append(ui.button("Transcribe", icon="subject",
                                                          on_click=lambda view=view: transcribe_one(copy, it, view)
                                                          ).props("flat dense"))
-                        with ui.column().classes("w-72 gap-1"):
+                        with ui.column().classes(f"{side} gap-1"):
                             ui.label("Comment (placed with the Comment tool)").classes("text-xs text-grey-7")
                             with ui.row().classes("w-full no-wrap items-start gap-1"):
                                 box = ui.textarea(value=g.draft(store, copy, it, view.n)["text"],
@@ -1956,7 +1976,6 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                                 ui.button(icon="add_comment", on_click=lambda view=view, box=box:
                                           place_comment(copy, it, view, box.value)
                                           ).props("flat dense round").tooltip("Place this comment: then click on the answer")
-                            saved_comment_select(it, box)
                             gen = ui.button("Auto comment", icon="auto_awesome").props("flat dense")
                             buttons.append(gen)
                     gen.on_click(lambda view=view, box=box, tbox=tbox, gen=gen:
@@ -1993,6 +2012,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                         retouch()
                         tint(box, n)
                     box.on_value_change(edited)
+            ui.space()   # Transcribe at the bottom, level with Auto comment (the row stretches the column)
             buttons.append(ui.button("Transcribe", icon="subject", on_click=lambda: transcribe_one(copy, it, view))
                            .props("flat dense"))
 
@@ -2181,11 +2201,20 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                             return
                         score = g.sheet_score(store, c, [it])
                         points = score.items[it.key]
-                        with ui.element("div").classes("w-32 h-2 rounded-full bg-red-5 overflow-hidden ml-4 shrink-0"):
-                            ui.element("div").classes("h-full bg-positive").style(
-                                f"width: {100 * points / it.weight if it.weight else 100:.1f}%")
-                            ui.tooltip(f"{score.errors[it.key]:g} / {it.max:g} errors")
-                        ui.label(f"{points:.2f} / {it.weight:g} w.pts").classes("text-sm")
+                        if hearts_style():
+                            with ui.element("div").classes("ml-4 shrink-0"):
+                                ui.html(life_hearts(score.errors[it.key], it.error_budget, 2), sanitize=False)
+                                ui.tooltip(f"{score.errors[it.key]:g} / {it.error_budget:g} errors")
+                        else:
+                            with ui.element("div").classes("w-32 h-2 rounded-full bg-red-5 overflow-hidden ml-4 shrink-0"):
+                                ui.element("div").classes("h-full bg-positive").style(
+                                    f"width: {100 * points / it.weight if it.weight else 100:.1f}%")
+                                ui.tooltip(f"{score.errors[it.key]:g} / {it.error_budget:g} errors")
+                        if hearts_style():
+                            if not mode:
+                                ui.label(life_label(score.errors[it.key], it.error_budget, points)).classes("text-sm")
+                        else:
+                            ui.label(f"{points:.2f} / {it.weight:g} w.pts").classes("text-sm")
                         ui.space()
                         ui.switch("0 points", value=g.is_zero(store, c, it),
                                   on_change=lambda e: switched(c, "zero", e.value)).props("dense color=negative")
@@ -2690,7 +2719,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     # to the image as shown
     ui.add_body_html(f"""<script>
     (() => {{
-      window.omrTool = 'X';
+      window.omrTool = '{"stamp" if mode else "X"}';
       const ghost = document.createElement('div');
       ghost.style.cssText = 'position: fixed; pointer-events: none; opacity: 0.5; display: none; z-index: 9000';
       document.addEventListener('DOMContentLoaded', () => document.body.appendChild(ghost));
@@ -2698,10 +2727,10 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         'X': `<path d="M${{-d}},${{-d}} L${{d}},${{d}} M${{-d}},${{d}} L${{d}},${{-d}}" stroke="#d00" stroke-width="7" />`,
         '~': '<text x="0" y="20" fill="#d00" font-size="90" font-weight="bold" text-anchor="middle">~</text>',
         // the eraser: the disk within which it takes a mark or a comment
-        'erase': `<circle r="{ERASE_RADIUS_MM * PX_PER_MM:.1f}" fill="#d00" fill-opacity="0.5" stroke="#d00" stroke-width="2" />`,
+        'erase': `<circle r="{ERASE_RADIUS_MM * PX_PER_MM:.1f}" fill="{SCREEN_ONLY}" fill-opacity="0.5" stroke="{SCREEN_ONLY}" stroke-width="2" />`,
         // a comment: where its text will start (an inline one's top left); the text a Place button sent, if any
         'comment': () => {{
-          const pin = '<path d="{PIN_PATH}" fill="#d00" stroke="#fff" stroke-width="2" /><circle cy="-25" r="4" fill="#fff" />';
+          const pin = '<path d="{PIN_PATH}" fill="{SCREEN_ONLY}" stroke="#fff" stroke-width="2" /><circle cy="-25" r="4" fill="#fff" />';
           const lines = window.omrGhostText || ['text'], esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
           return pin + '<text y="26" font-size="30" fill="#b45309" stroke="#fff" stroke-width="6" paint-order="stroke">'
             + lines.map((t, i) => `<tspan x="0" dy="${{i ? 34 : 0}}">${{esc(t) || '&#160;'}}</tspan>`).join('') + '</text>';
@@ -2767,7 +2796,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     if mode:
         # the Stamp pen: the stylus writes on an answer image; its strokes show in red and each one is
         # erased when it is too old (the setting stamp_delay after it ended). Strokes less than that
-        # apart on the same image make one writing; that long after the last one a lone stroke is sent (a second stroke sends the writing at once)
+        # apart on the same image make one writing; that long after the last one a lone stroke is sent (a second stroke sends the writing after 0.2 s)
         # (stroke count, centre and size as shares of the image). Fingers are untouched.
         ui.add_body_html(f"""<script>
         (() => {{
@@ -2816,13 +2845,13 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             const g = group;
             const send = () => {{
               group = null;
-              strokes = []; kick();   // the writing is replaced by the mark: its strokes go at once
+              strokes = []; kick();   // the writing is replaced by the mark: its strokes go now
               const r = g.el.getBoundingClientRect();
               emitEvent('omr_stamp', {{key: +g.el.dataset.stamp, n: g.n,
                 cx: ((g.x0 + g.x1) / 2 - r.left) / r.width, cy: ((g.y0 + g.y1) / 2 - r.top) / r.height,
                 w: (g.x1 - g.x0) / r.width, h: (g.y1 - g.y0) / r.height}});
             }};
-            if (g.n >= 2) send(); else timer = setTimeout(send, GAP);   // a second stroke: an X, at once
+            timer = setTimeout(send, g.n >= 2 ? 200 : GAP);   // a second stroke: an X, after a short pause to see the strokes
           }};
           document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
         }})();
@@ -2993,6 +3022,37 @@ def start_job(what: str, items: list[g.Item], label: str) -> None:
         finally:
             job["running"] = False
     background_tasks.create(work())
+
+
+# a pixel heart, 8 wide and 7 high
+HEART = (".XX..XX.", "XXXXXXXX", "XXXXXXXX", "XXXXXXXX", ".XXXXXX.", "..XXXX..", "...XX...")
+
+
+def hearts_style() -> bool:
+    return settings.LIFE_STYLES[CTX.settings["life_style"]] == "hearts"
+
+
+def life_hearts(errors: float, budget: float, px: int) -> str:
+    """The life bar as pixel hearts (SVG): always 10, one per error point of the budget (beyond 10
+    each is worth more), the ones past the budget grey; green while kept, red where lost, half a
+    heart at a time, the lost part from the right. `px`: the size of a pixel."""
+    n = max(1, min(10, math.ceil(budget - 1e-9)))
+    lost = 2 * n if errors >= budget else min(2 * n, max(0, round(2 * errors * n / budget)))
+    hearts = []
+    for i in range(10):   # the budget's hearts from the right lose first
+        halves = min(2, max(0, lost - 2 * (n - 1 - i))) if i < n else 0
+        red_from = 8 - 4 * halves   # the columns from here on are red
+        green = "#21BA45" if i < n else "#D1D5DB"
+        cells = "".join(
+            f'<rect x="{c}" y="{r}" width="1" height="1" fill="{"#C10015" if c >= red_from else green}"/>'
+            for r, row in enumerate(HEART) for c, ch in enumerate(row) if ch == "X")
+        hearts.append(f'<svg width="{8 * px}" height="{7 * px}" viewBox="0 0 8 7" shape-rendering="crispEdges">{cells}</svg>')
+    return f'<div style="display: flex; gap: {px}px">{"".join(hearts)}</div>'
+
+
+def life_label(errors: float, budget: float, points: float) -> str:
+    """The label after the hearts."""
+    return f"{max(0, budget - errors):g} errors left (w.pts {points:.2f})"
 
 
 def settings_select(key: str, label: str, on_change=None) -> ui.select:
@@ -3805,6 +3865,12 @@ def settings_page() -> None:
                  "A stroke is remembered, and shown in red, for this long after it ended: strokes closer "
                  "than that make one writing, and the mark is placed when it has passed.").classes("text-sm text-grey-8")
         settings_select("stamp_delay", "Stroke memory").classes("w-32")
+    with ui.card().classes("w-full max-w-4xl"):
+        ui.label("Error life bar").classes("text-lg font-bold")
+        ui.label("Grading: the errors of an answer as a bar, or as pixel hearts (one per error point, at most "
+                 "10; green while kept, red where lost). Applies when an answer is opened again."
+                 ).classes("text-sm text-grey-8")
+        settings_select("life_style", "Style").classes("w-32")
     with ui.card().classes("w-full max-w-4xl"):
         ui.label("Comments on the answers").classes("text-lg font-bold")
         ui.label("Inline comments are drawn on the answer image in lines of at most this many characters "

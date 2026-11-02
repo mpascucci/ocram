@@ -41,7 +41,7 @@ In Correction (`omr correct-gui`), tab **Scan and read**: this folder if chosen 
 - **Identification**: confirm the student of each sheet;
 - **Flags**, about the scanned pages only: flags to resolve, unrecognised page (say which copy and page it is, or ignore it) and duplicate page (confirm the scan to keep, the best one suggested), with **Resolve**; resolved flags stay listed in green and can be changed. Warnings, missing page and scan problem, have no Resolve: scan the page again into `scans/` (the better scan is used automatically);
 - **Grading**: question by question, X (1 error) / ~ (½ error) marks and comments on each answer;
-- **Overview**: progress, item max and weight;
+- **Overview**: progress, item error budget and weight;
 - **Results**: scores, then **Export**: the scores (`export/<course>_<title>_scores.csv`) and one annotated PDF per student in `export/correction-pdf/`.
 
 The models used (transcription, comments, identification) are chosen in **Settings**.

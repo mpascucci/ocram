@@ -63,7 +63,7 @@ def test_sketch_areas_not_transcribed(store):
 
 
 def test_marks_change_scores(store):
-    q2, q3b = item(store, "2"), item(store, "3b")       # Q2 max 8 weight 8, Q3b max 1 weight 2
+    q2, q3b = item(store, "2"), item(store, "3b")       # Q2 budget 8 weight 8, Q3b budget 1 weight 2
     before = g.sheet_score(store, 1).raw
     mid = g.add_mark(store, 1, q2, 1, 150, 160, "X")
     g.add_mark(store, 1, q2, 1, 150, 170, "~")
@@ -78,7 +78,7 @@ def test_marks_change_scores(store):
     assert g.answer_status(store, 1, q2) == "done"
     g.set_item_params(store, q2, 10, 8)
     q2 = item(store, "2")
-    assert q2.max == 10 and g.sheet_score(store, 1).items["2"] == pytest.approx((10 - 0.5) / 10 * 8)
+    assert q2.error_budget == 10 and g.sheet_score(store, 1).items["2"] == pytest.approx((10 - 0.5) / 10 * 8)
 
 
 def test_deleting_an_auto_mark_keeps_it_deleted(store):
@@ -342,11 +342,17 @@ def test_wrong_gaps_is_a_visual_help(store):
         g.save_transcription(store, copy, it, n, text, "m", "2", 0.1)
     assert g.wrong_gaps(store, copy, it, [1, 2, 3, 4]) == {3, 4}   # case, accents, final dot don't matter; empty does
     assert g.wrong_gaps(store, copy, it, [5]) == set()             # no such gap: not judged
+    code = replace(it, areas=(("", "`3`"), ("", '`"abab"`'), ("", "`+=`")))   # answers written as code
+    for n, text in ((1, "3"), (2, '"abab"'), (3, "-=")):
+        g.save_transcription(store, copy, code, n, text, "m", "2", 0.1)
+    assert g.wrong_gaps(store, copy, code, [1, 2, 3]) == {3}       # the solution's backticks don't count
     assert g.marks_of(store, copy, it) == g.marks_of(store, copy, it)   # and no mark is made by it
 
 
 def test_empty_transcription_is_cleaned():
     from omr.read import clean_transcription
-    assert clean_transcription(" [empty] \n") == "" and clean_transcription("[Empty]") == ""
-    assert clean_transcription('""') == "" and clean_transcription(" '' ") == "" and clean_transcription("") == ""
+    assert clean_transcription(" NO_HANDWRITING\n") == "" and clean_transcription(" No_handwriting.") == ""
+    assert clean_transcription('"no_handwriting"') == "" and clean_transcription("") == ""
+    for code in ("[]", "[ ]", '""', "''", "_"):                  # real answers in code
+        assert clean_transcription(code) == code
     assert clean_transcription(" x = 1 ") == "x = 1" and clean_transcription('"hi"') == '"hi"'   # real quotes stay

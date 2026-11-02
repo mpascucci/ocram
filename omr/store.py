@@ -70,12 +70,12 @@ CREATE TABLE IF NOT EXISTS students (
 CREATE TABLE IF NOT EXISTS items (
     question TEXT NOT NULL,
     part     TEXT NOT NULL,              -- '' for a question without parts
-    max      REAL NOT NULL,
+    error_budget REAL NOT NULL,
     weight   REAL NOT NULL,
     bonus    INTEGER NOT NULL,
     text     TEXT,                       -- question text (from the items file)
     solution TEXT,
-    edited   INTEGER NOT NULL DEFAULT 0, -- max/weight changed in the GUI: keep on re-runs
+    edited   INTEGER NOT NULL DEFAULT 0, -- error budget/weight changed in the GUI: keep on re-runs
     PRIMARY KEY (question, part)
 );
 CREATE TABLE IF NOT EXISTS sheets (

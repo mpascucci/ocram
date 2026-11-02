@@ -233,7 +233,7 @@ def generate_page() -> None:
     # 1. working folder: once chosen, one line (Change shows the chooser again)
     with theme.card("1. Working folder", "folder",
                     "One folder per exam, outside OneDrive and outside this project: it holds the exam source, "
-                    "the PDFs, the class list and, after the exam, the scans."):
+                    "the PDFs, the class list and, after the exam, the scans.", narrow=folder is None):
         if folder:
             line = theme.folder_line(folder, lambda: (line.set_visibility(False), chooser.set_visibility(True)))
         else:
