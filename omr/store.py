@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS items (
     text     TEXT,                       -- question text (from the items file)
     solution TEXT,
     edited   INTEGER NOT NULL DEFAULT 0, -- error budget/weight changed in the GUI: keep on re-runs
+    separate INTEGER NOT NULL DEFAULT 0, -- 1: answered on a separate sheet (no crop: the manual score only)
     PRIMARY KEY (question, part)
 );
 CREATE TABLE IF NOT EXISTS sheets (
@@ -194,6 +195,12 @@ CREATE TABLE IF NOT EXISTS answers_done (  -- answers the corrector has finished
     question TEXT NOT NULL, part TEXT NOT NULL,
     PRIMARY KEY (copy, question, part)
 );
+CREATE TABLE IF NOT EXISTS manual_scores (  -- a score typed by the corrector (the manual score button), over the marks
+    copy     INTEGER NOT NULL,
+    question TEXT NOT NULL, part TEXT NOT NULL,
+    score    REAL NOT NULL,              -- weighted points, 0 to the item's weight
+    PRIMARY KEY (copy, question, part)
+);
 CREATE TABLE IF NOT EXISTS grade_overrides (  -- a letter grade chosen by the corrector (Results), over the computed one
     copy   INTEGER PRIMARY KEY,
     letter TEXT NOT NULL
@@ -239,7 +246,8 @@ class Store:
                                         ("pages", "assigned", "TEXT"), ("pages", "footer", "TEXT"),
                                         ("pages", "scan_problem", "TEXT"), ("pages", "ignored_by", "TEXT"),
                                         ("sheets", "note", "TEXT"),
-                                        ("crops", "sketch", "INTEGER NOT NULL DEFAULT 0")):
+                                        ("crops", "sketch", "INTEGER NOT NULL DEFAULT 0"),
+                                        ("items", "separate", "INTEGER NOT NULL DEFAULT 0")):
             if column not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
                 if (table, column) == ("pages", "problem"):

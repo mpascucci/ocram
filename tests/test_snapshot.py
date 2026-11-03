@@ -52,6 +52,7 @@ def test_make_and_extract(tmp_path):
     assert not (folder / "build" / "exam.json").exists()   # only in the zip
     assert data["course"] == "CP1 — Computer Programming 1" and data["title"] == "Midterm Exam · Fall 2026"
     assert data["pages"] == 7 and data["copies"] == 3 and len(data["items"]) == 24 and data["created"]
+    assert data["course_code"] == "CP1"   # no course_code in exam.toml: from the exam identifier
     texts = parse_items(folder / f"{STEM}.typ")
     assert snapshot.item_texts(data) == {k: texts[k] for k in snapshot.item_texts(data)}
     layout = load_layout(snapshot.extract(snap, folder))

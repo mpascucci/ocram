@@ -22,14 +22,14 @@ from pathlib import Path
 
 from fastapi import HTTPException
 from fastapi.responses import FileResponse
-from nicegui import app, run, ui
+from nicegui import app, ui
 
 from . import app as A, settings, theme
 from .. import convert, editor as E, snapshot
-from .common import open_once, pick_path, run_step, step_dialog, STEP
-from .generate import build_both, color_select, guide_dialog, tabs
-from ..examfolder import BUILD, TEMPLATE, config as exam_config, exam_source, sync_codes
-from ..ollama import Ollama, OllamaCancelled, OllamaError
+from .common import open_once, run_step, step_dialog, STEP
+from .generate import build_both, color_select, copies_pdf, guide_dialog, tabs
+from .importexam import convert_dialog
+from ..examfolder import BUILD, TEMPLATE, config as exam_config, exam_source, print_pdf, sync_codes
 
 KEYS = itertools.count(1)
 # the cards' left border; a skipped question's card is gray, a section's blue (omr-skipped, omr-section)
@@ -323,254 +323,8 @@ def store_image(folder: Path, name: str, data: bytes) -> str:
         k += 1
 
 
-def placeholder_image(folder: Path) -> None:
-    """images/placeholder.svg (a square crossed by its diagonals) for a new image card, if missing."""
-    target = folder / E.PLACEHOLDER
-    if not target.exists():
-        target.parent.mkdir(exist_ok=True)
-        target.write_bytes((Path(E.__file__).parent / "templates" / "placeholder.svg").read_bytes())
-
-
 def shown_pdf(source: Path, solutions: bool) -> Path:
     return source.with_name(source.stem + "_solutions.pdf") if solutions else source.with_suffix(".pdf")
-
-
-def convert_dialog(source: Path, on_append, base_text) -> None:
-    """Convert an existing exam into the omr syntax (plan/13-conversion.md): a Chat tab (the
-    prompts to copy, the syntax guides to download: the user gives the exam to a chat model
-    themselves), an Offline model tab (a file or pasted text, an Ollama model chosen and
-    remembered, one call), then the answer, shared: pasted or written by the model, Check (the
-    review: each question ✓ or ✗ with its reason, built after `base_text()`, the editor's text) and
-    Append (`on_append(text)`)."""
-    s = A.CTX.settings
-    state: dict = {"exam": "", "file": None, "tab": "chat"}
-
-    with theme.dialog("Import an exam", "xl") as dialog:
-        dialog.props("persistent")   # a conversion takes minutes: not lost by a click outside
-        with ui.tabs(on_change=lambda e: state.update(tab=e.value)).props("dense no-caps align=left") \
-                .classes("w-full") as tab_bar:
-            chat_tab = ui.tab("chat", "Chat", icon="forum")
-            ui.tab("offline", "Offline model", icon="computer")
-        with ui.tab_panels(tab_bar, value=chat_tab).classes("w-full"):
-            with ui.tab_panel("chat").classes("p-2 gap-2"):
-                ui.label("Copy the prompt into a chat, then give the chat your exam (paste it or attach the "
-                         "file). Paste its answer below.").classes("text-sm")
-                with ui.row().classes("items-center gap-6"):
-                    with ui.row().classes("items-center gap-1 no-wrap"):
-                        ui.label("Reply:").classes("text-sm text-grey-8")
-                        ui.toggle({False: "In the chat", True: "As a file"}, value=s["conversion_file"],
-                                  on_change=lambda e: (s.update(conversion_file=bool(e.value)), settings.save(s))) \
-                            .props("dense no-caps").mark("convert-output") \
-                            .tooltip("In the copied prompt: the answer in the chat (one code block to copy), or as a "
-                                     "file to download (exam.typ: drop it onto the answer field)")
-                    ui.switch("Ask the model to write the solutions", value=s["conversion_solutions"],
-                              on_change=lambda e: (s.update(conversion_solutions=bool(e.value)), settings.save(s))) \
-                        .classes("text-sm").mark("convert-solutions") \
-                        .tooltip("In the copied prompt: a short solution written by the model for every open question "
-                                 "and drawing the exam gives none (off: those stay empty)")
-                    details = ui.switch("Update the exam's details (course, title, running header, date)", value=True).classes("text-sm") \
-                        .mark("convert-details") \
-                        .tooltip("The complete prompt asks for the exam's header: on Append, its course, title, "
-                                 "running header and date written into the exam's header; the codes of the exam "
-                                 "identifier and the rest unchanged")
-                for complete, label, tip, use in (
-                        (True, "Complete", "Also tables, images, code listings, page breaks: for large "
-                                           "online models", "(requires a strong AI chatbot)"),):
-                    with ui.row().classes("items-center gap-3 no-wrap"):
-                        ui.button(f"Copy {label.lower()} prompt", icon="content_copy",
-                                  on_click=lambda c=complete: (ui.clipboard.write(convert.prompt(c, solutions=s["conversion_solutions"],
-                                                                                     file=s["conversion_file"])),
-                                                               ui.notify("Prompt copied"))) \
-                            .props("outline no-caps").classes("w-56").mark(f"copy-{label.lower()}").tooltip(tip)
-                        name, _ = convert.guide_file(complete)
-                        ui.button(name, icon="download",
-                                  on_click=lambda c=complete: ui.download.content(*reversed(convert.guide_file(c)))) \
-                            .props("flat dense no-caps").mark(f"guide-{label.lower()}") \
-                            .tooltip(f"The {label.lower()} syntax guide alone, as Markdown, to attach to a chat")
-                        ui.label(use).classes("text-sm text-grey-8")
-            with ui.tab_panel("offline").classes("p-2 gap-2"):
-                with ui.row().classes("items-center gap-3 w-full no-wrap"):
-                    ui.button("Browse…", icon="folder_open",
-                              on_click=lambda: pick_path(str(source.parent), chosen, set(convert.FILE_TYPES))) \
-                        .props("outline no-caps").mark("convert-browse")
-                    file_label = ui.label("or paste the exam's text:").classes("text-sm text-grey-8")
-                    ui.space()
-                    # the prompt the local model gets, to read it or try it in a chat of a small model
-                    ui.label("Simplified-syntax prompt").classes("text-sm text-grey-8")
-                    ui.button(icon="content_copy",
-                              on_click=lambda: (ui.clipboard.write(convert.prompt(False)), ui.notify("Prompt copied"))) \
-                        .props("flat dense round").mark("copy-basic") \
-                        .tooltip("Copy the basic prompt (the questions' functions only), the one the local model gets")
-                    ui.button(icon="download",
-                              on_click=lambda: ui.download.content(*reversed(convert.guide_file(False)))) \
-                        .props("flat dense round").mark("guide-basic") \
-                        .tooltip(f"The basic syntax guide alone, as Markdown ({convert.guide_file(False)[0]})")
-                exam_box = ui.textarea(placeholder="The exam's text", on_change=lambda e: state.update(exam=e.value)) \
-                    .props("outlined dense rows=6").classes("w-full font-mono text-xs").mark("convert-exam")
-                with ui.row().classes("items-center gap-3 w-full no-wrap"):
-                    try:
-                        installed = sorted(A.ollama().models())
-                    except OllamaError as e:
-                        installed = []
-                        ui.icon("warning", color="orange")
-                        ui.label(str(e)).classes("text-sm text-orange-9")
-                    model = s["conversion_model"] or convert.default_model()
-                    options = installed + ([model] if model not in installed else [])
-                    ui.select(options, value=model, label="Model",
-                              on_change=lambda e: remember_model(e.value)).classes("w-56").mark("convert-model") \
-                        .tooltip("The largest qwen3.5 the memory allows: 9b with 16 GB, 4b with 8 GB")
-                    ui.switch("Discard the model's solutions", value=s["conversion_discard"],
-                              on_change=lambda e: (s.update(conversion_discard=bool(e.value)), settings.save(s))) \
-                        .classes("text-sm").mark("convert-discard") \
-                        .tooltip("The solutions of open questions and drawings emptied: small models invent them "
-                                 "when the exam has none. The right options and the gaps' answers stay (needed)")
-                    convert_button = ui.button("Convert", icon="auto_fix_high", on_click=lambda: run_model()) \
-                        .props("color=primary no-caps").mark("convert-run")
-                    spinner = ui.spinner(size="sm")
-                    spinner.set_visibility(False)
-                    stop = ui.button("Stop", icon="stop", on_click=A.stop_job).props("flat no-caps")
-                    stop.set_visibility(False)
-        ui.separator()
-        ui.label("The answer of the model:").classes("font-bold")
-        ui.label("A file from the chat (.typ, .txt) can be dropped onto the field: its text goes in where it lands.") \
-            .classes("text-xs text-grey-7")
-        # a fixed height, scrolling inside: the questions are read in the editor once appended
-        answer = ui.codemirror("", line_wrapping=True).classes("w-full omr-convert-answer").mark("convert-answer")
-        with ui.row().classes("w-full items-center"):
-            check_button = ui.button("Check", icon="fact_check", on_click=lambda: check()) \
-                .props("outline no-caps").mark("convert-check")
-            checking = ui.spinner(size="sm")
-            checking.set_visibility(False)
-            ui.space()
-            ui.button("Cancel", on_click=lambda: (A.stop_job() if running["model"] else None, dialog.close())) \
-                .props("flat")
-            ui.button("Append to exam", icon="playlist_add", on_click=lambda: append_unchecked()) \
-                .props("color=primary no-caps").mark("convert-append-now") \
-                .tooltip("Append without Check: the answer's Typst only, the comment blocks of #fill-gaps removed")
-        A.model_buttons([convert_button])   # inside the dialog: its timer goes with it
-    running = {"model": False}
-
-    def use_details() -> bool:
-        """The exam's details from the answer's header: from a chat only (the local model isn't asked)."""
-        return state["tab"] == "chat" and details.value
-
-    def remember_model(value: str) -> None:
-        s["conversion_model"] = value or ""
-        settings.save(s)
-
-    def chosen(path: str) -> None:
-        try:
-            text = convert.read_exam(Path(path))
-        except (convert.ConvertError, OSError) as e:
-            ui.notify(str(e), type="negative", multi_line=True)
-            return
-        state.update(exam=text, file=Path(path))
-        exam_box.value = text
-        file_label.set_text(f"{Path(path).name}: its text below")
-
-    async def run_model() -> None:
-        exam = (state["exam"] or "").strip()
-        if not exam:
-            ui.notify("Choose a file or paste the exam's text first", type="warning")
-            return
-        model = s["conversion_model"] or convert.default_model()
-        job = A.claim_model("convert", state["file"].name if state["file"] else "the pasted exam", 1)
-        if job is None:
-            return
-        client = Ollama(A.CTX.ollama_url, timeout=float(s["conversion_timeout"]),
-                        num_predict=s["conversion_tokens"], num_ctx=convert.NUM_CTX)
-        running["model"] = True
-        convert_button.set_enabled(False)
-        spinner.set_visibility(True)
-        stop.set_visibility(True)
-        try:
-            text, seconds = await run.io_bound(convert.convert, client, model, exam)
-            job["done"] = 1
-        except OllamaCancelled:
-            ui.notify("Stopped")
-            return
-        except OllamaError as e:
-            job["error"] = str(e)
-            ui.notify(str(e), type="negative", multi_line=True)
-            return
-        finally:
-            job["running"] = running["model"] = False
-            if not dialog.is_deleted:   # closed meanwhile: Cancel stops the model
-                convert_button.set_enabled(True)
-                spinner.set_visibility(False)
-                stop.set_visibility(False)
-        if dialog.is_deleted:
-            return
-        text = convert.answer_typst(text)
-        answer.value = convert.discard_solutions(text) if s["conversion_discard"] else text
-        ui.notify(f"Converted in {seconds:.0f} s: check the answer")
-        await check()
-
-    def append_unchecked() -> None:
-        text = convert.clean(answer.value or "")
-        if not text.strip():
-            ui.notify("Paste the chat's answer first, or convert with the local model", type="warning")
-            return
-        on_append(text, convert.answer_header(answer.value or "") if use_details() else None)
-        dialog.close()
-
-    async def check() -> None:
-        if not (answer.value or "").strip():
-            ui.notify("Paste the chat's answer first, or convert with the local model", type="warning")
-            return
-        check_button.set_enabled(False)
-        checking.set_visibility(True)
-        try:   # trial builds of the whole exam: off the event loop
-            r = await run.io_bound(convert.review, source, answer.value, base_text())
-        finally:
-            if not dialog.is_deleted:
-                check_button.set_enabled(True)
-                checking.set_visibility(False)
-        if dialog.is_deleted:
-            return
-        if r.text != answer.value:
-            answer.value = r.text   # cleaned: fence, header, chatter, #fill-gaps comments
-        show_review(r)
-
-    def show_review(r: convert.Review) -> None:
-        """The check's results in a popup over the dialog: each block ✓ or ✗ with its reason; Back,
-        or Append (both dialogs closed)."""
-        with theme.dialog("Check of the answer", "lg") as popup:
-            with ui.column().classes("w-full gap-1 max-h-[60vh] overflow-y-auto no-wrap").mark("convert-review"):
-                if r.error:
-                    theme.status("error", r.error)
-                for row in r.rows:
-                    with ui.row().classes("items-start gap-2 no-wrap w-full"):
-                        ui.icon("check_circle" if row.ok else "cancel", color="positive" if row.ok else "negative",
-                                size="sm")
-                        with ui.column().classes("gap-0"):
-                            name = {"question": "", "section": "Section: ", "pagebreak": "Page break",
-                                    "free": "Free content: ", "raw": "Typst: "}[row.kind]
-                            ui.label(name + (row.title if row.kind != "pagebreak" else "")) \
-                                .classes("text-sm font-medium")
-                            if row.reason:
-                                ui.label(row.reason).classes("text-xs text-red-8 whitespace-pre-wrap")
-                            for note in row.notes:
-                                ui.label(note).classes("text-xs text-grey-7")
-            broken = sum(not row.ok for row in r.rows)
-            if r.rows and broken:
-                ui.label(f"{broken} to fix: Back to fix them in the answer, or append them and fix them in the "
-                         "editor").classes("text-sm text-orange-9")
-            if r.header:   # the exam's details from the answer's header (the complete prompt)
-                ui.separator()
-                ui.label(("Exam details to write: " if use_details() else "Exam details in the answer (not written: "
-                          "Update the exam's details is off, or not in the Chat tab): ") + ", ".join(f"{name} “{value}”" for name, value in r.header.items())) \
-                    .classes("text-sm").mark("convert-details-found")
-            with ui.row().classes("w-full"):
-                ui.space()
-                ui.button("Back", on_click=popup.close).props("flat no-caps")
-                ui.button("Append to the exam", icon="playlist_add",
-                          on_click=lambda: (on_append(r.text, r.header if use_details() else None),
-                                            popup.close(), dialog.close())) \
-                    .props("color=primary no-caps").mark("convert-append").set_enabled(bool(r.rows))
-        open_once(popup)
-
-    open_once(dialog)
 
 
 @ui.page("/generate/edit")
@@ -582,7 +336,7 @@ def edit_page() -> None:
     with theme.header("generate", "Exam Generation", "", tabs(source), "Exam editor"):
         pass
     if source is None:
-        theme.status("error", "No exam source: choose the working folder and initialize the exam in Generate first.")
+        theme.status("error", "No exam source: choose the working folder and initialize or import the exam in Generate first.")
         return
     ui.add_body_html(FIT_SCRIPT)
     # leaving with unsaved edits (a tab, the home button, closing the window): the browser asks
@@ -603,6 +357,18 @@ def edit_page() -> None:
                   .omr-sheet .omr-cell .q-field__native { min-height: 28px; padding: 0; }
                   .omr-sheet .omr-cell.omr-cell-head, .omr-sheet .omr-cell-head .q-field__control { background: #eceff1; }
                   .omr-sheet .omr-cell.q-field--focused { outline: 2px solid #1e88e5; outline-offset: -2px; z-index: 1; }
+                  /* a sub-question's first row, compact: small fields and checkboxes, the arrows tight */
+                  .omr-args { font-size: 0.8rem; }
+                  .omr-args .q-field--dense .q-field__control, .omr-args .q-field--dense .q-field__marginal { height: 34px; min-height: 34px; }
+                  .omr-args .q-input.q-field--dense .q-field__native { padding-top: 12px; padding-bottom: 0; min-height: 34px; }
+                  .omr-args .q-select.q-field--dense .q-field__native { padding: 12px 0 0; min-height: 0; line-height: 1.2; }
+                  .omr-args .q-select.q-field--dense .q-field__native > span { white-space: nowrap; }
+                  .omr-args .q-select.q-field--dense:not(.q-field--labeled) .q-field__native { padding: 0; min-height: 34px; align-items: center; }
+                  .omr-args .q-field__label { font-size: 0.75rem; }
+                  .omr-args .q-field__append { padding-left: 0; }
+                  .omr-args .q-checkbox__label { padding-left: 2px; }
+                  .omr-step .q-btn { min-height: 0; height: 14px; width: 16px; padding: 0; }
+                  .omr-step .q-icon { font-size: 18px; }
                   .omr-subrows { border: 1px solid #e0e0e0; border-radius: 6px; background: #ffffff; padding: 4px; }
                   .omr-section { background: #e3f2fd; }
                   .omr-qtools .q-btn { padding: 2px; min-height: 0; }
@@ -614,7 +380,6 @@ def edit_page() -> None:
                   .omr-form .q-field--outlined.q-field--dense .q-field__native { min-height: 30px; padding: 4px 0; }
                   .omr-source .cm-editor { height: 100%; font-size: 13px; }
                   .omr-raw, .omr-raw .cm-editor { width: 100%; }
-                  .omr-convert-answer .cm-editor { height: 12rem; font-size: 12px; border: 1px solid #e0e0e0; border-radius: 4px; }
                   .omr-raw .cm-editor { font-size: 12px; border: 1px solid #e0e0e0; border-radius: 4px; }
                   .omr-gaps .cm-editor { background: #ffffff; border: 1px solid #c2c2c2; border-radius: 4px; }
                   .omr-gaps .cm-gutters { display: none; }
@@ -851,7 +616,10 @@ def edit_page() -> None:
         stays Visual) until it is fixed."""
         lead = b.text[:len(b.text) - len(b.text.lstrip())]
         trail = b.text[len(b.text.rstrip()):] if b.text.strip() else ""
-        locked = bool(exam_config(folder).get("copies_made"))
+        made = exam_config(folder).get("copies_made")
+
+        def locked() -> bool:   # copies were made, and the lock wasn't overridden (Unlock, this page only)
+            return bool(made) and not state.get("codes_unlocked")
 
         def text() -> str:
             return state["blocks"][k].text
@@ -944,12 +712,33 @@ def edit_page() -> None:
                            validation={"Capitals and digits only": lambda v: bool(E.CODE.fullmatch((v or "").strip()))}) \
                 .props("outlined dense stack-label").classes("w-28 font-mono") \
                 .mark(f"header-{name}")
-            if value is None or locked:
+            if value is None or locked():
                 box.disable()
             with box:
                 ui.tooltip("Copies were made with this code: changing it now, the printed QR codes would "
-                           "no longer match the exam" if locked else
+                           "no longer match the exam" if locked() else
                            f"Capitals and digits only (e.g. {example}): it goes in every page's QR code")
+
+        def unlock_dialog() -> None:
+            """The codes locked since copies were made: unlocked after a warning; refused once scans were
+            read with those copies (grading uses them)."""
+            if snapshot.read_with(folder) is not None:
+                ui.notify("Scans were already read with the printed copies: their codes can't change any more.",
+                          type="negative", multi_line=True)
+                return
+
+            def unlock() -> None:
+                state["codes_unlocked"] = True
+                fields.refresh()
+            with theme.dialog("Unlock the exam identifier?", "md",
+                              ("Unlock", "lock_open", unlock, "negative")) as dialog:
+                ui.label(f"Copies were made on {str(made).replace('T', ' ')}. The exam identifier (course, term "
+                         "and exam codes) is printed in the QR code of every page.").classes("text-sm")
+                theme.status("warning", "If a code changes, copies already printed can't be read: their QR codes "
+                                        "no longer match the exam. Make the exam copies PDF again and print every "
+                                        "copy again; throw away the old ones.")
+                ui.label("Unlock only if no copies were handed out yet.").classes("text-sm font-bold")
+            open_once(dialog)
 
         def identifier() -> str:
             d = E.header_fields(text())
@@ -980,9 +769,15 @@ def edit_page() -> None:
                     code_field(name, label, example, lambda: shown and shown[0].set_text(identifier()))
                 shown.append(ui.label(identifier()).classes("font-mono text-base font-medium pl-3 pb-5")
                              .mark("header-identifier"))
-                if locked:
+                if locked():
                     ui.icon("lock", size="xs").classes("text-grey-7 pb-5") \
                         .tooltip("Copies were made: the codes are locked, so that the printed QR codes match the exam")
+                    ui.button("Unlock", icon="lock_open", on_click=unlock_dialog) \
+                        .props("flat dense no-caps size=sm color=negative").classes("mb-5").mark("header-unlock") \
+                        .tooltip("Change the codes anyway (asks first)")
+                elif made:
+                    ui.icon("lock_open", size="xs", color="negative").classes("pb-5") \
+                        .tooltip("Unlocked: the printed copies no longer match if a code changes")
             instructions_group(args.get("instructions"))
 
         def instructions_group(arg: E.HeaderArg | None) -> None:
@@ -1076,6 +871,14 @@ def edit_page() -> None:
             if kind == "question":
                 ui.button(icon="content_copy", on_click=lambda: add(k + 1, state["blocks"][k])) \
                     .props("flat dense round").tooltip("Duplicate").mark(f"{name}-duplicate")
+                # merged with the question above or below: one question, the upper one's title
+                for step, icon, where in ((-1, "vertical_align_top", "above"), (1, "vertical_align_bottom", "below")):
+                    button = ui.button(icon=icon, on_click=lambda step=step: changed(E.merge(state["blocks"], k, step))) \
+                        .props("flat dense round").mark(f"{name}-merge-{'up' if step < 0 else 'down'}") \
+                        .tooltip(f"Merge with the question {where}: one question, the upper one's title, "
+                                 "its sub-questions then the lower one's")
+                    if E.merge_target(state["blocks"], k, step) is None:
+                        button.disable()
         if part == "opened":
             return
         if kind == "question":
@@ -1580,19 +1383,54 @@ def edit_page() -> None:
                         tag = type_badge(badge).classes("shrink-0" + struck).mark(f"{nm}-type")
                         info_button(SUB_HELP, f"{nm}-info", "About sub-questions") \
                             .bind_visibility_from(fold, "value")   # opened only
-                        with ui.row().classes("items-center gap-2 no-wrap") \
+                        with ui.row().classes("items-center gap-x-2 no-wrap omr-args") \
                                 .on("click", js_handler="(e) => e.stopPropagation()") \
                                 .on("keyup", js_handler="(e) => e.stopPropagation()") as opened_args:
                             sub_args(sub, nm, write)
                         opened_args.bind_visibility_from(fold, "value")
                         ui.label(summary([sub])).classes("text-sm text-grey-7 truncate min-w-0 grow" + struck) \
                             .bind_visibility_from(fold, "value", backward=lambda opened: not opened)
+                        move_button(i, sub, nm)
                         skip_button(sub, nm, write)
                 sub_form(sub, nm, write, lambda: relabel_badge(tag, sub.label()))
+                sub_flags(sub, nm, write)
             if alone:
                 handle.set_visibility(False)
             else:
                 handle.bind_visibility_from(fold, "value", backward=lambda opened: not opened)
+
+        def move_button(i: int, sub: E.Sub, nm: str) -> None:
+            """Move to…: a menu of the exam's other questions; the sub-question goes to the end of the
+            chosen one (its free content stays here). A question left empty, or pages: no longer
+            alone, is refused by Save, as after a removal."""
+            others, number = [], 0
+            for j, b in enumerate(state["blocks"]):
+                if b.kind != "question":
+                    continue
+                skipped = E.skipped(b)
+                number += 0 if skipped else 1
+                if j != k:
+                    title = E.fields(b)["title"] or ""
+                    others.append((j, ("(skipped)" if skipped else f"Q{number}") + (f" {title}" if title else "")))
+            if not others:
+                return
+
+            def move(j: int) -> None:
+                items.remove(sub)
+                write()
+                target = state["blocks"][j]
+                group = card_group(state["keys"][j], E.fields(target))
+                group.append(sub)
+                edit(j, E.set_fields(target, body=E.write_group(group)))
+                ui.notify(f"Moved to {dict(others)[j]}")
+                block_list.refresh()
+            with ui.button(icon="drive_file_move").props("flat dense round size=sm color=grey-7") \
+                    .classes("shrink-0").mark(f"{nm}-move") \
+                    .on("click", js_handler="(e) => e.stopPropagation()").tooltip("Move to another question"):
+                with ui.menu():
+                    ui.label("Move to the end of:").classes("text-xs text-grey-7 px-4 pt-2")
+                    for j, label in others:
+                        ui.menu_item(label, on_click=lambda j=j: move(j)).mark(f"{nm}-move-to-{j}")
 
         def item_box(i: int, item, handle: ui.icon) -> None:
             (sub_box if isinstance(item, E.Sub) else free_box)(i, item, handle)
@@ -1619,7 +1457,7 @@ def edit_page() -> None:
                 .props("flat dense no-caps size=sm").mark(f"{name}-add-text") \
                 .tooltip("Free content: text with light markup (`code`, *bold*, _italic_, $math$)" + kept)
             def add_image() -> None:
-                placeholder_image(source.parent)
+                E.placeholder_image(source.parent)
                 add(E.Element("image", E.image_text(E.Image())))
             ui.button("Add image", icon="image", on_click=add_image) \
                 .props("flat dense no-caps size=sm").mark(f"{name}-add-image") \
@@ -1650,6 +1488,34 @@ def edit_page() -> None:
             .tooltip("Put the sub-question back in the exam" if sub.skipped else
                      "Skip: leave it out of the PDFs (kept in the source, skip: true); the letters after it shift")
 
+    def sub_flags(sub: E.Sub, nm: str, write) -> None:
+        """The bottom of a sub-question's card, on the right: Bonus, and Separate sheet (open question,
+        drawing)."""
+        if not sub.readable:
+            return
+
+        def separate(on: bool) -> None:
+            """Answered on a separate sheet: its answer-space arguments go (the style refuses them)."""
+            for key in E.SPACE_ARGS[sub.func] if on else ():
+                sub.set_arg(key, None)
+            sub.set_arg("separate-sheet", "true" if on else None)
+            write()
+            block_list.refresh()
+
+        def bonus(on: bool) -> None:
+            sub.set_arg("bonus", "true" if on else None)
+            write()
+        with ui.row().classes("w-full justify-end items-center gap-4 omr-args"):
+            if sub.func in ("open-question", "drawing"):
+                with ui.checkbox("Separate sheet", value=sub.arg("separate-sheet") == "true",
+                                 on_change=lambda e: separate(e.value)).props("dense size=sm") \
+                        .mark(f"{nm}-separate-sheet"):
+                    ui.tooltip("Answered on a separate sheet: a one-line note in the exam, not read.\n"
+                               "Graded with the manual score only.").classes("whitespace-pre-line")
+            ui.checkbox("Bonus", value=sub.arg("bonus") == "true", on_change=lambda e: bonus(e.value)) \
+                .props("dense size=sm").mark(f"{nm}-bonus") \
+                .tooltip("A BONUS tag; its weight is not counted in the total")
+
     def sub_args(sub: E.Sub, nm: str, write) -> None:
         """A sub-question's points (error budget, weight, bonus) and its type's arguments
         (columns; lines, ruled, pages; height, pages), as fields; marked `<nm>-<argument>` (tests)."""
@@ -1673,8 +1539,8 @@ def edit_page() -> None:
                 return False
             return bool(value)
 
-        def field(key: str, label: str, width: str = "w-16", pattern: str = r"\d+(\.\d+)?", unit: str = "",
-                  tip: str = "", clears: ui.input | None = None, default: str = "") -> ui.input:
+        def field(key: str, label: str, width: str = "w-20", pattern: str = r"\d+(\.\d+)?", unit: str = "",
+                  tip: str = "", clears: ui.input | None = None, default: str = "", step: float = 1) -> ui.input:
             value = sub.arg(key) or ""
             if unit and value.endswith(unit):
                 value = value[:-len(unit)]
@@ -1682,9 +1548,24 @@ def edit_page() -> None:
             def changed(e) -> None:   # pages: and lines: (height:) exclude each other
                 if number(key, e.value, pattern, unit) and clears is not None and clears.value:
                     clears.value = ""
+
+            def bump(delta: float) -> None:
+                """The arrows: the value (empty: its default, or 0) plus or minus `step`, kept above 0."""
+                typed = (box.value or "").strip()
+                try:
+                    current = float(typed or default or 0)
+                except ValueError:   # "default" (the number of options or gaps): from 0
+                    current = 0.0
+                if current + delta > 0:
+                    box.value = f"{current + delta:g}"   # its on_change writes it
             # empty: the default in grey (a placeholder, not written to the source), the label kept above it
             box = ui.input(label, value=value, placeholder=default, on_change=changed) \
                 .props("dense" + (" stack-label" if default else "")).classes(width).mark(f"{nm}-{key}")
+            with box.add_slot("append"), ui.column().classes("gap-0 omr-step"):   # increment / decrement
+                ui.button(icon="arrow_drop_up", on_click=lambda: bump(step)) \
+                    .props("flat dense round size=xs tabindex=-1").mark(f"{nm}-{key}-up")
+                ui.button(icon="arrow_drop_down", on_click=lambda: bump(-step)) \
+                    .props("flat dense round size=xs tabindex=-1").mark(f"{nm}-{key}-down")
             if tip:   # one line per sentence
                 with box:
                     ui.tooltip(tip).classes("whitespace-pre-line")
@@ -1696,24 +1577,32 @@ def edit_page() -> None:
               tip="The errors the grader can take away before it scores 0.\n"
                   "A stamp X costs 1, ~ costs 0.5.\n" + ('Empty or "default"' if budget_default[0] == "default" else "Empty")
                   + f": {budget_default[1]}.")
-        field("weight", "Weight", default="1",
+        field("weight", "Weight", "w-16", default="1",
               tip="Its weight in the exam's score:\nwhat is left of the error budget, times the weight.\nEmpty: 1.")
-        ui.checkbox("Bonus", value=sub.arg("bonus") == "true",
-                    on_change=lambda e: set_arg("bonus", "true" if e.value else None))
         if sub.func == "multiple-choice":
             ui.select({"auto": "Auto", **{str(n): str(n) for n in range(1, 5)}}, label="Columns",
                       value=sub.arg("columns") if sub.arg("columns") in ("1", "2", "3", "4") else "auto",
                       on_change=lambda e: set_arg("columns", None if e.value == "auto" else e.value)) \
                 .props("dense options-dense").classes("w-20").mark(f"{nm}-columns") \
                 .tooltip("Auto: on one line if they fit, else two columns")
-        elif sub.func in ("open-question", "drawing"):
-            space = field("lines", "Lines", pattern=r"\d+", default="2", tip="Ruled lines.\nEmpty: 2.") if sub.func == "open-question" \
-                else field("height", "Height (cm)", "w-24", unit="cm", tip="The frame's height (at most one page)")
-            if sub.func == "open-question":
-                ui.checkbox("Ruled", value=sub.arg("ruled") != "false",
-                            on_change=lambda e: set_arg("ruled", None if e.value else "false")) \
-                    .tooltip("Off: the same room without lines (still transcribed)")
-            pages = field("pages", "Pages", pattern=r"\d+", clears=space,
+        if sub.func in ("open-question", "drawing") and sub.arg("separate-sheet") != "true":
+            space = field("lines", "Lines", "w-16", pattern=r"\d+", default="2", tip="Ruled lines.\nEmpty: 2.") if sub.func == "open-question" \
+                else field("height", "Height (cm)", "w-24", unit="cm", step=0.5, tip="The frame's height (at most one page)")
+            if sub.func == "open-question":   # the frame's look: ruled: and grid: exclude each other
+                def look(value: str) -> None:
+                    sub.set_arg("grid", "true" if value == "grid" else None)
+                    set_arg("ruled", "false" if value == "empty" else None)
+                current = "grid" if sub.arg("grid") == "true" else "empty" if sub.arg("ruled") == "false" else "ruled"
+                with ui.select({"ruled": "Ruled", "grid": "Grid", "empty": "Empty"}, value=current,
+                               on_change=lambda e: look(e.value)).props("dense options-dense") \
+                        .classes("w-24").mark(f"{nm}-lines-style"):
+                    ui.tooltip("The answer space's style. Ruled: lines. Grid: a thin gray 5 mm grid. Empty: the frame alone.\n"
+                               "The height from Lines; always transcribed.").classes("whitespace-pre-line")
+            if sub.func == "drawing":
+                ui.checkbox("Grid", value=sub.arg("grid") == "true",
+                            on_change=lambda e: set_arg("grid", "true" if e.value else None)).props("dense size=sm") \
+                    .mark(f"{nm}-grid").tooltip("A thin gray grid (5 mm) in the frame")
+            pages = field("pages", "Pages", "w-16", pattern=r"\d+", clears=space,
                           tip="Full answer pages after the question, only when it is alone in its question")
             space.on_value_change(lambda e: e.value and pages.value and pages.set_value(""))
 
@@ -2124,6 +2013,7 @@ def edit_page() -> None:
             backup.parent.mkdir(exist_ok=True)
             backup.write_bytes(source.read_bytes())
             source.write_text(text, encoding="utf-8")
+            stale_copies()
         sync_codes(folder, E.header_fields(text))   # exam.toml's codes follow the header
         remember_instructions(text)
         state.update(text=text, source_text=text, mtime=source.stat().st_mtime, dirty=False)
@@ -2131,6 +2021,7 @@ def edit_page() -> None:
         if not build:
             ui.notify(f"Saved {source.name}")
             return
+        stale_copies()   # every build: the exam copies PDF is made again from the new build
         saved = list(state["blocks"])
         keys = list(state["keys"])
 
@@ -2144,6 +2035,20 @@ def edit_page() -> None:
                 state["error"] = (keys[k] if k is not None else None, str(e), line)
                 raise
         run_step("Build", work, lambda: ui.notify("Built: the proof-reading exam PDF and the solutions PDF"))
+
+    def stale_copies() -> None:
+        """The source changed or the exam is built again (the editor's Save, Build, a new colour): the
+        exam copies PDF in export/ (its default name and the snapshot's) no longer matches the build and
+        is deleted (Make exam copies PDF builds and makes it again); kept once scans were read with it
+        (the snapshot keeps a copy anyway)."""
+        if snapshot.read_with(folder) is not None:
+            return
+        stale = [p for p in dict.fromkeys((print_pdf(source), copies_pdf(folder, source))) if p.exists()]
+        for p in stale:
+            p.unlink(missing_ok=True)
+        if stale:
+            ui.notify("The exam copies PDF was deleted (it no longer matches the exam): make it again "
+                      "in Generate", type="warning", multi_line=True)
 
     def reload() -> None:
         load()
@@ -2167,7 +2072,7 @@ def edit_page() -> None:
             except ValueError as e:   # a header the fields can't read: the questions only
                 ui.notify(f"The exam's details not updated: {e}", type="warning", multi_line=True)
         if E.PLACEHOLDER in text:   # the chat's figures: the image card's placeholder
-            placeholder_image(folder)
+            E.placeholder_image(folder)
         if state["mode"] == "source":
             state.update(source_text=new, paint=True)
             code.value = new
@@ -2289,7 +2194,7 @@ def edit_page() -> None:
                 mode_toggle = ui.toggle({"visual": "Visual", "source": "Source"}, value=state["mode"],
                                         on_change=lambda e: set_mode(e.value)).props("dense no-caps").mark("mode") \
                     .tooltip("The questions as cards, or the exam's Typst source (shown by itself when the build fails)")
-            color_select(lambda: not STEP["running"] and save_source(build=True))
+            color_select(folder, lambda: not STEP["running"] and save_source(build=True))
             ui.button("Import Exam", icon="auto_fix_high", on_click=lambda: convert_dialog(source, append_converted, current_text)) \
                 .props("outline no-caps").mark("convert") \
                 .tooltip("Import an existing exam (Word, PDF, text...): its questions converted by a language model")
@@ -2346,42 +2251,50 @@ def edit_page() -> None:
         preview.refresh()
 
     def settings_dialog() -> None:
-        """The editor's settings (user settings, every exam): Build on save, and the length of the
+        """The editor's settings (user settings, every exam): Build on save, the length of the
         gaps of fill the gaps (the answer's printed width times a factor, plus 5 mm, at least a
-        minimum); OK saves them, and builds again if the gaps changed."""
+        minimum), the separate-sheet note, the points of a new sub-question; OK saves them, and builds
+        again if the gaps or the note changed."""
         cfg = A.CTX.settings
-        with ui.dialog() as dialog, ui.card().classes("w-[32rem]"):
+        with ui.dialog() as dialog, ui.card().classes("w-[56rem] max-w-full"):
             ui.label("Editor settings").classes("text-lg font-medium")
-            build = ui.switch("Build on save", value=cfg["editor_build_on_save"]).props("dense") \
-                .mark("build-on-save").tooltip("Save also builds both PDFs (the preview then shows the edit)")
-            ui.label("Gaps of fill the gaps").classes("font-medium mt-2")
-            ui.label("A gap is as long as its answer printed, times the factor (handwriting is wider), plus "
-                     "5 mm, at least the minimum, rounded up to 5 mm. The last gap of a list item runs on to "
-                     "the end of the line. #blank(width: 5cm) sets one gap by hand. The space keeps the gap "
-                     "apart from the words before and after it. For all your exams; "
-                     "changing them builds again.").classes("text-sm text-grey-8")
-            fields = {}
-            for key, label, suffix in (("gap_scale", "Factor", "× the answer"), ("gap_min", "Minimum", "cm"),
-                                       ("gap_pad", "Space around", "em")):
-                low, high, step = settings.GAP_RANGES[key]
-                fields[key] = ui.number(label, value=cfg[key], min=low, max=high, step=step, suffix=suffix,
-                                        format="%.1f").props("dense outlined").classes("w-40").mark(key)
+            ui.label("For all your exams. Changing the gaps or the note builds again.").classes("text-sm text-grey-8")
+            # two columns on a wide window (the build and the PDFs left, new sub-questions right), one below
+            with ui.element("div").classes("grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2 w-full items-start"):
+                with ui.column().classes("gap-1 min-w-0"):
+                    build = ui.switch("Build on save", value=cfg["editor_build_on_save"]).props("dense") \
+                        .mark("build-on-save").tooltip("Save also builds both PDFs (the preview then shows the edit)")
+                    ui.label("Fill-the-gaps gaps").classes("font-medium mt-2")
+                    ui.label("Length: the answer's width × factor + 5 mm, at least the minimum. "
+                             "#blank(width: 5cm) sets one by hand.").classes("text-sm text-grey-8")
+                    fields = {}
+                    with ui.row().classes("gap-2"):
+                        for key, label, suffix in (("gap_scale", "Factor", "×"), ("gap_min", "Minimum", "cm"),
+                                                   ("gap_pad", "Spacing", "em")):
+                            low, high, step = settings.GAP_RANGES[key]
+                            fields[key] = ui.number(label, value=cfg[key], min=low, max=high, step=step, suffix=suffix,
+                                                    format="%.1f").props("dense outlined").classes("w-36").mark(key)
 
-            ui.label("Points of a new sub-question").classes("font-medium mt-2")
-            ui.label("Written into a sub-question added with Add sub-question; empty: the default, not "
-                     "written. Existing sub-questions don't change.").classes("text-sm text-grey-8")
-            defaults = {"choice": "its right options", "fill-gaps": "its gaps", "open-question": "1", "drawing": "1"}
-            points = {}
-            with ui.grid(columns="auto 7rem 7rem").classes("items-center gap-x-3 gap-y-1"):
-                ui.label("")
-                ui.label("Error budget").classes("text-xs text-grey-7")
-                ui.label("Weight").classes("text-xs text-grey-7")
-                for kind, label in E.SUB_TYPES.items():
-                    ui.label(label).classes("text-sm")
-                    for what, placeholder in (("budget", defaults[kind]), ("weight", "1")):
-                        key = f"points_{kind}_{what}"
-                        points[key] = ui.input(value=cfg[key], placeholder=placeholder) \
-                            .props("dense outlined").classes("w-28").mark(key)
+                with ui.column().classes("gap-1 min-w-0"):
+                    ui.label("Separate sheet note").classes("font-medium")
+                    ui.label("Printed in place of the answer space. Empty: the default.").classes("text-sm text-grey-8")
+                    note = ui.input(value=cfg["separate_note"], placeholder=settings.DEFAULTS["separate_note"]) \
+                        .props("dense outlined").classes("w-full").mark("separate-note")
+
+                    ui.label("New sub-question points").classes("font-medium mt-2")
+                    ui.label("Empty: the default (not written).").classes("text-sm text-grey-8")
+                    defaults = {"choice": "its right options", "fill-gaps": "its gaps", "open-question": "1", "drawing": "1"}
+                    points = {}
+                    with ui.grid(columns="auto 7rem 7rem").classes("items-center gap-x-3 gap-y-1"):
+                        ui.label("")
+                        ui.label("Errors").classes("text-xs text-grey-7")
+                        ui.label("Weight").classes("text-xs text-grey-7")
+                        for kind, label in E.SUB_TYPES.items():
+                            ui.label(label).classes("text-sm")
+                            for what, placeholder in (("budget", defaults[kind]), ("weight", "1")):
+                                key = f"points_{kind}_{what}"
+                                points[key] = ui.input(value=cfg[key], placeholder=placeholder) \
+                                    .props("dense outlined").classes("w-28").mark(key)
 
             def ok() -> None:
                 for key, f in points.items():
@@ -2397,8 +2310,9 @@ def edit_page() -> None:
                         ui.notify(f"{f.props['label']}: from {low} to {high}", type="warning")
                         return
                     gaps[key] = round(float(f.value), 2)
-                changed = any(gaps[k] != cfg[k] for k in gaps)
-                cfg.update(gaps, editor_build_on_save=build.value)
+                text = (note.value or "").strip() or settings.DEFAULTS["separate_note"]
+                changed = any(gaps[k] != cfg[k] for k in gaps) or text != cfg["separate_note"]
+                cfg.update(gaps, separate_note=text, editor_build_on_save=build.value)
                 settings.save(cfg)
                 dialog.close()
                 if changed and not STEP["running"]:

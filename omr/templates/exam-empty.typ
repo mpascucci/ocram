@@ -13,6 +13,7 @@
   course: "@CODE@ – @COURSE@",
   title: "@TITLE@ · @TERM@",
   short: "@SHORT@",                // running header text
+  // date: "2026-12-15",           // the exam's date, printed after the title (optional)
   // the exam identifier in the page QR codes, <course>-<term>-<exam>:
   // capitals and digits only (the QR code stays small)
   course-code: "@CODE@",

@@ -11,6 +11,7 @@ The settings are those of app.py; the working folder is generation's own (settin
 """
 
 import shutil
+import tempfile
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
@@ -18,12 +19,14 @@ from pathlib import Path
 from nicegui import ui
 
 from . import app as A, settings, theme
-from .. import editor, items, printconfig, snapshot
+from .. import convert, editor, items, printconfig, snapshot
+from ..build import exam_color
 from .common import (ROSTER_EXT, build, class_list_dialog, open_once, open_path, pick_path, process_rows, run_step,
                      settings_button, step_status)
 from ..examfolder import (BUILD, EXAM_KINDS, EXPORT, STYLE, STYLE_SOURCE, TERMS, ExamInfo, config as exam_config, copies_file,
                           exam_source, id_label, init_exam, init_problem, items_file, layout_file as layout_file_of,
                           print_pdf as print_name, roster_path, save_class_list, save_config)
+from .importexam import convert_dialog
 from ..layout import load_layout
 from ..printing import make_print_pdf, write_copies
 from ..roster import load_roster
@@ -35,7 +38,7 @@ GUIDE = Path(__file__).resolve().parent.parent / "docs" / "writing-exams.md"   #
 def tabs(source: Path | None) -> list[tuple[str, str, str]]:
     """The generation section's tabs (theme.header): the steps, and the exam editor once there is a source."""
     return [("Generate", "/generate", ""),
-            ("Exam editor", "/generate/edit", "" if source else "No exam source yet: start the exam in Generate")]
+            ("Exam editor", "/generate/edit", "" if source else "No exam source yet: initialize or import it in Generate")]
 
 
 def students_of(roster: str) -> tuple[list, list[str]]:
@@ -73,9 +76,15 @@ def old_style(folder: Path) -> bool:
     return style.exists() and style.read_bytes() != STYLE_SOURCE.read_bytes()
 
 
-def default_term(today: date) -> str:
-    """The term of the exams being prepared: Spring until April, Summer until July, then Fall."""
-    return "Spring" if today.month <= 4 else "Summer" if today.month <= 7 else "Fall"
+# the Initialize form's starting values, and the placeholders of an import (its details replace them)
+DUMMY = {"course_code": "000", "course_title": "Course Title", "kind": "Quiz", "term": "Fall"}
+
+
+def dummy_info() -> ExamInfo:
+    """The exam an import starts from: the placeholders, this year, today's date."""
+    today = date.today()
+    return ExamInfo(DUMMY["course_code"], DUMMY["course_title"], DUMMY["kind"], DUMMY["term"], today.year,
+                    date=today.isoformat())
 
 
 def newer(path: Path, *refs: Path | None) -> bool:
@@ -160,22 +169,25 @@ def color_swatch(color: str, size: str = "w-8 h-8") -> ui.element:
 
 
 @ui.refreshable
-def color_select(rebuild) -> None:
-    """The main colour of the exam PDFs, remembered in the user settings: a click on the square
-    opens the grid of colours (a hue per column, light above dark); a new one calls `rebuild`
-    (the Exam editor's tool bar: save and build)."""
+def color_select(folder: Path, rebuild) -> None:
+    """The main colour of the exam of `folder`, kept in its exam.toml (exam_color; also the user
+    settings' default for new exams): a click on the square opens the grid of colours (a hue per
+    column, light above dark); a new one calls `rebuild` (the Exam editor's tool bar: save and build)."""
+    current = exam_color(folder)
+
     def pick(color: str) -> None:
-        if color == A.CTX.settings["exam_color"]:
+        if color == current:
             return
-        A.CTX.settings["exam_color"] = color
+        save_config(folder, exam_config(folder) | {"exam_color": color})
+        A.CTX.settings["exam_color"] = color   # the default of the next new exam
         settings.save(A.CTX.settings)
         color_select.refresh()
         rebuild()
 
     with ui.row().classes("items-center gap-1 no-wrap"):
         ui.label("Colour:").classes("text-sm text-grey-8")
-        with color_swatch(A.CTX.settings["exam_color"], "w-6 h-6").classes("outline outline-1 outline-grey-5") \
-                .tooltip(f"The exam's colour: {settings.EXAM_COLORS[A.CTX.settings['exam_color']]} "
+        with color_swatch(current, "w-6 h-6").classes("outline outline-1 outline-grey-5") \
+                .tooltip(f"The exam's colour: {settings.EXAM_COLORS[current]} "
                          "(header, question boxes; changing it builds again)").mark("exam-color"):
             with ui.menu(), ui.element("div").classes("grid grid-rows-2 grid-flow-col gap-1 p-2"):
                 for color, name in settings.EXAM_COLORS.items():
@@ -191,7 +203,7 @@ def exam_details(source: Path) -> None:
     codes = [d.get(k) for k in ("course-code", "term-code", "exam-code")]
     with ui.column().classes("gap-0").mark("exam-details"):
         ui.label(" · ".join(v for v in (d.get("course"), d.get("title")) if v)).classes("font-medium")
-        rest = ([f"Running header: {d['short']}"] if d.get("short") else []) \
+        rest = ([f"Date: {d['date']}"] if d.get("date") else [])             + ([f"Running header: {d['short']}"] if d.get("short") else []) \
             + ([f"Exam identifier: {'-'.join(codes)}"] if all(codes) else [])
         if rest:
             ui.label("  ·  ".join(rest)).classes("text-sm text-grey-8")
@@ -291,25 +303,52 @@ def generate_page() -> None:
         elif not init_problem(folder):
             ui.label("No exam source in this folder: initialize it with a new exam.").classes("text-sm text-grey-8")
             today = date.today()
-            with ui.row().classes("items-end gap-3"):
-                code = ui.input("Course code", value="CP1").classes("w-28")
-                course = ui.input("Course title", value="Computer Programming 1").classes("w-72")
-                kind = ui.select(list(EXAM_KINDS), value="Midterm", label="Exam").classes("w-48")
-                number = ui.number("Number (optional)", min=1, step=1, format="%d").classes("w-36")
-                term = ui.select(list(TERMS), value=default_term(today), label="Term").classes("w-28")
-                year = ui.number("Year", value=today.year, min=2000, max=2099, step=1, format="%d").classes("w-24")
-                name = ui.input("File name").classes("w-72")
-            ui.label("The course, term and exam codes make the exam identifier in the page QR codes "
-                     "(e.g. CP1-F26-M): course code in capitals and digits only.").classes("text-sm text-grey-8")
-            content = ui.toggle({False: "Example template", True: "Empty exam"}, value=bool(A.CTX.settings["init_empty"])) \
-                .props("no-caps dense").mark("init-content") \
-                .tooltip("Example template: one question of each kind to replace. Empty exam: the header only.")
-            ui.button("Initialize", icon="note_add", on_click=lambda: initialize(name.value, form_info, content.value))
+            with ui.tabs().props("dense no-caps align=left") as how:
+                ui.tab("new", "Initialize", icon="note_add").mark("init-tab")
+                ui.tab("import", "Import", icon="auto_fix_high").mark("import-tab")
+            with ui.tab_panels(how, value="new").classes("w-full"):
+                with ui.tab_panel("new").classes("p-2 gap-2"):
+                    with ui.row().classes("items-end gap-3"):
+                        code = ui.input("Course code", value=DUMMY["course_code"]).classes("w-28")
+                        course = ui.input("Course title", value=DUMMY["course_title"]).classes("w-72")
+                        kind = ui.select(list(EXAM_KINDS), value=DUMMY["kind"], label="Exam").classes("w-48")
+                        number = ui.number("Number (optional)", min=1, step=1, format="%d").classes("w-36")
+                    with ui.row().classes("items-end gap-3"):
+                        term = ui.select(list(TERMS), value=DUMMY["term"], label="Term").classes("w-28")
+                        year = ui.number("Year", value=today.year, min=2000, max=2099, step=1, format="%d") \
+                            .classes("w-24")
+                        exam_date = ui.input("Date (optional)", value=today.isoformat()) \
+                            .props("outlined dense clearable mask='####-##-##'") \
+                            .classes("w-44").mark("init-date").tooltip("The exam's date, printed after the title on page 1")
+                        with exam_date.add_slot("append"):
+                            with ui.icon("event").classes("cursor-pointer"):
+                                with ui.menu() as menu:
+                                    ui.date(mask="YYYY-MM-DD").bind_value(exam_date) \
+                                        .on_value_change(lambda: menu.close())
+                        name = ui.input("File name").classes("w-72")
+                    ui.label("The course, term and exam codes make the exam identifier in the page QR codes "
+                             "(e.g. CP1-F26-M): course code in capitals and digits only.") \
+                        .classes("text-sm text-grey-8")
+                    content = ui.toggle({False: "Example template", True: "Empty exam"},
+                                        value=bool(A.CTX.settings["init_empty"])) \
+                        .props("no-caps dense").mark("init-content") \
+                        .tooltip("Example template: one question of each kind to replace. Empty exam: the header only.")
+                    ui.button("Initialize", icon="note_add",
+                              on_click=lambda: initialize(name.value, form_info, content.value)).mark("initialize")
+                with ui.tab_panel("import").classes("p-2 gap-2"):
+                    ui.label("Start from an exam you already have (Word, PDF, text). The exam's details (course, "
+                             "title, running header, date) are read from the import when a chat gives them; "
+                             "otherwise placeholders are written (course code 000, \"Course Title\", Quiz, Fall, "
+                             "today's date): edit them in the Exam editor's header card.") \
+                        .classes("text-sm text-grey-8")
+                    ui.button("Import an exam…", icon="auto_fix_high",
+                              on_click=lambda: import_exam(dummy_info().file_name(), dummy_info)).mark("import-exam")
 
             def form_info() -> ExamInfo:
                 return ExamInfo(course_code=(code.value or "").strip().upper(), course_title=(course.value or "").strip(),
                                 kind=kind.value, term=term.value, year=int(year.value or 0),
-                                number=int(number.value) if number.value else None)
+                                number=int(number.value) if number.value else None,
+                                date=(exam_date.value or "").strip() or None)
 
             def default_name() -> None:
                 """The file name follows the fields (midterm_CP1-F26.typ)."""
@@ -347,7 +386,7 @@ def generate_page() -> None:
             ui.label(f"build/{STYLE} is replaced by omr's style.").classes("text-sm")
             if stale:
                 ui.label("These PDFs were made with the old style: they are deleted, and must be made again "
-                         "(Build, then Make exam copies PDF):").classes("text-sm")
+                         "(Make exam copies PDF: it builds again first):").classes("text-sm")
                 for p in stale:
                     ui.label(p.relative_to(folder).as_posix()).classes("text-sm font-mono")
             theme.status("warning", "If copies were already printed, cancel and keep the current style.")
@@ -369,6 +408,41 @@ def generate_page() -> None:
             return
         ui.notify(f"Initialized: {created.name}")
         ui.navigate.to("/generate")
+
+    def import_exam(file: str, info: Callable[[], ExamInfo]) -> None:
+        """The Import Exam dialog on a scratch exam (a temporary folder: Check builds trial copies in it);
+        Append makes the real exam here, empty, writes the questions (and the exam's details) into it
+        and opens the Exam editor. Cancelled, nothing is made in the working folder."""
+        rules = my_instructions(A.CTX.settings["my_rules"])
+        rules = None if rules == "auto" else rules
+        scratch = Path(tempfile.mkdtemp(prefix="omr-import-"))
+        try:
+            trial = init_exam(scratch, (file or "").strip(), info(), rules, empty=True)
+            editor.placeholder_image(scratch)   # the chat's figures build in the trial too
+        except (OSError, ValueError) as e:
+            shutil.rmtree(scratch, ignore_errors=True)
+            ui.notify(str(e), type="negative")
+            return
+
+        def append(text: str, details: dict[str, str] | None = None) -> None:
+            try:
+                created = init_exam(folder, trial.name, info(), rules, empty=True)
+            except (OSError, ValueError) as e:
+                ui.notify(str(e), type="negative", multi_line=True)
+                return
+            new = convert.append(created.read_text(encoding="utf-8"), text)
+            if details:
+                try:
+                    new = convert.set_details(new, details)
+                except ValueError as e:   # a header the fields can't read: the questions only
+                    ui.notify(f"The exam's details not updated: {e}", type="warning", multi_line=True)
+            if editor.PLACEHOLDER in text:
+                editor.placeholder_image(folder)
+            created.write_text(new, encoding="utf-8")
+            ui.navigate.to("/generate/edit")
+
+        dialog = convert_dialog(trial, append, lambda: trial.read_text(encoding="utf-8"), browse=folder)
+        dialog.on_value_change(lambda e: None if e.value else shutil.rmtree(scratch, ignore_errors=True))
 
     # 3. class list
     current_roster = roster_path(folder)
@@ -419,7 +493,7 @@ def generate_page() -> None:
                           ("Replace" if current_roster else "Use", "check", apply, "negative")) as dialog:
             if stale:
                 ui.label("These PDFs were made with the current class list and its label: they are deleted, "
-                         "and must be made again (Build, then Make exam copies PDF):").classes("text-sm")
+                         "and must be made again (Make exam copies PDF: it builds again first):").classes("text-sm")
                 for p in stale:
                     ui.label(p.relative_to(folder).as_posix()).classes("text-sm font-mono")
             theme.status("warning", "If copies were already printed, cancel and keep the current list.")
@@ -439,9 +513,11 @@ def generate_page() -> None:
                     ui.label(f"+ {len(students)} with name")
                 else:
                     blank = ui.number("Copies", value=30, min=1, step=1, format="%d").classes("w-28")
+            with ui.row().classes("items-center gap-2 no-wrap"):   # Make, then Open, on a line of their own
                 step_button("Make exam copies PDF", "print", lambda: run_step(
                     "Print", print_pdf(source, print_name(source).with_name(out_name.value.strip()), students,
                                        int(blank.value or 0), current_roster), refresh_files))
+                open_copies(folder, source)
             snapshot_status(folder)
 
     step_status(buttons)
@@ -450,6 +526,7 @@ def generate_page() -> None:
         seen["signature"] = signature(folder)
         process_list.refresh()
         snapshot_status.refresh()
+        open_copies.refresh()
 
 
 def guide_dialog() -> None:
@@ -465,20 +542,20 @@ def guide_dialog() -> None:
 
 
 @ui.refreshable
+def open_copies(folder: Path, source: Path) -> None:
+    """Card 4: Open, right of Make exam copies PDF, once the exam copies PDF exists."""
+    pdf = copies_pdf(folder, source)
+    if pdf.exists():
+        ui.button("Open", icon="open_in_new", on_click=lambda: open_path(pdf)).props("outline") \
+            .mark("open-copies").tooltip(f"Open {pdf.name} in your PDF viewer")
+
+
+@ui.refreshable
 def snapshot_status(folder: Path) -> None:
-    """The snapshot made with the exam copies PDF: when, and whether it can still be replaced."""
+    """Only when scans were read with the snapshot of the exam copies PDF: new copies can't be made."""
     snap = snapshot.current(folder)
     used = snapshot.read_with(folder)
-    if snap is None:
-        theme.status("info", "Making the exam copies PDF also saves the whole exam in a snapshot zip, next to the "
-                             "source (grading uses it, so later edits of the source don't matter).")
-        return
-    data = snapshot.info(snap)
-    with ui.row().classes("items-center gap-2 no-wrap"):
-        ui.icon("inventory_2", color="primary", size="xs")
-        ui.label(f"Snapshot {snap.name}: made {data['created'].replace('T', ' ')}, {data['copies']} copies"
-                 + (f" ({data['named_copies']} with a name)" if data["named_copies"] else "")).classes("text-sm")
-    if used is not None:
+    if snap is not None and used is not None:
         theme.status("warning", "Scans were read with it: new copies can't be made (they would not match the "
                                 "scanned pages).")
 
@@ -491,16 +568,17 @@ def build_both(source: Path):
 
 
 def print_pdf(source: Path, out: Path, students: list, blank: int, roster: Path | None):
-    """The exam copies PDF (export/), copies.csv (build/), then the snapshot of the exam as
-    printed (export/)."""
+    """The proof-reading exam and solutions PDFs built again from the source as saved, then the
+    exam copies PDF (export/), copies.csv (build/), then the snapshot of the exam as printed (export/)."""
     layout_file = layout_file_of(source)
 
     def work(log, progress) -> None:
         if out.suffix.lower() != ".pdf" or out.parent != source.parent / EXPORT:
             raise RuntimeError("the exam copies PDF name must end in .pdf (no folders)")
+        snapshot.check_replace(source.parent)
+        build_both(source)(log, progress)   # the copies always match the saved source and calibration
         if not layout_file.exists():
             raise RuntimeError(f"{layout_file.name} not found: build the exam first")
-        snapshot.check_replace(source.parent)
         layout = load_layout(layout_file)
         per_copy = list(students) + [None] * blank if students else None
         copies = len(per_copy) if per_copy else blank
@@ -509,8 +587,6 @@ def print_pdf(source: Path, out: Path, students: list, blank: int, roster: Path 
         out.parent.mkdir(exist_ok=True)
         cfg = printconfig.load()
         embedding = cfg.embedding if cfg else "as-built"
-        if items.read(items_file(source)).get("print") != printconfig.typst_inputs(cfg):
-            log("warning: the print calibration changed since the last build: build the exam again first")
         with printconfig.temp_dir() as tmp:
             pdf = printconfig.prepared_pdf(layout.pdf_path(), embedding, Path(tmp))
             if embedding != "as-built":

@@ -271,12 +271,26 @@
 // A comment in the solutions PDF only (after multiple choice and fill the gaps)
 #let comment-text(body) = if solutions and body != none { block(above: 0.6em, text(fill: solution-red, size: 0.9em, body)) }
 
+// A thin gray square grid (5 mm) filling a frame of this size (grid: true on #drawing and #open-question). Put it
+// after the frame's `record`, which must come first.
+#let grid-overlay(width, height) = {
+  let step = 5mm
+  for k in range(1, calc.ceil(width / step)) {
+    place(top + left, dx: k * step, line(angle: 90deg, length: height, stroke: 0.3pt + rule-gray))
+  }
+  for k in range(1, calc.ceil(height / step)) {
+    place(top + left, dy: k * step, line(length: width, stroke: 0.3pt + rule-gray))
+  }
+}
+
 // `lines` ruled lines in a gray frame, its bottom edge the last one; ruled: false, the same
-// frame without lines (room to work out an expression, still transcribed)
-#let answer-lines(width, lines, ruled: true) = block(breakable: false, width: 100%, height: lines * line-gap,
-    stroke: 0.5pt + box-gray, {
+// frame without lines (room to work out an expression, still transcribed); grid: true, the same
+// frame with the thin 5 mm grid in place of the lines (still transcribed)
+#let answer-lines(width, lines, ruled: true, grid: false) = block(breakable: false, width: 100%,
+    height: lines * line-gap, stroke: 0.5pt + box-gray, {
   record("answer-area", width, lines * line-gap)
-  if ruled {
+  if grid { grid-overlay(width, lines * line-gap) }
+  else if ruled {
     for k in range(1, lines) {
       place(top + left, dy: k * line-gap, line(length: 100%, stroke: 0.5pt + rule-gray))
     }
@@ -418,7 +432,7 @@
 // comes before it in its sub-question and the free content and heading kept with it (what
 // follows is not counted: omr build warns if it runs past the bottom margin). Their heights
 // are added up wherever they are, so that the blocks fit on one page and move there together.
-#let drawing-area(height) = layout(size => context {
+#let drawing-area(height, grid: false) = layout(size => context {
   let pos = here().position()
   let marks = query(selector(<omr-start>).before(here()))
   // its sub-question's start (last), then the runs of free content and the heading before it
@@ -434,22 +448,45 @@
   }
   let page-body = page.height - page-top - page-bottom
   let h = calc.max(calc.min(height.to-absolute(), page-body - before - 1mm), 0pt)
-  block(breakable: false, width: 100%, height: h, stroke: 0.5pt + box-gray,
-    record("answer-area", size.width, h, label: "sketch"))
+  block(breakable: false, width: 100%, height: h, stroke: 0.5pt + box-gray, {
+    record("answer-area", size.width, h, label: "sketch")
+    if grid { grid-overlay(size.width, h) }
+  })
 })
+
+// separate-sheet: true (#open-question, #drawing): the answer is written on another sheet. One
+// unframed line holds the note; it is recorded as the item's answer area (label "separate"),
+// never cut out nor read: the corrector types the score (Grading's manual score). Its wording
+// from the user settings (the Exam editor's settings, the gear).
+#let separate-text = sys.inputs.at("separate-note", default: "Answer on a separate sheet")
+#let separate-note = layout(size => block(breakable: false, width: 100%, height: 8mm, {
+  record("answer-area", size.width, 8mm, label: "separate")
+  align(horizon, text(fill: muted, style: "italic", separate-text))
+}))
+// what goes to the items file in place of an answer area (no area mark: nothing is cut out)
+#let separate-mark(answer) = text-mark(text: "\n[answer on a separate sheet]\n", solution: answer)
+#let check-separate(name, given) = {
+  let used = given.filter(((k, v)) => v).map(((k, v)) => k + ":")
+  if used.len() > 0 {
+    panic(name + ": separate-sheet: true prints no answer space, so it takes no " + used.join(", ")
+      + " (the answer is written on another sheet)")
+  }
+}
 
 // Full answer pages after a sub-question (pages:): ruled lines, or an empty frame (ruled:
 // false: transcribed; a drawing: a sketch area, not transcribed); not in the solutions PDF
-#let full-pages(n, ruled: true, sketch: false) = if not solutions and n != none {
+#let full-pages(n, ruled: true, sketch: false, grid: false) = if not solutions and n != none {
   for i in range(n) {
     pagebreak(weak: true)
     context text(fill: accent-text, weight: "bold")[Answer page – Question #current-item().question]
     // at the top of a page: the page body less the title line
     layout(size => {
       let h = (size.height - 2em).to-absolute()
-      if ruled and not sketch { answer-lines(size.width, calc.floor(h / line-gap)) } else {
-        block(breakable: false, width: 100%, height: h, stroke: 0.5pt + box-gray,
-          record("answer-area", size.width, h, label: if sketch { "sketch" } else { "" }))
+      if ruled and not sketch and not grid { answer-lines(size.width, calc.floor(h / line-gap)) } else {
+        block(breakable: false, width: 100%, height: h, stroke: 0.5pt + box-gray, {
+          record("answer-area", size.width, h, label: if sketch { "sketch" } else { "" })
+          if grid { grid-overlay(size.width, h) }
+        })
       }
     })
   }
@@ -629,10 +666,14 @@
 }
 
 // #open-question[question][solution]: lines: ruled lines (default 2), ruled: false the same
-// room without lines, or pages: full answer pages (only in a #question-block of its own)
-#let open-question(error-budget: 1, weight: 1, bonus: false, skip: false, lines: auto, ruled: true, pages: none, ..args) = {
+// room without lines, or pages: full answer pages (only in a #question-block of its own);
+// grid: true, a thin gray 5 mm grid in place of the lines (the height still from lines:);
+// separate-sheet: true, answered on another sheet (a one-line note, no answer space)
+#let open-question(error-budget: 1, weight: 1, bonus: false, skip: false, lines: auto, ruled: true, pages: none,
+                   grid: false, separate-sheet: false, ..args) = {
   let name = "#open-question"
-  check-args(name, ("error-budget", "weight", "bonus", "skip", "lines", "ruled", "pages"), args, 2, 2,
+  check-args(name, ("error-budget", "weight", "bonus", "skip", "lines", "ruled", "pages", "grid", "separate-sheet"),
+    args, 2, 2,
     "[question text][solution]")
   if skip { return skipped }
   let (txt, sol) = args.pos()
@@ -642,6 +683,17 @@
   check-number(name, "pages", pages, whole: true)
   if lines != auto and pages != none { panic("#open-question takes lines: or pages:, not both") }
   if type(ruled) != bool { panic("#open-question: ruled: is true or false, not " + repr(ruled)) }
+  if type(grid) != bool { panic("#open-question: grid: is true or false, not " + repr(grid)) }
+  if grid and not ruled { panic("#open-question takes ruled: false (no lines) or grid: true (a grid), not both") }
+  if type(separate-sheet) != bool { panic("#open-question: separate-sheet: is true or false, not " + repr(separate-sheet)) }
+  if separate-sheet {
+    check-separate(name, (("lines", lines != auto), ("ruled", not ruled), ("pages", pages != none), ("grid", grid)))
+    for (c, w) in ((txt, "in the question text"), (sol, "in the solution")) {
+      check-raw(c); no-blank(c, w + " of #open-question"); no-correct(c, w + " of #open-question")
+    }
+    return sub-question(name, (pages: false), error-budget, weight, bonus, txt + separate-mark(plain(sol).trim()),
+      { txt; if solutions { solution-block(sol) } else { separate-note } })
+  }
   for (c, w) in ((txt, "in the question text"), (sol, "in the solution")) {
     check-raw(c); no-blank(c, w + " of #open-question"); no-correct(c, w + " of #open-question")
   }
@@ -652,36 +704,46 @@
       solution: if i == 0 { answer } else { "(continued)" })).join()
   }
   let space = if solutions { solution-block(sol) } else if pages == none {
-    layout(size => answer-lines(size.width, n, ruled: ruled))
+    layout(size => answer-lines(size.width, n, ruled: ruled, grid: grid))
   }
   sub-question(name, (pages: pages != none), error-budget, weight, bonus, txt + marks, { txt; space },
-    after: full-pages(pages, ruled: ruled))
+    after: full-pages(pages, ruled: ruled, grid: grid))
 }
 
 // #drawing[question][solution]: an empty frame to draw in, height: high (default 6cm, at most
-// a page), or pages: full empty pages (only in a #question-block of its own). Not transcribed.
-#let drawing(error-budget: 1, weight: 1, bonus: false, skip: false, height: auto, pages: none, ..args) = {
+// a page), or pages: full empty pages (only in a #question-block of its own); grid: true draws a
+// thin gray 5 mm grid in it. Not transcribed. separate-sheet: true, drawn on another sheet (a
+// one-line note, no frame).
+#let drawing(error-budget: 1, weight: 1, bonus: false, skip: false, height: auto, pages: none, grid: false,
+             separate-sheet: false, ..args) = {
   let name = "#drawing"
-  check-args(name, ("error-budget", "weight", "bonus", "skip", "height", "pages"), args, 2, 2,
+  check-args(name, ("error-budget", "weight", "bonus", "skip", "height", "pages", "grid", "separate-sheet"), args, 2, 2,
     "[question text][solution]")
   if skip { return skipped }
   let (txt, sol) = args.pos()
   check-number(name, "error-budget", error-budget)
   check-number(name, "weight", weight)
   check-number(name, "pages", pages, whole: true)
+  if type(grid) != bool { panic("#drawing: grid: is true or false, not " + repr(grid)) }
+  if type(separate-sheet) != bool { panic("#drawing: separate-sheet: is true or false, not " + repr(separate-sheet)) }
   if height != auto and pages != none { panic("#drawing takes height: or pages:, not both") }
   if height != auto and type(height) != length { panic("#drawing: height: is a length, e.g. 6cm, not " + repr(height)) }
   for (c, w) in ((txt, "in the question text"), (sol, "in the solution")) {
     check-raw(c); no-blank(c, w + " of #drawing"); no-correct(c, w + " of #drawing")
   }
   let answer = plain(sol).trim()
+  if separate-sheet {
+    check-separate(name, (("height", height != auto), ("pages", pages != none), ("grid", grid)))
+    return sub-question(name, (pages: false), error-budget, weight, bonus, txt + separate-mark(answer),
+      { txt; if solutions { solution-block(sol) } else { separate-note } })
+  }
   let marks = range(if pages == none { 1 } else { pages }).map(i => text-mark(text: "\n" + area-mark + "\n",
     solution: if i == 0 { answer } else { "(continued)" }, sketch: true)).join()
   let space = if solutions { solution-block(sol) } else if pages == none {
-    drawing-area(if height == auto { 6cm } else { height })
+    drawing-area(if height == auto { 6cm } else { height }, grid: grid)
   }
   sub-question(name, (pages: pages != none), error-budget, weight, bonus, txt + marks, { txt; space },
-    after: full-pages(pages, sketch: true), measured: false)
+    after: full-pages(pages, sketch: true, grid: grid), measured: false)
 }
 
 // ---- Questions --------------------------------------------------------------------

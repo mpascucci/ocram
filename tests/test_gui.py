@@ -270,6 +270,67 @@ def test_grading_clicks(work):
     assert query(work, "SELECT * FROM answers_done WHERE copy = 2 AND question = '2'")
 
 
+def test_grading_separate_sheet(work, tmp_path):
+    """An item answered on a separate sheet: no image, no 0 points, Confirm disabled until the score is
+    typed (its panel's button opens the manual score dialog); then confirmed; Compare shows no image."""
+    folder = tmp_path / "build" / "read"
+    shutil.copytree(work, folder)
+    store = Store(folder)
+    with store.db:
+        store.db.execute("UPDATE items SET separate = 1 WHERE question = '10'")
+    store.close()
+
+    async def scenario(user):
+        await user.open("/grade?item=10&copy=2")
+        await user.should_see("Answered on a separate sheet")
+        await user.should_see("No score yet")
+        await user.should_not_see(kind=ui.interactive_image)
+        await user.should_not_see(marker="zero")
+        assert "disable" in user.find(marker="confirm").elements.pop().props
+        user.find(kind=ui.button, content="Type the score").click()
+        await user.should_see("Manual score: Q10, copy 2")
+        user.find(marker="manual-slider").elements.pop().set_value(1)
+        user.find(kind=ui.button, content="OK").click()
+        await user.should_see("Remove the score")
+        assert "disable" not in user.find(marker="confirm").elements.pop().props
+        user.find(marker="confirm").click()
+        await asyncio.sleep(0.3)
+        user.find(kind=ui.switch, content="Compare").click()
+        await user.should_see(marker="compare-2")
+        await user.should_not_see(marker="figure-2")
+    run_gui(folder, scenario)
+    assert query(folder, "SELECT score FROM manual_scores WHERE copy = 2 AND question = '10'")[0]["score"] == 1
+    assert query(folder, "SELECT * FROM answers_done WHERE copy = 2 AND question = '10'")
+
+
+def test_grading_manual_score(work, tmp_path):
+    """The manual score button: its dialog sets the score (the lock in place of the bar, 0 points
+    off), X marks are refused meanwhile; clicked again, the score is removed."""
+    folder = tmp_path / "build" / "read"
+    shutil.copytree(work, folder)
+    sql = "SELECT * FROM marks WHERE copy = 2 AND question = '2' AND source = 'manual'"
+    before = len(query(folder, sql))
+
+    async def scenario(user):
+        await user.open("/grade?item=2&copy=2")
+        await user.should_see("Copy 2")
+        user.find(marker="manual").click()
+        await user.should_see("Manual score: Q2, copy 2")
+        user.find(kind=ui.switch, content="Quarter points").click()   # steps of 0.25
+        user.find(marker="manual-slider").elements.pop().set_value(5.25)
+        user.find(kind=ui.button, content="OK").click()
+        await user.should_see("5.25 / 8 w.pts")
+        assert "disable" in user.find(marker="zero").elements.pop().props
+        image = sorted(user.find(ui.interactive_image).elements, key=lambda e: e.id)[0]
+        UserInteraction(user, {image}, None).trigger("mouse", {"type": "click", "image_x": 300, "image_y": 60})
+        await user.should_see("Manual score: no marks")
+        user.find(marker="manual").click()                 # off: the marks count again
+        await user.should_see("errors")
+    run_gui(folder, scenario)
+    assert len(query(folder, sql)) == before
+    assert not query(folder, "SELECT * FROM manual_scores")
+
+
 def test_grading_tablet_view(work):
     sql = "SELECT * FROM marks WHERE copy = 2 AND question = '2' AND source = 'manual'"
     before = len(query(work, sql))
@@ -699,7 +760,7 @@ def test_initialize_form(tmp_path):
         await user.open("/generate")
         await user.should_see("Initialize")
         field(user, ui.input, "Course code").value = "CS-1"
-        user.find("Initialize").click()
+        user.find(marker="initialize").click()
         await user.should_see("capitals and digits only")
         assert not list(tmp_path.glob("*.typ"))
         field(user, ui.input, "Course code").value = "cs101"
@@ -709,7 +770,7 @@ def test_initialize_form(tmp_path):
         field(user, ui.select, "Term").value = "Spring"
         field(user, ui.number, "Year").value = 2027
         assert field(user, ui.input, "File name").value == "quiz-3_CS101-S27.typ"
-        user.find("Initialize").click()
+        user.find(marker="initialize").click()
         await user.should_see("Initialized: quiz-3_CS101-S27.typ")
 
     run_gui(tmp_path, scenario)
@@ -718,6 +779,39 @@ def test_initialize_form(tmp_path):
     assert 'course: "CS101 – Data Science"' in text and 'title: "Quiz 3 · Spring 2027"' in text
     assert config(tmp_path) == {"source": source.name, "course_code": "CS101", "course_title": "Data Science",
                               "exam": "Quiz 3", "exam_code": "Q3", "term": "Spring 2027", "term_code": "S27"}
+
+
+def test_import_tab_makes_the_exam(tmp_path):
+    """Generate, card 2, Import tab: placeholders (course code 000, Quiz, Fall) make an empty exam, the Import Exam dialog opens on
+    it, and Append to exam writes the questions and the answer's header details into the source and
+    opens the Exam editor."""
+    from omr import editor as E
+    answer = ('```typst\n#show: exam.with(course: "Imported course", title: "Imported title")\n\n'
+              '#question-block(title: "Loops")[\n'
+              '  #fill-gaps[A loop that never ends is an #blank[infinite] loop.][- infinite]\n]\n```\n')
+
+    def field(user, kind, label):
+        return next(e for e in user.find(kind=kind).elements if e.props.get("label") == label)
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate")
+        user.find(marker="import-exam").click()
+        await user.should_see("Copy complete prompt")
+        user.find("Cancel").click()   # nothing is made in the working folder
+        assert not list(tmp_path.glob("*.typ")) and not (tmp_path / "build").exists()
+        user.find(marker="import-exam").click()
+        await user.should_see("Copy complete prompt")
+        user.find(marker="convert-answer").elements.pop().value = answer
+        user.find(marker="convert-append-now").click()
+        await user.should_see("Loops", retries=100)   # the Exam editor, with the imported question
+
+    run_gui(tmp_path, scenario)
+    from datetime import date
+    name = f"quiz_000-F{date.today().year % 100:02d}.typ"   # the placeholders: the form's fields are not used
+    text = (tmp_path / name).read_text(encoding="utf-8")
+    assert 'course: "Imported course"' in text and 'title: "Imported title"' in text
+    assert 'course-code: "000"' in text and "#blank[infinite] loop.]" in text
+    assert [E.fields(b)["title"] for b in E.parse(text) if b.kind == "question"] == ["Loops"]
 
 
 def test_assign_unrecognised_page(work):
@@ -1249,6 +1343,125 @@ def test_exam_editor_choice_form(tmp_path):
     run_gui(tmp_path, scenario)
 
 
+def test_exam_editor_save_deletes_copies(tmp_path):
+    """Saving a changed source deletes the exam copies PDF in export/ (no longer matching it), and so
+    does every build (even of an unchanged source); saving an unchanged one without building keeps it."""
+    from omr.examfolder import ExamInfo, init_exam, print_pdf
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+    copies = print_pdf(source)
+    copies.parent.mkdir(exist_ok=True)
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("Q1")
+        copies.write_bytes(b"%PDF copies")
+        user.find(marker="save").click()               # nothing changed: kept
+        await user.should_see("Saved quiz.typ")
+        assert copies.exists()
+        user.find(marker="q1-fold").elements.pop().value = True
+        user.find(marker="q1-0-option0").elements.pop().value = "`str`"
+        user.find(marker="save").click()
+        await user.should_see("The exam copies PDF was deleted")
+        assert not copies.exists()
+        from omr.gui import app as A
+        copies.write_bytes(b"%PDF copies")
+        A.CTX.settings["editor_build_on_save"] = True      # a build, the source unchanged: deleted too
+        try:
+            user.find(marker="save").click()
+            await user.should_see("The exam copies PDF was deleted")
+            assert not copies.exists()
+            await user.should_see("Built: the proof-reading exam PDF", retries=200)   # the step over
+        finally:
+            A.CTX.settings["editor_build_on_save"] = False
+
+    run_gui(tmp_path, scenario)
+
+
+def test_exam_editor_number_arrows(tmp_path):
+    """The arrows of a sub-question's number fields: the weight up by one, the error budget from its
+    "default" up from 0, never down to 0."""
+    from omr.examfolder import ExamInfo, init_exam
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("Q1")
+        user.find(marker="q1-fold").elements.pop().value = True
+        user.find(marker="q1-0-weight-up").click()            # 2 -> 3
+        user.find(marker="q1-0-error-budget-up").click()      # "default" -> 1
+        user.find(marker="q1-0-error-budget-down").click()    # not to 0: stays 1
+        user.find(marker="save").click()
+        await user.should_see("Saved quiz.typ")
+        head = nth_sub(source, 0).split("[", 1)[0]
+        assert head in ("#multiple-choice(weight: 3, error-budget: 1)", "#multiple-choice(error-budget: 1, weight: 3)")
+
+    run_gui(tmp_path, scenario)
+
+
+def test_exam_editor_move_sub(tmp_path):
+    """Move to: a sub-question goes to the end of another question (its text and arguments kept); then
+    Merge down makes the two questions one (Merge up disabled on the first)."""
+    from omr import editor as E
+    from omr.examfolder import ExamInfo, init_exam
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027), empty=True)
+    source.write_text(source.read_text(encoding="utf-8") + """
+#question-block(title: "First")[
+  #open-question(weight: 2)[One?][Yes.]
+  #open-question(lines: 4)[Two?][No.]
+]
+
+#question-block(title: "Second")[
+  #drawing[Draw.][A tree.]
+]
+""", encoding="utf-8")
+    second = [j for j, b in enumerate(E.parse(source.read_text(encoding="utf-8"))) if b.kind == "question"][1]
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("Q1")
+        user.find(marker="q1-fold").elements.pop().value = True
+        user.find(marker="q1-1-move").click()
+        user.find(marker=f"q1-1-move-to-{second}").click()
+        await user.should_see("Moved to Q2 Second")
+        user.find(marker="save").click()
+        await user.should_see("Saved quiz.typ")
+        user.find(marker="q1-fold").elements.pop().value = True
+        assert user.find(marker="q1-merge-up").elements.pop().enabled is False   # the first question
+        user.find(marker="q1-merge-down").click()                                 # one question
+        user.find(marker="save").click()
+        await user.should_see("Saved quiz.typ")
+
+    run_gui(tmp_path, scenario)
+    questions = [E.group(E.fields(b)) for b in E.parse(source.read_text(encoding="utf-8")) if b.kind == "question"]
+    assert len(questions) == 1 and [s.write() for s in questions[0]] == [
+        "#open-question(weight: 2)[One?][Yes.]", "#drawing[Draw.][A tree.]", "#open-question(lines: 4)[Two?][No.]"]
+
+
+def test_exam_editor_lines_style(tmp_path):
+    """An open question's Style: Ruled (no argument), Grid (grid: true), Empty (ruled: false), one at a time."""
+    from omr import editor as E
+    from omr.examfolder import ExamInfo, init_exam
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027), empty=True)
+    source.write_text(source.read_text(encoding="utf-8")
+                      + '\n#question-block(title: "First")[\n  #open-question(ruled: false)[One?][Yes.]\n]\n',
+                      encoding="utf-8")
+    seen = []
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("Q1")
+        user.find(marker="q1-fold").elements.pop().value = True
+        for value in ("grid", "empty", "ruled"):
+            user.find(marker="q1-0-lines-style").elements.pop().value = value
+            user.find(marker="save").click()
+            await user.should_see("Saved quiz.typ")
+            b = next(b for b in E.parse(source.read_text(encoding="utf-8")) if b.kind == "question")
+            seen.append(E.group(E.fields(b))[0].write().split("[", 1)[0])
+
+    run_gui(tmp_path, scenario)
+    assert seen == ["#open-question(grid: true)", "#open-question(ruled: false)", "#open-question"]
+
+
 def test_exam_editor_checkboxes_form(tmp_path):
     """A mark-all-that-apply question as a form: correct options toggled one by one; left with
     one correct option it is a one-answer multiple choice (its badge too), saved as such."""
@@ -1374,7 +1587,7 @@ def test_exam_editor_settings(tmp_path):
         await user.open("/generate/edit")
         await user.should_see("Q3")
         user.find(marker="editor-settings").click()
-        await user.should_see("Gaps of fill the gaps")
+        await user.should_see("Fill-the-gaps gaps")
         user.find(marker="gap_scale").elements.pop().value = 9
         user.find(marker="settings-ok").click()
         await user.should_see("Factor: from 1.0 to 3.0")
@@ -1901,7 +2114,7 @@ def test_exam_editor_my_instructions(tmp_path):
 
 
 def test_exam_editor_header_locked(tmp_path):
-    """Once copies were made, the codes are read-only."""
+    """Once copies were made, the codes are read-only; Unlock, after a warning, makes them editable."""
     from omr.examfolder import ExamInfo, config, init_exam, save_config
     init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
     save_config(tmp_path, config(tmp_path) | {"copies_made": "2027-01-01T10:00:00"})
@@ -1911,6 +2124,13 @@ def test_exam_editor_header_locked(tmp_path):
         user.find(marker="header-fold").elements.pop().value = True
         assert not user.find(marker="header-course-code").elements.pop().enabled
         assert user.find(marker="header-title").elements.pop().enabled
+        user.find(marker="header-unlock").click()
+        await user.should_see("copies already printed can't be read")
+        (ok,) = [b for b in user.find(kind=ui.button, content="Unlock").elements
+                 if "header-unlock" not in b._markers]   # the dialog's, not the header's
+        UserInteraction(user, {ok}, None).click()
+        await user.should_not_see(marker="header-unlock")
+        assert user.find(marker="header-course-code").elements.pop().enabled
 
     run_gui(tmp_path, scenario)
 

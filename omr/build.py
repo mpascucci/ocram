@@ -16,6 +16,7 @@ is a warning.
 
 import csv
 import json
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -23,7 +24,8 @@ import pymupdf
 import typst
 
 from . import printconfig
-from .examfolder import id_label, items_file, layout_file
+from .examfolder import (BUILD, EXAM_FILE, EXPORT, STYLE, STYLE_SOURCE, config, exam_file, id_label, items_file,
+                         layout_file, save_config)
 from .gui import settings
 
 PT_PER_MM = 72 / 25.4
@@ -46,16 +48,24 @@ def solutions_pdf(source: Path) -> Path:
     return source.with_name(source.stem + "_solutions.pdf")
 
 
+def exam_color(folder: Path) -> str:
+    """The exam's main colour: exam_color in its exam.toml (one of settings.EXAM_COLORS), else the
+    user settings' exam_color (the default of new exams: the last one chosen)."""
+    color = config(folder).get("exam_color", "")
+    return color if color in settings.EXAM_COLORS else settings.load()["exam_color"]
+
+
 def inputs(folder: Path, solutions: bool) -> dict[str, str]:
     """sys.inputs of the style: the print settings, the label of the identifier line, the
-    exam's main colour (user settings) with the dark one of its hue for text, the length of the
-    gaps (user settings), and which PDF."""
+    exam's main colour (exam_color: its exam.toml, else the user settings' default) with the dark one
+    of its hue for text, the length of the gaps (user settings), and which PDF."""
     user = settings.load()
-    accent = user["exam_color"]
+    accent = exam_color(folder)
     values = printconfig.typst_inputs(printconfig.load()) | {
         "id-label": id_label(folder), "accent": accent, "accent-dark": settings.dark_color(accent),
         "accent-light": "1" if settings.light_color(accent) else "0",
-        "gap-scale": str(user["gap_scale"]), "gap-min": str(user["gap_min"]), "gap-pad": str(user["gap_pad"])}
+        "gap-scale": str(user["gap_scale"]), "gap-min": str(user["gap_min"]), "gap-pad": str(user["gap_pad"]),
+        "separate-note": user["separate_note"].strip() or settings.DEFAULTS["separate_note"]}
     return values | ({"solutions": "1"} if solutions else {})
 
 
@@ -65,13 +75,20 @@ def build(source: Path, solutions: bool = False) -> Built:
     folder = source.parent
     pdf = solutions_pdf(source) if solutions else source.with_suffix(".pdf")
     args = dict(root=str(folder), sys_inputs=inputs(folder, solutions))
+    # a source copied into a folder of its own (not initialized): omr's style where it imports it;
+    # an existing build/omr.typ is never replaced (the generation app's Update the style does it)
+    style = folder / BUILD / STYLE
+    added = not style.exists()
+    if added:
+        style.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(STYLE_SOURCE, style)
     try:
         _, warnings = typst.compile_with_warnings(str(source), output=str(pdf), **args)
         records = [] if solutions else json.loads(typst.query(str(source), "<omr>", field="value", **args))
     except typst.TypstError as e:
         # the diagnostic shows where: file, line and the source line with a pointer
         raise BuildError((getattr(e, "diagnostic", "") or str(e)).strip()) from None
-    built = Built(pdf, [str(w.message) for w in warnings])
+    built = Built(pdf, [f"{BUILD}/{STYLE} was missing: omr's style copied"] * added + [str(w.message) for w in warnings])
     if not solutions:
         check_text_blocks(records, pdf)
         built.warnings += check(records) + check_margin(records, pdf)
@@ -79,6 +96,13 @@ def build(source: Path, solutions: bool = False) -> Built:
         write_layout(records, pdf, layout_file(source))
         write_items(records, items_file(source), printconfig.typst_inputs(printconfig.load()),
                     gap_pad_mm(settings.load()["gap_pad"]))
+        if not exam_file(folder).exists():   # a source copied into a folder of its own: exam.toml made here
+            exam_id = next((r.get("exam-id", "") for r in records if r["kind"] == "exam"), "").split("-")
+            codes = dict(zip(("course_code", "term_code", "exam_code"), exam_id)) if len(exam_id) == 3 else {}
+            save_config(folder, {"source": source.name} | codes)
+            built.warnings.append(f"{EXPORT}/{EXAM_FILE} was missing: made from the source")
+        if not config(folder).get("exam_color"):   # the colour it was built with: the exam's from now on
+            save_config(folder, config(folder) | {"exam_color": exam_color(folder)})
     return built
 
 

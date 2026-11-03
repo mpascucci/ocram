@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .bubbles import auto_marks, read_sheet
-from .crops import answer_crops, cut
+from .crops import SEPARATE, answer_crops, cut
 from .footer import PROMPT as FOOTER_PROMPT, SCHEMA as FOOTER_SCHEMA, has_footer, read_footers, unread
 from .ident import PROMPT as IDENT_PROMPT, SCHEMA as IDENT_SCHEMA, IdSummary, Transcriber, \
     export_identification, identify
@@ -72,20 +72,25 @@ def load_items(store: Store, layout: Layout, source: Path | None, log: Callable[
         texts = {}
         log(f"warning: {source and items_file(source)} not found: no question texts and solutions "
             f"(build the exam)")
+    # answered on a separate sheet: the item's answer area is the note (crops.SEPARATE)
+    separate = {(b.question, b.part) for b in layout.boxes if b.kind == "answer-area" and b.label == SEPARATE}
     with store.db:
         for g in layout.grading:
             t = texts.get((g.question, g.part))
             store.db.execute(
-                """INSERT INTO items (question, part, error_budget, weight, bonus, text, solution, title, areas, section)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """INSERT INTO items (question, part, error_budget, weight, bonus, text, solution, title, areas, section,
+                                      separate)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                    ON CONFLICT (question, part) DO UPDATE SET
                        error_budget = CASE WHEN edited THEN error_budget ELSE excluded.error_budget END,
                        weight = CASE WHEN edited THEN weight ELSE excluded.weight END,
                        bonus = excluded.bonus, text = excluded.text, solution = excluded.solution,
-                       title = excluded.title, areas = excluded.areas, section = excluded.section""",
+                       title = excluded.title, areas = excluded.areas, section = excluded.section,
+                       separate = excluded.separate""",
                 (g.question, g.part, g.error_budget, g.weight, int(g.bonus),
                  t.text if t else None, t.solution if t else None, t.title if t else None,
-                 json.dumps(t.areas) if t else None, t.section if t else None))
+                 json.dumps(t.areas) if t else None, t.section if t else None,
+                 int((g.question, g.part) in separate)))
     return len(layout.grading)
 
 

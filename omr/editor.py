@@ -33,6 +33,7 @@ import io
 import re
 import textwrap
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 INDENT = "  "   # of a question's body, as in the template
 
@@ -850,6 +851,29 @@ def insert(blocks: list[Block], i: int, block: Block) -> list[Block]:
     return _merge(out)
 
 
+def merge_target(blocks: list[Block], i: int, step: int) -> int | None:
+    """The question question `i` merges with: the next block above (-1) or below (+1), blank lines
+    not counted, if it is a question; else None (a section, a page break, free content between)."""
+    others = [k for k, b in enumerate(blocks) if b.kind not in ("glue", "header") and k != i]
+    near = [k for k in others if k < i][-1:] if step < 0 else [k for k in others if k > i][:1]
+    return near[0] if near and blocks[near[0]].kind == "question" else None
+
+
+def merge(blocks: list[Block], i: int, step: int) -> list[Block]:
+    """Question `i` merged with the one above (-1) or below (+1) (merge_target): one question, the
+    upper one's title and arguments, its items then the lower one's; unchanged without a target."""
+    j = merge_target(blocks, i, step)
+    if j is None:
+        return list(blocks)
+    upper, lower = sorted((i, j))
+    items = group(fields(blocks[upper])) + group(fields(blocks[lower]))
+    merged = set_fields(blocks[upper], body=write_group(items))
+    out = remove(blocks, lower)
+    at = next(k for k, b in enumerate(out) if b is blocks[upper])
+    out[at] = merged
+    return out
+
+
 def move(blocks: list[Block], i: int, step: int) -> list[Block]:
     """Block `i` moved past `step` other blocks (blank lines don't count): -1 up, +1 down.
     Unchanged at the top (after the header) or the bottom."""
@@ -1158,8 +1182,11 @@ def _escape_gap(gap: str) -> str:
 TYPES = {"multiple-choice": "Multiple choice", "fill-gaps": "Fill the gaps", "open-question": "Open question",
          "drawing": "Drawing"}
 POINTS = ("error-budget", "weight", "bonus", "skip")
-OWN_ARGS = {"multiple-choice": ("columns",), "fill-gaps": ("gap-delimiters",), "open-question": ("lines", "ruled", "pages"),
-            "drawing": ("height", "pages")}
+OWN_ARGS = {"multiple-choice": ("columns",), "fill-gaps": ("gap-delimiters",),
+            "open-question": ("lines", "ruled", "pages", "grid", "separate-sheet"),
+            "drawing": ("height", "pages", "grid", "separate-sheet")}
+# the arguments of the answer space, refused with separate-sheet: true (cleared when it is ticked)
+SPACE_ARGS = {"open-question": ("lines", "ruled", "pages", "grid"), "drawing": ("height", "pages", "grid")}
 BLOCKS = {"multiple-choice": (2, 3), "fill-gaps": (1, 2), "open-question": (2, 2), "drawing": (2, 2)}
 SUB_LINE = re.compile(r"([ \t]*)#(multiple-choice|fill-gaps|open-question|drawing)(?=[(\[])")
 FREE = {"text": "Text", "typst": "Typst", "table": "Table", "image": "Image"}
@@ -1590,6 +1617,14 @@ def table_form(text: str) -> Table | None:
 
 IMAGE_POSITIONS = ("center", "left", "right")
 PLACEHOLDER = "images/placeholder.svg"   # a new image card's (a square crossed by its diagonals)
+
+
+def placeholder_image(folder: Path) -> None:
+    """images/placeholder.svg (a square crossed by its diagonals) for a new image card, if missing."""
+    target = folder / PLACEHOLDER
+    if not target.exists():
+        target.parent.mkdir(exist_ok=True)
+        target.write_bytes((Path(__file__).parent / "templates" / "placeholder.svg").read_bytes())
 
 
 @dataclass

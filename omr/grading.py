@@ -23,6 +23,7 @@ from .store import Store
 
 MARK_VALUES = {"X": 1.0, "~": 0.5}
 ZERO = "0"        # mark meaning "no points for this item" (blank or entirely wrong answer)
+MANUAL = "manual"   # shown_marks' marker of a manual score (not a row of marks)
 MARK_KINDS = ("X", "~", ZERO)
 COMMENT_MODES = ("inline", "numbered")
 
@@ -60,6 +61,7 @@ class Item:
     title: str = ""
     areas: tuple[tuple[str, str], ...] = ()   # (prompt, solution) of each answer area
     section: str = ""                          # the section (= heading) the question is in
+    separate: bool = False                     # answered on a separate sheet: no crop, the manual score only
 
     @property
     def key(self) -> str:
@@ -96,7 +98,8 @@ def items(store: Store) -> list[Item]:
     rows = store.db.execute("SELECT * FROM items").fetchall()
     return sorted((Item(r["question"], r["part"], r["error_budget"], r["weight"], bool(r["bonus"]), r["text"] or "",
                         r["solution"] or "", r["comment_mode"] or "inline", r["title"] or "",
-                        tuple(tuple(a) for a in json.loads(r["areas"] or "[]")), r["section"] or "")
+                        tuple(tuple(a) for a in json.loads(r["areas"] or "[]")), r["section"] or "",
+                        bool(r["separate"]))
                    for r in rows),
                   key=lambda i: _sort_key(i.question, i.part))
 
@@ -119,15 +122,20 @@ def errors_of(marks: list, item: Item) -> float:
 def answer_status(store: Store, copy: int, item: Item) -> str:
     """done: finished by the corrector; auto: multiple choice read and marked
     automatically (no warning: answer_warning); started: has marks; todo: nothing yet;
-    absent: no crop and no bubbles (page missing)."""
+    absent: no crop and no bubbles (page missing). Answered on a separate sheet (no crop
+    ever): started with a manual score, else todo; never absent."""
     q, p = item.question, item.part
     if store.db.execute("SELECT 1 FROM answers_done WHERE copy = ? AND question = ? AND part = ?",
                         (copy, q, p)).fetchone():
         return "done"
     has_bubbles = store.db.execute("SELECT 1 FROM bubbles WHERE copy = ? AND question = ? AND part = ?",
                                    (copy, q, p)).fetchone()
+    if manual_score(store, copy, item) is not None:   # typed, to confirm
+        return "started"
     if has_bubbles:   # read unclearly: to grade by hand
         return "started" if answer_warning(store, copy, item) else "auto"
+    if item.separate:
+        return "todo"
     if store.db.execute("SELECT 1 FROM marks WHERE copy = ? AND question = ? AND part = ?", (copy, q, p)).fetchone():
         return "started"
     if not store.db.execute("SELECT 1 FROM crops WHERE copy = ? AND question = ? AND part = ?",
@@ -136,8 +144,16 @@ def answer_status(store: Store, copy: int, item: Item) -> str:
     return "todo"
 
 
+def can_confirm(store: Store, copy: int, item: Item) -> bool:
+    """An answer on a separate sheet is confirmed only with its manual score; any other one always."""
+    return not item.separate or manual_score(store, copy, item) is not None
+
+
 def set_done(store: Store, copy: int, item: Item, done: bool = True) -> None:
-    """Mark an answer finished (or not)."""
+    """Mark an answer finished (or not); an answer on a separate sheet without its manual score
+    stays as it is (can_confirm)."""
+    if done and not can_confirm(store, copy, item):
+        return
     with store.db:
         if done:
             store.db.execute("INSERT OR IGNORE INTO answers_done VALUES (?, ?, ?)", (copy, item.question, item.part))
@@ -202,21 +218,67 @@ def is_zero(store: Store, copy: int, item: Item) -> bool:
     return any(m["kind"] == ZERO for m in marks_of(store, copy, item))
 
 
+def answer_start(store: Store, copy: int, item: Item):
+    """Where the answer starts: its first crop, or its first bubble (page, x, y), or None."""
+    return store.db.execute("SELECT page, x, y FROM crops WHERE copy = ? AND question = ? AND part = ? "
+                            "ORDER BY n LIMIT 1", (copy, item.question, item.part)).fetchone() or \
+        store.db.execute("SELECT page, x, y FROM bubbles WHERE copy = ? AND question = ? AND part = ? "
+                         "ORDER BY y, x LIMIT 1", (copy, item.question, item.part)).fetchone()
+
+
 def set_zero(store: Store, copy: int, item: Item, on: bool) -> None:
-    """The 0 points button: one ZERO mark at the start of the answer (its first crop, or its
-    first bubble), or none. Drawn as the answer struck through (sketches: a cross;
-    multiple choice: "0 points" in the margin), not where the mark is."""
+    """The 0 points button: one ZERO mark at the start of the answer (answer_start), or none.
+    Drawn as the answer struck through (sketches: a cross; multiple choice: "0 points" in the
+    margin), not where the mark is."""
     for m in marks_of(store, copy, item):
         if m["kind"] == ZERO:
             delete_mark(store, m["id"])
     if not on:
         return
-    where = store.db.execute("SELECT page, x, y FROM crops WHERE copy = ? AND question = ? AND part = ? "
-                             "ORDER BY n LIMIT 1", (copy, item.question, item.part)).fetchone() or \
-        store.db.execute("SELECT page, x, y FROM bubbles WHERE copy = ? AND question = ? AND part = ? "
-                         "ORDER BY y, x LIMIT 1", (copy, item.question, item.part)).fetchone()
+    where = answer_start(store, copy, item)
     if where:
         add_mark(store, copy, item, where["page"], where["x"], where["y"], ZERO)
+
+
+# -- manual scores -------------------------------------------------------------
+# the manual score button: weighted points typed by the corrector, in place of the marks' count;
+# the marks are kept but hidden and not counted (back when the manual score is removed)
+
+def manual_score(store: Store, copy: int, item: Item) -> float | None:
+    row = store.db.execute("SELECT score FROM manual_scores WHERE copy = ? AND question = ? AND part = ?",
+                           (copy, item.question, item.part)).fetchone()
+    return None if row is None else row["score"]
+
+
+def set_manual_score(store: Store, copy: int, item: Item, score: float | None) -> None:
+    """A manual score (kept between 0 and the item's weight; it takes off 0 points), or none."""
+    with store.db:
+        store.db.execute("DELETE FROM manual_scores WHERE copy = ? AND question = ? AND part = ?",
+                         (copy, item.question, item.part))
+        if score is not None:
+            store.db.execute("INSERT INTO manual_scores VALUES (?, ?, ?, ?)",
+                             (copy, item.question, item.part, min(max(float(score), 0.0), item.weight)))
+    if score is not None:
+        set_zero(store, copy, item, False)
+    elif not can_confirm(store, copy, item):   # on a separate sheet: no score, no longer confirmed
+        set_done(store, copy, item, False)
+
+
+def manual_copies(store: Store, item: Item) -> list[int]:
+    """The copies with a manual score for this item."""
+    return [r["copy"] for r in store.db.execute(
+        "SELECT copy FROM manual_scores WHERE question = ? AND part = ? ORDER BY copy", (item.question, item.part))]
+
+
+def shown_marks(store: Store, copy: int, item: Item) -> list:
+    """The marks drawn on the answer: its marks, or with a manual score only its marker (kind
+    MANUAL, at answer_start, with the score)."""
+    score = manual_score(store, copy, item)
+    if score is None:
+        return marks_of(store, copy, item)
+    where = answer_start(store, copy, item)
+    return [] if where is None else [{"kind": MANUAL, "page": where["page"], "x": where["x"], "y": where["y"],
+                                      "score": score}]
 
 
 # -- handwriting -------------------------------------------------------------
@@ -369,10 +431,17 @@ def comment_library(store: Store, item: Item) -> list[str]:
 
 # -- items -------------------------------------------------------------------
 
-def set_item_params(store: Store, item: Item, error_budget: float, weight: float) -> None:
+def set_item_params(store: Store, item: Item, error_budget: float, weight: float, rescale: bool = False) -> None:
+    """The item's error budget and weight, for every copy. Its manual scores: rescaled to the new
+    weight (`rescale`), or kept, at most the new weight."""
     with store.db:
         store.db.execute("UPDATE items SET error_budget = ?, weight = ?, edited = 1 WHERE question = ? AND part = ?",
                          (error_budget, weight, item.question, item.part))
+        if rescale and item.weight:
+            store.db.execute("UPDATE manual_scores SET score = score * ? WHERE question = ? AND part = ?",
+                             (weight / item.weight, item.question, item.part))
+        store.db.execute("UPDATE manual_scores SET score = MIN(score, ?) WHERE question = ? AND part = ?",
+                         (weight, item.question, item.part))
 
 
 def set_comment_mode(store: Store, item: Item, mode: str) -> None:
@@ -412,9 +481,12 @@ def sheet_score(store: Store, copy: int, all_items: list[Item] | None = None) ->
     all_items = all_items if all_items is not None else items(store)
     score = SheetScore(copy, total_weight=sum(i.weight for i in all_items if not i.bonus))
     for item in all_items:
-        errors = errors_of(marks_of(store, copy, item), item)
+        manual = manual_score(store, copy, item)
+        errors = 0.0 if manual is not None else errors_of(marks_of(store, copy, item), item)
         status = answer_status(store, copy, item)
-        s = 0.0 if status == "absent" else item_score(item, errors)
+        # answered on a separate sheet: its manual score, 0 until typed (no marks)
+        s = 0.0 if status == "absent" else manual if manual is not None else 0.0 if item.separate \
+            else item_score(item, errors)
         score.items[item.key], score.errors[item.key], score.status[item.key] = s, errors, status
         score.raw += s
     return score

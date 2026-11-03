@@ -48,7 +48,7 @@ The whole syntax of the questions. Every question is a `#question-block` holding
 | `#multiple-choice` | `[question][options]` | bubbles or boxes |
 | `#fill-gaps` | `[text with #blank[answer] gaps]`, one block only; in a ``` code block a gap is `<<answer>>` | a blank line per gap |
 | `#open-question` | `[question][solution]` | `lines:` ruled lines (default 2); `ruled: false`: the same space without lines |
-| `#drawing` | `[question][solution]` | an empty frame, `height:` high |
+| `#drawing` | `[question][solution]` | an empty frame, `height:` high; `grid: true` a 5 mm grid in it |
 
 Rules:
 
@@ -110,8 +110,8 @@ Every answer space comes from these four functions, so that the proof-reading ex
 |---|---|---|---|
 | `#multiple-choice` | `[question][options][comment, optional]` | round bubbles (one right option) or square boxes (two or more: "mark all that apply") | the right ones filled; the comment in red |
 | `#fill-gaps` | `[text with #blank[answer] gaps][comment, optional]` | a line per gap | the answers in place of the gaps; the comment in red |
-| `#open-question` | `[question][solution]` | `lines:` ruled lines in a frame (default 2), or `pages:` full answer pages | the solution, with a red rule on its left |
-| `#drawing` | `[question][solution]` | an empty frame to draw in, `height:` high (default 6cm), or `pages:` full empty pages | the solution, with a red rule on its left |
+| `#open-question` | `[question][solution]` | `lines:` ruled lines in a frame (default 2), or `pages:` full answer pages; `grid: true` a thin gray 5 mm grid in place of the lines | the solution, with a red rule on its left |
+| `#drawing` | `[question][solution]` | an empty frame to draw in, `height:` high (default 6cm), or `pages:` full empty pages; `grid: true` draws a thin gray 5 mm grid in it | the solution, with a red rule on its left |
 
 The last block is the solution of an open question or a drawing. For multiple choice and fill the gaps the solution is already written in the question (`#correct[...]`, the answers inside `#blank[...]`): their last block is only a comment, shown in the solutions PDF, and optional. The build counts the blocks of each sub-question and stops with an error naming the expected ones.
 
@@ -121,8 +121,9 @@ Every sub-question takes:
 - `weight:` — default 1. Weights can add up to any number: the final score is normalized to a percentage; the build reports the total weight.
 - `bonus: true` — a BONUS tag; its weight is not counted in the total, so it can push the score above 100%.
 - `skip: true` — left out of both PDFs; it takes no letter (the following ones shift).
+- `separate-sheet: true` — `#open-question` and `#drawing` only: answered on another sheet, graded with the manual score (below, "Answered on a separate sheet").
 
-In the Exam editor, the gear's **Points of a new sub-question** sets, per type, the error budget and weight written into a sub-question added with Add sub-question (empty: the default above, not written); existing sub-questions don't change.
+In the Exam editor, the gear's **New sub-question points** sets, per type, the error budget and weight written into a sub-question added with Add sub-question (empty: the default above, not written); existing sub-questions don't change.
 
 An unknown argument stops the build with the list of the accepted ones.
 
@@ -174,7 +175,7 @@ A fill the gaps never splits across pages (the build stops on one longer than a 
 ]
 ```
 
-`lines:` ruled lines (default 2); `ruled: false` gives the same room without lines (to work out an expression at the student's own density; still transcribed). `pages:` gives full answer pages after the question, each titled "Answer page – Question 5" (ruled, or empty with `ruled: false`), only when the open question is the only sub-question of its `#question-block`; `lines:` and `pages:` together are an error. A code answer is an open question whose solution is a code block:
+`lines:` ruled lines (default 2); `ruled: false` gives the same room without lines (to work out an expression at the student's own density; still transcribed); `grid: true` fills the same room with a thin gray 5 mm grid in place of the lines (a calculation, a small graph; still transcribed; on the answer pages too); `ruled: false` and `grid: true` exclude each other (the editor's Style: Ruled, Grid or Empty). `pages:` gives full answer pages after the question, each titled "Answer page – Question 5" (ruled, or empty with `ruled: false`), only when the open question is the only sub-question of its `#question-block`; `lines:` and `pages:` together are an error. A code answer is an open question whose solution is a code block:
 
 ````typst
 #open-question(lines: 6)[Define a function `double(x)`.][
@@ -191,7 +192,16 @@ A fill the gaps never splits across pages (the build stops on one longer than a 
 #drawing(error-budget: 3, weight: 6, height: 7cm)[Draw the flow chart.][Start → read `n` → ...]
 ```
 
-An empty frame to draw in (a flow chart, a diagram), `height:` high, at most one page: a taller one is cut to what fits on a page with what is kept with it (the question's heading and intro, the free content before it). `pages:` gives full empty pages instead (only when it is the only sub-question of its `#question-block`). Drawings aren't transcribed while grading: the comment suggestion looks at the drawing itself (with the transcription model), against the solution's text, so give the solution as text (an `#image(...)` in it shows in the solutions PDF, but the model doesn't see it).
+An empty frame to draw in (a flow chart, a diagram), `height:` high, at most one page: a taller one is cut to what fits on a page with what is kept with it (the question's heading and intro, the free content before it). `pages:` gives full empty pages instead (only when it is the only sub-question of its `#question-block`). `grid: true` draws a thin gray square grid (5 mm) in the frame or the pages, to help with diagrams and graphs (not in the solutions PDF). Drawings aren't transcribed while grading: the comment suggestion looks at the drawing itself (with the transcription model), against the solution's text, so give the solution as text (an `#image(...)` in it shows in the solutions PDF, but the model doesn't see it).
+
+### Answered on a separate sheet
+
+```typst
+#open-question(weight: 10, separate-sheet: true)[Write an essay on recursion.][The model answer.]
+#drawing(separate-sheet: true)[Draw the circuit.][Two resistors in series.]
+```
+
+`separate-sheet: true` (on `#open-question` and `#drawing` only) prints no answer space: one line reading "Answer on a separate sheet" in place of the lines or the frame (the wording: the Exam editor's settings (the gear), for every exam at its next build). The answer is not read optically: in Grading the item shows no image, only its score, typed with **Manual score** (0 until it is typed; Confirm once it is). The solutions PDF shows the solution as usual. It takes no `lines:`, `ruled:`, `pages:`, `height:` or `grid:` (the build stops on them); in the Exam editor, the **Separate sheet** box of the sub-question clears them.
 
 ## Code and tables
 

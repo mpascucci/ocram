@@ -407,3 +407,35 @@ def test_new_sub_points():
     assert E.new_sub("open-question").write() == "#open-question[][]"
     assert E.new_sub("open-question", "3", "2").write() == "#open-question(error-budget: 3, weight: 2)[][]"
     assert E.new_sub("drawing", "", "2").write().startswith("#drawing(weight: 2, height: 6cm)")
+
+
+def test_separate_sheet_argument():
+    """separate-sheet: on #open-question and #drawing is read by the forms (not on the other kinds);
+    SPACE_ARGS, cleared when it is ticked, are the arguments the style refuses with it."""
+    body = ("#open-question(separate-sheet: true)[Why?][Because.]\n#drawing(separate-sheet: true)[Draw.][A tree.]\n"
+            "#fill-gaps(separate-sheet: true)[a #blank[b]]")
+    items = E.group({"body": body})
+    assert [it.readable for it in items] == [True, True, False]
+    sub = E.group({"body": "#open-question(lines: 3, ruled: false)[Why?][Because.]"})[0]
+    for key in E.SPACE_ARGS["open-question"]:
+        sub.set_arg(key, None)
+    sub.set_arg("separate-sheet", "true")
+    assert sub.write() == "#open-question(separate-sheet: true)[Why?][Because.]"
+
+
+def test_merge_questions():
+    """Merge up / down: two adjacent questions become one (the upper one's title and arguments, its
+    items then the lower one's); none across a section, nor at the ends."""
+    body = ('#question-block(title: "One")[\n  Intro.\n  #open-question[A?][a]\n]\n\n'
+            '#question-block(title: "Two")[\n  #drawing[B?][b]\n]\n\n= Part 2\n\n'
+            '#question-block(title: "Three")[\n  #open-question[C?][c]\n]\n')
+    blocks = E.parse(HEAD + body)
+    q = [k for k, b in enumerate(blocks) if b.kind == "question"]
+    assert E.merge_target(blocks, q[0], -1) is None and E.merge_target(blocks, q[2], -1) is None   # a section between
+    for k, step in ((q[0], 1), (q[1], -1)):
+        merged = E.merge(blocks, k, step)
+        questions = [b for b in merged if b.kind == "question"]
+        assert len(questions) == 2 and E.fields(questions[0])["title"] == "One"
+        assert E.write_group(E.group(E.fields(questions[0]))) == \
+            "Intro.\n#open-question[A?][a]\n#drawing[B?][b]"
+    assert E.merge(blocks, q[2], 1) == blocks

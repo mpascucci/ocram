@@ -308,14 +308,24 @@ def test_rerun_keeps_manual_work_and_calls_no_model(read_run):
 
 
 def test_personalized_copies(read_run, tmp_path):
-    """Copies printed with a name: letters in the boxes, copies.csv, then identified by copy number."""
+    """Copies printed with a name: the name in normal text over the boxes, copies.csv, then identified
+    by copy number."""
     layout, work, students, *_ = read_run
     per_copy = [students[1], None]
     make_print_pdf(layout, layout.pdf_path(), 2, tmp_path / "print.pdf", students=per_copy)
     doc = pymupdf.open(tmp_path / "print.pdf")
     words = doc[0].get_text()
     assert students[1].identifier in words and "M" in words          # Marino's copy
+    # the name in normal text, whole, over the boxes covered in white (the layout unchanged)
+    assert students[1].first_name in words and students[1].last_name in words
+    assert students[1].last_name.upper() not in words or students[1].last_name.isupper()
     assert students[1].identifier not in doc[layout.n_pages].get_text()   # the copy without name
+    # the banner asking for capital letters: covered in white on the named copy only
+    from omr.printing import id_banner
+    banner = id_banner(layout.pdf_path())
+    assert banner is not None
+    white = [doc[n].get_pixmap(clip=banner).samples for n in (0, layout.n_pages)]
+    assert min(white[0]) > 250 and min(white[1]) < 200   # (anti-aliased edges: almost white)
     write_copies(tmp_path / "copies.csv", per_copy)
     printed = read_copies(tmp_path / "copies.csv")
     assert printed == {1: students[1].identifier}

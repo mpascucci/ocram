@@ -122,7 +122,8 @@ def make(folder: Path, source: Path, layout: Layout, print_pdf: Path, copies: in
     files = _generation_files(folder, source, print_pdf, roster)
     names = [p.relative_to(folder).as_posix() for p in files if p != folder / EXAM_JSON]
     data = {"created": created.isoformat(timespec="seconds"), "course": course, "title": title,
-            "course_code": config(folder).get("course_code", ""),
+            # exam.toml's, else the first part of the exam identifier <course>-<term>-<exam> (no exam.toml)
+            "course_code": config(folder).get("course_code", "") or layout.exam.split("-")[0],
             "exam": layout.exam, "version": layout.version, "source": source.name,
             "layout": layout.path.relative_to(folder).as_posix(), "pdf": source.with_suffix(".pdf").name,
             "pages": layout.n_pages, "total_weight": sum(g.weight for g in layout.grading if not g.bonus),

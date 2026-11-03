@@ -74,6 +74,8 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "editor_solutions": False,   # exam editor: the preview shows the solutions PDF (else the proof-reading exam PDF)
             "editor_split": 0.55,     # exam editor: the cards' share of the width, the rest the preview
             "exam_color": "#1E40AF",   # the main colour of the exam PDFs (EXAM_COLORS)
+            # the note printed in place of the answer space of separate-sheet: true ("": this default)
+            "separate_note": "Answer on a separate sheet",
             # the instructions box: the user's own rules (after the default ones, one per line) and
             # own text, as last saved in an exam; offered to the other exams and new ones
             "my_rules": "", "my_own_text": "",

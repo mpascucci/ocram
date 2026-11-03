@@ -70,17 +70,46 @@ def stamp_footer(page: pymupdf.Page, box, text: str) -> None:
                      color=MUTED)
 
 
-def fill_identity(page: pymupdf.Page, layout: Layout, student: Student) -> None:
-    """Print the student's name in the character boxes and the identifier on its line."""
+BANNER = "Write in CAPITAL LETTERS"   # the start of the identification's banner (omr.typ: identification)
+
+
+def id_banner(pdf: Path) -> pymupdf.Rect | None:
+    """Where the banner above the name boxes is on page 1 of the proof-reading exam PDF (vector, also
+    when the copies are printed as images): the filled box around its text, else the text itself; None
+    if not found (another wording)."""
+    with pymupdf.open(pdf) as doc:
+        page = doc[0]
+        found = page.search_for(BANNER)
+        if not found:
+            return None
+        text = found[0]
+        boxes = [d["rect"] for d in page.get_drawings() if d.get("fill") is not None
+                 and d["rect"].contains(text) and d["rect"].height < 4 * text.height]
+        return pymupdf.Rect(min(boxes, key=lambda r: r.get_area()) if boxes else text)
+
+
+def fill_identity(page: pymupdf.Page, layout: Layout, student: Student, banner: pymupdf.Rect | None = None) -> None:
+    """Print the student's name and the identifier on its line. The character boxes are not needed
+    (a named copy is identified by its copy number, copies.csv): each row of boxes is covered in white
+    and the name written there in normal text, whole, and the banner asking for capital letters
+    (`banner`, id_banner) covered too (the layout unchanged)."""
     ink = (0.05, 0.1, 0.35)
+    if banner is not None:
+        page.draw_rect(pymupdf.Rect(banner.x0 - 0.5, banner.y0 - 0.5, banner.x1 + 0.5, banner.y1 + 0.5),
+                       color=None, fill=(1, 1, 1))
     for kind, text in (("firstname", student.first_name), ("lastname", student.last_name)):
-        boxes = sorted(layout.boxes_on(1, kind), key=lambda b: b.x)
-        for box, ch in zip(boxes, text.upper()):
-            size = box.h * PT_PER_MM * 0.6
-            width = pymupdf.get_text_length(ch, fontname="helv", fontsize=size)
-            # one letter centred in its box, baseline a quarter of the box above its bottom
-            page.insert_text(((box.x + box.w / 2) * PT_PER_MM - width / 2, (box.y + box.h * 0.75) * PT_PER_MM),
-                             ch, fontsize=size, fontname="helv", color=ink)
+        boxes = layout.boxes_on(1, kind)
+        if not boxes:
+            continue
+        pad = 0.4   # the boxes' outlines too
+        x0, y0 = min(b.x for b in boxes) - pad, min(b.y for b in boxes) - pad
+        x1, y1 = max(b.x + b.w for b in boxes) + pad, max(b.y + b.h for b in boxes) + pad
+        page.draw_rect(pymupdf.Rect(x0 * PT_PER_MM, y0 * PT_PER_MM, x1 * PT_PER_MM, y1 * PT_PER_MM),
+                       color=None, fill=(1, 1, 1))
+        # 12 pt, smaller if the name is longer than the row
+        size = min(12.0, 12.0 * (x1 - x0 - 2) * PT_PER_MM / max(1.0, pymupdf.get_text_length(text, "helv", 12.0)))
+        page.insert_text(((x0 + 1) * PT_PER_MM, (y0 + (y1 - y0) * 0.72) * PT_PER_MM), text, fontsize=size,
+                         fontname="helv", color=ink)
     line = layout.boxes_on(1, "identifier")
     if line:
         b = line[0]
@@ -120,6 +149,7 @@ def make_print_pdf(layout: Layout, student_pdf: Path, copies: int, out: Path,
     if abs(w_mm - layout.width) > 0.5 or abs(h_mm - layout.height) > 0.5:
         raise ValueError(f"{student_pdf}: page size does not match the layout file")
 
+    banner = id_banner(layout.pdf_path() if layout.pdf_path().exists() else student_pdf) if students else None
     doc = pymupdf.open()
     for copy in range(first_copy, first_copy + copies):
         doc.insert_pdf(src)
@@ -133,7 +163,7 @@ def make_print_pdf(layout: Layout, student_pdf: Path, copies: int, out: Path,
                 stamp_footer(page, footer[0], footer_text(copy, page_no, layout.n_pages))
         student = students[copy - first_copy] if students else None
         if student:
-            fill_identity(doc[len(doc) - layout.n_pages], layout, student)
+            fill_identity(doc[len(doc) - layout.n_pages], layout, student, banner)
         if progress:
             progress("print", copy - first_copy + 1, copies)
     doc.save(out, garbage=4, deflate=True)

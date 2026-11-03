@@ -82,6 +82,62 @@ def test_marks_change_scores(store):
     assert q2.error_budget == 10 and g.sheet_score(store, 1).items["2"] == pytest.approx((10 - 0.5) / 10 * 8)
 
 
+def test_manual_score(store):
+    """A manual score replaces the marks' count (hidden, not counted, back when removed), takes off
+    0 points, waits for Confirm; a new weight rescales it or caps it."""
+    q1 = item(store, "1")   # multiple choice, read automatically
+    weight, auto = q1.weight, g.sheet_score(store, 2, [q1]).items["1"]
+    g.set_zero(store, 2, q1, True)
+    g.set_manual_score(store, 2, q1, weight * 0.75)
+    s = g.sheet_score(store, 2, [q1])
+    assert s.items["1"] == pytest.approx(weight * 0.75) and s.status["1"] == "started"
+    assert not g.is_zero(store, 2, q1) and [m["kind"] for m in g.shown_marks(store, 2, q1)] == [g.MANUAL]
+    assert g.manual_copies(store, q1) == [2]
+    try:
+        g.set_item_params(store, q1, q1.error_budget, weight / 2)           # kept: capped at the weight
+        q1 = item(store, "1")
+        assert g.manual_score(store, 2, q1) == pytest.approx(weight / 2)
+        g.set_item_params(store, q1, q1.error_budget, weight, rescale=True)   # rescaled
+        q1 = item(store, "1")
+        assert g.manual_score(store, 2, q1) == pytest.approx(weight)
+    finally:
+        g.set_item_params(store, q1, q1.error_budget, weight)
+        g.set_manual_score(store, 2, item(store, "1"), None)
+    s = g.sheet_score(store, 2, [item(store, "1")])
+    assert s.items["1"] == pytest.approx(auto) and s.status["1"] == "auto"
+
+
+def test_separate_sheet_item(store, tmp_path):
+    """An item answered on a separate sheet: todo (never absent), 0 points until its manual score is
+    typed, its marks never counted; Confirm refused without the score; the score removed, it is
+    confirmed no longer."""
+    with store.db:
+        store.db.execute("UPDATE items SET separate = 1 WHERE question = '10'")
+    try:
+        q10 = item(store, "10")
+        assert q10.separate and g.answer_status(store, 2, q10) == "todo"
+        mid = g.add_mark(store, 2, q10, 1, 50, 50, "X")
+        s = g.sheet_score(store, 2, [q10])
+        assert s.items["10"] == 0 and s.status["10"] == "todo"
+        g.delete_mark(store, mid)
+        g.set_done(store, 2, q10)
+        assert not g.can_confirm(store, 2, q10) and g.answer_status(store, 2, q10) == "todo"
+        g.set_manual_score(store, 2, q10, q10.weight / 2)
+        assert g.answer_status(store, 2, q10) == "started"
+        g.set_done(store, 2, q10)
+        s = g.sheet_score(store, 2, [q10])
+        assert s.status["10"] == "done" and s.items["10"] == pytest.approx(q10.weight / 2)
+        from omr.export import _fmt, annotated_pdf, layout_of   # the score in the margin, by its area
+        annotated_pdf(store, layout_of(store), 2, tmp_path / "c2.pdf", items=[q10])
+        text = "".join(page.get_text() for page in pymupdf.open(tmp_path / "c2.pdf"))
+        assert f"{_fmt(q10.weight / 2)}/{_fmt(q10.weight)}" in text
+        g.set_manual_score(store, 2, q10, None)
+        assert g.answer_status(store, 2, q10) == "todo"
+    finally:
+        with store.db:
+            store.db.execute("UPDATE items SET separate = 0 WHERE question = '10'")
+
+
 def test_deleting_an_auto_mark_keeps_it_deleted(store):
     q5a = item(store, "5a")
     auto = [m for m in g.marks_of(store, 3, q5a) if m["source"] == "auto"]

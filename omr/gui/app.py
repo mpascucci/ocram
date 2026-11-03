@@ -91,7 +91,7 @@ LINE_GAP_MM = 9   # omr.typ's line-gap: a written answer of one line is struck t
 FADE_MS = 250     # a new answer fades in
 # the grading page's shortcuts, as listed by H (not while typing in a text box)
 SHORTCUTS = [("1 or x", "X tool: one error"), ("2", "~ tool: half an error"), ("m", "comment tool"),
-             ("e", "erase tool"), ("z", "undo the last mark or handwriting"), ("0", "0 points on / off"), ("Enter or c", "Confirm on / off"),
+             ("e", "erase tool"), ("z", "undo the last mark or handwriting"), ("0", "0 points on / off"), ("d", "manual score on / off"), ("Enter or c", "Confirm on / off"),
              ("→ or n", "next answer"), ("← or p", "previous answer"),
              ("↓", "next question, same copy"), ("↑", "previous question, same copy"),
              ("Enter", "next question to grade (once this one is fully confirmed)"),
@@ -540,11 +540,19 @@ def overview_page() -> None:
             done = sum(1 for c in copies if scores[c].status[item.key] in ("done", "auto"))
             ui.label(item.label).classes(cell + " whitespace-nowrap font-bold")
 
-            def save(item=item, field=None, value=None):
+            def save(item=item, field=None, value=None, box=None):
                 current = next(i for i in g.items(db()) if i.key == item.key)
-                g.set_item_params(db(), current, value if field == "error_budget" else current.error_budget,
-                                  value if field == "weight" else current.weight)
-                total[0].set_text(total_text(g.items(db())))
+                if value == (current.error_budget if field == "error_budget" else current.weight):
+                    return
+
+                def apply(rescale: bool = False) -> None:
+                    g.set_item_params(db(), current, value if field == "error_budget" else current.error_budget,
+                                      value if field == "weight" else current.weight, rescale)
+                    total[0].set_text(total_text(g.items(db())))
+                if field == "weight":
+                    weight_change(current, value, apply, lambda: box.set_value(current.weight))
+                else:
+                    apply()
             dense = "dense borderless hide-bottom-space"
             with ui.element("div").classes(cell):
                 ui.number(value=item.error_budget, min=1, step=1,
@@ -552,8 +560,8 @@ def overview_page() -> None:
                           ).classes("w-12").props(dense)
             with ui.element("div").classes(cell):
                 ui.number(value=item.weight, min=0, step=0.5,
-                          on_change=lambda e, item=item: e.value is not None and save(item, "weight", e.value)
-                          ).classes("w-12").props(dense)
+                          on_change=lambda e, item=item: e.value is not None and save(item, "weight", e.value, e.sender)
+                          ).classes("w-12").props(dense + " debounce=700")
             share = done / len(copies) if copies else 0
             with ui.element("div").classes(cell + " gap-2 whitespace-nowrap"):
                 ui.linear_progress(value=share, show_value=False, size="6px", color="positive").classes("w-16")
@@ -1228,7 +1236,10 @@ def item_pages(item: g.Item) -> list[int]:
 
 
 def scanned(store, copy: int, item: g.Item) -> bool:
-    """A page with the item's answer is scanned for this copy (read or not)."""
+    """A page with the item's answer is scanned for this copy (read or not); always for an answer on
+    a separate sheet (graded with the manual score, whatever was scanned)."""
+    if item.separate:
+        return True
     images = store.page_images()
     return any((copy, p) in images for p in item_pages(item))
 
@@ -1369,6 +1380,10 @@ def svg_overlay(view: View, marks: list, comments: list, hands: list = ()) -> st
         elif m["kind"] == "~":
             out.append(f'<text x="{cx}" y="{cy + 20}" fill="#d00" font-size="90" font-weight="bold" '
                        f'text-anchor="middle">~</text>')
+        elif m["kind"] == g.MANUAL:   # the manual score, at the right end of the answer's first crop
+            top = (view.y - view.sy) * PX_PER_MM
+            out.append(f'<text x="{view.w * PX_PER_MM - 20}" y="{top + 50}" text-anchor="end" fill="#1565c0" '
+                       f'font-size="50" font-weight="bold" stroke="#fff" stroke-width="6" paint-order="stroke">⚡ {m["score"]:g}</text>')
     # numbered as in the annotated PDF: one sequence in the copy, in reading order (page, top to bottom)
     numbered = [c for c in comments if c["mode"] == "numbered"]
     number = g.comment_numbers(db(), numbered[0]["copy"]) if numbered else {}
@@ -1393,6 +1408,31 @@ def svg_overlay(view: View, marks: list, comments: list, hands: list = ()) -> st
                        + f'<g transform="translate({cx},{cy})"><path d="{PIN_PATH}" fill="{SCREEN_ONLY}" stroke="#fff" stroke-width="2" />'
                          '<circle cy="-25" r="4" fill="#fff" /></g>')
     return "".join(out)
+
+
+def weight_change(it: g.Item, weight: float, apply: Callable[[bool], None], cancel: Callable[[], None]) -> None:
+    """A new weight for an item (Overview, Grading): applied at once without manual scores; with
+    some, the corrector chooses: rescale them (apply(True)), keep them, at most the new weight
+    (apply(False)), or cancel."""
+    copies = g.manual_copies(db(), it)
+    if not copies:
+        apply(False)
+        return
+    over = sum(1 for c in copies if g.manual_score(db(), c, it) > weight)
+    with ui.dialog().props("persistent") as d, ui.card().classes("w-[36rem] max-w-full"):
+        ui.label(f"Change the weight of {it.label} from {it.weight:g} to {weight:g}?").classes("text-lg font-bold")
+        ui.label(f"{len(copies)} {'copy has' if len(copies) == 1 else 'copies have'} a manual score for this item: "
+                 + ", ".join(map(str, copies)) + ".")
+        if over:
+            ui.label(f"Without rescaling, {over} of them will be capped at {weight:g}.").classes("text-warning")
+        with ui.row().classes("w-full"):
+            ui.space()
+            ui.button("Cancel", on_click=lambda: (d.close(), cancel())).props("flat")
+            ui.button("Just change the weight", on_click=lambda: (d.close(), apply(False))).props("outline")
+            if it.weight:
+                ui.button("Rescale the manual scores", icon="bolt", on_click=lambda: (d.close(), apply(True))) \
+                    .props("color=primary").tooltip(f"Each one × {weight / it.weight:g}")
+    open_once(d)
 
 
 @app.get("/manifest.webmanifest")
@@ -1564,17 +1604,27 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         old = it.error_budget if field == "error_budget" else it.weight
         if value is None or value < (0.5 if field == "error_budget" else 0) or value == old:
             return
-        g.set_item_params(db(), it, float(value) if field == "error_budget" else it.error_budget,
-                          float(value) if field == "weight" else it.weight)
-        state["item"] = it = next(i for i in g.items(db()) if i.key == it.key)
-        if state["compare"]:   # every row's bar uses the item: drawn again
-            answer.refresh()
-        elif state["copy"] is not None and state.get("points"):
-            score_bar(g.sheet_score(db(), state["copy"], [it]), it)
+        def apply(rescale: bool = False) -> None:
+            g.set_item_params(db(), it, float(value) if field == "error_budget" else it.error_budget,
+                              float(value) if field == "weight" else it.weight, rescale)
+            state["item"] = new = next(i for i in g.items(db()) if i.key == it.key)
+            if state["compare"]:   # every row's bar uses the item: drawn again
+                answer.refresh()
+            elif state["copy"] is not None and state.get("points"):
+                score_bar(g.sheet_score(db(), state["copy"], [new]), new)
+        if field == "weight":   # manual scores: rescaled, kept (at most the weight) or the change cancelled
+            weight_change(it, float(value), apply, lambda: state["weight_box"].set_value(it.weight))
+        else:
+            apply()
 
     def score_bar(score, it: g.Item) -> None:
-        """The life bar and the score of the answer header, for this score."""
+        """The life bar and the score of the answer header, for this score (a manual score: the
+        score only, the lightning in place of the bar)."""
         points = score.items[it.key]
+        manual = g.manual_score(db(), score.copy, it)
+        if manual is not None or it.separate:   # on a separate sheet: no bar, the score once typed
+            state["points"].set_text("no score yet" if manual is None else f"{points:.2f} / {it.weight:g} w.pts")
+            return
         if state.get("hearts") is not None:
             state["hearts"].set_content(life_hearts(score.errors[it.key], it.error_budget, 3))
         else:
@@ -1593,6 +1643,45 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         g.set_zero(db(), state["copy"], state["item"], on)
         refresh_answer()
 
+    def toggle_manual(copy: int, it: g.Item, after: Callable[[], None]) -> None:
+        """The manual score button (or `d`): off, a dialog asks the score; on, it is removed and
+        the marks count again. `after` redraws."""
+        ui.run_javascript("document.activeElement && document.activeElement.blur()")
+        # the item as stored: its weight may have changed since the button was drawn (the slider's maximum)
+        it = next(i for i in g.items(db()) if i.key == it.key)
+        if g.manual_score(db(), copy, it) is not None:
+            g.set_manual_score(db(), copy, it, None)
+            after()
+            return
+
+        def ok() -> None:
+            g.set_manual_score(db(), copy, it, slider.value)
+            dialog.close()
+            after()
+
+        def quarters(on: bool) -> None:
+            """The slider's step: 0.5, or 0.25 (the Quarter points switch); the value kept on the step."""
+            step = 0.25 if on else 0.5
+            slider.props(f"step={step}")
+            slider.set_value(min(round(slider.value / step) * step, it.weight))
+        with ui.dialog() as dialog, ui.card().classes("w-[24rem] max-w-full"):
+            ui.label(f"Manual score: {it.label}, copy {copy}").classes("text-lg font-bold")
+            ui.label("In place of the marks, which are hidden and not counted until the manual score is "
+                     "turned off.").classes("text-sm text-grey-8")
+            with ui.row().classes("w-full items-baseline gap-2"):
+                shown = ui.label().classes("text-2xl font-bold text-primary")
+                ui.label(f"/ {it.weight:g} w.pts").classes("text-grey-8")
+                ui.space()
+                ui.switch("Quarter points", on_change=lambda e: quarters(e.value)).props("dense") \
+                    .tooltip("Steps of 0.25 instead of 0.5")
+            slider = ui.slider(min=0, max=it.weight, step=0.5, value=it.weight).props("snap").mark("manual-slider")
+            shown.bind_text_from(slider, "value", backward=lambda v: f"{v:g}")
+            with ui.row().classes("w-full"):
+                ui.space()
+                ui.button("Cancel", on_click=dialog.close).props("flat")
+                ui.button("OK", icon="bolt", on_click=ok).props("color=primary")
+        open_once(dialog)
+
     def done_look(button: ui.button, done: bool) -> None:
         """The Confirm button: filled green once the answer is confirmed (done), outlined before."""
         button.props(remove="outline unelevated").props("unelevated" if done else "outline")
@@ -1601,6 +1690,9 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         """The Confirm button (or Enter or `c`): marked done, the next answer opens if the footer's
         setting says so, after a short pause that shows the button filled."""
         if state["copy"] is None:
+            return
+        if done and not g.can_confirm(db(), state["copy"], state["item"]):
+            ui.notify("Answered on a separate sheet: type its score first (Manual score, d)", timeout=2500)
             return
         # a button clicked keeps the focus, and would be pressed again on Enter
         ui.run_javascript("document.activeElement && document.activeElement.blur()")
@@ -1761,7 +1853,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             with ui.row().classes(head_classes):
                 copy_nav(copy)
             return
-        if not views_of(copy, it):   # scanned but not read yet (e.g. filed in Flags): read it now
+        if not it.separate and not views_of(copy, it):   # scanned but not read yet (e.g. filed in Flags): read it now
             read_now(copy)
         score = g.sheet_score(store, copy, [it])
         sh = g.sheet(store, copy)
@@ -1771,7 +1863,15 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             copy_nav(copy)
             ui.space()
             # the points as a life bar: green while kept, red where lost; the errors in its tooltip
-            if hearts_style():
+            manual = g.manual_score(store, copy, it)
+            if it.separate:   # on a separate sheet: the manual score only, no bar
+                state["hearts"] = None
+                ui.icon("description", color="primary" if manual is not None else "grey-6", size="sm") \
+                    .tooltip("Answered on a separate sheet: type its score with Manual score (d)")
+            elif manual is not None:   # a manual score: a lightning in place of the bar
+                state["hearts"] = None
+                ui.icon("bolt", color="primary", size="sm").tooltip("Manual score: the marks don't count")
+            elif hearts_style():
                 with ui.element("div"):
                     state["hearts"] = ui.html("", sanitize=False)
                     state["errors"] = ui.tooltip()
@@ -1786,7 +1886,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             score_bar(score, it)
             state["points"].set_visibility(not (mode and state["hearts"] is not None))   # hearts on the tablet: no label
             ui.space()
-            pages = sorted({v.page for v in views}) or item_pages(it)
+            pages = [] if it.separate else sorted({v.page for v in views}) or item_pages(it)
             for page in pages:
                 label = "" if len(pages) == 1 else f"p. {page}"
                 if mode:   # on the tablet: a link (a tab opened from the server would be blocked as a pop-up)
@@ -1798,14 +1898,21 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                         .props("flat dense").tooltip(f"Open page {page}: the whole page as scanned, in your PDF viewer")
             zero = g.is_zero(store, copy, it)
             # on the tablet: icons only, to fit
-            ui.button("" if mode else "0 points", icon="block", on_click=lambda: set_zero(not zero)) \
-                .props(("unelevated color=negative" if zero else "outline color=grey-8") + big) \
-                .mark("zero").tooltip("No points for this answer: struck through (0)")
+            ui.button("" if mode else "Manual score", icon="bolt", on_click=lambda: toggle_manual(copy, it, refresh_answer)) \
+                .props(("unelevated color=primary" if manual is not None else "outline color=grey-8") + big) \
+                .mark("manual").tooltip("Type the score of this answer, in place of the marks (d)")
+            if not it.separate:   # on a separate sheet: 0 is a manual score
+                ui.button("" if mode else "0 points", icon="block", on_click=lambda: set_zero(not zero)) \
+                    .props(("unelevated color=negative" if zero else "outline color=grey-8") + big
+                           + (" disable" if manual is not None else "")) \
+                    .mark("zero").tooltip("No points for this answer: struck through (0)")
             done = score.status[it.key] == "done"
             state["done_button"] = ui.button("" if mode else "Confirm", icon="check",
                                              on_click=lambda: set_done(not done)) \
                 .mark("confirm") \
-                .props("color=positive" + big).tooltip("This answer is checked: confirm its marks (Enter or c)")
+                .props("color=positive" + big + ("" if g.can_confirm(store, copy, it) else " disable")) \
+                .tooltip("Confirm the score typed (Enter or c)" if it.separate else
+                         "This answer is checked: confirm its marks (Enter or c)")
             done_look(state["done_button"], done)
         if st:   # the student, on a line of their own below
             ui.label(f"{st['first_name']} {st['last_name']}").classes("text-xl font-bold text-grey-9 px-2")
@@ -1878,9 +1985,9 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                           on_change=lambda e: set_item_param("error_budget", e.value)) \
                     .props("dense").classes("w-28").tooltip("The number of errors that gives 0 points, for every copy") \
                     .on("click.stop", lambda: None).on("keyup.stop", lambda: None)
-                ui.number("Weight", value=it.weight, min=0, step=0.5,
-                          on_change=lambda e: set_item_param("weight", e.value)) \
-                    .props("dense").classes("w-20").tooltip("The weight of this item in the total, for every copy") \
+                state["weight_box"] = ui.number("Weight", value=it.weight, min=0, step=0.5,
+                                                on_change=lambda e: set_item_param("weight", e.value)) \
+                    .props("dense debounce=700").classes("w-20").tooltip("The weight of this item in the total, for every copy") \
                     .on("click.stop", lambda: None).on("keyup.stop", lambda: None)
                 if not mode and it.solution:   # folded, on the PC (not touch): the solution on one line
                     ui.label(one_line(it.solution)).classes("text-sm text-green-9 truncate min-w-0 grow") \
@@ -1936,7 +2043,10 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         if not scanned(store, copy, it):   # nothing to grade
             ui.label("The answer should be on a page that is missing from the scan.").classes("text-negative")
             return
-        marks = g.marks_of(store, copy, it)
+        if it.separate:   # nothing cut out of the scan: the score is typed
+            separate_panel(store, copy, it)
+            return
+        marks = g.shown_marks(store, copy, it)
         comments = g.comments_of(store, copy, it)
         hands = g.handwriting_of(store, copy, it)
         views = views_of(copy, it)   # read by answer_head if it wasn't yet
@@ -2024,6 +2134,26 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                                  auto_generate(copy, it, view, box, tbox, gen, refresh=bool(view.gaps)))
         model_buttons(buttons)
 
+    def separate_panel(store, copy: int, it: g.Item) -> None:
+        """An answer on a separate sheet: no image; its manual score (or none yet) and the button
+        that types it (or removes it, as the Manual score button)."""
+        manual = g.manual_score(store, copy, it)
+        with ui.card().classes("w-full max-w-2xl").props("flat bordered").mark("separate-sheet"):
+            with ui.row().classes("items-center gap-3 no-wrap"):
+                ui.icon("description", color="primary", size="md")
+                with ui.column().classes("gap-0"):
+                    ui.label("Answered on a separate sheet").classes("font-bold")
+                    ui.label("Grade it on the sheet, then type its score here; Confirm once it is typed.") \
+                        .classes("text-sm text-grey-8")
+            with ui.row().classes("items-center gap-3"):
+                if manual is None:
+                    ui.label("No score yet").classes("text-grey-7")
+                else:
+                    ui.label(f"{manual:g} / {it.weight:g} w.pts").classes("text-xl font-bold text-primary")
+                ui.button("Type the score" if manual is None else "Remove the score", icon="bolt",
+                          on_click=lambda: toggle_manual(copy, it, refresh_answer)) \
+                    .props("outline color=primary").tooltip("The manual score (d)")
+
     def gap_list(copy: int, it: g.Item, view: View, buttons: list, retouch=lambda: None) -> None:
         """A fill the gaps: a table, one line per gap: its number, its solution in green and its
         transcription (editable; faintly red when it is empty or differs from the solution, a
@@ -2066,7 +2196,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         uses it silently; the comment is edited on its line, or in a dialog (the edit button)."""
         store = db()
         it, _, copy = current()
-        marks, comments = g.marks_of(store, copy, it), g.comments_of(store, copy, it)
+        marks, comments = g.shown_marks(store, copy, it), g.comments_of(store, copy, it)
         hands = g.handwriting_of(store, copy, it)
         prompt, solution = it.areas[view.n - 1]
         px_per_mm = DISPLAY[CTX.settings["display"]]
@@ -2142,6 +2272,9 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         `host` is the element holding the image (the live comment box goes in it)."""
         x, y = view.to_page(px, py)
         if state["tool"] in ("X", "~"):
+            if g.manual_score(db(), copy, it) is not None:
+                ui.notify("Manual score: no marks (turn it off to mark)", timeout=1500)
+                return
             done(("mark", g.add_mark(db(), copy, it, view.page, x, y, state["tool"])))
             redraw(copy)
         elif state["tool"] in ("comment", "note"):
@@ -2162,7 +2295,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             handwriting_dialog(copy, it, view)
         elif state["tool"] == "zoom":
             store = db()
-            zoom_dialog(view, g.marks_of(store, copy, it), g.comments_of(store, copy, it),
+            zoom_dialog(view, g.shown_marks(store, copy, it), g.comments_of(store, copy, it),
                         g.handwriting_of(store, copy, it), (px / (view.w * PX_PER_MM), py / (view.sh * PX_PER_MM)))
         elif state["tool"] == "erase":
             erase_near(copy, it, view.page, x, y)
@@ -2192,7 +2325,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             return
         copy, it, view = found
         kind = stamp_kind(a["n"], a["w"] * view.w, a["h"] * view.sh)
-        if kind is None:
+        if kind is None or g.manual_score(db(), copy, it) is not None:
             return
         state["copy"] = copy
         done(("mark", g.add_mark(db(), copy, it, view.page, *view.to_page(a["cx"] * view.w * PX_PER_MM,
@@ -2243,7 +2376,14 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                             return
                         score = g.sheet_score(store, c, [it])
                         points = score.items[it.key]
-                        if hearts_style():
+                        manual = g.manual_score(store, c, it)
+                        if it.separate:   # on a separate sheet: the manual score only, no bar
+                            ui.icon("description", color="primary" if manual is not None else "grey-6",
+                                    size="sm").classes("ml-4 shrink-0").tooltip("Answered on a separate sheet")
+                        elif manual is not None:   # a manual score: a lightning in place of the bar
+                            ui.icon("bolt", color="primary", size="sm").classes("ml-4 shrink-0") \
+                                .tooltip("Manual score: the marks don't count")
+                        elif hearts_style():
                             with ui.element("div").classes("ml-4 shrink-0"):
                                 ui.html(life_hearts(score.errors[it.key], it.error_budget, 2), sanitize=False)
                                 ui.tooltip(f"{score.errors[it.key]:g} / {it.error_budget:g} errors")
@@ -2252,20 +2392,31 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                                 ui.element("div").classes("h-full bg-positive").style(
                                     f"width: {100 * points / it.weight if it.weight else 100:.1f}%")
                                 ui.tooltip(f"{score.errors[it.key]:g} / {it.error_budget:g} errors")
-                        if hearts_style():
+                        if it.separate and manual is None:
+                            ui.label("no score yet").classes("text-sm text-grey-7")
+                        elif hearts_style() and manual is None:
                             if not mode:
                                 ui.label(life_label(score.errors[it.key], it.error_budget, points)).classes("text-sm")
                         else:
                             ui.label(f"{points:.2f} / {it.weight:g} w.pts").classes("text-sm")
                         ui.space()
-                        ui.switch("0 points", value=g.is_zero(store, c, it),
-                                  on_change=lambda e: switched(c, "zero", e.value)).props("dense color=negative")
+                        ui.button(icon="bolt", on_click=lambda: toggle_manual(c, it, lambda: redraw(c))) \
+                            .props(("unelevated color=primary" if manual is not None else "outline color=grey-8")
+                                   + " dense" + big).mark(f"manual-{c}") \
+                            .tooltip("Type the score of this answer, in place of the marks")
+                        if not it.separate:
+                            ui.switch("0 points", value=g.is_zero(store, c, it),
+                                      on_change=lambda e: switched(c, "zero", e.value)) \
+                                .props("dense color=negative" + (" disable" if manual is not None else ""))
                         ui.switch("Confirm", value=score.status[it.key] == "done",
-                                  on_change=lambda e: switched(c, "done", e.value)).props("dense color=positive")
+                                  on_change=lambda e: switched(c, "done", e.value)) \
+                            .props("dense color=positive" + ("" if g.can_confirm(store, c, it) else " disable"))
+                    if it.separate:   # nothing cut out: no image
+                        return
                     views = views_of(c, it)
                     if not views:
                         ui.label("Not read yet: open it to read it.").classes("text-sm text-grey-7")
-                    marks, comments = g.marks_of(store, c, it), g.comments_of(store, c, it)
+                    marks, comments = g.shown_marks(store, c, it), g.comments_of(store, c, it)
                     hands = g.handwriting_of(store, c, it)
                     for view in views:
                         # the overlay in the grading view's coordinates (PX_PER_MM), over a lazy image;
@@ -2341,7 +2492,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         one handwriting (g.add_handwriting), which Grading's eraser removes whole."""
         store = db()
         view = shown_taller(store, view, copy, it, always=True)   # room to write, whatever Larger crops says
-        marks, comments, hands = (g.marks_of(store, copy, it), g.comments_of(store, copy, it),
+        marks, comments, hands = (g.shown_marks(store, copy, it), g.comments_of(store, copy, it),
                                   g.handwriting_of(store, copy, it))
         width, height = round(view.w * HAND_PX_PER_MM), round(view.sh * HAND_PX_PER_MM)
         with ui.dialog().props("full-width persistent") as dialog, ui.card().classes("w-full gap-2"):
@@ -2460,7 +2611,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             return
         copy, it = state["copy"], state["item"]
         actions = state.setdefault("actions", {}).get((copy, it.key), [])
-        marks = {m["id"] for m in g.marks_of(db(), copy, it)}
+        # (a manual score hides the marks: none undone, they come back when it is removed)
+        marks = set() if g.manual_score(db(), copy, it) is not None else {m["id"] for m in g.marks_of(db(), copy, it)}
         hands = {h["id"] for h in g.handwriting_of(db(), copy, it)}
         while actions:   # skipping those erased meanwhile
             kind, ident = actions.pop()
@@ -2468,7 +2620,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 (g.delete_mark if kind == "mark" else g.delete_handwriting)(db(), ident)
                 redraw(copy)
                 return
-        made = [m for m in g.marks_of(db(), copy, it) if m["kind"] in ("X", "~")]
+        made = [m for m in g.shown_marks(db(), copy, it) if m["kind"] in ("X", "~")]
         if not made:
             ui.notify("Nothing to undo", timeout=800)
             return
@@ -2477,8 +2629,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
 
     def erase_near(copy: int, it: g.Item, page: int, x: float, y: float) -> None:
         store = db()
-        near = [(math.hypot(m["x"] - x, m["y"] - y), "mark", m["id"]) for m in g.marks_of(store, copy, it)
-                if m["page"] == page]
+        near = [(math.hypot(m["x"] - x, m["y"] - y), "mark", m["id"]) for m in g.shown_marks(store, copy, it)
+                if m["page"] == page and m["kind"] != g.MANUAL]
         near += [(math.hypot(c["x"] - x, c["y"] - y), "comment", c["id"]) for c in g.comments_of(store, copy, it)
                  if c["page"] == page]
         near = [n for n in near if n[0] < ERASE_RADIUS_MM]   # the disk the eraser shows under the pointer
@@ -2731,8 +2883,11 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             tool.set_value(TOOL_KEYS[key])
         elif key == "z":
             undo_mark()
-        elif key == "0" and state["copy"] is not None:
+        elif key == "0" and state["copy"] is not None and not state["item"].separate \
+                and g.manual_score(db(), state["copy"], state["item"]) is None:
             set_zero(not g.is_zero(db(), state["copy"], state["item"]))
+        elif key == "d" and state["copy"] is not None:
+            toggle_manual(state["copy"], state["item"], refresh_answer)
         elif (key == "c" or e.key.enter) and state.get("done_button"):
             # (ignored while typing in a comment or transcription box: ui.keyboard's default)
             await set_done(g.answer_status(db(), state["copy"], state["item"]) != "done")

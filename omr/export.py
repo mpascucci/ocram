@@ -415,6 +415,8 @@ def annotated_pdf(store: Store, layout: Layout, copy: int, out: Path, items: lis
 
     # marks
     for item in items:
+        if g.manual_score(store, copy, item) is not None:   # its marks hidden; only the score in the margin
+            continue
         for m in g.marks_of(store, copy, item):
             if m["kind"] == g.ZERO:   # over the whole answer, not where the mark is
                 _draw_zero(doc, layout, item)
@@ -566,7 +568,7 @@ def export_all(store: Store, out_dir: Path, layout: Layout | None = None, id_lab
 EXPORTED = ("SELECT * FROM items", "SELECT * FROM students", "SELECT * FROM sheets", "SELECT * FROM marks",
             "SELECT * FROM comments", "SELECT * FROM answers_done", "SELECT * FROM bubbles",
             "SELECT DISTINCT copy, question, part FROM crops", "SELECT * FROM handwriting",
-            "SELECT * FROM grade_overrides")
+            "SELECT * FROM grade_overrides", "SELECT * FROM manual_scores")
 # the Export tab's choices (gui.toml), in the fingerprint's options with the grading (grades.SPEC_KEYS)
 EXPORT_KEYS = ("export_format", "export_grade_sheet", "export_plots", "export_percent_pdfs", "export_grade_pdfs")
 

@@ -501,3 +501,170 @@ def test_read_dir(tmp_path):
     (info / "exam.toml").write_text("source = 'a.typ'\n")
     assert results_db(read) == read / "results.sqlite" and (read / "results.sqlite").exists()
     assert exam_file(tmp_path) == tmp_path / "export" / "exam.toml" and config(tmp_path) == {"source": "a.typ"}
+
+
+def test_init_exam_date(tmp_path):
+    """The optional date goes into the header of both templates, as a real argument."""
+    from dataclasses import replace
+    for empty in (False, True):
+        folder = tmp_path / f"d{empty}"
+        text = init_exam(folder, "q.typ", replace(QUIZ, date="2026-12-15"), empty=empty).read_text(encoding="utf-8")
+        assert '\n  date: "2026-12-15",\n' in text
+        none = init_exam(tmp_path / f"n{empty}", "q.typ", QUIZ, empty=empty).read_text(encoding="utf-8")
+        assert "\n  date:" not in none
+    with pytest.raises(ValueError):
+        replace(QUIZ, date="15/12/2026")
+
+
+def test_drawing_grid(tmp_path):
+    """#drawing(grid: true): a thin gray 5 mm grid in the frame and on the answer pages (more drawing
+    operations on the page), the same recorded areas; not in the solutions PDF; a non-boolean is refused."""
+    import pymupdf
+    source = init_exam(tmp_path, "exam.typ", QUIZ, empty=True)
+    base = source.read_text(encoding="utf-8")
+
+    def paths(grid: str) -> tuple[int, list]:
+        source.write_text(base + '\n#question-block(title: "Draw")[#drawing(height: 8cm' + grid
+                          + ')[Draw it.][A tree.]]\n#question-block(title: "Pages")[#drawing(pages: 1' + grid
+                          + ')[Draw more.][A graph.]]\n', encoding="utf-8")
+        assert build(source).warnings == []
+        doc = pymupdf.open(tmp_path / "exam.pdf")
+        areas = [(b.kind, b.label, round(b.h, 1)) for b in load_layout(tmp_path / "build" / "exam.omr.csv").boxes
+                 if b.kind == "answer-area"]
+        return sum(len(p.get_drawings()) for p in doc), areas
+
+    plain, areas = paths("")
+    with_grid, areas_grid = paths(", grid: true")
+    assert with_grid > plain + 50 and areas_grid == areas   # ~31 lines in the frame, ~85 on the page
+    build(source, solutions=True)
+    solutions = sum(len(p.get_drawings()) for p in pymupdf.open(tmp_path / "exam_solutions.pdf"))
+    assert solutions < with_grid - 50
+    source.write_text(base + '\n#question-block(title: "Draw")[#drawing(grid: 1)[x][y]]\n', encoding="utf-8")
+    with pytest.raises(Exception, match="grid: is true or false"):
+        build(source)
+
+
+def test_separate_sheet(tmp_path):
+    """separate-sheet: true on #open-question and #drawing: one unframed line with the note, recorded as
+    the item's only answer area (label "separate"), the item text without a blank; the solutions PDF
+    shows the solution; with an answer-space argument the build refuses it; not on the other kinds."""
+    import pymupdf
+    from omr.crops import answer_crops
+    source = init_exam(tmp_path, "exam.typ", QUIZ, empty=True)
+    base = source.read_text(encoding="utf-8")
+    source.write_text(base + '\n#question-block(title: "Essay")[#open-question(separate-sheet: true)[Discuss it.][A view.]'
+                      '\n#drawing(separate-sheet: true, weight: 2)[Draw it.][A tree.]]\n', encoding="utf-8")
+    assert build(source).warnings == []
+    layout = load_layout(tmp_path / "build" / "exam.omr.csv")
+    areas = [(b.part, b.label, round(b.h)) for b in layout.boxes if b.kind == "answer-area"]
+    assert areas == [("a", "separate", 8), ("b", "separate", 8)]
+    assert answer_crops(layout) == []   # never cut out
+    assert "Answer on a separate sheet" in pymupdf.open(tmp_path / "exam.pdf")[0].get_text()
+    from omr.gui import settings   # the note's wording: the user settings (empty: the default)
+    saved = settings.load()
+    try:
+        for note, printed in (("Use the blue booklet", "Use the blue booklet"), ("  ", "Answer on a separate sheet")):
+            settings.save(saved | {"separate_note": note})
+            build(source)
+            assert printed in pymupdf.open(tmp_path / "exam.pdf")[0].get_text()
+    finally:
+        settings.save(saved)
+    items = parse_items(source)
+    assert "[answer on a separate sheet]" in items[("1", "a")].text and items[("1", "a")].areas == []
+    assert items[("1", "b")].solution == "A tree."
+    from omr.read import load_items
+    from omr.store import Store
+    store = Store(tmp_path / "work")
+    load_items(store, layout, source, lambda _: None)
+    assert {(r["part"], r["separate"]) for r in store.db.execute("SELECT * FROM items")} == {("a", 1), ("b", 1)}
+    store.close()
+    build(source, solutions=True)
+    text = pymupdf.open(tmp_path / "exam_solutions.pdf")[0].get_text()
+    assert "A view." in text and "separate sheet" not in text
+    for args, refused in (("lines: 3", "lines:"), ("ruled: false", "ruled:"), ("pages: 1", "pages:")):
+        source.write_text(base + f'\n#question-block(title: "E")[#open-question(separate-sheet: true, {args})[x][y]]\n',
+                          encoding="utf-8")
+        with pytest.raises(Exception, match=f"takes no {refused}"):
+            build(source)
+    for args, refused in (("height: 3cm", "height:"), ("grid: true", "grid:")):
+        source.write_text(base + f'\n#question-block(title: "E")[#drawing(separate-sheet: true, {args})[x][y]]\n',
+                          encoding="utf-8")
+        with pytest.raises(Exception, match=f"takes no {refused}"):
+            build(source)
+    source.write_text(base + '\n#question-block(title: "E")[#fill-gaps(separate-sheet: true)[a #blank[b]]]\n',
+                      encoding="utf-8")
+    with pytest.raises(Exception, match="has no argument separate-sheet"):
+        build(source)
+
+
+def test_copied_source_gets_the_style(tmp_path):
+    from omr.gui import settings
+    """A source copied into a folder of its own (no build/omr.typ, no exam.toml): the build copies omr's
+    style there and writes exam.toml (the source, the codes of its exam identifier), says so, and builds;
+    an existing style is left as it is."""
+    init = init_exam(tmp_path / "init", "exam.typ", QUIZ, empty=True)
+    folder = tmp_path / "copied"
+    folder.mkdir()
+    source = folder / "exam.typ"
+    shutil.copy2(init, source)
+    built = build(source)
+    assert built.warnings == ["build/omr.typ was missing: omr's style copied",
+                              "export/exam.toml was missing: made from the source"]
+    assert config(folder) == {"source": "exam.typ", "course_code": "CS999", "term_code": "S27", "exam_code": "Q2",
+                              "exam_color": settings.load()["exam_color"]}
+    assert (folder / "build" / "omr.typ").exists() and (folder / "exam.pdf").exists()
+    (folder / "build" / "omr.typ").write_text((folder / "build" / "omr.typ").read_text(encoding="utf-8")
+                                             + "\n// kept\n", encoding="utf-8")
+    assert build(source).warnings == []
+    assert "// kept" in (folder / "build" / "omr.typ").read_text(encoding="utf-8")
+
+
+def test_open_question_grid(tmp_path):
+    """#open-question(grid: true): the 5 mm grid in place of the ruled lines, the frame as high as its
+    lines (the same recorded area), on its answer pages too; not with separate-sheet: true."""
+    import pymupdf
+    source = init_exam(tmp_path, "exam.typ", QUIZ, empty=True)
+    base = source.read_text(encoding="utf-8")
+
+    def paths(grid: str) -> tuple[int, list]:
+        source.write_text(base + '\n#question-block(title: "Work")[#open-question(lines: 5' + grid
+                          + ')[Solve it.][x = 2]]\n#question-block(title: "Pages")[#open-question(pages: 1' + grid
+                          + ')[Prove it.][A proof.]]\n', encoding="utf-8")
+        assert build(source).warnings == []
+        doc = pymupdf.open(tmp_path / "exam.pdf")
+        areas = [(b.label, round(b.h, 1)) for b in load_layout(tmp_path / "build" / "exam.omr.csv").boxes
+                 if b.kind == "answer-area"]
+        return sum(len(p.get_drawings()) for p in doc), areas
+
+    plain, areas = paths("")
+    with_grid, areas_grid = paths(", grid: true")
+    assert with_grid > plain + 50 and areas_grid[0] == areas[0] == ("", 45.0)
+    assert len(areas_grid) == 2 and areas_grid[1][0] == ""   # the answer page: one framed area, transcribed
+    source.write_text(base + '\n#question-block(title: "E")[#open-question(separate-sheet: true, grid: true)[x][y]]\n',
+                      encoding="utf-8")
+    with pytest.raises(Exception, match="takes no grid:"):
+        build(source)
+    source.write_text(base + '\n#question-block(title: "E")[#open-question(ruled: false, grid: true)[x][y]]\n',
+                      encoding="utf-8")
+    with pytest.raises(Exception, match="not both"):   # ruled: false and grid: true exclude each other
+        build(source)
+
+
+def test_exam_keeps_its_colour(tmp_path):
+    """The exam colour is the exam's (exam_color in its exam.toml): the first build keeps the user
+    settings' default there; a later change of the default doesn't change an exam built before."""
+    import pymupdf
+    from omr.build import exam_color, inputs
+    from omr.gui import settings
+    saved = settings.load()
+    try:
+        settings.save(saved | {"exam_color": "#991B1B"})
+        a = init_exam(tmp_path / "a", "exam.typ", QUIZ, empty=True)
+        build(a)
+        assert config(a.parent)["exam_color"] == "#991B1B"
+        settings.save(saved | {"exam_color": "#9A3412"})   # another default: exam a keeps its colour
+        assert exam_color(a.parent) == "#991B1B" and inputs(a.parent, False)["accent"] == "#991B1B"
+        b = init_exam(tmp_path / "b", "exam.typ", QUIZ, empty=True)
+        assert exam_color(b.parent) == "#9A3412"
+    finally:
+        settings.save(saved)

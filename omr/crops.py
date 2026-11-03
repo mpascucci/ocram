@@ -21,7 +21,9 @@ BOX_MIN_H = 10.0    # an area taller than this is a box of answer lines (or code
 # recorded at build: layout.gap_pad_mm), where the printed words start; a wider margin would take their
 # last letters. Above and below: just a little.
 GAP_PAD_Y_MM = 1.0
-BELOW_MM = 9.0      # ...and students go on writing below it, about one more line (first real exam):
+SEPARATE = "separate"   # the label of a separate-sheet note (separate-sheet: true): the item's answer
+                        # area, never cut out (answered on another sheet: the manual score only)
+BELOW_MM = 9.0     # ...and students go on writing below it, about one more line (first real exam):
                     # the crop takes that line, stopping before the next answer area of the page
 
 
@@ -48,7 +50,7 @@ def answer_crops(layout: Layout) -> list[Crop]:
     count: dict[tuple[str, str], int] = {}
     gap_parts = {(b.question, b.part) for b in layout.boxes if b.kind == "text-block"}   # fill the gaps
     for b in layout.boxes:
-        if b.kind != "answer-area" or not b.question:
+        if b.kind != "answer-area" or not b.question or b.label == SEPARATE:
             continue
         key = (b.question, b.part)
         count[key] = count.get(key, 0) + 1
@@ -58,7 +60,7 @@ def answer_crops(layout: Layout) -> list[Crop]:
         below = pad_y
         if b.h > BOX_MIN_H and key not in gap_parts:
             below = BELOW_MM
-            nxt = [o.y for o in layout.boxes if o.kind == "answer-area" and o.page == b.page and o.y > b.y + b.h
+            nxt = [o.y for o in layout.boxes if o.kind == "answer-area" and o.label != SEPARATE and o.page == b.page and o.y > b.y + b.h
                    and o.x < b.x + b.w and b.x < o.x + o.w]
             if nxt:
                 below = max(pad_y, min(below, min(nxt) - (b.y + b.h) - 1.0))

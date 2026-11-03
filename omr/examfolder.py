@@ -25,6 +25,7 @@ copies.csv next to the source, exam.toml at the root, processing/ or work/, the 
 export/exam_info/) still work: their files are found where they are, or moved where they now belong.
 """
 
+import datetime
 import json
 import re
 import shutil
@@ -78,6 +79,7 @@ class ExamInfo:
     term: str             # a key of TERMS
     year: int             # 2026
     number: int | None = None
+    date: str | None = None   # the exam's date, 2026-12-15 (optional; printed after the title)
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[A-Z0-9]+", self.course_code):
@@ -90,6 +92,11 @@ class ExamInfo:
             raise ValueError(f"year {self.year}: four digits, e.g. 2026")
         if self.number is not None and self.number < 1:
             raise ValueError(f"exam number {self.number}: 1 or more")
+        if self.date:
+            try:
+                datetime.date.fromisoformat(self.date)
+            except ValueError:
+                raise ValueError(f"date {self.date!r}: YYYY-MM-DD, e.g. 2026-12-15") from None
 
     @property
     def title(self) -> str:
@@ -126,6 +133,9 @@ class ExamInfo:
                 "exam_code": self.exam_code, "term": self.term_name, "term_code": self.term_code}
 
 
+DATE_LINE = "  // date: \"2026-12-15\",           // the exam's date, printed after the title (optional)\n"
+
+
 def init_exam(folder: Path, name: str, info: ExamInfo, instructions: str | None = None,
               empty: bool = False) -> Path:
     """Initialize a folder without an exam source: the source from the template, the style,
@@ -147,6 +157,8 @@ def init_exam(folder: Path, name: str, info: ExamInfo, instructions: str | None 
         text = template.read_text(encoding="utf-8")
         for key, value in values.items():
             text = text.replace(key, value)
+        if out == source and info.date:   # the template's commented example line, made real
+            text = text.replace(DATE_LINE, f'  date: "{info.date}",\n', 1)
         if out == source and instructions:
             text = text.replace("  instructions: auto,\n", f"  instructions: {instructions},\n", 1)
         out.write_text(text, encoding="utf-8")
