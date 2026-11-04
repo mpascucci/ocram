@@ -74,6 +74,27 @@ body.body--dark .omr-keep-light {{ color: #000000; }}
 body.body--dark .cm-editor {{ background: #1e1e1e; color: #dddddd; }}
 body.body--dark .cm-gutters {{ background: #1e1e1e; color: #888888; border: none; }}
 body.body--dark .cm-cursor {{ border-left-color: #dddddd; }}
+@layer theme {{
+/* the Overview's items table: the dark version of its rows */
+body.body--dark .compact .bg-grey-2 {{ background: #3c3c3c !important; }}
+body.body--dark .compact .bg-grey-3 {{ background: #4a4a4a !important; }}
+body.body--dark .compact .bg-orange-1 {{ background: color-mix(in srgb, #fff3e0 16%, {DARK_CARD}) !important; }}
+body.body--dark .compact .bg-blue-1 {{ background: color-mix(in srgb, #e3f2fd 16%, {DARK_CARD}) !important; }}
+body.body--dark .compact .text-orange-10 {{ color: #ffb74d !important; }}
+body.body--dark .compact.border, body.body--dark .compact [class*="border-grey"] {{ border-color: #5a5a5a !important; }}
+/* the Exam editor: the tints of its cards and boxes in a dark version (the tint mixed into the dark card) */
+body.body--dark [style*="--omr-bg"] {{ background: color-mix(in srgb, var(--omr-bg) 20%, #2a2a2a) !important; }}
+body.body--dark .omr-section {{ background: color-mix(in srgb, #e3f2fd 16%, {DARK_CARD}) !important; }}
+body.body--dark .omr-skipped {{ background: color-mix(in srgb, #eeeeee 8%, {DARK_CARD}) !important; color: #9e9e9e; }}
+body.body--dark .omr-rawcard {{ background: color-mix(in srgb, #f3e5f5 16%, {DARK_CARD}) !important; }}
+body.body--dark .omr-broken {{ background: color-mix(in srgb, #ffebee 16%, {DARK_CARD}) !important; }}
+body.body--dark .omr-subrows, body.body--dark .omr-sheet .omr-cell,
+body.body--dark .omr-element .q-field__control {{ background: #262626 !important; border-color: #555555; }}
+body.body--dark .omr-sheet .omr-cell.omr-cell-head, body.body--dark .omr-sheet .omr-cell-head .q-field__control {{ background: #3a3a3a !important; }}
+body.body--dark .omr-sheet {{ border-color: #555555; }}
+body.body--dark .omr-badge {{ color: color-mix(in srgb, var(--omr-badge) 35%, #ffffff) !important; background: color-mix(in srgb, var(--omr-badge) 30%, transparent) !important; }}
+body.body--dark .omr-gaps .cm-editor, body.body--dark .omr-typst .cm-editor {{ background: #1e1e1e !important; }}
+}}
 """
 
 

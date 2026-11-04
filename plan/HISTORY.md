@@ -166,3 +166,22 @@
 2026-11-04 23:59 — Exam header: code-language: (default python) sets the language of inline code and untagged code blocks; a combo box in the Exam details card; docs; tests
 2026-11-05 00:30 — Default exam (template, demos): easier questions on varied subjects (geography, biology, arithmetic and chemistry, astronomy with a table, seasons, a Python function, a cell drawing, an essay), same 8 blocks, kinds and weights; the style's plain() writes math as text ($7 × 6 =$) in the items file; tests updated
 2026-11-05 00:50 — Default exam: an image (Mars, public domain, omr/templates/images/mars.jpg, copied into new exams by init_exam) in the "Several parts" intro next to a table card, and a separate-sheet sub-question in the Open question block (the editor cards and three editor tests of the template still to update)
+2026-11-04 23:05 — Conversion prompt (prompts.toml, version 10): the exam's text must be kept word for word, no rewording, no invention, even if it sounds wrong
+2026-11-04 23:20 — Tests fixed for the new default exam (not the template): test_exam_editor_skip (letters, the skipped fill-gaps is q4-3), test_exam_editor_table_style (new tables in Q5 and Q6, after the template's own), test_exam_editor (the Typst card of Several parts is q4-6)
+2026-11-04 23:30 — Exam editor: the Settings gear in the page header, like the other pages
+2026-11-04 23:45 — omr/gui/editor.py: section comments only (no code change)
+2026-11-04 23:55 — Exam editor: the main button bar's buttons have 20% less inner padding
+2026-11-04 23:58 — Exam editor: the main button bar's buttons, left and right padding another 20% smaller (10px)
+2026-11-05 00:05 — Exam editor: the Add buttons at the bottom get the same smaller padding as the main button bar
+2026-11-05 00:15 — Generate: the card 2 summary line says Header, not Running header
+2026-11-05 00:40 — Dark theme, Exam editor: the tints of the cards and boxes in dark versions (--omr-bg mixed into the dark card; section, skipped, raw, broken cards; sub-rows, table cells, fields and code boxes dark)
+2026-11-05 00:55 — Dark theme, Exam editor: the type badges (Image, Table, Typst...) brightened (--omr-badge, .omr-badge rule in the theme layer)
+2026-11-05 01:05 — Dark theme, Exam editor: the editor's dark rules moved inside the theme layer (they sat outside it, so Quasar's important rules beat them: the badge stayed dark)
+2026-11-05 01:30 — Dark theme, correction Overview: the items table is dark too (omr-keep-light removed; dark versions of its header, section, question and alternate rows; the average's red-to-green tint kept as a dark mix)
+2026-11-05 01:40 — Correction Overview: the Graded bar column moved just before the Grade button (after Transcribed)
+2026-11-05 01:50 — Correction Overview: the Average column in percent of the item's weight (the points in the tooltip)
+2026-11-05 02:00 — Correction Overview: the Average column removed (the percent request before it is gone with it)
+2026-11-05 02:10 — Correction Overview: the Transcribed column shows a progress bar like Graded's (hidden for items without written answers)
+2026-11-05 02:20 — Correction Overview: the Transcribed column shows the bar only (the count as hover text)
+2026-11-05 02:30 — Correction Overview: the Graded numbers are green and bold when every copy is graded
+2026-11-05 09:00 — Correction Results: the "Sheets" heading above the table removed

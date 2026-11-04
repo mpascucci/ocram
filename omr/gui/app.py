@@ -558,18 +558,20 @@ def overview_page() -> None:
     # per part); a question without parts is one row, with its title before its text.
     # Graded rows alternate white and light gray.
     with_parts = {i.question for i in items if i.part}
-    progress_labels: dict[str, tuple] = {}
+    progress_labels: dict[str, tuple] = {}   # item key: (the Transcribed cell's label, its bar)
 
     def update_progress() -> None:
-        """Transcribed cells: transcribed / answers, green when all are (– without written answers)."""
+        """Transcribed cells: a bar of the answers transcribed (– without written answers; hover: the count)."""
         store = db()
         for it in g.items(store):
             if it.key not in progress_labels:
                 continue
             total, read, _ = g.model_progress(store, it)
-            label = progress_labels[it.key]
-            label.set_text(f"{read} / {total}" if total else "–")
-            label.classes(replace="whitespace-nowrap" + (" text-positive font-bold" if total and read == total else ""))
+            label, bar = progress_labels[it.key]
+            bar.set_value(read / total if total else 0)
+            bar.set_visibility(bool(total))
+            label.set_text("" if total else "–")   # the bar only; the count is its hover text
+            bar.props(f'title="{read} / {total}"' if total else "title=''")
 
     # while a job runs, its progress shows in the table too
     ui.timer(3.0, lambda: CTX.job and CTX.job["running"] and update_progress())
@@ -580,11 +582,11 @@ def overview_page() -> None:
     with theme.card("Items", "list_alt",
                     "Points: errors that bring the score to 0. Weight: the item's share of the total. "
                     "Score = (points − errors) / points × weight.",
-                    right=lambda: total.append(ui.label(total_text(items)).classes("font-bold"))),             ui.grid().classes("compact items-stretch gap-0 w-full border border-grey-4 omr-keep-light").style(
-                "grid-template-columns: repeat(7, auto) 1fr"):
-        # Graded as a bar of the share graded; Average (over the graded answers) from red to
-        # green; Transcribed: answers transcribed by the local model (or by hand)
-        for h in ("Item", "Points", "Weight", "Graded", "Average", "Transcribed", "", "Question"):
+                    right=lambda: total.append(ui.label(total_text(items)).classes("font-bold"))),             ui.grid().classes("compact items-stretch gap-0 w-full border border-grey-4").style(
+                "grid-template-columns: repeat(6, auto) 1fr"):
+        # Transcribed: answers transcribed by the local model (or by hand); Graded: a bar of the
+        # share graded
+        for h in ("Item", "Points", "Weight", "Transcribed", "Graded", "", "Question"):
             ui.label(h).classes("px-2 py-1 text-sm font-bold bg-grey-3 border-b border-grey-4")
         question, section, n = None, None, 0
         for item in items:
@@ -597,7 +599,7 @@ def overview_page() -> None:
             if sub and item.question != question:
                 head = base + " bg-blue-1 py-1 font-bold"
                 ui.label(f"Q{item.question}").classes(head + " whitespace-nowrap")
-                for _ in range(6):
+                for _ in range(5):
                     ui.element("div").classes(head)
                 ui.label(item.title).classes(head)
             question = item.question
@@ -628,20 +630,13 @@ def overview_page() -> None:
                 ui.number(value=item.weight, min=0, step=0.5,
                           on_change=lambda e, item=item: e.value is not None and save(item, "weight", e.value, e.sender)
                           ).classes("w-12").props(dense + " debounce=700")
+            with ui.element("div").classes(cell + " gap-2 whitespace-nowrap"):   # a bar like Graded's (none without written answers)
+                bar = ui.linear_progress(value=0, show_value=False, size="6px", color="positive").classes("w-16")
+                progress_labels[item.key] = (ui.label().classes("whitespace-nowrap"), bar)
             share = done / len(copies) if copies else 0
             with ui.element("div").classes(cell + " gap-2 whitespace-nowrap"):
                 ui.linear_progress(value=share, show_value=False, size="6px", color="positive").classes("w-16")
-                ui.label(f"{done} / {len(copies)}")
-            points = [scores[c].items[item.key] for c in copies if scores[c].status[item.key] in ("done", "auto")]
-            average = sum(points) / len(points) if points else None
-            ratio = average / item.weight if average is not None and item.weight else None
-            average_label = ui.label("–" if average is None else f"{average:.2f} / {item.weight:g}").classes(
-                cell + " whitespace-nowrap").style(
-                f"background: hsl({120 * ratio:.0f}, 70%, 85%) !important" if ratio is not None else "")
-            average_label.tooltip(f"average over {len(points)} graded answer{'s' * (len(points) != 1)}" if points
-                                  else "nothing graded yet")
-            with ui.element("div").classes(cell):
-                progress_labels[item.key] = ui.label().classes("whitespace-nowrap")
+                ui.label(f"{done} / {len(copies)}").classes(" text-positive font-bold" if copies and done == len(copies) else "")
             with ui.element("div").classes(cell):
                 grade = ui.button("Grade", on_click=lambda item=item: ui.navigate.to(f"/grade?item={item.key}")
                                   ).props("flat dense size=sm")
@@ -4295,7 +4290,6 @@ def results_page() -> None:
         distribution([scores[c].percent for c in copies if not scores[c].to_grade], len(copies), averages)
 
     with left:
-        ui.label("Sheets").classes("text-xl")
         left_over = sum(scores[c].to_grade for c in copies)
         if left_over:   # the scores and letters are not final yet
             sheets_left = sum(1 for c in copies if scores[c].to_grade)

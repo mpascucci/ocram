@@ -27,16 +27,18 @@ from nicegui import app, ui
 
 from . import app as A, settings, theme
 from .. import convert, editor as E, snapshot
-from .common import open_once, run_step, step_dialog, STEP
+from .common import open_once, run_step, settings_button, step_dialog, STEP
 from .generate import build_both, color_select, copies_pdf, guide_dialog, tabs
 from .importexam import convert_dialog
 from ..examfolder import BUILD, TEMPLATE, exam_source, print_pdf
 
+# -- Card colours and badges ----------------------------------------------------------------------
 KEYS = itertools.count(1)
 # the cards' left border; a skipped question's card is gray, a section's blue (omr-skipped, omr-section)
 BORDERS = {"question": "var(--q-primary)", "skipped": "#9e9e9e", "section": "#1e88e5", "pagebreak": "#ffffff",
            "broken": "#e53935", "free": "#00838f"}
-# the items of an opened question: soft backgrounds, sub-questions tinted, their fields white on it
+# the items of an opened question: soft backgrounds (written as --omr-bg: the dark theme mixes it
+# into a dark version, theme.py), sub-questions tinted, their fields white on it
 # free content: Text soft green, Typst soft lavender; a skipped sub-question gray
 ELEMENT_BACKGROUND = {"text": "#e8f5e9", "typst": "#f3e5f5", "table": "#ede7f6", "image": "#e0f2f1", "listing": "#ffe6cc", "space": "#efe6e1", "part": "#fff3e0",
                       "skipped": "#eeeeee",
@@ -49,7 +51,7 @@ TYPE_COLOURS = {"Multiple choice": "#1e88e5", "Mark all that apply": "#3949ab", 
 
 def type_badge(label: str) -> ui.badge:
     """An outline badge in its type's colour (blue-grey for a group or no sub-question)."""
-    return ui.badge(label).props("outline").style(badge_style(label))
+    return ui.badge(label).props("outline").classes("omr-badge").style(badge_style(label))
 
 
 def badge_colour(label: str) -> str:
@@ -57,9 +59,9 @@ def badge_colour(label: str) -> str:
 
 
 def badge_style(label: str) -> str:
-    """The text and outline in the type's colour, a faint fill of it (Quasar's text-primary is !important)."""
-    colour = badge_colour(label)
-    return f"color: {colour} !important; background: {colour}1a !important"
+    """The type's colour as --omr-badge: the .omr-badge rule (in the theme layer, to beat Quasar's
+    !important text-primary) paints the text and outline with it and a faint fill; the dark theme brightens it."""
+    return f"--omr-badge: {badge_colour(label)}"
 
 
 def relabel_badge(tag: ui.badge, label: str) -> None:
@@ -67,6 +69,7 @@ def relabel_badge(tag: ui.badge, label: str) -> None:
     tag.style(replace=badge_style(label))
 
 
+# -- Typst examples, code languages and the table sheet's scripts ---------------------------------
 # the (i) of a Typst box (the guide's "More Typst" has more), and its quick buttons: (shown,
 # what it is, the button's label, the template it inserts at the cursor)
 TYPST_EXAMPLES = [("#v(1cm)", "vertical space", "Vertical space", "#v(1cm)"),
@@ -111,6 +114,7 @@ SHEET_KEYS_JS = """(e) => {
   cells[j].focus();
   cells[j].select();
 }"""
+# -- Help panels (the (i) buttons) and the table card's labels ------------------------------------
 # The (i) panels: a title, the formatting table (Text only), short notes (a key chip, a few words),
 # and a Text formatting button opening the table in a dialog of its own
 MARKUP_ROWS = [("*bold*", "bold  (Ctrl+B)", "font-bold"), ("_italic_", "italic  (Ctrl+I)", "italic"),
@@ -128,10 +132,6 @@ IMAGE_HELP = ("Image", [], [("Browse", "choose the image file: copied to the exa
 IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".gif", ".svg")   # what Typst's #image reads
 SUB_HELP = ("Sub-question", [], [("<<42>>", "a gap, 42 in the solutions (Fill the gaps; in ``` code blocks too)"),
                                  ("Make gap", "puts the selected words in << >>")], True)
-EDITOR_HELP = ("Exam editor", [], [("Visual / Source", "cards, or the Typst file"),
-                                   ("Cards", "sub-questions, plus Text, Image, Table and Typst boxes"),
-                                   ("Apply", "code the cards can't read shows its reason: fix it, Apply"),
-                                   ("Syntax guide", "in Source")], False)
 # the table card's Table style section: groups of switches (field: label, tooltip) and choices
 # (field: label); Show caption beside the caption field
 TABLE_SWITCHES = {"header": ("Header row", "The first row bold on a tint of the exam colour, repeated at the top of the next page if the table breaks"),
@@ -190,6 +190,7 @@ def info_button(help: tuple, mark: str | None = None, hover: str = "Help") -> ui
     return button
 
 
+# -- Question templates, Typst highlighting and text fitting --------------------------------------
 def examples() -> list[tuple[str, str, E.Block]]:
     """The template's questions whose sub-questions are all of one type (fill the gaps: a list
     and a text), as (title, what its comment says before its first colon, the block without the
@@ -282,6 +283,7 @@ def fit_text(element: ui.element | None = None) -> None:
     ui.run_javascript(f"for (const ms of [50, 400]) setTimeout(() => window.omrFit && omrFit({root}), ms)")
 
 
+# -- Short texts for the folded cards -------------------------------------------------------------
 def summary(items: list) -> str:
     """The start of a question (its items) or of a sub-question: its first text."""
     for it in items:
@@ -321,6 +323,7 @@ def start_of(body: str, lines: int = 1) -> str:
     return "\n".join(shown[:lines]) + ("\n…" if len(shown) > lines else "")
 
 
+# -- Build errors, the preview's PDF and the images route -----------------------------------------
 def error_line(message: str, source: Path) -> int | None:
     """The line of the source a Typst diagnostic points to."""
     m = re.search(re.escape(source.name) + r":(\d+)", message)
@@ -370,6 +373,7 @@ def shown_pdf(source: Path, solutions: bool) -> Path:
     return source.with_name(source.stem + "_solutions.pdf") if solutions else source.with_suffix(".pdf")
 
 
+# -- The page -------------------------------------------------------------------------------------
 @ui.page("/generate/edit")
 def edit_page() -> None:
     theme.apply("generate")
@@ -377,10 +381,11 @@ def edit_page() -> None:
     folder = Path(current) if current and Path(current).is_dir() else None
     source = exam_source(folder) if folder else None
     with theme.header("generate", "Exam Generation", "", tabs(source), "Exam editor"):
-        pass
+        settings_button()
     if source is None:
         theme.status("error", "No exam source: choose the working folder and initialize or import the exam in Generate first.")
         return
+    # -- Page setup: scripts and styles -----------------------------------------------------------
     ui.add_body_html(FIT_SCRIPT)
     # leaving with unsaved edits (a tab, the home button, closing the window): the browser asks
     ui.add_body_html("<script>window.addEventListener('beforeunload', e => "
@@ -389,6 +394,9 @@ def edit_page() -> None:
     # drag and drop of the cards (mouse only: the editor is used on the PC): a handle drags, a
     # line on the card where it lands; while dragging, the opened questions are hidden at once
     ui.add_css(""".omr-dragging .q-expansion-item__content { display: none !important; }
+                  /* the main button bar and the Add buttons at the bottom: the buttons' inner padding smaller (Quasar: 4px 16px; vertical -20%, horizontal -20% twice) */
+                  .omr-toolbar .q-btn:not(.q-btn--round) { padding: 3px 10px; }
+                  @layer theme { .omr-badge { color: var(--omr-badge) !important; background: color-mix(in srgb, var(--omr-badge) 10%, transparent) !important; } }
                   .omr-drop-before { box-shadow: 0 -3px 0 0 var(--q-primary); }
                   .omr-skipped { background: #eeeeee; color: #757575; }
                   .omr-struck { text-decoration: line-through; opacity: 0.55; }
@@ -456,6 +464,7 @@ def edit_page() -> None:
                   .typ-heading { color: #e65100; font-weight: bold; }
                   .typ-escape { color: #8a8a8a; }
                   .typ-error-line { background: rgba(244, 67, 54, 0.1); }""")
+    # -- State and loading the source -------------------------------------------------------------
     state: dict = {"blocks": [], "keys": [], "text": "", "mtime": 0.0, "dirty": False, "open": set(), "drag": None,
                    "folds": [], "groups": {}, "open_subs": set(), "folded_alone": set(), "header_open": False, "header_problem": None, "header_typst": False,
                    "error": None, "seen_error": None, "js_dirty": False, "pdf_mtime": None,
@@ -479,6 +488,7 @@ def edit_page() -> None:
     if state["problem"]:   # shown as Source until fixed
         state["mode"] = "source"
 
+    # -- Visual / Source modes --------------------------------------------------------------------
     def current_text() -> str:
         return state["source_text"] if state["mode"] == "source" else E.write(state["blocks"])
 
@@ -519,7 +529,7 @@ def edit_page() -> None:
         state.update(source_text=value, paint=True)
         if not state["dirty"]:
             state["dirty"] = True
-            dirty_label.refresh()
+            unsaved_changes.refresh()
 
     def paint() -> None:
         """The Source view's colours (and the line of the last build error), a moment after typing."""
@@ -535,6 +545,7 @@ def edit_page() -> None:
         code.decorations = marks
         code.line_tooltips = {line: error[1]} if line else {}
 
+    # -- Status lines and edit callbacks ----------------------------------------------------------
     @ui.refreshable
     def source_status() -> None:
         if state["problem"]:
@@ -549,7 +560,7 @@ def edit_page() -> None:
         old = dict(zip(map(id, state["blocks"]), state["keys"]))
         state.update(blocks=blocks, keys=[old.get(id(b)) or next(KEYS) for b in blocks], dirty=True)
         block_list.refresh()
-        dirty_label.refresh()
+        unsaved_changes.refresh()
 
     def edit(k: int, block: E.Block) -> None:
         """A field edited: block k replaced (no redraw, the focus stays)."""
@@ -557,10 +568,10 @@ def edit_page() -> None:
             state["blocks"][k] = block
             if not state["dirty"]:
                 state["dirty"] = True
-                dirty_label.refresh()
+                unsaved_changes.refresh()
 
     @ui.refreshable
-    def dirty_label() -> None:
+    def unsaved_changes() -> None:
         if state["dirty"]:
             ui.label("Unsaved changes").classes("text-sm text-orange-9")
 
@@ -570,6 +581,7 @@ def edit_page() -> None:
         if error and error[0] is None:   # not on a block (the grading check): here
             theme.status("error", error[1])
 
+    # -- The list of blocks (the cards), drag and drop --------------------------------------------
     @ui.refreshable
     def block_list() -> None:
         ui.timer(0.05, fit_text, once=True)   # once drawn
@@ -616,7 +628,7 @@ def edit_page() -> None:
                 with ui.column().classes("w-full gap-1 pl-10 pr-1 pb-3") as content:
                     below()
                 content.bind_visibility_from(state["folds"][-1], "value")
-        with ui.row().classes("items-center gap-2"):
+        with ui.row().classes("items-center gap-2 omr-toolbar"):   # the Add buttons at the bottom
             add_menu(len(blocks), "Add question")
             ui.button("Add section", icon="title", on_click=lambda: add(len(state["blocks"]),
                                                                          E.section("New section"))).props("outline")
@@ -656,6 +668,7 @@ def edit_page() -> None:
                 e.currentTarget.classList.remove('omr-drop-before', 'omr-drop-after');
                 document.body.classList.remove('omr-dragging'); emit(); }""")
 
+    # -- The header card --------------------------------------------------------------------------
     def header_block(k: int, b: E.Block) -> None:
         """The exam's details (the #show: exam.with(...) header), folded at first, its summary in
         the fold's title: fields in three groups (the titles; the exam identifier, read-only once
@@ -933,6 +946,7 @@ def edit_page() -> None:
                 cm.decorations = typst_colours(b.text.strip())
         check()
 
+    # -- Cards of sections, page breaks and free content ------------------------------------------
     def tools(k: int, kind: str, name: str, part: str = "all") -> None:
         """Move up and down, duplicate (questions), add after (questions), remove; `name` marks
         them (tests). A question's in two parts: `opened` (move, duplicate), `always` (add, remove)."""
@@ -1018,6 +1032,7 @@ def edit_page() -> None:
             g = state["groups"][key] = E.group(f)
         return g
 
+    # -- The question card ------------------------------------------------------------------------
     def question_block(k: int, b: E.Block, number: int | None, name: str):
         """Folded: number (none when skipped), kind, title, the start of the body. Open: the
         toolbar (skip, move, duplicate, add, remove) and the title in the card; returned,
@@ -1087,6 +1102,7 @@ def edit_page() -> None:
 
         return lambda: group_view(k, g, name, preview)   # drawn under the card (block_list)
 
+    # -- The elements of a question (text, table, image, parts...) --------------------------------
     def group_view(k: int, items: list, name: str, preview: ui.label | None, free: bool = False) -> None:
         """A question's items: the runs of free content (Text, Typst) and the sub-questions,
         lettered when more than one is printed, each with its type, points, arguments and blocks
@@ -1566,11 +1582,11 @@ def edit_page() -> None:
         with ui.column().classes("w-full gap-1"):
             form_rows(holder, "items", item_box, items_changed, name, "item", align="start", with_handle=True,
                       style=lambda it: ("border-left: 2px solid #bdbdbd; border-radius: 0 6px 6px 0; "
-                            f"padding: 4px 4px 4px 8px; background: {ELEMENT_BACKGROUND['skipped']}" if it.skipped else
+                            f"padding: 4px 4px 4px 8px; --omr-bg: {ELEMENT_BACKGROUND['skipped']}; background: var(--omr-bg)" if it.skipped else
                             "border-left: 2px solid #ffcc80; border-radius: 0 6px 6px 0; "
-                            f"padding: 4px 4px 4px 8px; background: {ELEMENT_BACKGROUND['part']}")
+                            f"padding: 4px 4px 4px 8px; --omr-bg: {ELEMENT_BACKGROUND['part']}; background: var(--omr-bg)")
                       if isinstance(it, E.Sub) else
-                      f"padding: 4px; background: {ELEMENT_BACKGROUND['skipped' if it.skipped else it.kind]}")
+                      f"padding: 4px; --omr-bg: {ELEMENT_BACKGROUND['skipped' if it.skipped else it.kind]}; background: var(--omr-bg)")
         kept = "" if free else "; kept with the sub-question after it"
         with ui.row().classes("items-center gap-2"):
             if not free:
@@ -1608,6 +1624,7 @@ def edit_page() -> None:
                 .tooltip("Free content as Typst, written as typed: a table, a #listing, #v(1cm), #pagebreak()... "
                          "(no answer space: that comes from the sub-questions)")
 
+    # -- Sub-question controls: skip, flags, points, form -----------------------------------------
     def skip_button(sub: E.Sub, nm: str, write) -> None:
         """The eye at the right end of a sub-question's line (folded or opened), as on the questions."""
         if not sub.readable:
@@ -1858,6 +1875,7 @@ def edit_page() -> None:
             markup_area(sub.blocks[1], lambda v: set_block(1, v), hint,
                         (f"{nm}-solution", f"{nm}-solution-typst"))
 
+    # -- Form fields shared by the cards (markup, rows, choices, gaps) ----------------------------
     def insert_at_cursor(cm: ui.codemirror, text: str) -> None:
         """`text` in a code editor at its cursor (in place of its selection), then the cursor after it."""
         ui.run_javascript(f"const v = getElement({cm.id}).editor; "
@@ -2069,6 +2087,7 @@ def edit_page() -> None:
         info = ui.label(count(text)).classes("text-xs text-negative").mark(f"{name}-gaps")   # only an error, under the button's line
         info.set_visibility(bool(info.text))
 
+    # -- Raw cards (code the editor can't take apart) ---------------------------------------------
     def raw_block(k: int, b: E.Block) -> None:
         """Typst code the cards don't take apart, in its own small editor; a broken one with the
         reason. The text typed replaces the block's (its blank lines around kept); Apply (and Save)
@@ -2133,6 +2152,7 @@ def edit_page() -> None:
             block_list.refresh()
         return True
 
+    # -- Adding and removing blocks ---------------------------------------------------------------
     def add_menu(at: int, label: str, tip: str = "") -> None:
         """A custom question, then the kinds of question (the template's), inserted before block `at`."""
         with ui.button(label, icon="add").props("outline" if label else "flat dense round") as button:
@@ -2171,6 +2191,7 @@ def edit_page() -> None:
             ui.label(f"Remove {what}? Nothing is written until Save.").classes("text-sm")
         dialog.open()
 
+    # -- Saving and building ----------------------------------------------------------------------
     def save_source(build: bool = False) -> None:
         if state["mode"] == "visual" and state["header_problem"]:
             ui.notify(f"Not saved: the header: {state['header_problem']}", type="negative", multi_line=True)
@@ -2235,7 +2256,7 @@ def edit_page() -> None:
             stale_copies()
         remember_instructions(text)
         state.update(text=text, source_text=text, mtime=source.stat().st_mtime, dirty=False)
-        dirty_label.refresh()
+        unsaved_changes.refresh()
         if not build:
             ui.notify(f"Saved {source.name}")
             return
@@ -2268,6 +2289,7 @@ def edit_page() -> None:
             ui.notify("The exam copies PDF was deleted (it no longer matches the exam): make it again "
                       "in Generate", type="warning", multi_line=True)
 
+    # -- Reloading, importing, clearing and discarding --------------------------------------------
     def reload() -> None:
         load()
         code.value = state["source_text"]
@@ -2276,7 +2298,7 @@ def edit_page() -> None:
             mode_toggle.value = "source"
             show_mode()
         block_list.refresh()
-        dirty_label.refresh()
+        unsaved_changes.refresh()
         source_status.refresh()
 
     def append_converted(text: str, details: dict[str, str] | None = None) -> None:
@@ -2302,7 +2324,7 @@ def edit_page() -> None:
                 return
             changed(blocks)
         state["dirty"] = True
-        dirty_label.refresh()
+        unsaved_changes.refresh()
         save_source(build=True)
 
     def clear() -> None:
@@ -2324,7 +2346,7 @@ def edit_page() -> None:
                 state.update(source_text=text, paint=True)
                 code.value = text
                 state["dirty"] = True
-                dirty_label.refresh()
+                unsaved_changes.refresh()
             else:
                 changed([b for b in state["blocks"] if b.kind == "header"])
             ui.notify("Cleared: Save to keep it, Discard to undo")
@@ -2352,6 +2374,7 @@ def edit_page() -> None:
                     .props("color=negative").mark("discard-confirm")
         dialog.open()
 
+    # -- The preview and the page's tick ----------------------------------------------------------
     @ui.refreshable
     def preview() -> None:
         """The last proof-reading exam PDF built, or the solutions PDF, in the browser's viewer
@@ -2390,46 +2413,47 @@ def edit_page() -> None:
                 if state["error"][2]:
                     code.reveal_line(state["error"][2])
 
+    # -- The tool bar and the page layout ---------------------------------------------------------
+
     buttons: list = []
     # the page doesn't scroll: the tool bar, then the cards and the preview side by side, each
     # scrolling on its own (the q-page is the viewport less the header)
     ui.query(".q-page").classes("relative")
     with ui.column().classes("absolute inset-0 gap-0 no-wrap"):
-        with ui.row().classes("w-full items-center gap-4 no-wrap px-4 py-2 bg-white shadow-sm z-10"):
-            discard_button = ui.button("Discard", icon="undo", on_click=discard).props("outline") \
-                .tooltip("Drop the unsaved changes: back to the file as last saved").mark("discard")
-            buttons.append(discard_button)
+        with ui.row().classes("w-full items-center gap-4 no-wrap px-4 py-2 bg-white shadow-sm z-10 omr-toolbar"):
             save = ui.button("Save", icon="save",
                              on_click=lambda: save_source(build=A.CTX.settings["editor_build_on_save"])) \
                 .tooltip("Ctrl+S (⌘S on the Mac)").mark("save")
             buttons.append(save)
+            discard_button = ui.button("Discard", icon="undo", on_click=discard).props("outline") \
+                .tooltip("Drop the unsaved changes: back to the file as last saved").mark("discard")
+            buttons.append(discard_button)
             clear_button = ui.button("Clear", icon="delete_sweep", on_click=lambda: clear()).props("outline") \
                 .tooltip("Remove every question, section and free content: the header (exam details) stays") \
                 .mark("clear")
             buttons.append(clear_button)
+            ui.button("Import", icon="auto_fix_high", on_click=lambda: convert_dialog(source, append_converted, current_text)) \
+                .props("outline no-caps").mark("convert") \
+                .tooltip("Import an existing exam (Word, PDF, text...): its questions converted by a language model")
+            unsaved_changes() # unsaved changes label
             with ui.row().classes("items-center gap-1 no-wrap"):
                 ui.label("Editor:").classes("text-sm text-grey-8")
                 mode_toggle = ui.toggle({"visual": "Visual", "source": "Source"}, value=state["mode"],
                                         on_change=lambda e: set_mode(e.value)).props("dense no-caps").mark("mode") \
                     .tooltip("The questions as cards, or the exam's Typst source (shown by itself when the build fails)")
             color_select(folder, lambda: not STEP["running"] and save_source(build=True))
-            ui.button("Import Exam", icon="auto_fix_high", on_click=lambda: convert_dialog(source, append_converted, current_text)) \
-                .props("outline no-caps").mark("convert") \
-                .tooltip("Import an existing exam (Word, PDF, text...): its questions converted by a language model")
-            dirty_label()
             ui.space()
             guide = ui.button("Syntax guide", icon="menu_book", on_click=guide_dialog) \
                 .props("flat no-caps").mark("guide").tooltip("The guide: the functions, the question kinds")
             step_dialog(buttons, close_after=0.2, every=0.2, show_button=False)   # a build is short
             with ui.row().classes("items-center gap-1 no-wrap"):
                 ui.label("Preview:").classes("text-sm text-grey-8")
-                ui.toggle({False: "Student copy", True: "Solutions"}, value=A.CTX.settings["editor_solutions"],
+                ui.toggle({False: "Exam", True: "Solutions"}, value=A.CTX.settings["editor_solutions"],
                           on_change=lambda e: show_solutions(e.value)).props("dense no-caps").mark("solutions") \
                     .tooltip("The preview: the proof-reading exam PDF, or the solutions PDF (both built each time); "
                              "switching builds first if there are edits not built")
-            ui.label(source.name).classes("text-lg font-bold whitespace-nowrap")
-            info_button(EDITOR_HELP, hover="About the Exam editor")
-            ui.button(icon="settings", on_click=lambda: settings_dialog()).props("flat round dense").mark("editor-settings") \
+            # ui.label(source.name).classes("text-lg font-bold whitespace-nowrap")
+            ui.button("Editor options", icon="toggle_on", on_click=lambda: settings_dialog()).props("outline").mark("editor-settings") \
                 .tooltip("Editor settings: Build on save, the length of the gaps")
             preview_toggle = ui.button(icon="vertical_split", on_click=lambda: show_preview(not preview_open())) \
                 .props("flat round dense").mark("preview-toggle")
@@ -2452,6 +2476,7 @@ def edit_page() -> None:
             with splitter.after:
                 preview()
 
+    # -- Ctrl+S, the preview switch and the editor settings ---------------------------------------
     # Ctrl+S (Cmd+S on the Mac), also in a text field: Save, not the browser's Save page
     ui.add_body_html("<script>document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) "
                      "&& !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); "

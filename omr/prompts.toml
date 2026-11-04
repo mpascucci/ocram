@@ -96,12 +96,14 @@ Follow these rules for the comment:
 # complete prompt: large chat models), then the syntax guide (the cheat
 # sheet, or the guide's sections), then the exam: pasted by the app for the local model, given by
 # the user in a chat.
-version = "9"
+version = "10"
 text = """Convert an existing exam into Typst for the omr exam tool. Follow the syntax guide after
 these instructions exactly.
 - One #question-block per question of the exam, in the same order, with a short title; the parts
   of a question are its sub-questions, in the same #question-block.
-- Keep the wording of the questions and their language; don't add or drop questions.
+- Keep the exam's text intact, word for word: no rewording, no rephrasing, no corrections, no
+  summarizing, no invention. Leave it exactly as it is, even if it sounds wrong, has typos or
+  looks odd. Keep the language. Don't add or drop questions.
 - Don't copy the numbers or letters of the questions and their parts (1., Q2, a), b), (i)...)
   into the text: the tool numbers the questions and letters the sub-questions itself.
 - Choose each sub-question's function from what the student does: picks among options:

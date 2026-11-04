@@ -34,8 +34,20 @@ def home_button() -> None:
         .tooltip("Home: generation, correction, calibration")
 
 
+FULLSCREEN_JS = """(e) => { const d = document, el = d.documentElement;
+  if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+  else (el.requestFullscreen || el.webkitRequestFullscreen).call(el); }"""
+FULLSCREEN_WATCH = """<script>if (!window.omrFsWatch) { window.omrFsWatch = true;
+  for (const t of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(t, () => {
+    const on = !!(document.fullscreenElement || document.webkitFullscreenElement);
+    for (const i of document.querySelectorAll('.omr-fullscreen .q-icon')) i.textContent = on ? 'fullscreen_exit' : 'fullscreen'; }); }</script>"""
+
+
 def settings_button() -> None:
-    """Last in every header: the Settings page, shared by the sections."""
+    """Last in every header: a full screen switch, then the Settings page, shared by the sections."""
+    ui.button(icon="fullscreen").props("flat round dense color=white").classes("omr-fullscreen") \
+        .on("click", js_handler=FULLSCREEN_JS).mark("fullscreen-header").tooltip("Full screen on or off")
+    ui.add_body_html(FULLSCREEN_WATCH)
     ui.button(icon="settings", on_click=lambda: ui.navigate.to("/settings")).props("flat round dense color=white") \
         .classes("omr-settings").tooltip("Settings: exams root folder, local models, display")   # found by point_to_settings
 

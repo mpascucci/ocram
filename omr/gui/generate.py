@@ -204,7 +204,7 @@ def exam_details(source: Path) -> None:
     codes = [d.get(k) for k in ("course-code", "term-code", "exam-code")]
     with ui.column().classes("gap-0").mark("exam-details"):
         ui.label(" · ".join(v for v in (d.get("course"), d.get("title")) if v)).classes("font-medium")
-        rest = ([f"Date: {d['date']}"] if d.get("date") else [])             + ([f"Running header: {d['short']}"] if d.get("short") else []) \
+        rest = ([f"Date: {d['date']}"] if d.get("date") else [])             + ([f"Header: {d['short']}"] if d.get("short") else []) \
             + ([f"Exam identifier: {'-'.join(codes)}"] if all(codes) else [])
         if rest:
             ui.label("  ·  ".join(rest)).classes("text-sm text-grey-8")

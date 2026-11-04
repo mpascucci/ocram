@@ -827,7 +827,7 @@ def test_overview_edits_flags_and_export(work):
         await user.open("/grade?item=1&copy=1")
         await user.should_see("Also to check:")
         await user.open("/results")
-        await user.should_see("Sheets")                # the sheets table
+        await user.should_see(kind=ui.table)           # the sheets table
         await user.open("/export")
         await user.should_see("Finish grading first")  # answers left: the export waits
         s = Store(work)                                # every answer graded
@@ -1335,7 +1335,7 @@ def test_grade_override(work):
 
     async def scenario(user):
         await user.open("/results")
-        await user.should_see("Sheets")
+        await user.should_see(kind=ui.table)   # the sheets table
         table = next(t for t in user.find(kind=ui.table).elements if any(c["name"] == "override" for c in t.columns))
         UserInteraction(user, {table}, None).trigger("override", {"copy": copy, "letter": "F"})
         assert g.grade_overrides(Store(work)) == {copy: "F"}
@@ -1884,11 +1884,11 @@ def test_exam_editor_skip(tmp_path):
         user.find(marker="skip4-fold").elements.pop().value = True
         user.find(marker="skip4-skip").click()   # block 4: the first question (after the header and the section)
         await user.should_see("Q8")
-        user.find(marker="q4-fold").elements.pop().value = True   # Lists: an intro and three sub-questions
-        assert letters(user) == ["a)", "b)", "c)"] + ["a)", "b)", "c)"]   # Fill the gaps (Q3), then Lists
-        user.find(marker="q4-1-skip").click()   # the eye: on the sub-question's line, folded too
+        user.find(marker="q4-fold").elements.pop().value = True   # Several parts: an intro (text, table, image) and three sub-questions
+        assert letters(user) == ["a)", "b)", "c)"] + ["a)", "b)", "c)"] + ["a)", "b)"]   # Fill the gaps (Q3), Several parts, then the two of Q5
+        user.find(marker="q4-3-skip").click()   # the eye: on the sub-question's line (the fill-gaps), folded too
         await asyncio.sleep(0.1)
-        assert letters(user) == ["a)", "b)", "c)"] + ["a)", "b)"]
+        assert letters(user) == ["a)", "b)", "c)"] + ["a)", "b)"] + ["a)", "b)"]
         user.find(marker="q4-0-skip").click()   # the intro, a Text box: commented out
         await asyncio.sleep(0.1)
         user.find(marker="save").click()
@@ -2125,7 +2125,8 @@ def test_exam_editor_table_erase(tmp_path):
 
 def test_exam_editor_table_style(tmp_path):
     """The table card's caption (the card's title) and Table style: written as #table-style's
-    arguments; a new table in another question takes the last table's style, not its caption."""
+    arguments; a new table in another question takes the last table's style, not its caption.
+    (The template's own table is in Q4: the new ones go in Q5 and Q6, after it.)"""
     from nicegui import ElementFilter
     from omr import editor as E
     from omr.examfolder import ExamInfo, init_exam
@@ -2139,10 +2140,10 @@ def test_exam_editor_table_style(tmp_path):
     async def scenario(user: UserInteraction):
         await user.open("/generate/edit")
         await user.should_see("Q8")
-        user.find(marker="q1-fold").elements.pop().value = True
-        user.find(marker="q1-add-table").click()
+        user.find(marker="q5-fold").elements.pop().value = True
+        user.find(marker="q5-add-table").click()
         await asyncio.sleep(0.1)
-        nm = table_name(user, "q1")
+        nm = table_name(user, "q5")
         await user.should_see("3 × 3")                               # the card's title: rows × columns
         user.find(marker=f"{nm}-caption").elements.pop().value = "Values of f"
         await user.should_see("Values of f · 3 × 3")                 # the caption first
@@ -2150,16 +2151,16 @@ def test_exam_editor_table_style(tmp_path):
         user.find(marker=f"{nm}-first_column").elements.pop().value = True
         user.find(marker=f"{nm}-header").elements.pop().value = False
         user.find(marker=f"{nm}-width").elements.pop().value = "full"
-        user.find(marker="q2-fold").elements.pop().value = True
-        user.find(marker="q2-add-table").click()
+        user.find(marker="q6-fold").elements.pop().value = True
+        user.find(marker="q6-add-table").click()
         await asyncio.sleep(0.1)
-        assert user.find(marker=f"{table_name(user, 'q2')}-borders").elements.pop().value == "grid"
+        assert user.find(marker=f"{table_name(user, 'q6')}-borders").elements.pop().value == "grid"
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
 
     run_gui(tmp_path, scenario)
     blocks = [b for b in E.parse(source.read_text(encoding="utf-8")) if b.kind == "question"]
-    first, second = (E.last_table(blocks[:1]), E.last_table(blocks[1:2]))
+    first, second = (E.last_table(blocks[4:5]), E.last_table(blocks[5:6]))
     style = dict(E.Table([[""]]).style(), borders="grid", first_column=True, header=False, width="full")
     assert first.caption == "Values of f" and first.style() == style
     assert second.caption == "" and second.style() == style
@@ -2360,10 +2361,10 @@ def test_exam_editor(tmp_path):
         assert "solutions=true" in user.find(marker="preview").elements.pop().props["src"]
         user.find(marker="solutions").elements.pop().value = False
         # a Typst error: shown on the question holding its line
-        user.find(marker="q4-fold").elements.pop().value = True   # Lists: Typst added after its sub-questions
+        user.find(marker="q4-fold").elements.pop().value = True   # Several parts: Typst added after its sub-questions
         user.find(marker="q4-add-typst").click()
-        await user.should_see(marker="q4-4-typst")   # after the intro and its 3 sub-questions
-        user.find(marker="q4-4-typst").elements.pop().value = "#nosuchfunction()"
+        await user.should_see(marker="q4-6-typst")   # after the intro (text, table, image) and its 3 sub-questions
+        user.find(marker="q4-6-typst").elements.pop().value = "#nosuchfunction()"
         build_and_save(user)
         await user.should_see("unknown variable: nosuchfunction", retries=100)
         await asyncio.sleep(1.5)   # the page's tick
