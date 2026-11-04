@@ -33,8 +33,11 @@ def convert_dialog(source: Path, on_append, base_text, browse: Path | None = Non
             ui.tab("offline", "Offline model", icon="computer")
         with ui.tab_panels(tab_bar, value=chat_tab).classes("w-full"):
             with ui.tab_panel("chat").classes("p-2 gap-2"):
-                ui.label("Copy the prompt into a chat, then give the chat your exam (paste it or attach the "
-                         "file). Paste its answer below.").classes("text-sm")
+                with ui.column().classes("gap-0"):
+                    for n, step in enumerate(("Copy the prompt into a chat.",
+                                 "Give the chat your exam (paste it or attach the file).",
+                                 "Paste its answer below."), 1):
+                        ui.label(f"{n}. {step}").classes("text-sm")
                 with ui.row().classes("items-center gap-6"):
                     with ui.row().classes("items-center gap-1 no-wrap"):
                         ui.label("Reply:").classes("text-sm text-grey-8")
@@ -42,7 +45,7 @@ def convert_dialog(source: Path, on_append, base_text, browse: Path | None = Non
                                   on_change=lambda e: (s.update(conversion_file=bool(e.value)), settings.save(s))) \
                             .props("dense no-caps").mark("convert-output") \
                             .tooltip("In the copied prompt: the answer in the chat (one code block to copy), or as a "
-                                     "file to download (exam.typ: drop it onto the answer field)")
+                                     "file to download (a .typ file: drop it onto the answer field)")
                     ui.switch("Ask the model to write the solutions", value=s["conversion_solutions"],
                               on_change=lambda e: (s.update(conversion_solutions=bool(e.value)), settings.save(s))) \
                         .classes("text-sm").mark("convert-solutions") \
@@ -57,7 +60,7 @@ def convert_dialog(source: Path, on_append, base_text, browse: Path | None = Non
                         (True, "Complete", "Also tables, images, code listings, page breaks: for large "
                                            "online models", "(requires a strong AI chatbot)"),):
                     with ui.row().classes("items-center gap-3 no-wrap"):
-                        ui.button(f"Copy {label.lower()} prompt", icon="content_copy",
+                        ui.button("Copy prompt", icon="content_copy",
                                   on_click=lambda c=complete: (ui.clipboard.write(convert.prompt(c, solutions=s["conversion_solutions"],
                                                                                      file=s["conversion_file"])),
                                                                ui.notify("Prompt copied"))) \
@@ -66,9 +69,13 @@ def convert_dialog(source: Path, on_append, base_text, browse: Path | None = Non
                         ui.button(name, icon="download",
                                   on_click=lambda c=complete: ui.download.content(*reversed(convert.guide_file(c)))) \
                             .props("flat dense no-caps").mark(f"guide-{label.lower()}") \
-                            .tooltip(f"The {label.lower()} syntax guide alone, as Markdown, to attach to a chat")
+                            .tooltip("The syntax guide alone, as Markdown, to attach to a chat")
                         ui.label(use).classes("text-sm text-grey-8")
             with ui.tab_panel("offline").classes("p-2 gap-2"):
+                with ui.row().classes("items-center gap-2 w-full no-wrap"):
+                    ui.icon("science", color="orange")
+                    ui.html("This is an <b>Experimental feature</b>. Import does not work well with small models.") \
+                        .classes("text-sm").mark("convert-experimental")
                 with ui.row().classes("items-center gap-3 w-full no-wrap"):
                     ui.button("Browse…", icon="folder_open",
                               on_click=lambda: pick_path(str(browse or source.parent), chosen, set(convert.FILE_TYPES))) \
@@ -112,8 +119,7 @@ def convert_dialog(source: Path, on_append, base_text, browse: Path | None = Non
                     stop.set_visibility(False)
         ui.separator()
         ui.label("The answer of the model:").classes("font-bold")
-        ui.label("A file from the chat (.typ, .txt) can be dropped onto the field: its text goes in where it lands.") \
-            .classes("text-xs text-grey-7")
+        ui.label("Paste text or drag and drop a file.").classes("text-xs text-grey-7")
         # a fixed height, scrolling inside: the questions are read in the editor once appended
         answer = ui.codemirror("", line_wrapping=True).classes("w-full omr-convert-answer").mark("convert-answer")
         with ui.row().classes("w-full items-center"):

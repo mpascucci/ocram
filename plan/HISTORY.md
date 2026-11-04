@@ -80,3 +80,9 @@
 2026-11-03 18:20 — Grading: the manual score's marker in the answer crop draws its lightning as an SVG path (the ⚡ glyph was missing in some fonts)
 2026-11-03 18:30 — Grading: the manual score dialog's Quarter points switch is remembered in the user settings (quarter_points)
 2026-11-03 18:45 — Exam editor's settings dialog: its sections as cards like the application settings (Build, Fill-the-gaps gaps, Separate sheet note, New sub-question points; hints as info icons)
+2026-11-04 07:42 — Grading on a tablet: a swipe help dialog (two-finger swipes, inline SVG) at each opening, with a "Display this message again" checkbox and a Settings switch (swipe_help)
+2026-11-04 08:00 — Import dialog, Offline model tab: a label on top, "This is an Experimental feature. Import does not work well with small models."
+2026-11-04 08:03 — Import dialog, Chat tab: the word "complete" removed from the buttons (Copy prompt, omr-syntax.md)
+2026-11-04 08:04 — Import dialog, Chat tab: the opening text as three numbered steps
+2026-11-04 08:06 — Import prompt, reply as a file: the model names the .typ file from the exam's header (course code, title, kind, term, date), no fixed format
+2026-11-04 08:10 — Import dialog: the answer field's hint reads "Paste text or drag and drop a file."

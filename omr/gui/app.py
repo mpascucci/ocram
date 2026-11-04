@@ -2979,6 +2979,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             else:
                 step_item(1 if e.args == "up" else -1)
         ui.on("omr_swipe", swipe)
+        swipe_help()
         ui.add_body_html("""<script>
         (() => {
           let kind = 'touch', start = null;
@@ -3976,6 +3977,35 @@ def grading_editor(spec: dict, on_change: Callable[[dict], None], scores: dict |
     body()
 
 
+SWIPE_SVG = """<svg viewBox="0 0 260 150" width="260" height="150" style="color: var(--q-primary)">
+<g fill="currentColor" opacity="0.85"><circle cx="118" cy="75" r="14"/><circle cx="142" cy="75" r="14"/></g>
+<g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+<path d="M90 75 H22 M38 59 L22 75 L38 91"/><path d="M170 75 H238 M222 59 L238 75 L222 91"/>
+<path d="M130 50 V12 M114 28 L130 12 L146 28"/><path d="M130 100 V138 M114 122 L130 138 L146 122"/></g></svg>"""
+
+
+def swipe_help() -> None:
+    """Grading on a tablet: a dialog on how to swipe with two fingers, unless turned off (Settings)."""
+    if not CTX.settings["swipe_help"]:
+        return
+    with ui.dialog() as dialog, ui.card().classes("items-center text-center gap-2"):
+        ui.label("Swipe with two fingers").classes("text-lg font-bold")
+        ui.html(SWIPE_SVG)
+        ui.label("Sideways: the previous or next answer (swipe left for the next one).") \
+            .classes("text-grey-8")
+        ui.label("Up or down: the previous or next item (swipe up for the next one).") \
+            .classes("text-grey-8")
+        again = ui.checkbox("Display this message again in the future", value=True)
+
+        def close() -> None:
+            if not again.value:
+                remember("swipe_help", False)
+            dialog.close()
+        ui.button("Got it", on_click=close).classes("mt-2")
+    dialog.props("persistent")
+    dialog.open()
+
+
 def remember(key: str, value) -> None:
     """A display choice, remembered in the user settings."""
     CTX.settings[key] = value
@@ -4348,6 +4378,10 @@ def settings_page() -> None:
                       "A stroke is remembered, and shown in red, for this long after it ended: strokes closer "
                       "than that make one writing, and the mark is placed when it has passed.")
                 settings_select("stamp_delay", "Stroke memory").classes("w-32")
+                ui.separator()
+                entry("Swipe help", "On a tablet, a dialog explains the two-finger swipes when Grading opens.")
+                ui.switch("Show the swipe help", value=CTX.settings["swipe_help"],
+                          on_change=lambda e: save("swipe_help", e.value))
                 ui.separator()
                 entry("Error life bar", "The errors of an answer as a bar, or as pixel hearts.",
                       "Hearts: one per error point, at most 10; green while kept, red where lost. "

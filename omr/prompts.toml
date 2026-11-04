@@ -115,8 +115,9 @@ these instructions exactly.
 # file to download from the chat (`output_file`; the Chat tab's choice)
 output_local = """- Answer with Typst code only. No #import, no explanations, no Markdown fence around the code."""
 output_chat = """- Answer in the chat with the Typst code only, in one code block. No #import, no explanations."""
-output_file = """- Answer with a file to download, exam.typ, holding the Typst code only. No #import, no
-  explanations, nothing else in the chat."""
+output_file = """- Answer with a .typ file to download, holding the Typst code only. No #import, no
+  explanations, nothing else in the chat. Name the file from what the exam's header tells (for
+  example the course code, the title, the kind of exam, the term, the date), whatever is there."""
 # the solutions of open questions and drawings: as the exam gives them (the default), or written
 # by the model where it has none (the Chat tab's switch)
 exam_solutions = """- Write a solution only when the exam gives it; otherwise leave the solution block of

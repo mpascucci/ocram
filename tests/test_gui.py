@@ -352,6 +352,21 @@ def test_grading_tablet_view(work):
     assert len(query(work, sql)) == before + 1
 
 
+def test_swipe_help_dialog(work):
+    """Grading on a tablet explains the swipes; unticking "again" turns the dialog off for good."""
+    from omr.gui import settings
+
+    async def scenario(user):
+        await user.open("/grade?item=2&copy=2&touch=1")
+        await user.should_see("Swipe with two fingers")
+        user.find(kind=ui.checkbox, content="Display this message again in the future").click()
+        user.find(kind=ui.button, content="Got it").click()
+        assert settings.load()["swipe_help"] is False
+        await user.open("/grade?item=2&copy=2&touch=1")
+        await user.should_not_see("Swipe with two fingers")
+    run_gui(work, scenario)
+
+
 def test_grading_tablet_tools(work):
     """The tablet's tools: the pen (its dialog), zoom (the answer in a dialog), and undo (also on the PC)."""
     sql = "SELECT * FROM marks WHERE copy = 2 AND question = '2' AND source = 'manual'"
@@ -796,11 +811,11 @@ def test_import_tab_makes_the_exam(tmp_path):
     async def scenario(user: UserInteraction):
         await user.open("/generate")
         user.find(marker="import-exam").click()
-        await user.should_see("Copy complete prompt")
+        await user.should_see("Copy prompt")
         user.find("Cancel").click()   # nothing is made in the working folder
         assert not list(tmp_path.glob("*.typ")) and not (tmp_path / "build").exists()
         user.find(marker="import-exam").click()
-        await user.should_see("Copy complete prompt")
+        await user.should_see("Copy prompt")
         user.find(marker="convert-answer").elements.pop().value = answer
         user.find(marker="convert-append-now").click()
         await user.should_see("Loops", retries=100)   # the Exam editor, with the imported question
@@ -2285,7 +2300,7 @@ def test_exam_editor_convert(tmp_path):
 
     async def convert_with(user: UserInteraction, text: str) -> None:
         user.find(marker="convert").click()
-        await user.should_see("Copy complete prompt")
+        await user.should_see("Copy prompt")
         await user.should_see(convert.guide_file(True)[0])
         user.find(marker="convert-answer").elements.pop().value = text
         user.find(marker="convert-check").click()
@@ -2299,7 +2314,7 @@ def test_exam_editor_convert(tmp_path):
         assert source.read_text(encoding="utf-8") == before
         await user.open("/generate/edit")   # left without saving
         user.find(marker="convert").click()
-        await user.should_see("Copy complete prompt")
+        await user.should_see("Copy prompt")
         user.find(marker="convert-answer").elements.pop().value = answer.replace("    - a", "    - #correct[a]")
         user.find(marker="convert-append-now").click()   # without Check
         await user.should_see("Built: the proof-reading exam PDF", retries=200)
@@ -2386,7 +2401,7 @@ def test_exam_editor_convert_details(tmp_path):
     async def scenario(user: UserInteraction):
         await user.open("/generate/edit")
         user.find(marker="convert").click()
-        await user.should_see("Copy complete prompt")
+        await user.should_see("Copy prompt")
         user.find(marker="convert-answer").elements.pop().value = answer
         user.find(marker="convert-check").click()
         await user.should_see(marker="convert-details-found", retries=50)

@@ -54,7 +54,7 @@ def guide(complete: bool) -> str:
 def guide_file(complete: bool) -> tuple[str, str]:
     """The guide as a Markdown file to download: (name, text)."""
     kind = "complete" if complete else "basic"
-    return (f"omr-syntax-{kind}.md",
+    return ("omr-syntax.md" if complete else "omr-syntax-basic.md",
             f"# The omr exam syntax ({kind})\n\nExams for the omr exam tool are Typst documents; "
             f"their questions are written with the functions below.\n\n{guide(complete)}")
 

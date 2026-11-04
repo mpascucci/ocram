@@ -40,7 +40,7 @@ def test_prompts():
     assert basic.endswith("(pasted or attached).")
     assert C.prompt(False, "Q1. What is 2+2?").endswith("The exam to convert:\n\nQ1. What is 2+2?\n")
     name, text = C.guide_file(True)
-    assert name == "omr-syntax-complete.md" and "## Page breaks" in text and "Convert" not in text.split("\n")[0]
+    assert name == "omr-syntax.md" and "## Page breaks" in text and "Convert" not in text.split("\n")[0]
     assert C.default_model() in ("qwen3.5:4b", "qwen3.5:9b")
 
 
@@ -144,6 +144,6 @@ def test_solutions_rule():
 
 def test_output_rule():
     """The answer in the chat (default), as a file, or plain Typst for the local model."""
-    assert "in one code block" in C.prompt(True) and "exam.typ" not in C.prompt(True)
-    assert "a file to download, exam.typ" in C.prompt(True, file=True)
+    assert "in one code block" in C.prompt(True) and ".typ file" not in C.prompt(True)
+    assert "a .typ file to download" in C.prompt(True, file=True)
     assert "no Markdown fence" in C.prompt(False, "Q1. Why?")
