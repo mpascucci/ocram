@@ -303,19 +303,25 @@
 // the font and its size don't enter. `width: 5cm`: that long. In the solutions PDF the answer is in
 // its place: #blank[42]. In the text of #fill-gaps only. The last thing of a list item, it runs on to
 // the end of the line (#fill-gaps rebuilds those, `fill: true`). gap-char (mm), gap-min (cm) and
-// gap-round (mm) come from the user settings (omr/gui/settings.py), as gap-pad (mm): the space
+// gap-round (mm) come from the user settings (omr/gui/settings.py), as gap-height (mm, the height of a gap) and gap-pad (mm): the space
 // before and after a gap (none after one that runs on to the end of the line).
 #let gap-char = float(sys.inputs.at("gap-char", default: "5")) * 1mm   // handwriting room per character of the answer
 #let gap-round = float(sys.inputs.at("gap-round", default: "1")) * 1mm   // gaps come in multiples of this
 #let gap-min = float(sys.inputs.at("gap-min", default: "1.5")) * 1cm
 #let gap-pad = float(sys.inputs.at("gap-pad", default: "1")) * 1mm
+#let gap-boxed = sys.inputs.at("gap-boxed", default: "0") == "1"   // a frame instead of a ruled line
+#let gap-height = float(sys.inputs.at("gap-height", default: "7.5")) * 1mm   // the height of a gap (its box, the room to write in)
 #let gap-mark(body, width) = metadata((omr-text: " " + area-mark, omr-solution: plain(body).trim(),
   omr-sketch: false, omr-kind: "blank", omr-body: body, omr-width: width))
 // what a gap draws, with the space before and after it (in a code line too: the crops take it)
 #let gap-draw(body, width, fill) = {
-  let gap-line(width, rec) = box(width: width, height: 7.5mm, baseline: 1.5mm, {
+  // ruled: a line at the bottom; boxed: a frame (a run-on gap is two boxes, `open: "left"` the first part, `"right"` the rest, without the seam)
+  let gap-line(width, rec, open: false) = box(width: width, height: gap-height, baseline: 1.5mm,
+    stroke: if gap-boxed { (top: 0.5pt + rule-gray, bottom: 0.5pt + rule-gray,
+      left: if open == "right" { none } else { 0.5pt + rule-gray },
+      right: if open == "left" { none } else { 0.5pt + rule-gray }) } else { none }, {
     rec
-    place(bottom + left, dy: -1.5mm + 0.7mm, line(length: 100%, stroke: 0.5pt + rule-gray))
+    if not gap-boxed { place(bottom + left, dy: -1.5mm + 0.7mm, line(length: 100%, stroke: 0.5pt + rule-gray)) }
   })
   h(gap-pad, weak: true)
   if solutions {
@@ -326,14 +332,14 @@
     let len = if width != auto { width } else {
       calc.ceil(calc.max(gap-min, gap-char * plain(body).replace("`", "").trim().clusters().len() + 5mm).mm() / gap-round.mm()) * gap-round
     }
-    if not fill { gap-line(len, layout(size => record("answer-area", size.width, 7.5mm))); h(gap-pad, weak: true) }
+    if not fill { gap-line(len, layout(size => record("answer-area", size.width, gap-height))); h(gap-pad, weak: true) }
     else {
       // its length, then what is left of the line (1fr), never broken apart (a word joiner): one area
-      gap-line(len, none)
+      gap-line(len, none, open: "left")
       "\u{2060}"
-      gap-line(1fr, layout(size => context {
+      gap-line(1fr, open: "right", layout(size => context {
         let pos = here().position()
-        entry("answer-area", pos.page, pos.x - len, pos.y, size.width + len, 7.5mm, item: current-item())
+        entry("answer-area", pos.page, pos.x - len, pos.y, size.width + len, gap-height, item: current-item())
       }))
     }
   } }
@@ -363,6 +369,16 @@
   }
   if c.has("children") and blank-of(c) == none { return c.children.map(gap-ends-line).join() }
   c
+}
+
+// Code in the text of #fill-gaps is on white, not on the gray of code elsewhere (the gaps are read from
+// the scan: a gray ground beside them lowers the contrast). Blocks keep a thin frame; the label
+// <omr-code> makes the show rules of #exam leave them alone.
+#let white-code(body) = {
+  show raw.where(block: false): it => if it.at("label", default: none) == <omr-code> { it } else { [#it<omr-code>] }
+  show raw.where(block: true): it => if it.at("label", default: none) == <omr-code> { it } else {
+    block(width: 100%, stroke: 0.5pt + rule-gray, inset: 6pt, radius: 2pt, [#it<omr-code>]) }
+  body
 }
 
 // Gaps in code blocks (raw text can't hold a #blank): the text of #fill-gaps with each code
@@ -409,7 +425,7 @@
       lines.push(drawn.join())
     }
     marks.push(text-mark(text: pending + "```\n"))
-    return marks.join() + visual(block(width: 100%, fill: code-bg, inset: 6pt, radius: 2pt, {
+    return marks.join() + visual(block(width: 100%, stroke: 0.5pt + rule-gray, inset: 6pt, radius: 2pt, {
       set par(justify: false, first-line-indent: 0pt)
       set align(left)
       lines.join(linebreak())
@@ -667,7 +683,7 @@
   let comment-mark = if comment != none { text-mark(solution: plain(comment).trim()) }
   // never split across pages (graded on its whole text block: the build refuses one taller than a page)
   sub-question(name, (pages: false), if error-budget == auto { gaps } else { error-budget }, weight, bonus,
-    txt + comment-mark, { gap-ends-line(txt); comment-text(comment) }, measured: false, region: "text-block")
+    txt + comment-mark, { white-code(gap-ends-line(txt)); comment-text(comment) }, measured: false, region: "text-block")
 }
 
 // #open-question[question][solution]: lines: ruled lines (default 2), ruled: false the same
@@ -1078,7 +1094,8 @@
     text(fill: black, weight: "bold", it.body))
   show raw.where(block: false): it => if it.at("label", default: none) == <omr-code> { it } else {
     box(fill: code-bg, outset: (x: 1.5pt, y: 2.5pt), radius: 2pt, it) }
-  show raw.where(block: true): it => block(width: 100%, fill: code-bg, inset: 6pt, radius: 2pt, it)
+  show raw.where(block: true): it => if it.at("label", default: none) == <omr-code> { it } else {
+    block(width: 100%, fill: code-bg, inset: 6pt, radius: 2pt, it) }
   set raw(lang: "python")
   set enum(numbering: n => text(fill: accent-text, weight: "bold", size: 0.9em)[#n.])
   set table(stroke: none, fill: (_, y) => if y > 0 and calc.even(y) { row-alt })

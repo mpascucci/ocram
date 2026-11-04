@@ -131,9 +131,9 @@ def test_box_delimiter():
     them and read back as two; the line is a cut only between two runs of free content (inside
     brackets, first, or before a sub-question, it is free content); the blank lines kept."""
     d = E.BOX_DELIMITER
-    body = E.write_group([E.Element("text", "Hello *you*."), E.Element("typst", "#v(1cm)"), E.Element("text", "")])
-    assert body == f"Hello *you*.\n{d}\n#v(1cm)"
-    assert [(it.kind, it.text) for it in E.group({"body": body})] == [("text", "Hello *you*."), ("typst", "#v(1cm)")]
+    body = E.write_group([E.Element("text", "Hello *you*."), E.Element("typst", "#v(1em)"), E.Element("text", "")])
+    assert body == f"Hello *you*.\n{d}\n#v(1em)"
+    assert [(it.kind, it.text) for it in E.group({"body": body})] == [("text", "Hello *you*."), ("typst", "#v(1em)")]
     for body in (f"A\n\n{d}\n\n\nB", f"A\n{d}\n#open-question[x][y]", f"{d}\nA", f"#table(\n{d}\n)\nB"):
         assert E.write_group(E.group({"body": body})) == body, body
     assert [it.kind for it in E.group({"body": f"A\n\n{d}\n\n\nB"})] == ["text", "text"]
@@ -148,28 +148,28 @@ def test_strip_trailing():
     sub = E.new_sub("open-question")
     sub.blocks = ["Why?  \n", "Because. \n\n"]
     assert sub.write() == "#open-question[Why?][Because.]"
-    box = E.Element("typst", "#v(1cm)  \n\n")
+    box = E.Element("typst", "#v(1em)  \n\n")
     assert box.write() == box.text
     box.edited = True
-    assert box.write() == "#v(1cm)"
+    assert box.write() == "#v(1em)"
 
 def test_skipped_box():
     """A skipped box (Typst, or Text read back as Text): SKIPPED_BOX then its lines commented ("// ", "//" if empty), read back
     as a skipped box (first, between two boxes, before a sub-question); a delimiter after it
     when a box follows; hand-written variants kept byte for byte."""
     s, d = E.SKIPPED_BOX, E.BOX_DELIMITER
-    items = [E.Element("text", "A"), E.Element("typst", "#v(1cm)\n\n// c", skipped=True), E.Element("typst", "#v(2cm)")]
+    items = [E.Element("text", "A"), E.Element("typst", "#v(1em)\n\n// c", skipped=True), E.Element("typst", "#v(2em)")]
     body = E.write_group(items)
-    assert body == f"A\n{s}\n// #v(1cm)\n//\n// // c\n{d}\n#v(2cm)"
+    assert body == f"A\n{s}\n// #v(1em)\n//\n// // c\n{d}\n#v(2em)"
     assert [(it.kind, it.skipped, it.text) for it in E.group({"body": body})] == [
-        ("text", False, "A"), ("typst", True, "#v(1cm)\n\n// c"), ("typst", False, "#v(2cm)")]
+        ("text", False, "A"), ("typst", True, "#v(1em)\n\n// c"), ("typst", False, "#v(2em)")]
     for body in (f"#open-question[x][y]\n{s}\n// #table(columns: 2,\n//   [x], [y])\n#open-question[x][y]",
-                 f"{s}\n// #v(1cm)\nIntro.", f"Intro.\n\n{s}\n// #v(1cm)\n\nMore.", f"{s}\n// a\n{d}\n// b"):
+                 f"{s}\n// #v(1em)\nIntro.", f"Intro.\n\n{s}\n// #v(1em)\n\nMore.", f"{s}\n// a\n{d}\n// b"):
         assert E.write_group(E.group({"body": body})) == body, body
-    items = E.group({"body": f"#open-question[x][y]\n{s}\n// #v(1cm)\n#open-question[x][y]"})
+    items = E.group({"body": f"#open-question[x][y]\n{s}\n// #v(1em)\n#open-question[x][y]"})
     assert [type(it).__name__ for it in items] == ["Sub", "Element", "Sub"] and items[1].skipped
     items[1].skipped = False
-    assert E.write_group(items) == "#open-question[x][y]\n#v(1cm)\n#open-question[x][y]"
+    assert E.write_group(items) == "#open-question[x][y]\n#v(1em)\n#open-question[x][y]"
     items = E.group({"body": f"{s}\n// Some *text*.\n#open-question[x][y]"})   # a skipped Text box
     assert (items[0].kind, items[0].skipped, items[0].text) == ("text", True, "Some *text*.")
     items[0].skipped = False
@@ -205,7 +205,7 @@ def test_gaps_field():
         assert subs
         for sub in subs:
             text = E.gaps_text(sub.blocks[0])
-            assert text is not None and E.gaps_body(text) == sub.blocks[0].strip()
+            assert text is not None and E.gaps_text(E.gaps_body(text)) == text   # a wrapped line of the source reads as a space
     assert E.gaps_text("#blank[`x`] and #blank[[1, [2]]]") == "<<`x`>> and <<[1, [2]]>>"
     for typst in ("#blank(width: 2cm)[x]", "#blank[a>>]", "a \\<\\< b #blank[x]", "#emph[a] #blank[x]"):
         assert E.gaps_text(typst) is None, typst
@@ -330,7 +330,7 @@ def test_table_card():
         'stripes: false, header-colour: true, position: "left", size: "small", spacing: "compact", align: "right")[',
         "#table(columns: (1fr,) * 2,"]
     for other in ("#table(columns: 2, [a], [b])", "#table(columns: 2,\n  [a], [b],\n)",
-                  "#table-style(caption: auto)[\n#table(columns: 2,\n  [#v(1cm)], [b],\n)\n]",
+                  "#table-style(caption: auto)[\n#table(columns: 2,\n  [#v(1em)], [b],\n)\n]",
                   "#table-style(caption: auto)[\n#table(columns: 2,\n  [a], [b], [c],\n)\n]",
                   '#table-style(caption: auto, borders: "dotted")[\n#table(columns: 1,\n  [a],\n)\n]',
                   '#table-style(borders: "grid")[\n#table(columns: 1,\n  [a],\n)\n]',   # no caption argument
@@ -488,3 +488,32 @@ def test_blank_question_from_a_template_one():
     assert sub.blocks[0] == "" and [right for _, right in options].count(True) == 3
     assert all(not text for text, _ in E.options_form(sub.blocks[1]))
     assert len([it for it in E.group(E.fields(new)) if isinstance(it, E.Sub)]) == 1
+
+
+def test_gaps_field_line_breaks():
+    """A newline between two lines of the fill-gaps text is a line break (a backslash), read back as a newline."""
+    text = "First <<a>> line\nSecond line\n\nNew paragraph\n- item\n- item"
+    body = E.gaps_body(text)
+    assert body == "First #blank[a] line\\\nSecond line\n\nNew paragraph\n- item\n- item"
+    assert E.gaps_text(body) == text
+
+
+def test_listing_card():
+    """A `#listing[```lang ... ```]` as the card writes it is a Listing card (kind `listing`); any other
+    #listing (text around it, an argument, a ``` inside) stays Typst."""
+    li = E.Listing("for i in range(3):\n    print(i)", "python")
+    text = E.listing_text(li)
+    assert text == "#listing[```python\nfor i in range(3):\n    print(i)\n```]"
+    assert E.listing_form(text) == li and E.free_kind(text) == "listing"
+    assert E.listing_form(E.listing_text(E.Listing())) == E.Listing("", "python")   # the new card: no code
+    assert E.listing_form(E.listing_text(E.Listing("x", ""))) == E.Listing("x", "")
+    for other in ("#listing[```python\nx\n```] and more", "#listing(x)[```python\nx\n```]", "#listing[```python\nx```]"):
+        assert E.listing_form(other) is None and E.free_kind(other) == "typst", other
+
+
+def test_space_card():
+    """`#v(2.5cm)` as the card writes it is a Space card (kind `space`); other lengths stay Typst."""
+    assert E.space_text(1.0) == "#v(1cm)" and E.space_text(2.5) == "#v(2.5cm)"
+    assert E.space_form("#v(2.5cm)") == 2.5 and E.free_kind("#v(2.5cm)") == "space"
+    for other in ("#v(1em)", "#v(1cm) text", "#v(0.50cm)", "#v(-1cm)"):
+        assert E.space_form(other) is None and E.free_kind(other) != "space", other

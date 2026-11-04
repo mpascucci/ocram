@@ -38,13 +38,13 @@ BORDERS = {"question": "var(--q-primary)", "skipped": "#9e9e9e", "section": "#1e
            "broken": "#e53935", "free": "#00838f"}
 # the items of an opened question: soft backgrounds, sub-questions tinted, their fields white on it
 # free content: Text soft green, Typst soft lavender; a skipped sub-question gray
-ELEMENT_BACKGROUND = {"text": "#e8f5e9", "typst": "#f3e5f5", "table": "#ede7f6", "image": "#e0f2f1", "part": "#fff3e0",
+ELEMENT_BACKGROUND = {"text": "#e8f5e9", "typst": "#f3e5f5", "table": "#ede7f6", "image": "#e0f2f1", "listing": "#ffe6cc", "space": "#efe6e1", "part": "#fff3e0",
                       "skipped": "#eeeeee",
                       "in-part": "#ffffff"}
 # the type badges: a colour per type (no green, red or yellow: those mean a state)
 TYPE_COLOURS = {"Multiple choice": "#1e88e5", "Mark all that apply": "#3949ab", "Fill the gaps": "#ef6c00",
                 "Open question": "#8e24aa", "Essay": "#5e35b1", "Drawing": "#6d4c41",
-                "Text": "#00838f", "Typst": "#4a148c", "Table": "#283593", "Image": "#455a64"}   # the boxes of free content
+                "Text": "#00838f", "Typst": "#4a148c", "Table": "#283593", "Image": "#455a64", "Code": "#d84315", "Space": "#795548"}   # the boxes of free content
 
 
 def type_badge(label: str) -> ui.badge:
@@ -75,6 +75,18 @@ TYPST_EXAMPLES = [("#v(1cm)", "vertical space", "Vertical space", "#v(1cm)"),
                   ("#align(center)[...]", "centred", "Centred content", "#align(center)[\n\n]"),
                   ("#grid(columns: 2, [left], [right])", "side by side", "Grid",
                    "#grid(columns: 2, [left], [right])")]
+# The languages Typst highlights (tested: each colours code in a build; the tag is what the listing
+# writes) for the Code card's combo box; `txt`: no highlighting. A tag typed in it is kept too.
+LISTING_LANGUAGES = {
+    "python": "Python", "java": "Java", "c": "C", "cpp": "C++", "cs": "C#", "js": "JavaScript",
+    "ts": "TypeScript", "json": "JSON", "yaml": "YAML", "toml": "TOML", "xml": "XML", "html": "HTML",
+    "css": "CSS", "sql": "SQL", "bash": "Bash (shell)", "bat": "Batch", "rust": "Rust", "go": "Go",
+    "php": "PHP", "ruby": "Ruby", "perl": "Perl", "lua": "Lua", "r": "R", "haskell": "Haskell",
+    "ocaml": "OCaml", "scala": "Scala", "kotlin": "Kotlin", "swift": "Swift", "dart": "Dart",
+    "julia": "Julia", "lisp": "Lisp", "clojure": "Clojure", "erlang": "Erlang", "elixir": "Elixir",
+    "groovy": "Groovy", "pascal": "Pascal", "ada": "Ada", "asm": "Assembly", "verilog": "Verilog",
+    "makefile": "Makefile", "cmake": "CMake", "ini": "INI", "markdown": "Markdown", "typst": "Typst",
+    "txt": "Plain text (no highlighting)"}
 # The table card's grid, like a spreadsheet: several cells pasted in a cell (tabs or line breaks)
 # go to Python as a block from that cell (its index in the grid); the arrows (left and right at the
 # ends of the text) and Enter (Shift+Enter: up) move between the cells
@@ -434,6 +446,7 @@ def edit_page() -> None:
                   .typ-string { color: #2e7d32; }
                   /* backgrounds translucent: CodeMirror draws the selection behind the text, an opaque one hides it */
                   .typ-raw { color: #6d4c41; background: rgba(109, 76, 65, 0.09); }
+                  .omr-gaps .typ-raw { background: transparent; }   /* white behind code in the fill-gaps field too */
                   .typ-raw-block { color: #6d4c41; }   /* a code block in the fill-gaps field: white */
                   .typ-math { color: #00838f; }
                   .typ-func { color: #1565c0; }
@@ -1074,7 +1087,7 @@ def edit_page() -> None:
 
         def add(item) -> None:
             items.append(item)
-            if isinstance(item, E.Sub) or item.kind in ("text", "typst", "table", "image"):
+            if isinstance(item, E.Sub) or item.kind in ("text", "typst", "table", "image", "listing", "space"):
                 state["open_subs"].add(id(item))   # opened, to fill in (else folded)
             write()
             block_list.refresh()
@@ -1093,6 +1106,10 @@ def edit_page() -> None:
                     return f"{t.caption} · {size}" if t.caption.strip() else size
                 if el.kind == "image" and (im := E.image_form(text)):   # its caption and its file
                     return f"{im.caption} · {Path(im.path).name}" if im.caption.strip() else Path(im.path).name
+                if el.kind == "space" and (cm := E.space_form(text)) is not None:
+                    return f"{cm:g} cm"
+                if el.kind == "listing" and (li := E.listing_form(text)):   # its first line of code
+                    return next((line.strip() for line in li.code.splitlines() if line.strip()), "(empty)")
                 return next((line.strip() for line in text.splitlines() if line.strip()), "(empty)")
 
             def set_text(value: str) -> None:
@@ -1108,6 +1125,12 @@ def edit_page() -> None:
                     return
                 if el.kind == "image":
                     image_card(el, set_text, f"{name}-{i}")
+                    return
+                if el.kind == "listing":
+                    listing_card(el, set_text, f"{name}-{i}")
+                    return
+                if el.kind == "space":
+                    space_card(el, set_text, f"{name}-{i}")
                     return
                 bar = ui.row().classes("gap-1") if el.kind == "typst" else None   # quick buttons, above the field
                 cm = markup_area(el.text, set_text, "Text (kept with the sub-question after it)",
@@ -1129,6 +1152,8 @@ def edit_page() -> None:
                     with ui.row().classes("items-center gap-0 no-wrap shrink-0").bind_visibility_from(fold, "value"):
                         if el.kind == "typst":   # the (i), after the badge: opened only
                             typst_examples(f"{name}-{i}")
+                        elif el.kind in ("listing", "space"):
+                            pass
                         else:   # Text, a table, an image: the (i) of the light markup, of the card
                             info_button({"text": MARKUP_HELP, "table": TABLE_HELP, "image": IMAGE_HELP}[el.kind],
                                         f"{name}-{i}-info", {"text": "Text formatting", "table": "About the table card",
@@ -1159,6 +1184,40 @@ def edit_page() -> None:
                             .props("flat dense no-caps size=sm")
                         ui.link("Typst documentation", "https://typst.app/docs/reference/", new_tab=True) \
                             .classes("text-xs")
+
+        def space_card(el: E.Element, set_text, nm: str) -> None:
+            """A space card: one number, the height of the vertical space in cm; written `#v(1cm)`."""
+            def changed(value) -> None:
+                if value is not None and value >= 0:
+                    set_text(E.space_text(round(float(value), 2)))
+            with ui.row().classes("items-center gap-2 no-wrap"):   # a label beside the field, not floating in it
+                ui.label("Height").classes("text-sm shrink-0")
+                ui.number(value=E.space_form(el.text) or 1.0, min=0, max=25, step=0.5, suffix="cm",
+                          format="%g", on_change=lambda e: changed(e.value)) \
+                    .props("dense outlined bg-color=white").classes("w-32").mark(f"{nm}-height")
+
+        def listing_card(el: E.Element, set_text, nm: str) -> None:
+            """A listing card: the code with line numbers in the PDF, and its language (the highlighting);
+            written as `#listing[```lang ... ```]` by E.listing_text, the tag not shown."""
+            li = E.listing_form(el.text) or E.Listing()
+
+            def code_changed(value: str) -> None:
+                li.code = (value or "").rstrip("\n")
+                set_text(E.listing_text(li))
+
+            def lang_changed(value: str) -> None:
+                li.lang = re.sub(r"[^\w+#.-]", "", value or "")
+                set_text(E.listing_text(li))
+            languages = dict(LISTING_LANGUAGES)
+            if li.lang not in languages:   # a tag written by hand (or none: the exam's default, Python)
+                languages = {li.lang: li.lang or "(the exam's default)"} | languages
+            with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                ui.label("Language").classes("text-sm shrink-0")
+                ui.select(languages, value=li.lang, with_input=True, new_value_mode="add-unique",
+                          on_change=lambda e: lang_changed(e.value)) \
+                    .props("dense outlined bg-color=white").classes("w-56").mark(f"{nm}-language")
+            ui.codemirror(li.code, line_wrapping=True, on_change=lambda e: code_changed(e.value)) \
+                .classes("w-full omr-raw omr-typst").mark(f"{nm}-code")
 
         def image_card(el: E.Element, set_text, nm: str) -> None:
             """An image card: its thumbnail, Browse (the file, copied to images/), its width, position
@@ -1513,6 +1572,13 @@ def edit_page() -> None:
                 .props("flat dense no-caps size=sm").mark(f"{name}-add-table") \
                 .tooltip("A table: a grid of cells (light markup), a caption and its style (the exam's last table's)"
                          + kept)
+            ui.button("Add space", icon="height", on_click=lambda: add(E.Element("space", E.space_text(1.0)))) \
+                .props("flat dense no-caps size=sm").mark(f"{name}-add-space") \
+                .tooltip("Vertical space: a card with its height in cm" + kept)
+            ui.button("Add code", icon="format_list_numbered",
+                      on_click=lambda: add(E.Element("listing", E.listing_text(E.Listing())))) \
+                .props("flat dense no-caps size=sm").mark(f"{name}-add-listing") \
+                .tooltip("A code listing with line numbers: the code and its language" + kept)
             ui.button("Add Typst", icon="code", on_click=lambda: add(E.Element("typst", ""))) \
                 .props("flat dense no-caps size=sm").mark(f"{name}-add-typst") \
                 .tooltip("Free content as Typst, written as typed: a table, a #listing, #v(1cm), #pagebreak()... "
@@ -2402,11 +2468,14 @@ def edit_page() -> None:
                         with ui.row().classes("gap-2"):
                             for key, label, suffix in (("gap_char", "Space per letter", "mm"), ("gap_min", "Min gap", "cm"),
                                                        ("gap_round", "Round up to", "mm"),
-                                                       ("gap_pad", "Space around", "mm")):
+                                                       ("gap_pad", "Space around", "mm"),
+                                                       ("gap_height", "Height", "mm")):
                                 low, high, step = settings.GAP_RANGES[key]
                                 fields[key] = ui.number(label, value=cfg[key], min=low, max=high, step=step,
                                                         suffix=suffix, format="%.1f") \
                                     .props("dense outlined").classes("w-32").mark(key)
+                        boxed = ui.checkbox("Boxed gaps (a frame, not ruled)", value=cfg["gap_boxed"]).props("dense") \
+                            .mark("gap_boxed")
 
                 with ui.column().classes("gap-4 w-full min-w-0"):
                     with theme.card("Separate sheet note", "description",
@@ -2442,8 +2511,8 @@ def edit_page() -> None:
                         return
                     gaps[key] = round(float(f.value), 2)
                 text = (note.value or "").strip() or settings.DEFAULTS["separate_note"]
-                changed = any(gaps[k] != cfg[k] for k in gaps) or text != cfg["separate_note"]
-                cfg.update(gaps, separate_note=text, editor_build_on_save=build.value)
+                changed = any(gaps[k] != cfg[k] for k in gaps) or boxed.value != cfg["gap_boxed"] or text != cfg["separate_note"]
+                cfg.update(gaps, gap_boxed=bool(boxed.value), separate_note=text, editor_build_on_save=build.value)
                 settings.save(cfg)
                 dialog.close()
                 if changed and not STEP["running"]:

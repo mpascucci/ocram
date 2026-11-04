@@ -1034,6 +1034,10 @@ def unescape(m: str, brackets: bool = False, breaks: bool = False) -> str | None
                 return None
             i += 2
             continue
+        if breaks and c == "\n" and _break_after(m, i):   # a wrapped line of the source: Typst reads a space
+            out.append(" ")
+            i += 1
+            continue
         if c in "#[]" or (c == "@" and re.match(r"@\w", m[i:])) or re.match(r"<[\w\-:.]+>", m[i:]) \
                 or (c == "/" and after in ("/", "*") and not (i > 0 and m[i - 1] == ":")) \
                 or (_line_start(m, i) and ((c == "=" and not HEADING.match(m, i)) or (c == "/" and after == " "))):
@@ -1088,7 +1092,7 @@ def gaps_text(body: str) -> str | None:
             return None
         rest.append(c)
         i += 1
-    text = unescape("".join(rest))
+    text = unescape("".join(rest), breaks=True)
     try:   # a `<<` of the text itself would read as a gap
         if text is None or split_gaps(text)[1]:
             return None
@@ -1239,7 +1243,7 @@ def gaps_body(text: str) -> str:
     """The fill-gaps text written from the card's field (`gaps_text` reads it back): the text
     escaped, each `<<answer>>` a `#blank[answer]` (code blocks as written). Raises ValueError (`split_gaps`)."""
     rest, gaps = split_gaps(text.replace(GAP, ""))
-    out = escape(rest.strip())
+    out = escape(rest.strip(), breaks=True)
     for gap in gaps:
         out = out.replace(GAP, f"#blank[{_escape_gap(gap)}]", 1)
     return out
@@ -1268,7 +1272,7 @@ OWN_ARGS = {"multiple-choice": ("columns", "size"), "fill-gaps": ("gap-delimiter
 SPACE_ARGS = {"open-question": ("lines", "ruled", "pages", "grid"), "drawing": ("height", "pages", "grid")}
 BLOCKS = {"multiple-choice": (2, 3), "fill-gaps": (1, 2), "open-question": (2, 2), "drawing": (2, 2)}
 SUB_LINE = re.compile(r"([ \t]*)#(multiple-choice|fill-gaps|open-question|drawing)(?=[(\[])")
-FREE = {"text": "Text", "typst": "Typst", "table": "Table", "image": "Image"}
+FREE = {"text": "Text", "typst": "Typst", "table": "Table", "image": "Image", "listing": "Code", "space": "Space"}
 # the + menu's sub-questions: (function, arguments, blocks)
 SUB_TYPES = {"choice": "Multiple choice", "fill-gaps": "Fill the gaps", "open-question": "Open question",
              "drawing": "Drawing"}
@@ -1408,7 +1412,8 @@ def free_kind(text: str) -> str:
     them), else typst."""
     if unescape(text, breaks=True) is not None:
         return "text"
-    return "table" if table_form(text) else "image" if image_form(text) else "typst"
+    return "table" if table_form(text) else "image" if image_form(text) else "listing" if listing_form(text) \
+        else "space" if space_form(text) is not None else "typst"
 
 
 def group(f: dict) -> list[Element | Sub]:
@@ -1755,6 +1760,40 @@ def image_form(text: str) -> Image | None:
     if im.position not in IMAGE_POSITIONS or not 1 <= im.width <= 100:
         return None
     return im if image_text(im) == text else None
+
+
+@dataclass
+class Listing:
+    """A listing card: code with line numbers (`#listing`), its language (empty: none) and its code."""
+    code: str = ""
+    lang: str = "python"
+
+
+def listing_text(li: Listing) -> str:
+    """A listing card as Typst (`listing_form` reads it back)."""
+    return f"#listing[```{li.lang}\n{li.code}\n```]"
+
+
+def listing_form(text: str) -> Listing | None:
+    """Free content that is exactly a listing as the card writes it (`listing_text`); None for any
+    other Typst (a Typst box)."""
+    m = re.fullmatch(r"#listing\[```([\w+#.-]*)\n(.*)\n```\]", text, re.S)
+    if not m or "```" in m.group(2):
+        return None
+    li = Listing(m.group(2), m.group(1))
+    return li if listing_text(li) == text else None
+
+
+def space_text(cm: float) -> str:
+    """A space card as Typst (`space_form` reads it back): `#v(1cm)`."""
+    return f"#v({cm:g}cm)"
+
+
+def space_form(text: str) -> float | None:
+    """Free content that is exactly a vertical space as the card writes it (`space_text`), its height
+    in cm; None for any other Typst (a Typst box)."""
+    m = re.fullmatch(r"#v\((\d+(?:\.\d+)?)cm\)", text)
+    return float(m.group(1)) if m and space_text(float(m.group(1))) == text else None
 
 
 def last_table(blocks: list) -> Table | None:

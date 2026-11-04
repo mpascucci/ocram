@@ -149,7 +149,7 @@ The options are a list (`-` or `+` items, lettered A, B, C... either way); `#cor
 ]
 ```
 
-A sentence with gaps, or a list of expressions with a gap each. A gap is as long as its answer printed, times a factor for handwriting (1.6), plus 5 mm, at least 1.5 cm, with 0.8 em of space before and after it (the factor, the minimum and the space: the gear of the Exam editor's tool bar); the gap that ends a list item (nothing after it but spaces) runs on to the end of the line (`#blank(width: 5cm)[...]`: that long). `#blank` is valid only in the text of `#fill-gaps`, and the text needs at least one. A `;` right after `#blank[...]` ends the Typst call and is not printed: write `#blank[x]\;`. A `#blank` can't go inside code (the build stops if it finds `#blank[` or `#correct[` in backticks): in a code block (```` ``` ````), write a gap `<<answer>>` instead, on one line:
+A sentence with gaps, or a list of expressions with a gap each. A gap is as long as its answer printed, times a factor for handwriting (1.6), plus 5 mm, at least 1.5 cm, with 0.8 em of space before and after it and a height of 7.5 mm, ruled or boxed (the factor, the minimum, the space, the height and the box: the gear of the Exam editor's tool bar); the gap that ends a list item (nothing after it but spaces) runs on to the end of the line (`#blank(width: 5cm)[...]`: that long). `#blank` is valid only in the text of `#fill-gaps`, and the text needs at least one. A `;` right after `#blank[...]` ends the Typst call and is not printed: write `#blank[x]\;`. A `#blank` can't go inside code (the build stops if it finds `#blank[` or `#correct[` in backticks): in a code block (```` ``` ````), write a gap `<<answer>>` instead, on one line:
 
 ````typst
 #fill-gaps[Complete the loop.
@@ -211,7 +211,7 @@ An empty frame to draw in (a flow chart, a diagram), `height:` high, at most one
 
 ## More Typst
 
-Free content (before, between and after the sub-questions) can be any Typst without answer space. In the Exam editor: **Add text** (light markup), **Add table** (a grid of cells like a small spreadsheet: cells copied from Excel, Google Sheets or LibreOffice paste into it with Ctrl+V, and its Copy button gives the table back to a spreadsheet; a caption, and a Table style section) or **Add Typst** (anything else, written as typed). Some useful pieces:
+Free content (before, between and after the sub-questions) can be any Typst without answer space. In the Exam editor: **Add text** (light markup), **Add table** (a grid of cells like a small spreadsheet: cells copied from Excel, Google Sheets or LibreOffice paste into it with Ctrl+V, and its Copy button gives the table back to a spreadsheet; a caption, and a Table style section) **Add code** (a code listing with line numbers: its language and its code; written as `#listing[```python ... ```]`) or **Add Typst** (anything else, written as typed). Some useful pieces:
 
 | What | Typst |
 |---|---|

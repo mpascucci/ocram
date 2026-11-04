@@ -1747,6 +1747,8 @@ def test_exam_editor_settings(tmp_path):
         user.find(marker="gap_char").elements.pop().value = 7
         user.find(marker="gap_min").elements.pop().value = 2.5
         user.find(marker="gap_pad").elements.pop().value = 0.5
+        user.find(marker="gap_height").elements.pop().value = 9
+        user.find(marker="gap_boxed").elements.pop().value = True
         user.find(marker="points_open-question_budget").elements.pop().value = "x"   # refused
         user.find(marker="settings-ok").click()
         await user.should_see("Points: a number above 0")
@@ -1760,7 +1762,7 @@ def test_exam_editor_settings(tmp_path):
         saved = settings.load()
         assert (saved["gap_char"], saved["gap_min"], saved["editor_build_on_save"]) == (7.0, 2.5, False)
         assert (saved["points_open-question_budget"], saved["points_open-question_weight"]) == ("3", "")
-        assert {"gap-char": "7.0", "gap-min": "2.5", "gap-pad": "0.5"}.items() <= build.inputs(tmp_path, False).items()
+        assert {"gap-char": "7.0", "gap-min": "2.5", "gap-pad": "0.5", "gap-height": "9.0", "gap-boxed": "1"}.items() <= build.inputs(tmp_path, False).items()
         settings.path().write_text("gap_char = 99\ngap_min = 2.0\n", encoding="utf-8")
         assert (settings.load()["gap_char"], settings.load()["gap_min"]) == (5.0, 2.0)
     finally:
@@ -1826,6 +1828,16 @@ def test_exam_editor_groups(tmp_path):
         await user.should_see("Saved quiz.typ")
         assert last() == ('#question-block(title: "Question")[\n  #multiple-choice[Pick one.][\n    - yes\n'
                           "    - #correct[no]\n  ]\n  That's *all*.\n  // --- (box delimiter, added by editor) ---\n  #v(1cm)\n]\n")
+        user.find(marker="q9-add-space").click()        # a Space card: one number
+        await user.should_see(marker="q9-3-height")
+        user.find(marker="q9-3-height").elements.pop().value = 2.5
+        user.find(marker="q9-add-listing").click()      # a Listing card: the code and its language, no tag
+        await user.should_see(marker="q9-4-code")
+        user.find(marker="q9-4-code").elements.pop().value = "print(1)"
+        user.find(marker="q9-4-language").elements.pop().value = "java"
+        user.find(marker="save").click()
+        await user.should_see("Saved quiz.typ")
+        assert "#v(2.5cm)" in last() and "#listing[```java\n  print(1)\n  ```]" in last()   # indented with the body
 
     run_gui(tmp_path, scenario)
 

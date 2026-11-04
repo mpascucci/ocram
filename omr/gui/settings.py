@@ -73,6 +73,8 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "gap_min": 1.5,     # fill the gaps: the shortest gap, in cm (all three: GAP_RANGES)
             "gap_round": 1.0,   # fill the gaps: a gap is rounded up to a multiple of this, in mm
             "gap_pad": 1.0,     # fill the gaps: the space before and after a gap, in mm
+            "gap_boxed": False, # fill the gaps: a frame instead of a ruled line
+            "gap_height": 7.5,  # fill the gaps: the height of a gap, in mm
             # the points written into a new sub-question (Add sub-question), per type (editor.SUB_TYPES):
             # error budget and weight, "" for the style's default (not written)
             **{f"points_{kind}_{what}": "" for kind in ("choice", "fill-gaps", "open-question", "drawing")
@@ -118,7 +120,8 @@ CHOICES = {"display": DISPLAY, "quality": QUALITY, "done_delay": DONE_DELAY, "st
            "grade_method": grades.METHODS, "export_format": EXPORT_FORMATS,
            "ident_filter": IDENT_FILTERS}
 # numbers with their own bounds (the editor's settings dialog): (lowest, highest, step)
-GAP_RANGES = {"gap_char": (2.0, 15.0, 0.5), "gap_min": (0.5, 5.0, 0.5), "gap_round": (1.0, 10.0, 1.0), "gap_pad": (0.0, 10.0, 0.5)}
+GAP_RANGES = {"gap_char": (2.0, 15.0, 0.5), "gap_min": (0.5, 5.0, 0.5), "gap_round": (1.0, 10.0, 1.0), "gap_pad": (0.0, 10.0, 0.5),
+              "gap_height": (5.0, 15.0, 0.5)}
 BOOLS = {k for k, v in DEFAULTS.items() if isinstance(v, bool)}
 NUMBERS = {k for k, v in DEFAULTS.items() if isinstance(v, int)} - BOOLS
 FRACTIONS = {k for k, v in DEFAULTS.items() if isinstance(v, float)} - set(GAP_RANGES)   # from 0 to 1

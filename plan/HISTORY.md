@@ -151,3 +151,14 @@
 2026-11-05 12:40 — Grading, answer pages: the page controls above the transcription card, not inside it
 2026-11-05 13:00 — Grading, answer pages: the transcription and comment cards collapsible (their state kept while the page is open)
 2026-11-05 13:30 — Settings: the transcription and student identification model selectors list only the models that can read images (Ollama's capabilities, /api/show); a saved model without vision stays shown as "(no vision)"; no filter if Ollama doesn't say
+2026-11-04 20:20 — Editor settings, Fill-the-gaps gaps: a Height control (mm, 5–15, default 7.5) for the height of a gap (style input gap-height, user setting gap_height); guide and test updated
+2026-11-04 20:35 — Editor settings, Fill-the-gaps gaps: a "Boxed gaps" checkbox (a frame instead of a ruled line; style input gap-boxed, user setting gap_boxed)
+2026-11-04 20:50 — Fill-gaps card: a newline between two lines of the question text is a line break (backslash) in the source, and read back; test
+2026-11-04 21:10 — Fill-gaps field: inline code on white too (no tint)
+2026-11-04 21:40 — Fill-gaps in the PDFs: code (inline, blocks, blocks with gaps) on white, blocks with a thin frame, so the scanned gaps keep their contrast (style white-code)
+2026-11-04 22:00 — Exam editor: an "Add listing" button, left of Add Typst, inserts a Typst card with a #listing (code with line numbers); test
+2026-11-04 22:30 — Exam editor: a Listing card (code and language, the #listing tag not shown); Add listing creates one; a #listing written as the card does opens as one; tests
+2026-11-04 22:50 — Listing card: the language is a combo box of the languages Typst highlights (a tag can still be typed)
+2026-11-04 23:05 — Exam editor: a Space card (one number, the height in cm, written #v(Ncm)); an "Add space" button, left of Add listing; a #v in cm as the card writes it opens as one; tests
+2026-11-04 23:40 — Exam editor: the Listing card faint orange, the Space card faint brown (and their badges)
+2026-11-04 23:50 — Exam editor: the Listing card and its button renamed Code
