@@ -146,3 +146,8 @@
 2026-11-05 10:05 — Grading, dark theme only: a Negative crops switch in the footer (on by default) showing the scanned answers as a negative (CSS filter on the image, the marks keep their colours); setting negative_crops
 2026-11-05 10:20 — Dark theme: the transcription and comment boxes marked wrong (faint red) get a dark red background, the text stays readable
 2026-11-05 11:30 — Grading, answer pages (an open question with pages:): one page at a time, with the page arrows and a full-screen button above the transcription box (no keys; the dialog opens at its width, at the top of the page), the comment box and Auto comment only on the last page (written from every page's transcription; the batch Comment job too)
+2026-11-05 12:10 — Grading, answer pages: the page crop is never taller than the window (scrollbars inside it)
+2026-11-05 12:25 — Grading, answer pages: the transcription and the comment in two cards, one above the other, filling the width the page leaves
+2026-11-05 12:40 — Grading, answer pages: the page controls above the transcription card, not inside it
+2026-11-05 13:00 — Grading, answer pages: the transcription and comment cards collapsible (their state kept while the page is open)
+2026-11-05 13:30 — Settings: the transcription and student identification model selectors list only the models that can read images (Ollama's capabilities, /api/show); a saved model without vision stays shown as "(no vision)"; no filter if Ollama doesn't say

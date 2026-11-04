@@ -44,7 +44,7 @@ from ..read import identify_again, read_copy
 from ..footer import PROMPT as FOOTER_PROMPT, SCHEMA as FOOTER_SCHEMA, footer_crop, has_footer, parse, save_footer
 from ..ident import id_crop, sheet_note
 from ..layout import Layout
-from ..ollama import Ollama, OllamaCancelled, OllamaError, OllamaTimeout, abort_all
+from ..ollama import Ollama, OllamaCancelled, OllamaError, OllamaTimeout, abort_all, vision_models
 from ..scanio import read_png, write_png
 from ..store import WARNINGS, Store
 from . import settings, tablet, theme
@@ -2293,6 +2293,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         index = max(0, min(shown.get(key, 0), len(views) - 1))
         view, last = views[index], index == len(views) - 1
         px_per_mm = DISPLAY[CTX.settings["display"]]
+        folds = state.setdefault("page_folds", {"transcription": True, "comment": True})   # kept while the page is open
 
         def turn(delta: int) -> None:
             shown[key] = max(0, min(len(views) - 1, index + delta))
@@ -2302,51 +2303,62 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             use_tool(copy, it, view, e.image_x, e.image_y, e.sender.parent_slot.parent)
 
         with ui.row().classes("w-full items-start gap-4" + ("" if mode else " no-wrap")):
-            with ui.element("div").classes("min-w-0").style("max-width: 100%"):
+            # the page never taller than the window (below the sticky bars): scrollbars instead
+            with ui.element("div").classes("min-w-0").style("max-width: 100%; overflow: auto; max-height: calc(100vh - 16rem)"):
                 with ui.element("div").classes("relative").style(f"width: {view.w * px_per_mm:.0f}px; max-width: 100%"):
                     image = ui.interactive_image(media(view.shown), content=svg_overlay(view, marks, comments, hands),
                                                  on_mouse=on_click, events=["click"], cross="red", sanitize=False
                                                  ).classes("omr-answer-image border cursor-crosshair").style(
                                                      f"width: {view.w * px_per_mm:.0f}px; max-width: 100%")
                 stampable(image, copy, it, view)
-            side = "w-72" if mode else "w-[27rem]"
-            with ui.row().classes("no-wrap gap-4 items-stretch shrink-0"):
-                with ui.column().classes(f"{side} gap-1"):
-                    # right above the transcription: the page to open larger, then the arrows turning the page
-                    with ui.row().classes("items-center gap-1"):
-                        ui.button(icon="fullscreen",
-                                  on_click=lambda: zoom_dialog(view, marks, comments, hands, (0.5, 0.0), 1.0)) \
-                            .props("flat dense" + big).mark("page-zoom") \
-                            .tooltip("Open this page in a dialog, larger (to look at: the marks are made on the page)")
-                        ui.button(icon="chevron_left", on_click=lambda: turn(-1)) \
-                            .props("flat dense" + big + ("" if index else " disable")).mark("page-prev") \
-                            .tooltip("Previous page")
-                        ui.label(f"Page {index + 1} / {len(views)}").classes("font-bold").mark("page-number")
-                        ui.button(icon="chevron_right", on_click=lambda: turn(1)) \
-                            .props("flat dense" + big + ("" if not last else " disable")).mark("page-next") \
-                            .tooltip("Next page")
-                    if not view.sketch:
-                        ui.label("Transcription (model, may be wrong: editable)").classes("text-xs text-grey-7")
-                        ui.textarea(value=g.transcription(store, copy, it, view.n) or "",
-                                    on_change=lambda e: g.edit_transcription(db(), copy, it, view.n, e.value or "")
-                                    ).classes("w-full grow omr-fill text-sm font-mono").props("outlined dense rows=1")
-                        buttons.append(ui.button("Transcribe", icon="subject",
-                                                 on_click=lambda: transcribe_one(copy, it, view)).props("flat dense"))
-                    if not last:
-                        ui.label("The comment is on the last page.").classes("text-xs text-grey-7")
+            # two cards, one above the other, taking the width the page leaves
+            with ui.column().classes("grow min-w-0 gap-3").style("min-width: 18rem"):
+                # above the transcription card: the page to open larger, then the arrows turning the page
+                with ui.row().classes("items-center gap-1"):
+                    ui.button(icon="fullscreen",
+                              on_click=lambda: zoom_dialog(view, marks, comments, hands, (0.5, 0.0), 1.0)) \
+                        .props("flat dense" + big).mark("page-zoom") \
+                        .tooltip("Open this page in a dialog, larger (to look at: the marks are made on the page)")
+                    ui.button(icon="chevron_left", on_click=lambda: turn(-1)) \
+                        .props("flat dense" + big + ("" if index else " disable")).mark("page-prev") \
+                        .tooltip("Previous page")
+                    ui.label(f"Page {index + 1} / {len(views)}").classes("font-bold").mark("page-number")
+                    ui.button(icon="chevron_right", on_click=lambda: turn(1)) \
+                        .props("flat dense" + big + ("" if not last else " disable")).mark("page-next") \
+                        .tooltip("Next page")
+                if not view.sketch:
+                    with ui.card().classes("w-full p-0").props("flat bordered").mark("page-transcription"):
+                        with ui.expansion("Transcription (model, may be wrong: editable)", icon="subject",
+                                          value=folds["transcription"],
+                                          on_value_change=lambda e: folds.update(transcription=e.value)) \
+                                .classes("w-full").props("dense header-class='px-3 text-sm font-bold'"):
+                            with ui.column().classes("w-full gap-1 px-3 pb-2"):
+                                ui.textarea(value=g.transcription(store, copy, it, view.n) or "",
+                                            on_change=lambda e: g.edit_transcription(db(), copy, it, view.n, e.value or "")
+                                            ).classes("w-full text-sm font-mono") \
+                                    .props('outlined dense autogrow input-style="min-height: 12rem; max-height: 40vh"')
+                                buttons.append(ui.button("Transcribe", icon="subject",
+                                                         on_click=lambda: transcribe_one(copy, it, view)).props("flat dense"))
+                if not last:
+                    ui.label("The comment is on the last page.").classes("text-xs text-grey-7")
                 if last:
-                    with ui.column().classes(f"{side} gap-1"):
-                        ui.label("Comment (placed with the Comment tool)").classes("text-xs text-grey-7")
-                        with ui.row().classes("w-full no-wrap items-start gap-1"):
-                            box = ui.textarea(value=g.draft(store, copy, it, view.n)["text"],
-                                              on_change=lambda e: comment_edited(e.value, copy, it, view, box)
-                                              ).classes("grow text-sm").props("outlined dense autogrow")
-                            show_verdict(box, copy, it, view)
-                            ui.button(icon="add_comment", on_click=lambda: place_comment(copy, it, view, box.value)) \
-                                .props("flat dense round").tooltip("Place this comment: then click on the answer")
-                        gen = ui.button("Auto comment", icon="auto_awesome").props("flat dense") \
-                            .tooltip("Written from the transcription of every page")
-                        buttons.append(gen)
+                    with ui.card().classes("w-full p-0").props("flat bordered").mark("page-comment"):
+                        with ui.expansion("Comment (placed with the Comment tool)", icon="comment",
+                                          value=folds["comment"],
+                                          on_value_change=lambda e: folds.update(comment=e.value)) \
+                                .classes("w-full").props("dense header-class='px-3 text-sm font-bold'"):
+                            with ui.column().classes("w-full gap-1 px-3 pb-2"):
+                                with ui.row().classes("w-full no-wrap items-start gap-1"):
+                                    box = ui.textarea(value=g.draft(store, copy, it, view.n)["text"],
+                                                      on_change=lambda e: comment_edited(e.value, copy, it, view, box)
+                                                      ).classes("grow text-sm").props("outlined dense autogrow")
+                                    show_verdict(box, copy, it, view)
+                                    ui.button(icon="add_comment",
+                                              on_click=lambda: place_comment(copy, it, view, box.value)) \
+                                        .props("flat dense round").tooltip("Place this comment: then click on the answer")
+                                gen = ui.button("Auto comment", icon="auto_awesome").props("flat dense") \
+                                    .tooltip("Written from the transcription of every page")
+                                buttons.append(gen)
                     gen.on_click(lambda: auto_generate_pages(copy, it, views, box, gen))
 
     def blank_row(view: View, on_click, buttons: list, column_mm: float, prompt_w: str) -> None:
@@ -4627,10 +4639,17 @@ def settings_page() -> None:
         CTX.settings[key] = value
         settings.save(CTX.settings)
 
-    def model(key: str, label: str, none: bool = False) -> None:
-        # the installed models (ollama list); a remembered one that is missing stays shown
+    def model(key: str, label: str, none: bool = False, vision: bool = False) -> None:
+        # the installed models (ollama list); a remembered one that is missing stays shown. `vision`: only the
+        # models that can read images (Ollama says: /api/show), unless it doesn't say
         options = {m: m for m in installed}
         current = CTX.settings[key]
+        if vision and installed:
+            can_see = vision_models(ollama(), installed)
+            if can_see is not None:
+                options = {m: m for m in installed if m in can_see}
+                if current in installed and current not in can_see:
+                    options[current] = f"{current} (no vision)"
         if current and current not in options:
             options[current] = f"{current} (not installed)"
         if none:
@@ -4752,10 +4771,10 @@ def settings_page() -> None:
                     entry(title, text, hint)
                     with ui.row().classes("items-center gap-4"):
                         if use == "ident":
-                            model("ident_model", "Model")
-                            model("ident_model2", "Second model", none=True)
+                            model("ident_model", "Model", vision=True)
+                            model("ident_model2", "Second model", none=True, vision=True)
                         else:
-                            model(f"{use}_model", "Model")
+                            model(f"{use}_model", "Model", vision=use == "transcribe")
                         if use == "transcribe":
                             # original, 1/2, 1/3: the answer images are shrunk before they are sent to the model
                             settings_select("quality", "Image size for the model").classes("w-48")

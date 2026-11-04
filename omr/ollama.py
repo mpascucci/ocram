@@ -21,6 +21,23 @@ DEFAULT_URL = "http://127.0.0.1:11434"
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
+CAPABILITIES: dict[str, set[str]] = {}   # model name -> what it can do, once Ollama said (vision_models)
+
+
+def vision_models(client, names) -> set[str] | None:
+    """Those of `names` that can read images (`client.capabilities`, asked once per model in a session);
+    None when Ollama says nothing for any of them (an older version): no filter."""
+    for m in names:
+        if m not in CAPABILITIES:
+            found = client.capabilities(m)
+            if found:
+                CAPABILITIES[m] = found
+    known = {m: CAPABILITIES.get(m) for m in names}
+    if not any(known.values()):
+        return None
+    return {m for m, c in known.items() if c and "vision" in c}
+
+
 class OllamaError(RuntimeError):
     pass
 

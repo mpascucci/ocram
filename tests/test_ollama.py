@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from omr.ollama import Ollama, OllamaError, OllamaTimeout
+from omr.ollama import Ollama, OllamaError, OllamaTimeout, vision_models
 
 
 def fake_server(answer: bool) -> tuple[int, list]:
@@ -95,3 +95,33 @@ def test_abort_stops_a_request_in_flight():
     assert not t.is_alive() and isinstance(found[0], OllamaCancelled)
     for conn in held:
         conn.close()
+
+
+def test_vision_models():
+    """Which models can read images, from /api/show; no filter (None) when Ollama doesn't say."""
+    import http.server
+    import json
+
+    caps = {"seer": ["completion", "vision"], "writer": ["completion"], "embed": ["embedding"]}
+
+    class Show(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            model = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["model"]
+            body = json.dumps({"capabilities": caps[model]} if model in caps else {}).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+    server = http.server.HTTPServer(("127.0.0.1", 0), Show)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        client = Ollama(f"http://127.0.0.1:{server.server_address[1]}")
+        assert vision_models(client, ["seer", "writer", "embed"]) == {"seer"}
+        assert vision_models(client, ["old-model"]) is None   # no capabilities reported: no filter
+    finally:
+        server.shutdown()
+        from omr.ollama import CAPABILITIES
+        CAPABILITIES.clear()
