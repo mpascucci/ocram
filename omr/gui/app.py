@@ -37,7 +37,8 @@ from ..align import PX_PER_MM, crop_mm
 from ..crops import GAP_PAD_Y_MM
 from ..assist import raw_suggestion, suggest_comment, suggest_sketch_comment, transcribe
 from .. import snapshot
-from ..examfolder import CORRECTION_PDF, EXPORT, config, exam_folder_of, id_label, read_dir, results_db, \
+from ..roster import DEFAULT_LABEL
+from ..examfolder import CORRECTION_PDF, EXPORT, config, exam_folder_of, read_dir, results_db, \
     save_config
 from ..export import EXPORT_KEYS, FORMATS, export_all, layout_of
 from ..read import identify_again, read_copy
@@ -3746,23 +3747,41 @@ def distribution(percents: list[float], n_sheets: int, averages: list | None = N
         question_averages(averages or [])
 
 
+PENDING: dict = {}   # {"folder": Path, "config": dict}: grading edits not exported yet (in memory only)
+
+
+def grading_config(folder: Path) -> dict:
+    """The exam.toml the correction side reads: the snapshot's copy (grading only reads the snapshot and
+    scans/), with the grading edits made since the last export; a folder without a snapshot (older
+    ones): its own exam.toml."""
+    if PENDING.get("folder") == folder:
+        return PENDING["config"]
+    return snapshot.exam_config(folder) if snapshot.current(folder) else config(folder)
+
+
 def exam_grading() -> tuple[dict, bool]:
-    """The grading of the open exam (grades.SPEC_KEYS): its own (exam.toml, set in Results), else
+    """The grading of the open exam (grades.SPEC_KEYS): its own (set in Results, kept with the Export), else
     the default of the user settings (Settings); and whether it is the exam's own."""
-    return grades.exam_spec(config(exam_folder_of(CTX.work)), CTX.settings)
+    return grades.exam_spec(grading_config(exam_folder_of(CTX.work)), CTX.settings)
 
 
 def export_options(folder: Path) -> dict:
     """What the export is made with besides the store: the grading and the Export tab's choices
     (in the export fingerprint: changing them marks the export changed)."""
-    return {**grades.exam_spec(config(folder), CTX.settings)[0], **{k: CTX.settings[k] for k in EXPORT_KEYS}}
+    return {**grades.exam_spec(grading_config(folder), CTX.settings)[0], **{k: CTX.settings[k] for k in EXPORT_KEYS}}
 
 
 def save_exam_grading(spec: dict | None) -> None:
-    """The exam's own grading in its exam.toml; None: back to the default of Settings."""
+    """The exam's own grading; None: back to the default of Settings. With a snapshot it is kept in
+    memory until an Export puts it in the snapshot's exam.toml (a grading never exported is not
+    remembered); without one, in the folder's exam.toml."""
     folder = exam_folder_of(CTX.work)
-    values = {k: v for k, v in config(folder).items() if k not in grades.SPEC_KEYS}
-    save_config(folder, values | (spec or {}))
+    values = {k: v for k, v in grading_config(folder).items() if k not in grades.SPEC_KEYS} | (spec or {})
+    if snapshot.current(folder):
+        PENDING.clear()
+        PENDING.update(folder=folder, config=values)
+    else:
+        save_config(folder, values)
 
 
 # the letter grades in the Sheets table, by the letter without its + or - (others: the text colour):
@@ -4412,14 +4431,17 @@ def export_page() -> None:
         options = export_options(folder)
 
         def work():
-            summary = export_all(Store(CTX.work), out, CTX.layout, id_label(folder), letters=letters,
+            summary = export_all(Store(CTX.work), out, CTX.layout,
+                                 grading_config(folder).get("id_label") or DEFAULT_LABEL, letters=letters,
                                  grade_in_scores=book and s["export_grade_sheet"], pdfs=pdfs,
                                  grade_in_pdfs=s["export_grade_pdfs"], fmt="." + s["export_format"],
                                  plots=book and s["export_plots"], percent_in_pdfs=s["export_percent_pdfs"],
                                  scores=scores, options=options)
             # the results also go into the snapshot, next to the exam as printed (never changed)
-            snap = snapshot.add_results(folder, CTX.work, summary.scores, summary.pdfs if pdfs else None) \
-                if snapshot.current(folder) else None
+            snap = snapshot.add_results(folder, CTX.work, summary.scores, summary.pdfs if pdfs else None,
+                                        exam=grading_config(folder)) if snapshot.current(folder) else None
+            if snap and PENDING.get("folder") == folder:
+                PENDING.clear()   # now in the snapshot
             return summary, snap
         try:
             summary, snap = await run.io_bound(work)
@@ -4539,7 +4561,7 @@ def statistics_card(store: Store, out: Path, why: str) -> None:
     n_events = len(stats.events(store))
 
     def export_dialog() -> None:
-        exam = config(folder)
+        exam = grading_config(folder)
         with card, theme.dialog("Export grading statistics", "lg") as dialog:
             ui.label("Counts, times and their distributions: no names, identifiers, copy numbers, answers or "
                      "student text. Use neutral codes for the course and the grader.").classes("text-sm")

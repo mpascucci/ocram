@@ -1490,18 +1490,15 @@ def test_exam_editor_save_deletes_copies(tmp_path):
         user.find(marker="q1-fold").elements.pop().value = True
         user.find(marker="q1-0-option0").elements.pop().value = "`str`"
         user.find(marker="save").click()
-        await user.should_see("moved to export/previous_versions/")
+        await user.should_see("The exam copies PDF was deleted")
         assert not copies.exists()
-        kept = list((copies.parent / "previous_versions").glob("*.pdf"))   # moved, not deleted
-        assert [k.name for k in kept] == [copies.name] and kept[0].read_bytes() == b"%PDF copies"
         from omr.gui import app as A
         copies.write_bytes(b"%PDF copies")
-        A.CTX.settings["editor_build_on_save"] = True      # a build, the source unchanged: moved too
+        A.CTX.settings["editor_build_on_save"] = True      # a build, the source unchanged: deleted too
         try:
             user.find(marker="save").click()
-            await user.should_see("moved to export/previous_versions/")
+            await user.should_see("The exam copies PDF was deleted")
             assert not copies.exists()
-            assert len(list((copies.parent / "previous_versions").glob("*.pdf"))) == 2   # same name: numbered
             await user.should_see("Built: the proof-reading exam PDF", retries=200)   # the step over
         finally:
             A.CTX.settings["editor_build_on_save"] = False

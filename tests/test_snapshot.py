@@ -65,6 +65,44 @@ def test_make_and_extract(tmp_path):
     assert config(folder)["copies_made"] == data["created"]     # export/exam.toml: when the copies were made
 
 
+def test_exam_toml_of_the_snapshot(tmp_path, read_run):
+    """Grading reads the snapshot's exam.toml, not the folder's; a grading never exported is not
+    remembered; Export puts it in the snapshot; a new snapshot keeps the previous one in previous_snapshots/."""
+    import omr.gui.app as A
+    _, work, *_ = read_run
+    folder = exam_folder(tmp_path)
+    save_config(folder, config(folder) | {"id_label": "Student ID"})
+    snap = make(folder)
+    assert snapshot.exam_config(folder)["id_label"] == "Student ID"
+    save_config(folder, {"source": STEM + ".typ", "id_label": "Other"})   # the folder's file changes: ignored
+    A.CTX.work = folder / "build" / "read"
+    A.CTX.settings = dict(A.CTX.settings)
+    A.PENDING.clear()
+    assert A.grading_config(folder)["id_label"] == "Student ID"
+    A.save_exam_grading({**A.exam_grading()[0], "grade_method": "scale", "grade_scale": "P=60"})
+    assert A.exam_grading()[0]["grade_scale"] == "P=60" and A.exam_grading()[1]
+    assert "grade_method" not in snapshot.exam_config(folder)          # not exported: not in the snapshot
+    A.PENDING.clear()                                                  # the app restarted
+    assert not A.exam_grading()[1]
+    A.save_exam_grading({**A.exam_grading()[0], "grade_method": "scale", "grade_scale": "P=60"})
+    shutil.copytree(work, folder / "build" / "read", dirs_exist_ok=True)
+    snapshot.add_results(folder, folder / "build" / "read", None, None, exam=A.grading_config(folder))
+    A.PENDING.clear()
+    assert snapshot.exam_config(folder)["grade_scale"] == "P=60" and A.exam_grading()[1]
+    with zipfile.ZipFile(snap) as z:
+        assert z.testzip() is None
+
+
+def test_new_snapshot_keeps_the_previous(tmp_path):
+    folder = exam_folder(tmp_path)
+    import time
+    first = make(folder)
+    time.sleep(1.1)   # the name carries the second
+    second = make(folder)
+    assert second != first and snapshot.current(folder) == second
+    assert (folder / snapshot.PREVIOUS / first.name).exists() and not first.exists()
+
+
 def test_refused_after_read(tmp_path, read_run):
     _, work, *_ = read_run
     folder = exam_folder(tmp_path)

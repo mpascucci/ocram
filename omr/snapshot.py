@@ -24,19 +24,22 @@ import json
 import os
 import sqlite3
 import tempfile
+import tomllib
 import zipfile
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
-from .examfolder import (BUILD, CORRECTION_PDF, EXPORT, READ, config, exam_file, info_dir_old, items_file,
-                         read_dir, results_db, save_config)
+from .examfolder import (BUILD, CORRECTION_PDF, EXAM_FILE, EXPORT, READ, config, config_text, exam_file,
+                         info_dir_old, items_file, read_dir, results_db, save_config)
 from .items import ItemText, heading, parse_items
 from .layout import Layout
 
 EXAM_JSON = f"{BUILD}/exam.json"
 RESULTS = f"{BUILD}/{READ}/results.sqlite"
+EXAM_ENTRY = f"{EXPORT}/{EXAM_FILE}"   # the snapshot's copy of exam.toml
 EXTRACTED = "exam"   # in build/read/: the exam as printed, unpacked for Read
+PREVIOUS = "previous_snapshots"   # in the working folder: the snapshots replaced by a newer one
 
 
 def current(folder: Path) -> Path | None:
@@ -138,17 +141,37 @@ def make(folder: Path, source: Path, layout: Layout, print_pdf: Path, copies: in
                 z.write(p, p.relative_to(folder).as_posix())
         z.writestr(EXAM_JSON, json.dumps(data, ensure_ascii=False, indent=1))
     (folder / EXAM_JSON).unlink(missing_ok=True)   # only in the zip; a loose one of an older version goes
-    for old in folder.glob("*_snapshot_*.zip"):
+    for old in folder.glob("*_snapshot_*.zip"):   # the previous ones are kept, not deleted
         if old != out:
-            old.unlink()
+            kept = folder / PREVIOUS
+            kept.mkdir(exist_ok=True)
+            target, n = kept / old.name, 1
+            while target.exists():
+                n += 1
+                target = kept / f"{old.stem}-{n}{old.suffix}"
+            old.rename(target)
     return out
 
 
-def add_results(folder: Path, work: Path, scores: Path | None, pdfs: list[Path] | None) -> Path:
+def exam_config(folder: Path) -> dict:
+    """The snapshot's copy of exam.toml (the grading scales of the last export included); {} without one."""
+    snap = current(folder)
+    if snap is None:
+        return {}
+    try:
+        with zipfile.ZipFile(snap) as z:
+            return tomllib.loads(z.read(EXAM_ENTRY).decode("utf-8"))
+    except (KeyError, OSError, tomllib.TOMLDecodeError):
+        return {}
+
+
+def add_results(folder: Path, work: Path, scores: Path | None, pdfs: list[Path] | None,
+                exam: dict | None = None) -> Path:
     """After an Export: put the results store, the scores and the annotated PDFs in the snapshot,
     replacing the ones of the previous export; `scores` or `pdfs` None: not exported this time, the
-    snapshot's kept. The entries written by Make
-    exam copies PDF are copied unchanged. Returns the snapshot."""
+    snapshot's kept. `exam`: the exam.toml to keep in the snapshot (the grading scales exported with),
+    else its copy is kept. The other entries written by Make exam copies PDF are copied unchanged.
+    Returns the snapshot."""
     snap = current(folder)
     if snap is None:
         raise ValueError("no snapshot of the exam (make the exam copies PDF in the generation app)")
@@ -161,7 +184,7 @@ def add_results(folder: Path, work: Path, scores: Path | None, pdfs: list[Path] 
 
     def exported(name: str) -> bool:
         """An entry of a previous export (replaced now)."""
-        return name == RESULTS or (pdfs is not None and name.startswith(f"{EXPORT}/{CORRECTION_PDF}/")) or (
+        return name == RESULTS or (exam is not None and name == EXAM_ENTRY) or (pdfs is not None and name.startswith(f"{EXPORT}/{CORRECTION_PDF}/")) or (
             scores is not None and name.startswith(f"{EXPORT}/")
             and name.endswith(("_scores.csv", "_scores.xlsx", "_scores.ods")) and name not in generation)
 
@@ -180,6 +203,8 @@ def add_results(folder: Path, work: Path, scores: Path | None, pdfs: list[Path] 
                 if not exported(entry.filename):
                     z.writestr(entry, old.read(entry.filename))   # same bytes, same date
             z.write(db, RESULTS)
+            if exam is not None:
+                z.writestr(EXAM_ENTRY, config_text(exam))
             if scores:
                 z.write(scores, f"{EXPORT}/{scores.name}")
             for p in pdfs or []:

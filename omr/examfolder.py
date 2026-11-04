@@ -275,14 +275,19 @@ def config(folder: Path) -> dict:
         return {}
 
 
-def save_config(folder: Path, values: dict) -> None:
+def config_text(values: dict) -> str:
+    """exam.toml's text for `values`."""
     lines = ["# exam of this working folder (written by omr)"]
     # literal strings ('...'): Windows paths keep their backslashes
     lines += [f"{k} = '{v}'" if "'" not in str(v) else f"{k} = {json.dumps(str(v))}"
               for k, v in values.items() if v]
+    return "\n".join(lines) + "\n"
+
+
+def save_config(folder: Path, values: dict) -> None:
     path = exam_file(folder)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    path.write_text(config_text(values), encoding="utf-8")
 
 
 def sync_codes(folder: Path, codes: dict[str, str]) -> None:
@@ -357,40 +362,9 @@ def copies_file(source: Path) -> Path:
     return _built(source, "copies.csv")
 
 
-PREVIOUS_VERSIONS = "previous_versions"   # export/ subfolder: the exam copies PDFs replaced by newer ones
-
-
 def print_pdf(source: Path) -> Path:
-    """Path of a new exam copies PDF of an exam: export/<name>_copies_to_print_YYYYMMDD-HHMMSS.pdf
-    (the creation time; the snapshot records the name)."""
-    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    return source.parent / EXPORT / f"{source.stem}_copies_to_print_{stamp}.pdf"
-
-
-def copies_pdfs(source: Path) -> list[Path]:
-    """The exam copies PDFs in export/ itself (not in previous_versions/), the newest first: the
-    time-stamped ones and the older fixed name `<name>_copies_to_print.pdf`."""
-    export = source.parent / EXPORT
-    found = [p for p in export.glob(f"{source.stem}_copies_to_print*.pdf") if p.is_file()] if export.is_dir() else []
-    return sorted(found, key=lambda p: p.name, reverse=True)
-
-
-def archive_copies(paths: list[Path]) -> list[Path]:
-    """Move exam copies PDFs into `previous_versions/` beside them (their names already carry the time they
-    were made; one taken is numbered). Returns the new paths."""
-    moved = []
-    for p in dict.fromkeys(paths):
-        if not p.exists():
-            continue
-        folder = p.parent / PREVIOUS_VERSIONS
-        folder.mkdir(exist_ok=True)
-        target, n = folder / p.name, 1
-        while target.exists():
-            n += 1
-            target = folder / f"{p.stem}-{n}{p.suffix}"
-        p.rename(target)
-        moved.append(target)
-    return moved
+    """Default path of the exam copies PDF of an exam: export/<name>_copies_to_print.pdf."""
+    return source.parent / EXPORT / (source.stem + "_copies_to_print.pdf")
 
 
 def roster_path(folder: Path) -> Path | None:
