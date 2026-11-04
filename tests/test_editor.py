@@ -40,7 +40,7 @@ def test_round_trip(path):
             assert all(it.readable for it in items if isinstance(it, E.Sub))
     if path == TEMPLATE:
         kinds = [E.kind(b) for b in blocks if b.kind == "question"]
-        assert kinds == ["Multiple choice", "Mark all that apply", "Group of 3", "Group of 3", "Open question",
+        assert kinds == ["Multiple choice", "Mark all that apply", "Group of 3", "Group of 3", "Group of 2",
                          "Open question", "Drawing", "Essay"]
 
 
@@ -367,7 +367,7 @@ def test_header_args():
     from omr.examfolder import TEMPLATE
     head = E.parse(TEMPLATE.read_text(encoding="utf-8"))[0].text
     args = E.header_args(head)
-    assert list(args) == [a for a in E.HEADER_ARGS if a != "date"] and args["instructions"].written == "auto"
+    assert list(args) == [a for a in E.HEADER_ARGS if a not in ("date", "code-language")] and args["instructions"].written == "auto"
     dated = E.set_header_arg(head, "date", '"2026-12-15"')   # after the running header, before the date's comment
     assert '  short: "@SHORT@",                // running header text\n  date: "2026-12-15",\n  // date:' in dated
     assert E.header_fields(dated)["date"] == "2026-12-15"
@@ -517,3 +517,13 @@ def test_space_card():
     assert E.space_form("#v(2.5cm)") == 2.5 and E.free_kind("#v(2.5cm)") == "space"
     for other in ("#v(1em)", "#v(1cm) text", "#v(0.50cm)", "#v(-1cm)"):
         assert E.space_form(other) is None and E.free_kind(other) != "space", other
+
+
+def test_header_code_language():
+    """`code-language:` is a header argument after the date: set, read back, removed; the style's default
+    (python) is not written."""
+    text = '#import "build/omr.typ": *\n\n#show: exam.with(\n  course: "C",\n  date: "2026-12-15",\n  course-code: "A1",\n)\n'
+    new = E.set_header_arg(text, "code-language", E.quote("java"))
+    assert E.header_fields(new)["code-language"] == "java"
+    assert new.index("date:") < new.index("code-language:") < new.index("course-code:")
+    assert E.set_header_arg(new, "code-language", None) == text

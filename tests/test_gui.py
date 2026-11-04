@@ -1459,9 +1459,9 @@ def test_exam_editor_choice_form(tmp_path):
         user.find(marker="q1-0-columns").elements.pop().value = "1"
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
-        assert nth_sub(source, 0) == ("#multiple-choice(weight: 2, columns: 1)[Which of the following is not a Python "
-                                      "data type?][\n  - `int` \\#1\n  - #correct[`float`]\n  - `num`\n  - \\[none\\]\n]"
-                                      "[`num` is not a type; `int` and `float` are.]")
+        assert nth_sub(source, 0) == ("#multiple-choice(weight: 2, columns: 1)[What is the capital of Australia?]"
+                                      "[\n  - `int` \\#1\n  - #correct[Melbourne]\n  - Canberra\n  - \\[none\\]\n]"
+                                      "[Canberra was built as a compromise between Sydney and Melbourne.]")
         user.find(marker="q1-0-remove-option1").click()   # the correct one
         user.find(marker="save").click()
         await user.should_see("No correct option yet: tick the correct one (or several)")
@@ -1606,15 +1606,15 @@ def test_exam_editor_checkboxes_form(tmp_path):
             user.find(marker=f"q2-0-remove-option{i}").click()
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
-        assert nth_sub(source, 1) == ("#multiple-choice(error-budget: 2, weight: 3)[Which of these values are `True` "
-                                      'when converted with `bool()`?][\n  - `1`\n  - #correct[`0`]\n  - #correct[`"False"`]\n]')
+        assert nth_sub(source, 1) == ("#multiple-choice(error-budget: 2, weight: 3)[Which of these animals are *mammals*?]"
+                                      "[\n  - Dolphin\n  - #correct[Shark]\n  - #correct[Bat]\n]")
         assert user.find(marker="q2-0-type").elements.pop().text == "Mark all that apply"
         user.find(marker="q2-0-correct1").click()
         await user.should_see("One answer: round bubbles")
         assert user.find(marker="q2-0-type").elements.pop().text == "Multiple choice"
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
-        assert nth_sub(source, 1).endswith('[\n  - `1`\n  - `0`\n  - #correct[`"False"`]\n]')
+        assert nth_sub(source, 1).endswith("[\n  - Dolphin\n  - Shark\n  - #correct[Bat]\n]")
 
     run_gui(tmp_path, scenario)
 
@@ -1631,8 +1631,7 @@ def test_exam_editor_gaps_field(tmp_path):
         await user.should_see("Q3")
         user.find(marker="q3-fold").elements.pop().value = True
         field = user.find(marker="q3-0-text").elements.pop()
-        assert field.value == ('Write the value of each expression.\n+ `7 // 2` <<`3`>>\n+ `"ab" * 2` <<`"abab"`>>\n'
-                               '+ `len([1, 2, 3])` <<`3`>>')
+        assert field.value == "Write the result of each operation.\n+ $7 times 6 =$ <<42>>\n+ $100 / 4 =$ <<25>>\n+ $2^5 =$ <<32>>"
         await user.should_not_see("This text has a gap")   # the gap count is no longer shown
         field.value = "Write #1.\n+ `7 % 2` <<`1`>>\n+ `a[0]` of `<<1>>` << [1] >>"
         await user.should_not_see("This text has a gap")   # the gap count is no longer shown
@@ -1693,7 +1692,7 @@ def test_exam_editor_make_gap(tmp_path, monkeypatch):
     from nicegui import ui
     from omr.examfolder import ExamInfo, init_exam
     init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
-    rest = "\n+ `7 // 2` <<`3`>>\n+ `\"ab\" * 2` <<`\"abab\"`>>\n+ `len([1, 2, 3])` <<`3`>>"
+    rest = "\n+ `7 // 2` <<`3`>>\n+ `\"ab\" * 2` <<`\"abab\"`>>\n+ `len([1, 2, 3])` <<`3`>>"   # the text the test writes
     reply = []
 
     async def fake(code, *args, **kwargs):
@@ -1706,8 +1705,8 @@ def test_exam_editor_make_gap(tmp_path, monkeypatch):
         monkeypatch.setattr(ui, "run_javascript", fake)
         field = user.find(marker="q3-0-text").elements.pop()
         before = field.value
-        head, tail = before.split("2", 1)                # the 2 of `7 // 2` selected: in `code`
-        reply[:] = [head, "2", tail]
+        head, tail = before.split("7", 1)                # the 7 of $7 times 6 =$ selected: in math
+        reply[:] = [head, "7", tail]
         user.find(marker="q3-0-make-gap").click()
         await user.should_see("A gap can't be inside")
         assert field.value == before
@@ -2201,6 +2200,7 @@ def test_exam_editor_header(tmp_path):
         user.find(marker="header-title").elements.pop().value = "Final"
         user.find(marker="header-date").elements.pop().value = "2026-12"      # not whole: not written
         user.find(marker="header-date").elements.pop().value = "2026-12-15"
+        user.find(marker="header-code-language").elements.pop().value = "java"   # the exam's code language
         user.find(marker="header-exam-code").elements.pop().value = "f1"   # refused: not written
         user.find(marker="header-course-code").elements.pop().value = "CS998"
         await user.should_see("CS998-S27-Q")
@@ -2211,7 +2211,7 @@ def test_exam_editor_header(tmp_path):
         await user.should_see(marker="header-editor")
         code = user.find(marker="header-editor").elements.pop()
         good = code.value
-        assert 'title: "Final"' in good and 'exam-code: "Q"' in good
+        assert 'title: "Final"' in good and 'exam-code: "Q"' in good and 'code-language: "java"' in good
         code.value = good.replace("exam.with(", "exam.with([", 1)   # a bracket never closed
         await user.should_see(marker="header-problem")
         user.find(marker="save").click()

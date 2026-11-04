@@ -749,6 +749,28 @@ def edit_page() -> None:
                         with ui.menu() as menu:
                             ui.date(mask="YYYY-MM-DD").bind_value(box).on_value_change(lambda: menu.close())
 
+        def language_field() -> None:
+            """The exam's code language (`code-language: "python"`): how inline code and code blocks without
+            a language are highlighted; a combo box of the languages Typst knows. Python, the style's default, is
+            not written (the argument removed)."""
+            arg = E.header_args(text()).get("code-language")
+            value = E.header_string(arg)
+            if value is None:   # more than a string: Typst, as written
+                ui.input("Code language (Typst)", value=arg.written,
+                         on_change=lambda e: set_arg("code-language", (e.value or "").strip() or None)) \
+                    .props("outlined dense stack-label").classes("w-44 shrink-0 font-mono").mark("header-code-language")
+                return
+            current = value or "python"
+            languages = LISTING_LANGUAGES if current in LISTING_LANGUAGES else {current: current} | LISTING_LANGUAGES
+
+            def chosen(new: str) -> None:
+                set_arg("code-language", None if new == "python" else E.quote(new))
+            with ui.select(languages, value=current, label="Code language", with_input=True, new_value_mode="add-unique",
+                           on_change=lambda e: chosen(re.sub(r"[^\w+#.-]", "", e.value or "") or "python")) \
+                    .props("outlined dense").classes("w-44 shrink-0").mark("header-code-language"):
+                ui.tooltip("How code is highlighted when it names no language: `inline code` and code blocks "
+                           "without a tag (a block's own tag, ```java, wins). Plain text: no highlighting")
+
         def code_field(name: str, label: str, example: str, shown) -> None:
             value = E.header_string(E.header_args(text()).get(name))
 
@@ -828,6 +850,8 @@ def edit_page() -> None:
                     ui.icon("lock_open", size="xs", color="negative").classes("pb-5") \
                         .tooltip("Unlocked: the printed copies no longer match if a code changes")
             instructions_group(args.get("instructions"))
+            group_title("Code", "how code without a specified language is highlighted by default")
+            language_field()
 
         def instructions_group(arg: E.HeaderArg | None) -> None:
             group_title("Instructions", "the box on page 1")

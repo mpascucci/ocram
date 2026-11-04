@@ -88,7 +88,7 @@ A new working folder starts from a template with one question of each kind (`omr
 ]
 ```
 
-`date:` is optional, written `"YYYY-MM-DD"` (the Exam details card has a calendar): it is printed after the title, "MIDTERM · FALL 2026 · 15 DECEMBER 2026". `= ...` starts a section. Text is written as in Typst (in the editor's cards, Ctrl+B and Ctrl+I put the selected words in these marks): `*bold*`, `_italic_`, `` `code` ``, `$x^2$` for math, `+` for a numbered list and `-` for a bulleted one, `== Section` and `=== Subsection` for headings inside a question's text (a single `=` is the exam's own section, at the root). In Typst a single newline is a space: a line break is a backslash at the end of the line (the editor's text areas write one for each newline they hold, except beside a blank line, a list item or a heading).
+`date:` is optional, written `"YYYY-MM-DD"` (the Exam details card has a calendar): it is printed after the title, "MIDTERM · FALL 2026 · 15 DECEMBER 2026". `code-language:` is optional too (default `"python"`; the Exam details card has a combo box): the language `` `inline code` `` and code blocks without a language are highlighted as; `"txt"`: no highlighting. `= ...` starts a section. Text is written as in Typst (in the editor's cards, Ctrl+B and Ctrl+I put the selected words in these marks): `*bold*`, `_italic_`, `` `code` ``, `$x^2$` for math, `+` for a numbered list and `-` for a bulleted one, `== Section` and `=== Subsection` for headings inside a question's text (a single `=` is the exam's own section, at the root). In Typst a single newline is a space: a line break is a backslash at the end of the line (the editor's text areas write one for each newline they hold, except beside a blank line, a list item or a heading).
 
 The identification block has character boxes for the first and last name and a line for the student's identifier: a student ID or an email address, whichever the class list holds. The label before that line is set by the generation app when you import the class list ("Student ID" or "Email", as the list holds), so the source needs nothing. Without a class list it is "ID", so that every student writes the same kind of identifier. `id-label: "..."` in `exam.with(...)` overrides it.
 
@@ -205,7 +205,7 @@ An empty frame to draw in (a flow chart, a diagram), `height:` high, at most one
 
 ## Code and tables
 
-- `` `print("hi")` ``: inline Python, highlighted. Code blocks in triple backticks are Python by default; ```` ```txt ```` for plain text.
+- `` `print("hi")` ``: inline code, highlighted in the exam's `code-language:` (Python by default; set in the header). Code blocks in triple backticks take that language too; ```` ```java ```` names another one for that block, ```` ```txt ```` is plain text.
 - `#listing[```python ...```]`: a code block with line numbers.
 - Tables are Typst's: `#table(columns: 2, [*Input*], [*Output*], [`3`], [`9`])`, with zebra rows and rules above and below.
 

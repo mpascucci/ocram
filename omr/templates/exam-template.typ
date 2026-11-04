@@ -6,7 +6,8 @@
 //
 // Rules: every question is a #question-block holding sub-questions, one function per type
 // (#multiple-choice, #fill-gaps, #open-question, #drawing), each with its own points
-// (error-budget:, weight:); every answer space comes from them.
+// (error-budget:, weight:); every answer space comes from them. The questions below are easy
+// on purpose: they show what each kind of question and each way of writing can do.
 #import "build/omr.typ": *
 
 #show: exam.with(
@@ -29,74 +30,91 @@
 // Multiple choice, one answer: one #correct (filled in the solutions PDF); the third block, a
 // comment shown in the solutions PDF only, is optional
 #question-block(title: "Multiple choice")[
-  #multiple-choice(weight: 2)[Which of the following is not a Python data type?][
-    - `int`
-    - `float`
-    - #correct[`num`]
-    - `str`
+  #multiple-choice(weight: 2)[What is the capital of Australia?][
+    - Sydney
+    - Melbourne
+    - #correct[Canberra]
+    - Perth
   ][
-    `num` is not a type; `int` and `float` are.
+    Canberra was built as a compromise between Sydney and Melbourne.
   ]
 ]
 
 // Multiple choice, several answers: two or more #correct make it "mark all that apply"
 // (square boxes); error-budget: the errors before it scores 0 (default: the right options)
 #question-block(title: "Mark all that apply")[
-  #multiple-choice(error-budget: 2, weight: 3)[Which of these values are `True` when converted with `bool()`?][
-    - #correct[`1`]
-    - `0`
-    - #correct[`"False"`]
-    - `""`
-    - #correct[`[0]`]
-    - `None`
+  #multiple-choice(error-budget: 2, weight: 3)[Which of these animals are *mammals*?][
+    - #correct[Dolphin]
+    - Shark
+    - #correct[Bat]
+    - Eagle
+    - #correct[Whale]
+    - Frog
   ]
 ]
 
 // Fill the gaps: a #blank[answer] per gap, one point each; a list of expressions (the gap that
-// ends an item runs on to the end of the line), or a text (each gap as long as its answer); in a
-// code block a gap is <<answer>> (gap-delimiters: ("[[", "]]") for code that uses << or >>)
+// ends an item runs on to the end of the line, math between $ $), or a text (each gap as long as
+// its answer); in a code block a gap is <<answer>> (gap-delimiters: ("[[", "]]") for code that
+// uses << or >>)
 #question-block(title: "Fill the gaps")[
-  #fill-gaps(weight: 3)[Write the value of each expression.
-    + `7 // 2` #blank[`3`]
-    + `"ab" * 2` #blank[`"abab"`]
-    + `len([1, 2, 3])` #blank[`3`]
+  #fill-gaps(weight: 3)[Write the result of each operation.
+    + $7 times 6 =$ #blank[42]
+    + $100 / 4 =$ #blank[25]
+    + $2^5 =$ #blank[32]
   ]
-  #fill-gaps(weight: 2)[Traceback is the name of #blank[error] #blank[messages] in Python. It contains useful information such as the #blank[name] of the file, the #blank[line] number and a comment.]
-  #fill-gaps[Complete the function so that it returns the sum of the list.
+  #fill-gaps(weight: 2)[Water is made of #blank[hydrogen] and #blank[oxygen]. At sea level it boils at #blank[100] degrees Celsius and freezes at #blank[0] degrees.]
+  #fill-gaps[Complete the loop so that it prints `hello` three times.
     ```python
-    def total(nums):
-        result = <<0>>
-        for n in nums:
-            result <<+=>> n
-        return result
+    for i in range(<<3>>):
+        print(<<"hello">>)
     ```
   ]
 ]
 
-// A question of several sub-questions, lettered a), b)...: an intro, then each sub-question
-// with its own points; free text may stand between them
-#question-block(title: "Lists")[
-  Consider the list `nums = [10, 20, 30]`.
+// A question of several sub-questions, lettered a), b)...: an intro (here a text, a table and an
+// image, each its own box in the editor), then each sub-question with its own points; free text
+// may stand between them
+#question-block(title: "Several parts")[
+  The table and the picture show the planets Earth, Mars and Jupiter.
+  // --- (box delimiter, added by editor) ---
+  #table-style(caption: [Three planets])[
+  #table(columns: 2,
+    table.header([*Planet*], [*Diameter (km)*]),
+    [Earth], [12 742],
+    [Mars], [6 779],
+    [Jupiter], [139 820],
+  )
+  ]
+  // --- (box delimiter, added by editor) ---
+  #image-style(caption: [Mars, seen by the Viking orbiters (NASA, public domain)])[#image("images/mars.jpg", width: 30%)]
 
-  #fill-gaps(weight: 2)[A list that can't be changed after it is created is called #blank[immutable], and Python's immutable sequence is the #blank[tuple]. ]
-  #open-question(weight: 2, lines: 1)[What does `nums[-1]` return?][`30`, the last element.]
-  #multiple-choice[Which call adds `40` at the end of `nums`?][
-    - `nums.add(40)`
-    - #correct[`nums.append(40)`]
-    - `nums.insert(40)`
+  #fill-gaps(weight: 2)[The largest planet in the table is #blank[Jupiter] and the smallest is #blank[Mars].]
+  #open-question(weight: 2, lines: 1)[Which planet is closer to the Sun, Earth or Mars?][Earth.]
+  #multiple-choice[Which planet is known as the red planet?][
+    - Earth
+    - #correct[Mars]
+    - Jupiter
   ]
 ]
 
 = Problems
 
-// Open question: ruled lines (lines:, default 2), the model answer in the solutions PDF
+// Open questions: ruled lines (lines:, default 2), the model answer in the solutions PDF; the second
+// one is answered on a separate sheet
 #question-block(title: "Open question")[
   #open-question(error-budget: 4, weight: 6, lines: 4)[
-    Explain the difference between a `for` loop and a `while` loop, and say when you would use each.
+    Explain why we have *seasons* on Earth, and say what role the _tilt_ of the axis plays.
   ][
-    A `for` loop runs once for each element of a sequence, so the number of iterations is known
-    in advance; a `while` loop repeats as long as a condition is true. Use `for` to go through a
-    list or a range, `while` when the end depends on a condition.
+    The Earth's axis is tilted. During the year, each hemisphere leans towards the Sun for
+    some months (summer: more direct light, longer days) and away from it for others (winter).
+  ]
+  // answered on a separate sheet: separate-sheet: true leaves out the answer space (a one-line note
+  // is printed instead) and the scanner doesn't read it: it is graded by hand, with the manual score
+  #open-question(error-budget: 4, weight: 4, separate-sheet: true)[
+    Describe your favourite season and say why you like it.
+  ][
+    Any clear answer with at least one reason.
   ]
 ]
 
@@ -104,22 +122,25 @@
 // room without lines
 #question-block(title: "Function definition")[
   #open-question(error-budget: 4, weight: 10, lines: 6, ruled: false)[
-    Define a function `double(x)` that returns twice its argument.
+    Write a Python function `to_fahrenheit(c)` that converts a temperature from Celsius to
+    Fahrenheit: $F = C times 9 / 5 + 32$.
   ][
     ```python
-    def double(x):
-        return 2 * x
+    def to_fahrenheit(c):
+        return c * 9 / 5 + 32
     ```
   ]
 ]
 
-// Drawing: a frame without lines, height: high (at most one page); the solution in its place
-// in the solutions PDF (text, or an #image(...): the model comments from the text only)
+// Drawing: a frame without lines, height: high (at most one page; grid: true, a thin square
+// grid inside); the solution in its place in the solutions PDF (text, or an #image(...): the
+// model comments from the text only)
 #question-block(title: "Drawing")[
-  #drawing(error-budget: 3, weight: 6, height: 7cm)[
-    Draw the flow chart of a program that reads a number `n` and prints whether it is even or odd.
+  #drawing(error-budget: 3, weight: 6, height: 7cm, grid: true)[
+    Draw a plant cell and label the cell wall, the nucleus and the chloroplasts.
   ][
-    Start → read `n` → decision `n % 2 == 0`: yes → print "even", no → print "odd" → end.
+    A rectangle (the cell wall) with the nucleus in the middle and several small ovals
+    (the chloroplasts) near the wall, each part labelled.
   ]
 ]
 
@@ -127,10 +148,8 @@
 // its #question-block); the model answer in the solutions PDF
 #question-block(title: "Essay")[
   #open-question(error-budget: 8, weight: 10, pages: 1)[
-    Write a program that reads numbers until the user types 0, then prints how many were read,
-    their sum and their average. Explain the choices you made.
+    Write a short text about a place you would like to visit, and say why.
   ][
-    A `while` loop reads the numbers and stops at 0, keeping a count and a running sum; the
-    average is the sum divided by the count, checked to be nonzero.
+    Any clear text: an introduction naming the place, two or three reasons, and a conclusion.
   ]
 ]

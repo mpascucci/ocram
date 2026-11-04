@@ -139,6 +139,15 @@
   if f == smartquote { return if c.double { "\"" } else { "'" } }
   if f == enum.item or f == list.item { return "\n- " + plain(c.body) + "\n" }
   if f == table.cell { return plain(c.body) + " | " }
+  // math as text: $7 times 6 =$ → "$7 × 6 =$" (a symbol is an element of its own, its character in `text`)
+  if repr(f) == "symbol" { return c.text }
+  if f == math.equation { return "$" + plain(c.body) + "$" }
+  if f == math.attach {
+    return plain(c.base) + if c.at("t", default: none) != none { "^" + plain(c.t) } else { "" }
+      + if c.at("b", default: none) != none { "_" + plain(c.b) } else { "" }
+  }
+  if f == math.frac { return plain(c.num) + "/" + plain(c.denom) }
+  if f == math.root { return "sqrt(" + plain(c.radicand) + ")" }
   if c.has("children") { return c.children.map(plain).sum(default: "") }   // [] (empty) too
   if c.has("body") { return plain(c.body) }
   if c.has("child") { return plain(c.child) }
@@ -1055,8 +1064,9 @@
 }
 
 #let exam(course: "", title: "", short: "", date: none, course-code: "", term-code: "", exam-code: "",
-          id-label: sys.inputs.at("id-label", default: "ID"), instructions: auto, body) = {
+          id-label: sys.inputs.at("id-label", default: "ID"), instructions: auto, code-language: "python", body) = {
   check-document(body)
+  if type(code-language) != str { panic("exam.with(code-language: ...) is the name of a language, e.g. \"python\" (\"txt\": no highlighting), not " + repr(code-language)) }
   let shown-date = exam-date(date)
   let exam-id = (course-code, term-code, exam-code).join("-")
   set document(title: course + " – " + title)
@@ -1096,7 +1106,7 @@
     box(fill: code-bg, outset: (x: 1.5pt, y: 2.5pt), radius: 2pt, it) }
   show raw.where(block: true): it => if it.at("label", default: none) == <omr-code> { it } else {
     block(width: 100%, fill: code-bg, inset: 6pt, radius: 2pt, it) }
-  set raw(lang: "python")
+  set raw(lang: if code-language in ("", "txt") { none } else { code-language })   // inline code and untagged blocks
   set enum(numbering: n => text(fill: accent-text, weight: "bold", size: 0.9em)[#n.])
   set table(stroke: none, fill: (_, y) => if y > 0 and calc.even(y) { row-alt })
   show table: it => context {   // #table-style sets the position, its borders replace the rules

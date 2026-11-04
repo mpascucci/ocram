@@ -160,6 +160,10 @@ def init_exam(folder: Path, name: str, info: ExamInfo, instructions: str | None 
     (folder / BUILD).mkdir(exist_ok=True)
     shutil.copy2(STYLE_SOURCE, folder / BUILD / STYLE)
     (folder / "scans").mkdir(exist_ok=True)
+    if not empty:   # the example exam's pictures
+        (folder / "images").mkdir(exist_ok=True)
+        for picture in sorted((TEMPLATES / "images").glob("*")):
+            shutil.copy2(picture, folder / "images" / picture.name)
     save_config(folder, config(folder) | {"source": name})
     return source
 

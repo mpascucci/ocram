@@ -528,7 +528,7 @@ def header_fields(text: str) -> dict[str, str]:
 
 # -- the header's arguments, for the header card's fields -------------------------------------
 
-HEADER_STRINGS = ("course", "title", "short", "date", "course-code", "term-code", "exam-code")
+HEADER_STRINGS = ("course", "title", "short", "date", "code-language", "course-code", "term-code", "exam-code")
 HEADER_ARGS = HEADER_STRINGS + ("instructions",)   # the fields' order
 HEADER_CODES = ("course-code", "term-code", "exam-code")
 CODE = re.compile(r"[A-Z0-9]+")
