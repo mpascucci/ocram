@@ -2,6 +2,7 @@
 clicks, comments, export. Uses the part 3 scenario (fake model)."""
 
 import asyncio
+import csv
 import logging
 import os
 import shutil
@@ -13,7 +14,7 @@ from nicegui import ui
 from nicegui.testing.user_interaction import UserInteraction
 from nicegui.testing.user_simulation import user_simulation
 
-from omr import grading as g
+from omr import grading as g, stats
 from omr.store import Store
 from test_part3 import read_run  # noqa: F401  (module fixture: scan + read)
 
@@ -268,6 +269,117 @@ def test_grading_clicks(work):
     marks = query(work, "SELECT * FROM marks WHERE copy = 2 AND question = '2' AND source = 'manual'")
     assert len(marks) == 1 and marks[0]["kind"] == "X"
     assert query(work, "SELECT * FROM answers_done WHERE copy = 2 AND question = '2'")
+
+
+def test_grading_statistics_recorded(work, tmp_path):
+    """The exam's statistics switch on: the pages shown and the grading actions are recorded with
+    their page and device (omr/stats.py); the answer shown first, then its mark and Confirm."""
+    folder = tmp_path / "build" / "read"
+    shutil.copytree(work, folder)
+    store = Store(folder)
+    with store.db:   # nothing confirmed or marked by hand yet (test_grading_clicks did both on copy 2)
+        store.db.execute("DELETE FROM answers_done")
+        store.db.execute("DELETE FROM marks WHERE source = 'manual'")
+    store.close()
+    stats.set_on(tmp_path, True)
+
+    async def scenario(user):
+        await user.open("/flags")
+        await user.should_see("Problems with the scanned pages")
+        await user.open("/grade?item=2&copy=2")
+        await user.should_see("Copy 2")
+        image = sorted(user.find(ui.interactive_image).elements, key=lambda e: e.id)[0]
+        UserInteraction(user, {image}, None).trigger("mouse", {"type": "click", "image_x": 300, "image_y": 60})
+        await user.should_see("1 / 8 errors")         # redrawn after the mark
+        user.find(marker="confirm").click()
+        await user.should_see("Copy 3", retries=30)   # the next answer opens
+    run_gui(folder, scenario)
+    rows = query(folder, "SELECT device, page, kind, copy, question FROM events ORDER BY id")
+    seen = [(r["page"], r["kind"], r["copy"]) for r in rows]
+    assert seen[0] == ("flags", "shown", None)
+    assert seen.index(("grading", "shown", 2)) < seen.index(("grading", "mark", 2)) \
+        < seen.index(("grading", "done", 2)) < seen.index(("grading", "shown", 3))
+    assert {r["device"] for r in rows} == {"pc"}
+
+
+KEY = {"action": "keydown", "repeat": False, "altKey": False, "ctrlKey": False, "metaKey": False,
+       "shiftKey": False, "location": 0}
+
+
+def test_statistics_pause(work, tmp_path):
+    """Pause (header, statistics on): the overlay; a key resumes it without reaching Grading's
+    shortcuts (c would confirm); pause and resume recorded. Off: no Pause button."""
+    folder = tmp_path / "build" / "read"
+    shutil.copytree(work, folder)
+    store = Store(folder)
+    with store.db:
+        store.db.execute("DELETE FROM answers_done")
+    store.close()
+
+    async def off(user):
+        await user.open("/grade?item=2&copy=2")
+        await user.should_see("Copy 2")
+        await user.should_not_see(marker="pause")
+    run_gui(folder, off)
+
+    stats.set_on(tmp_path, True)
+
+    async def scenario(user):
+        await user.open("/grade?item=2&copy=2")
+        await user.should_see("Copy 2")
+        user.find(marker="pause").click()
+        await user.should_see("Paused")
+        for keyboard in user.find(ui.keyboard).elements:   # the overlay's and Grading's: both get the key
+            UserInteraction(user, {keyboard}, None).trigger("key", KEY | {"key": "c", "code": "KeyC"})
+        await user.should_not_see("Paused")
+        await asyncio.sleep(0.2)
+    run_gui(folder, scenario)
+    kinds = [r["kind"] for r in query(folder, "SELECT kind FROM events ORDER BY id")]
+    assert kinds[-2:] == ["pause", "resume"] and "done" not in kinds
+    assert not query(folder, "SELECT * FROM answers_done")
+
+
+def test_statistics_export_and_delete(work, tmp_path):
+    """Export: the statistics card (switch on), its dialog writes the CSV named from the neutral
+    codes, with a student left out; Delete empties the record, the grading kept."""
+    folder = tmp_path / "build" / "read"
+    shutil.copytree(work, folder)
+    stats.set_on(tmp_path, True)
+
+    async def unfinished(user):   # answers left to grade: the export waits
+        await user.open("/export")
+        await user.should_see("Grading statistics")
+        assert user.find(marker="statistics").elements.pop().props.get("disable")
+    run_gui(folder, unfinished)
+    store = Store(folder)
+    for c in store.copies():   # every answer confirmed
+        for it in g.items(store):
+            store.db.execute("INSERT OR IGNORE INTO answers_done VALUES (?, ?, ?)", (c, it.question, it.part))
+    store.db.commit()
+    store.close()
+    marks = query(folder, "SELECT COUNT(*) AS n FROM marks")
+
+    async def scenario(user):
+        await user.open("/export")
+        await user.should_see("Grading statistics")
+        user.find(marker="statistics").click()
+        await user.should_see("Export grading statistics")
+        user.find(kind=ui.input, content="Course code").type("Course A")
+        user.find(marker="leave-out").elements.pop().value = [1]
+        user.find(marker="statistics-export").click()
+        await user.should_see("Grading statistics exported")
+        user.find(marker="statistics-delete-now").click()
+        await user.should_see("Delete the detailed statistics?")
+        (delete,) = [b for b in user.find(kind=ui.button).elements if b.props.get("label") == "Delete"]
+        UserInteraction(user, {delete}, None).click()
+        await asyncio.sleep(0.3)
+    run_gui(folder, scenario)
+    (path,) = (tmp_path / "export").glob("grading_statistics_*.csv")
+    assert path.name.startswith("grading_statistics_Course-A")   # then the grader, term and exam type typed
+    rows = list(csv.DictReader(path.open(encoding="utf-8")))
+    assert next(r for r in rows if r["measure"] == "copies_included")["value"] == "2"
+    assert not query(folder, "SELECT * FROM events") and not stats.is_on(folder)   # recording ended
+    assert query(folder, "SELECT COUNT(*) AS n FROM marks") == marks
 
 
 def test_grading_separate_sheet(work, tmp_path):

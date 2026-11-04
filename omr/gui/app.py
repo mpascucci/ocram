@@ -31,7 +31,7 @@ from fastapi.responses import FileResponse, Response
 from nicegui import app, background_tasks, events, run, ui
 from nicegui.element import Element
 
-from .. import grades, grading as g
+from .. import grades, grading as g, stats
 from ..align import PX_PER_MM, crop_mm
 from ..crops import GAP_PAD_Y_MM
 from ..assist import raw_suggestion, suggest_comment, suggest_sketch_comment, transcribe
@@ -280,6 +280,24 @@ def blocked() -> str:
     return g.grading_blocked(db()) if has_work() else ""
 
 
+# grading statistics (omr/stats.py): the page of each event, by the path of the page handling it
+STATS_PAGES = {"/ident": "identification", "/flags": "flags", "/grade": "grading", "/overview": "grading",
+               "/results": "results", "/export": "results"}
+
+
+def stats_where() -> tuple[str, str] | None:
+    """(device, page) of the request being handled; None outside a page (a background job)."""
+    try:
+        client = ui.context.client
+    except (RuntimeError, AssertionError):   # no slot (a background task), or its element deleted
+        return None
+    return ("tablet" if tablet.is_tablet(client.request) else "pc",
+            STATS_PAGES.get(getattr(client.page, "path", ""), ""))
+
+
+stats.set_where(stats_where)
+
+
 def overview_blocked() -> str:
     """Why Overview must wait (flags to resolve), "" if it needn't."""
     n = len(g.open_flags(db())) if has_work() else 0
@@ -318,6 +336,49 @@ def tabs(active: str) -> None:
         ui.link(name, path).classes("text-white " + ("underline font-bold" if name == active else "no-underline"))
 
 
+PAUSED: set[str] = set()   # the pages (client ids) paused: Grading's shortcuts are off there
+
+
+def pause_button() -> None:
+    """While the exam's grading statistics are recorded (stats.is_on): Pause, in the header, also
+    the sign that they are on. It records a pause and greys the screen; the first click or key
+    closes the overlay and records the resume (that click does nothing else): the time between
+    counts zero."""
+    if not has_work() or not stats.is_on(CTX.work):
+        return
+
+    client = ui.context.client
+
+    def pause() -> None:
+        stats.record(db(), "pause")
+        PAUSED.add(client.id)
+        with ui.dialog().props("maximized transition-show=fade transition-hide=fade") as dialog:
+            with ui.column().classes("w-full h-full items-center justify-center bg-grey-9 text-white "
+                                     "cursor-pointer gap-2") as overlay:
+                ui.icon("pause_circle", size="4rem")
+                ui.label("Paused").classes("text-3xl font-bold")
+                ui.label("Click or press a key to resume.").classes("text-lg")
+                ui.label("The time of the pause is not counted in the grading statistics.").classes("text-sm")
+            overlay.on("click", dialog.close)
+            ui.keyboard(lambda e: dialog.close() if e.action.keydown else None, ignore=[])
+
+        def closed(e) -> None:
+            if not e.value:
+                stats.record(db(), "resume")
+                dialog.delete()
+                background_tasks.create(unpause())
+        dialog.on_value_change(closed)
+        dialog.open()
+
+    async def unpause() -> None:
+        """The key that resumed reaches Grading's shortcuts too: they stay off a moment longer."""
+        await asyncio.sleep(0.5)
+        PAUSED.discard(client.id)
+
+    ui.button("Pause logging stats", icon="pause", on_click=pause).props("flat dense no-caps color=white").mark("pause").tooltip(
+        "Grading statistics are recorded for this exam. Pause during a break: its time is not counted.")
+
+
 def header(active: str, touch: str = "") -> None:
     """`touch`: Grading on a tablet ("tablet": a paired device) or its preview on the PC ("preview"):
     no tabs, Process panel or settings, only Grading (tablet.py)."""
@@ -326,6 +387,7 @@ def header(active: str, touch: str = "") -> None:
             ui.icon("tablet_mac", size="sm")
             ui.label("Exam Correction · Grading").classes("text-lg font-bold")
             ui.space()
+            pause_button()
             model_indicator()
             if touch == "preview":   # the PC's browser: back to the full page
                 ui.button("Leave tablet view", icon="close", on_click=lambda: ui.navigate.to("/grade")) \
@@ -345,6 +407,7 @@ def header(active: str, touch: str = "") -> None:
                 tabs.refresh()
         ui.timer(1.0, check)
         ui.space()
+        pause_button()
         model_indicator()
         ui.button(icon="checklist", on_click=drawer.toggle).props("flat round dense color=white").tooltip("Process")
         if active == "Grading":   # pairing a tablet is about grading
@@ -480,6 +543,7 @@ def overview_page() -> None:
                      "Go to Flags", "/flags")
         return
     store = db()
+    stats.record(store, "shown")
     items = g.items(store)
     copies = store.copies()
     scores = {c: g.sheet_score(store, c, items) for c in copies}
@@ -621,6 +685,7 @@ def ident_page() -> None:
     if not need_work():
         return
     store = db()
+    stats.record(store, "shown")
     students = g.students(store)
     # without a class list: each student typed in, from what the model read (or from the scan)
     listed = g.has_class_list(store)
@@ -990,8 +1055,10 @@ def assign_dialog(page_id: int, done) -> None:
 
         def save() -> None:
             s = db()
+            footer = s.db.execute("SELECT footer FROM pages WHERE id = ?", (page_id,)).fetchone()["footer"]
             if ignore.value:
                 s.ignore_page(page_id)
+                stats.record(s, "flag", flag_kind="unrecognised", action="ignored", footer=bool(footer))
                 what = "ignored"
             else:
                 if not copy.value or not page.value:
@@ -1000,6 +1067,9 @@ def assign_dialog(page_id: int, done) -> None:
                 if s.db.execute("SELECT status FROM pages WHERE id = ?", (page_id,)).fetchone()["status"] == "ignored":
                     s.ignore_page(page_id, False)
                 s.set_page(page_id, int(copy.value), int(page.value), assigned="manual")
+                # as_footer: filed where the model's reading of the footer suggested (the tool's proposal)
+                stats.record(s, "flag", flag_kind="unrecognised", action="filed", footer=bool(footer),
+                             as_footer=footer == f"{int(copy.value)}/{page.value}")
                 what = f"filed as copy {int(copy.value)} page {page.value}"
             s.recompute_page_flags(n_pages)
             if not ignore.value:   # used at once: no Read needed
@@ -1048,6 +1118,7 @@ def flags_page() -> None:
     ui.label("Problems with the scanned pages. A flag to resolve stays open until its cause is gone or you resolve "
              "it; resolved flags stay listed, in green, and can be changed. Warnings go away only with a new scan "
              "of the page.").classes("text-grey-7")
+    stats.record(db(), "shown")
     n_pages = CTX.layout.n_pages
 
     def changed(message: str, dialog) -> None:
@@ -1121,6 +1192,9 @@ def flags_page() -> None:
         open_once(dialog)
 
     def keep(r, dialog) -> None:
+        # as_suggested: the scan the tool suggested kept (resolved without change)
+        stats.record(db(), "flag", flag_kind="duplicate", action="kept",
+                     as_suggested=r["id"] == db().best_scan(r["copy"], r["page"]))
         db().keep_page(r["id"])
         db().recompute_page_flags(n_pages)
         read_now(r["copy"])
@@ -2030,6 +2104,9 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         """The answer below the sticky bar (its header: answer_head)."""
         store = db()
         it, cs, copy = current()
+        if copy is not None and state.get("shown") != (copy, it.key, state["compare"]):
+            state["shown"] = (copy, it.key, state["compare"])   # stats: from here, the time goes to this answer
+            stats.record(store, "shown", None if state["compare"] else copy, it)
         state["next_item"] = None   # offered below (Enter) once the item is fully confirmed
         if state["compare"]:   # every copy, whatever Hide confirmed says
             compare_view(store, it, store.copies())
@@ -2246,6 +2323,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     async def transcription_dialog(copy: int, it: g.Item, view: View, button) -> None:
         """A blank's transcription in a dialog, editable (Auto comment comments on it), made first
         if missing; Transcribe again asks the model anew."""
+        stats.record(db(), "transcription-opened", copy, it, n=view.n,
+                     offered=g.transcription(db(), copy, it, view.n) is not None)
         if g.transcription(db(), copy, it, view.n) is None:
             button.props("loading")
             try:
@@ -2879,7 +2958,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         open_once(dialog)
 
     async def on_key(e: events.KeyEventArguments) -> None:
-        if not e.action.keydown or state.get("shortcuts_open") or state.get("locked"):
+        if not e.action.keydown or state.get("shortcuts_open") or state.get("locked") or client.id in PAUSED:
             return
         key = str(e.key.name if hasattr(e.key, "name") else e.key)
         if e.modifiers.ctrl or e.modifiers.meta or e.modifiers.alt:
@@ -4023,6 +4102,7 @@ def results_page() -> None:
         blocked_card("badge", "Results aren't open yet", f"{why}: they open once that is done.",
                      "Go to Identification", "/ident")
         return
+    stats.record(store, "shown")
     items = g.items(store)
     copies = store.copies()
     scores = {c: g.sheet_score(store, c, items) for c in copies}
@@ -4165,6 +4245,7 @@ def export_page() -> None:
         blocked_card("badge", "The export isn't open yet", f"{why}: it opens once that is done.",
                      "Go to Identification", "/ident")
         return
+    stats.record(store, "shown")
     out = exam_folder_of(CTX.work) / EXPORT   # with exam.toml and the exam copies PDF
 
     why = g.export_blocked(store)
@@ -4173,6 +4254,7 @@ def export_page() -> None:
         """The summary table (`scores`), the annotated PDFs (`pdfs`) or both; one not exported is left as it was."""
         n = ui.notification("Exporting...", spinner=True, timeout=None)
         folder = exam_folder_of(CTX.work)
+        stats.record(db(), "export", scores=scores, pdfs=pdfs)
         s = CTX.settings
         items = g.items(db())
         letters = final_letters(db(), exam_grading()[0], {c: g.sheet_score(db(), c, items) for c in db().copies()})
@@ -4292,10 +4374,99 @@ def export_page() -> None:
         ui.label("All documents").classes("font-bold")
         ui.label(f"Documents are exported in {out}").classes("text-sm text-grey-7")
         export_button(True, True)
+
+    if stats.is_on(CTX.work) or stats.events(store):
+        statistics_card(store, out, why)
     if why:
         with ui.row().classes("items-center gap-2"):
             ui.icon("cancel", color="negative")
             ui.label(f"{why}: the export opens once that is done.").classes("text-sm")
+
+
+def statistics_card(store: Store, out: Path, why: str) -> None:
+    """Export: the grading statistics (stats.summary), aggregates only, after the final grades; then
+    the detailed record deleted, from the store and from the snapshot's copy of it."""
+    folder = exam_folder_of(CTX.work)
+    n_events = len(stats.events(store))
+
+    def export_dialog() -> None:
+        exam = config(folder)
+        with card, theme.dialog("Export grading statistics", "lg") as dialog:
+            ui.label("Counts, times and their distributions: no names, identifiers, copy numbers, answers or "
+                     "student text. Use neutral codes for the course and the grader.").classes("text-sm")
+            with ui.grid(columns=2).classes("w-full gap-x-4 gap-y-1"):
+                fields = {
+                    "course_code": ui.input("Course code", placeholder="Course A"),
+                    "grader_code": ui.input("Grader code", value=CTX.settings["stats_grader"], placeholder="Grader 1"),
+                    "term": ui.input("Term", value=exam.get("term", "")),
+                    "exam_type": ui.input("Exam type", value=exam.get("exam", "")),
+                    "hardware": ui.input("Computer", value=CTX.settings["stats_hardware"],
+                                         placeholder="laptop, 16 GB RAM, no GPU"),
+                    "scan_resolution": ui.input("Scan resolution (dpi)", placeholder="300"),
+                    "scanning_minutes": ui.number("Scanning time (minutes, optional)", min=0, format="%.0f"),
+                }
+            for f in fields.values():
+                f.props("dense").classes("w-full")
+            names = {s["copy"]: f"{s['last_name'] or ''} {s['first_name'] or ''}".strip() or f"copy {s['copy']}"
+                     for s in store.db.execute("""SELECT sh.copy, st.first_name, st.last_name FROM sheets sh
+                                                   LEFT JOIN students st ON st.identifier = sh.identifier
+                                                   ORDER BY st.last_name, st.first_name""")}
+            leave_out = ui.select(names, multiple=True, label="Students who asked to be left out (not saved)")                 .props("dense use-chips").classes("w-full").mark("leave-out")
+            with ui.row().classes("w-full"):
+                ui.space()
+                ui.button("Cancel", on_click=dialog.close).props("flat")
+                ui.button("Export", icon="download", on_click=lambda: export(
+                    {k: f.value for k, f in fields.items()}, set(leave_out.value or []), dialog))                     .props("color=primary").mark("statistics-export")
+        open_once(dialog)
+
+    def export(context: dict, exclude: set[int], dialog) -> None:
+        context = {k: ("" if v is None else f"{v:g}" if isinstance(v, float) else str(v).strip())
+                   for k, v in context.items()}
+        remember("stats_grader", context["grader_code"])
+        remember("stats_hardware", context["hardware"])
+        rows = stats.summary(db(), CTX.layout, context, exclude)
+        path = stats.write_csv(rows, out / stats.file_name(context))
+        dialog.close()
+        with card, theme.dialog("Grading statistics exported", "md") as done:
+            ui.label(f"{path}").classes("text-sm break-all")
+            ui.label("Check the file, then delete the detailed record: only the exported figures remain. "
+                     "Marks, scores and comments are not touched.").classes("text-sm")
+            with ui.row().classes("w-full"):
+                ui.button("Open file", icon="open_in_new", on_click=lambda: open_path(path)).props("flat")
+                ui.space()
+                ui.button("Later", on_click=done.close).props("flat")
+                ui.button("Delete detailed statistics", icon="delete",
+                          on_click=lambda: (done.close(), confirm_delete())).props("color=negative")                     .mark("statistics-delete-now")
+        open_once(done)
+
+    def confirm_delete() -> None:
+        with card, theme.dialog("Delete the detailed statistics?", "md",
+                                ("Delete", "delete", delete, "negative")) as dialog:
+            ui.label("Every recorded action and time of this exam is deleted, here and in the exam's snapshot, "
+                     "and recording is turned off. This cannot be undone; export the statistics first. Marks, "
+                     "scores and comments are not touched.").classes("text-sm")
+        open_once(dialog)
+
+    def delete() -> None:
+        stats.set_on(folder, False)   # the record ends here: nothing more is recorded for this exam
+        n = stats.delete_events(db())
+        snapshot.clear_events(folder)
+        ui.notify(f"Detailed statistics deleted ({n} records); recording is off for this exam", type="positive")
+        ui.navigate.to("/export")
+
+    # the dialogs belong to the card: one opens as another closes (and is deleted)
+    with ui.card().classes("w-full mt-4") as card:
+        ui.label("Grading statistics").classes("font-bold")
+        ui.label("How reading, identification and the model's help went, and the time the correction took: "
+                 "aggregates only, one file. Export after the final grades, then delete the detailed record "
+                 f"({n_events} recorded actions).").classes("text-sm text-grey-7")
+        with ui.row().classes("w-full items-center"):
+            ui.space()
+            ui.button("Delete detailed statistics", icon="delete", on_click=confirm_delete)                 .props("outline color=negative").mark("statistics-delete")
+            button = ui.button("Export", icon="query_stats", on_click=export_dialog).mark("statistics")
+            if why:
+                button.disable()
+                button.tooltip(why)
 
 
 # -- settings --------------------------------------------------------------------

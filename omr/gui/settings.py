@@ -45,6 +45,7 @@ EXPORT_FORMATS = {"ods": "OpenOffice", "xlsx": "Excel", "csv": "CSV"}   # the su
 # identification: the sheets listed
 IDENT_FILTERS = {"to_confirm": "To confirm", "confirmed": "Confirmed", "all": "All"}
 DEFAULTS = {"display": "normal", "quality": "original",
+            "stats_grader": "", "stats_hardware": "",   # the grading statistics' export dialog: remembered
             "transcribe_model": "qwen3.5:4b", "transcribe_timeout": 120, "transcribe_tokens": 1024,
             "comment_model": "qwen2.5-coder:3b", "comment_timeout": 10, "comment_tokens": 200,
             "comment_variety": 0.7,   # the model's temperature, 0-1: 0 the same comment at each click

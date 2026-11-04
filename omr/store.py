@@ -205,6 +205,16 @@ CREATE TABLE IF NOT EXISTS grade_overrides (  -- a letter grade chosen by the co
     copy   INTEGER PRIMARY KEY,
     letter TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS events (       -- grading statistics (omr/stats.py): what the corrector did, when, where
+    id       INTEGER PRIMARY KEY,
+    time     TEXT NOT NULL,               -- local, to the second
+    device   TEXT NOT NULL,               -- pc | tablet
+    page     TEXT NOT NULL,               -- identification | flags | grading | results | read ('' outside a page)
+    kind     TEXT NOT NULL,
+    copy     INTEGER,
+    question TEXT, part TEXT,
+    data     TEXT                         -- JSON: kinds, true/false, model names; never a text
+);
 """
 
 # The flags, all about pages, recomputed from the whole pages table (after a scan run, and

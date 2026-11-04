@@ -19,6 +19,7 @@ import cv2
 import numpy as np
 import pymupdf
 
+from . import stats
 from .store import Store
 
 MARK_VALUES = {"X": 1.0, "~": 0.5}
@@ -160,6 +161,7 @@ def set_done(store: Store, copy: int, item: Item, done: bool = True) -> None:
         else:
             store.db.execute("DELETE FROM answers_done WHERE copy = ? AND question = ? AND part = ?",
                              (copy, item.question, item.part))
+    stats.record(store, "done" if done else "undone", copy, item)
 
 
 def answer_warning(store: Store, copy: int, item: Item) -> str:
@@ -195,9 +197,11 @@ def add_mark(store: Store, copy: int, item: Item, page: int, x: float, y: float,
     if kind not in MARK_KINDS:
         raise ValueError(f"unknown mark {kind!r}")
     with store.db:
-        return store.db.execute(
+        mark_id = store.db.execute(
             "INSERT INTO marks (copy, question, part, page, x, y, kind, source) VALUES (?, ?, ?, ?, ?, ?, ?, 'manual')",
             (copy, item.question, item.part, page, round(x, 2), round(y, 2), kind)).lastrowid
+    stats.record(store, "mark", copy, item, kind=kind)
+    return mark_id
 
 
 def delete_mark(store: Store, mark_id: int) -> None:
@@ -211,6 +215,9 @@ def delete_mark(store: Store, mark_id: int) -> None:
         if row["source"] == "auto":
             store.db.execute("UPDATE marks SET source = 'manual' WHERE copy = ? AND question = ? AND part = ?",
                              (row["copy"], row["question"], row["part"]))
+    # an automatic mark removed: a box read wrongly (stats)
+    stats.record(store, "mark-removed", row["copy"], (row["question"], row["part"]),
+                 kind=row["kind"], source=row["source"])
 
 
 def is_zero(store: Store, copy: int, item: Item) -> bool:
@@ -258,6 +265,7 @@ def set_manual_score(store: Store, copy: int, item: Item, score: float | None) -
         if score is not None:
             store.db.execute("INSERT INTO manual_scores VALUES (?, ?, ?, ?)",
                              (copy, item.question, item.part, min(max(float(score), 0.0), item.weight)))
+    stats.record(store, "manual-score", copy, item, on=score is not None)
     if score is not None:
         set_zero(store, copy, item, False)
     elif not can_confirm(store, copy, item):   # on a separate sheet: no score, no longer confirmed
@@ -374,6 +382,9 @@ def add_comment(store: Store, copy: int, item: Item, page: int, x: float, y: flo
             store.db.execute("""INSERT INTO comment_library (question, part, text, uses) VALUES (?, ?, ?, 1)
                                 ON CONFLICT (question, part, text) DO UPDATE SET uses = uses + 1""",
                              (item.question, item.part, text))
+    stats.record(store, "comment", copy, item, mode=mode, suggested=bool(suggestion),
+                 **({"model": suggestion[0], "edited": text != stats.suggested_text(suggestion[1]).strip()}
+                    if suggestion else {}))
     return cid
 
 
@@ -413,16 +424,28 @@ def set_draft(store: Store, copy: int, item: Item, n: int, text: str,
             store.db.execute("""INSERT INTO comment_drafts (copy, question, part, n, text) VALUES (?, ?, ?, ?, ?)
                                 ON CONFLICT (copy, question, part, n) DO UPDATE SET text = excluded.text""",
                              (copy, item.question, item.part, n, text))
+    if suggestion:   # a comment offered by the model
+        stats.record(store, "suggestion", copy, item, n=n, model=suggestion[0])
+    elif text:       # the corrector typing in the box
+        stats.record(store, "draft-typed", copy, item, n=n)
 
 
 def update_comment(store: Store, comment_id: int, text: str, mode: str) -> None:
     with store.db:
         store.db.execute("UPDATE comments SET text = ?, mode = ? WHERE id = ?", (text.strip(), mode, comment_id))
+    _comment_event(store, "comment-edited", comment_id)
 
 
 def delete_comment(store: Store, comment_id: int) -> None:
+    _comment_event(store, "comment-deleted", comment_id)
     with store.db:
         store.db.execute("DELETE FROM comments WHERE id = ?", (comment_id,))
+
+
+def _comment_event(store: Store, kind: str, comment_id: int) -> None:
+    row = store.db.execute("SELECT copy, question, part FROM comments WHERE id = ?", (comment_id,)).fetchone()
+    if row:
+        stats.record(store, kind, row["copy"], (row["question"], row["part"]))
 
 
 def comment_library(store: Store, item: Item) -> list[str]:
@@ -526,14 +549,26 @@ def set_grade_override(store: Store, copy: int, letter: str | None) -> None:
             store.db.execute("INSERT OR REPLACE INTO grade_overrides VALUES (?, ?)", (copy, letter))
         else:
             store.db.execute("DELETE FROM grade_overrides WHERE copy = ?", (copy,))
+    stats.record(store, "grade", copy, on=bool(letter))
 
 
 def confirm_student(store: Store, copy: int, identifier: str) -> None:
     """The corrector confirms (or chooses) the student of a sheet."""
+    _confirm_event(store, copy, identifier)
     with store.db:
         store.db.execute("""INSERT INTO sheets (copy, identifier, status) VALUES (?, ?, 'confirmed')
                             ON CONFLICT (copy) DO UPDATE SET identifier = excluded.identifier, status = 'confirmed'""",
                          (copy, identifier))
+
+
+def _confirm_event(store: Store, copy: int, identifier: str) -> None:
+    """Stats: the proposal before the confirmation overwrites it (proposed or not, changed or
+    not, by which model); no identifier is recorded."""
+    old = store.db.execute("""SELECT s.identifier, s.status, r.model FROM sheets s
+                              LEFT JOIN id_readings r ON r.id = s.reading_id WHERE s.copy = ?""", (copy,)).fetchone()
+    proposed = bool(old and old["identifier"])
+    stats.record(store, "confirm", copy, proposed=proposed, changed=proposed and old["identifier"] != identifier,
+                 again=bool(old and old["status"] == "confirmed"), model=old["model"] if old else None)
 
 
 # -- without a class list: students typed in from what they wrote ---------------------
@@ -578,6 +613,7 @@ def confirm_typed_student(store: Store, copy: int, first_name: str, last_name: s
 def unconfirm_student(store: Store, copy: int) -> None:
     with store.db:
         store.db.execute("UPDATE sheets SET status = 'proposed' WHERE copy = ? AND identifier IS NOT NULL", (copy,))
+    stats.record(store, "unconfirm", copy)
 
 
 def open_flags(store: Store) -> list:
@@ -813,6 +849,7 @@ def edit_transcription(store: Store, copy: int, item: Item, n: int, text: str) -
         store.db.execute("""INSERT INTO transcriptions VALUES (?, ?, ?, ?, ?, 'corrector', '', NULL, ?)
                             ON CONFLICT (copy, question, part, n) DO UPDATE SET text = excluded.text""",
                          (copy, item.question, item.part, n, text, datetime.now().isoformat(timespec="seconds")))
+    stats.record(store, "transcription-edited", copy, item, n=n)
 
 
 def save_transcription(store: Store, copy: int, item: Item, n: int, text: str, model: str,

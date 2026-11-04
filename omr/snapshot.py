@@ -188,6 +188,38 @@ def add_results(folder: Path, work: Path, scores: Path | None, pdfs: list[Path] 
     return snap
 
 
+def clear_events(folder: Path) -> bool:
+    """The grading statistics' detailed record deleted from the snapshot's copy of the results store
+    too (restore_results would bring it back); the rest of the snapshot unchanged. True if there
+    was a copy."""
+    snap = current(folder)
+    if snap is None:
+        return False
+    with zipfile.ZipFile(snap) as z:
+        if RESULTS not in z.namelist():
+            return False
+    with tempfile.TemporaryDirectory(dir=folder) as tmp:
+        db = Path(tmp) / "results.sqlite"
+        with zipfile.ZipFile(snap) as z:
+            db.write_bytes(z.read(RESULTS))
+        con = sqlite3.connect(db)
+        try:
+            if con.execute("SELECT 1 FROM sqlite_master WHERE name = 'events'").fetchone():
+                con.execute("DELETE FROM events")
+                con.commit()
+            con.execute("VACUUM")   # no trace left in the file's free pages
+        finally:
+            con.close()
+        new = Path(tmp) / snap.name
+        with zipfile.ZipFile(snap) as old, zipfile.ZipFile(new, "w", zipfile.ZIP_DEFLATED) as z:
+            for entry in old.infolist():
+                if entry.filename != RESULTS:
+                    z.writestr(entry, old.read(entry.filename))
+            z.write(db, RESULTS)
+        os.replace(new, snap)
+    return True
+
+
 def restore_results(folder: Path) -> bool:
     """No results store in build/read/ (build/ deleted, or the exam unzipped elsewhere):
     take the one of the last export from the snapshot, with the exam as printed it was

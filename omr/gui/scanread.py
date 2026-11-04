@@ -15,13 +15,14 @@ Registered by register(), called by app.setup().
 """
 
 import shutil
+import time
 from datetime import datetime
 from pathlib import Path
 
 from nicegui import run, ui
 
 from . import app as A, theme
-from .. import grading as g, snapshot
+from .. import grading as g, snapshot, stats
 from .common import (ROSTER_EXT, check_folder, class_list_dialog, open_once, open_path, pick_path, process_rows,
                      run_step, scan_files, step_dialog)
 from ..export import FORMATS, export_state
@@ -260,6 +261,7 @@ def scan_and_read(layout_path: Path | None, folder: Path, roster: Path | None, i
     s = A.CTX.settings
 
     def work(log, progress) -> None:
+        start = time.monotonic()
         w = read_dir(folder)
         check_data_location(w, "read folder", False, log)
         if snapshot.restore_results(folder):
@@ -297,7 +299,26 @@ def scan_and_read(layout_path: Path | None, folder: Path, roster: Path | None, i
                            ollama=A.ollama("ident"), fast=s["ident_model"], strong=s["ident_model2"], log=log,
                            progress=progress, printed=printed, texts=texts, thresholds=thresholds)
         report_read(summary, Store(w), log=log)
+        if stats.is_on(w):   # grading statistics: the reading's duration, machine time (unattended)
+            store = Store(w)
+            try:
+                stats.record(store, "read", at=("pc", "read"), seconds=round(time.monotonic() - start),
+                             identify=identify)
+            finally:
+                store.close()
     return work
+
+
+def statistics_switch(folder: Path) -> None:
+    """Card 2: record this exam's grading statistics (off by default; exam.toml). The page is drawn
+    again: the header's Pause button comes or goes with it."""
+    def turn(on: bool) -> None:
+        stats.set_on(folder, on)
+        ui.navigate.to("/scan")
+
+    ui.switch("Record grading statistics", value=stats.folder_on(folder), on_change=lambda e: turn(e.value))         .props("dense").mark("statistics")
+    ui.label("Times and decisions during the correction, kept in this exam's folder; exported from Export as "
+             "aggregates only (no names, no answers). Turn it on before Identification.").classes("text-xs text-grey-7")
 
 
 def class_list_choice(folder: Path) -> None:
@@ -405,6 +426,8 @@ def register() -> None:
                     theme.status("info", "Not printed from this folder: Read uses the folder's layout file.")
                 else:
                     theme.status("warning", "Not printed yet: make the exam copies PDF in Generation (home screen).")
+            if folder:
+                statistics_switch(folder)
 
         def use(value: str) -> None:
             folder = A.choose_exam_dir(value, "correct")
