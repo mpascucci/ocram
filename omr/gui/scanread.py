@@ -403,7 +403,7 @@ def register() -> None:
             hint += f" Read uses the exam as printed: {info['printed']}."
         with theme.card("2. Exam", "folder", hint, narrow=folder is None):
             if folder:
-                line = theme.folder_line(folder, lambda: (line.set_visibility(False), chooser.set_visibility(True)))
+                line = theme.folder_line(folder, lambda: pick_path(str(folder.parent), use))   # the chosen folder is used at once
             else:
                 ui.label("Choose the working folder to continue.").classes("text-sm text-grey-8")
             with ui.row().classes("items-center gap-2 w-full no-wrap") as chooser:

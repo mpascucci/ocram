@@ -38,7 +38,8 @@ LOCAL = {"127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"}
 TABLET_PATHS = ("/grade", "/_nicegui", "/work", "/favicon.ico")
 # the app's home-screen entry (Add to Home Screen): the manifest and its icons, served to a device that is
 # pairing or paired. Plain HTTP: browsers don't offer a real install there, only this shortcut.
-PWA_PATHS = ("/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png")
+PWA_PATHS = ("/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png",
+             "/omr-page.css")   # (theme.PAGE_CSS: the page background)
 PWA_HEAD = """<link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="theme-color" content="#1565c0">
@@ -391,7 +392,7 @@ def pairing_dialog() -> None:
                 return
             url = pair_url(choice["address"], STATE.code)
             with ui.row().classes("items-center gap-4 no-wrap"):
-                ui.html(segno.make(url, error="m").svg_inline(scale=5, dark="#000"), sanitize=False).mark("pair-qr")
+                ui.html(segno.make(url, error="m").svg_inline(scale=5, dark="#000", light="#fff"), sanitize=False)                     .classes("omr-keep-white p-2 rounded").style("background: #fff").mark("pair-qr")   # white behind it, in the dark theme too (contrast)
                 with ui.column().classes("gap-1"):
                     ui.label("Scan it with the tablet's camera.").classes("text-sm")
                     ui.label("Can't scan the QR code? On the tablet:").classes("text-sm")

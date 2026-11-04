@@ -439,3 +439,52 @@ def test_merge_questions():
         assert E.write_group(E.group(E.fields(questions[0]))) == \
             "Intro.\n#open-question[A?][a]\n#drawing[B?][b]"
     assert E.merge(blocks, q[2], 1) == blocks
+
+
+def test_headings_in_fields():
+    """== Section and === Subsection stay markup in a field; a single = (the exam's sections) is escaped."""
+    for text in ("== Section\nText", "=== Subsection", "a\n== B"):
+        assert E.escape(text) == text and E.unescape(text) == text
+    assert E.escape("= One") == "\\= One" and E.unescape("= One") is None
+    assert E.escape("==x") == "\\==x" and E.unescape(E.escape("==x")) == "==x"
+
+
+def test_line_breaks_in_free_text_fields():
+    """With breaks, a newline between two lines of text is a Typst line break (a backslash at the line's
+    end) and reads back; not beside a blank line, a list item, a heading, a block, nor at the end."""
+    def esc(s):
+        return E.escape(s, breaks=True)
+    assert esc("a\nb") == "a\\\nb" and E.unescape("a\\\nb", breaks=True) == "a\nb"
+    assert E.unescape("a\\\nb") is None   # not in the other fields
+    assert E.escape("a\nb") == "a\nb"
+    for same in ("a\n\nb", "a\n", "a\n\n", "\na", "- x\n- y", "- x\ntext", "text\n- x", "== H\ntext", "text\n== H",
+                 "a\n```\ncode\n```\nb", "a `x\ny` b"):
+        assert esc(same) == same, same
+    for text in ("a\nb\nc", "a\\\nb", "one\ntwo\n\nthree\nfour", "x\n- y\nz\nw"):
+        assert E.unescape(esc(text), breaks=True) == text, text
+
+
+def test_markup_marks():
+    """The look of a free-text field: bold and italic words (their marks dim), sections in bold, code and math
+    as typed; a mark inside a word, or never closed, shows nothing."""
+    def spans(text):
+        return {(text[a:z], c) for a, z, c in E.markup_marks(text)}
+    got = spans("A *bold* and _it_, snake_case, `a*b`, $x_1*2$.\n== Sec *b*\nno *close\n\nnext_ x")
+    assert {("*bold*", "bold"), ("_it_", "italic"), ("`a*b`", "raw"), ("$x_1*2$", "math"), ("== Sec *b*", "sec"),
+            ("==", "dim"), ("*b*", "bold")} <= got
+    assert not any(t.startswith("*close") or t.startswith("_case") for t, _ in got)
+    assert spans("```\n== no\n```") == {("```\n== no\n```", "raw-block")}
+
+
+def test_blank_question_from_a_template_one():
+    """A question added from the + menu: its title and points kept, the texts, the options' texts and the
+    solutions emptied (the template's one example per kind stays the source of the kinds)."""
+    q = next(b for b in E.parse(TEMPLATE.read_text(encoding="utf-8"))
+             if b.kind == "question" and E.fields(b)["title"] == "Mark all that apply")
+    new = E.blank(q)
+    sub = next(it for it in E.group(E.fields(new)) if isinstance(it, E.Sub))
+    assert E.fields(new)["title"] == "Mark all that apply" and sub.arg("weight") == "3"
+    options = E.options_form(sub.blocks[1])
+    assert sub.blocks[0] == "" and [right for _, right in options].count(True) == 3
+    assert all(not text for text, _ in E.options_form(sub.blocks[1]))
+    assert len([it for it in E.group(E.fields(new)) if isinstance(it, E.Sub)]) == 1

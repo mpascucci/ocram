@@ -1072,6 +1072,10 @@
   show heading.where(level: 1): it => block(above: 1.8em, below: 1em, width: 100%,
     stroke: (bottom: 0.8pt + accent.lighten(75%)), inset: (bottom: 3pt),
     text(size: 1.2em, fill: accent-text, weight: "bold", it.body))
+  show heading.where(level: 2): it => block(above: 1.3em, below: 0.7em, sticky: true,
+    text(size: 1.1em, fill: black, weight: "bold", it.body))
+  show heading.where(level: 3): it => block(above: 1em, below: 0.6em, sticky: true,
+    text(fill: black, weight: "bold", it.body))
   show raw.where(block: false): it => if it.at("label", default: none) == <omr-code> { it } else {
     box(fill: code-bg, outset: (x: 1.5pt, y: 2.5pt), radius: 2pt, it) }
   show raw.where(block: true): it => block(width: 100%, fill: code-bg, inset: 6pt, radius: 2pt, it)

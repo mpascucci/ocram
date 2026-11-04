@@ -12,6 +12,7 @@ The settings are those of app.py; the working folder is generation's own (settin
 
 import shutil
 import tempfile
+from urllib.parse import urlencode
 from collections.abc import Callable
 from datetime import date
 from pathlib import Path
@@ -23,9 +24,9 @@ from .. import convert, editor, items, printconfig, snapshot
 from ..build import exam_color
 from .common import (ROSTER_EXT, build, class_list_dialog, open_once, open_path, pick_path, process_rows, run_step,
                      settings_button, step_status)
-from ..examfolder import (BUILD, EXAM_KINDS, EXPORT, STYLE, STYLE_SOURCE, TERMS, ExamInfo, config as exam_config, copies_file,
-                          exam_source, id_label, init_exam, init_problem, items_file, layout_file as layout_file_of,
-                          print_pdf as print_name, roster_path, save_class_list, save_config)
+from ..examfolder import (BUILD, clear_folder, clear_problem, EXAM_KINDS, EXPORT, STYLE, STYLE_SOURCE, TERMS, ExamInfo, config as exam_config, copies_file,
+                          exam_source, id_label, import_typ, init_exam, init_problem, items_file, layout_file as layout_file_of,
+                          print_pdf as print_name, roster_path, save_class_list, save_config, typ_files)
 from .importexam import convert_dialog
 from ..layout import load_layout
 from ..printing import make_print_pdf, write_copies
@@ -76,7 +77,8 @@ def old_style(folder: Path) -> bool:
     return style.exists() and style.read_bytes() != STYLE_SOURCE.read_bytes()
 
 
-# the Initialize form's starting values, and the placeholders of an import (its details replace them)
+# the Initialize form's starting values (but its course code: ABC1), and the placeholders of an import (its
+# details replace them)
 DUMMY = {"course_code": "000", "course_title": "Course Title", "kind": "Quiz", "term": "Fall"}
 
 
@@ -214,8 +216,37 @@ def my_instructions(rules: str) -> str:
     return editor.instructions_text(editor.Instructions("extra", rules))
 
 
+def above(folder: Path | str) -> str:
+    """Where the selector dialogs open: the folder that contains the working folder (the working
+    folder itself is the one being chosen, or is empty); "" if none, for the default place."""
+    return str(Path(folder).parent) if str(folder).strip() else ""
+
+
+def done_dialog(done: str, name: str, missing: str) -> None:
+    """After Initialize or Import existing .typ file, on the page loaded again (the Exam editor tab is
+    enabled): what to do next. Initialize: with a checkbox to show it next time."""
+    if done == "init":
+        with theme.dialog("Exam initialized", "md", ("OK", "check", lambda: None, "primary")) as dialog:
+            ui.label("Exam initialized: go to the Exam editor tab to continue editing, and come back here to "
+                     "print your copies.").classes("text-sm")
+            ui.checkbox("Show this message next time", value=True,
+                        on_change=lambda e: (A.CTX.settings.update(init_dialog=bool(e.value)),
+                                             settings.save(A.CTX.settings))).mark("init-dialog-again")
+    elif done == "import":
+        with theme.dialog("Exam imported", "md", ("OK", "check", lambda: None, "primary")) as dialog:
+            ui.label(f"{name} is now the exam of this working folder.").classes("text-sm")
+            ui.label("Click the Exam editor tab to edit it.").classes("text-sm")
+            if missing:   # not blocking: the exam is imported anyway
+                theme.status("warning", "Files mentioned in the source but not found next to it: "
+                                        + ", ".join(missing.split("|")))
+    else:
+        return
+    open_once(dialog)
+    ui.run_javascript("history.replaceState(null, '', '/generate')")   # a reload doesn't show it again
+
+
 @ui.page("/generate")
-def generate_page() -> None:
+def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
     theme.apply("generate")
     ui.query(".nicegui-content").classes("max-w-5xl mx-auto")   # this page's content: centred, at most so wide
     current = A.CTX.settings.get("generate_dir", "")
@@ -248,15 +279,46 @@ def generate_page() -> None:
                     "One folder per exam, outside OneDrive and outside this project: it holds the exam source, "
                     "the PDFs, the class list and, after the exam, the scans.", narrow=folder is None):
         if folder:
-            line = theme.folder_line(folder, lambda: (line.set_visibility(False), chooser.set_visibility(True)))
+            line = theme.folder_line(folder, lambda: pick_path(above(folder), use))   # the chosen folder is used at once
+            with line:
+                ui.button("Clear folder", icon="delete_forever", on_click=lambda: clear_dialog())                     .props("flat dense color=negative").mark("clear-folder")                     .tooltip("Delete everything in this working folder (asked first)")
         else:
             ui.label("One folder per exam, outside OneDrive and this project.").classes("text-sm text-grey-8")
         with ui.row().classes("items-center gap-2 w-full no-wrap") as chooser:
             path = ui.input("Working folder", value=current).classes("grow")
             ui.button("Browse", icon="folder_open",
-                      on_click=lambda: pick_path(path.value, lambda p: (path.set_value(p), use(p)))).props("outline")
+                      on_click=lambda: pick_path(above(path.value), lambda p: (path.set_value(p), use(p)))).props("outline")
             ui.button("Use", icon="check", on_click=lambda: use(path.value))
         chooser.set_visibility(folder is None)
+
+    def clear_dialog() -> None:
+        """Clear folder: everything in the working folder deleted, after a warning. Not undoable."""
+        problem = clear_problem(folder)
+        if problem:
+            ui.notify(f"Not cleared: {problem}", type="negative", multi_line=True)
+            return
+        entries = sorted(p.name + ("/" if p.is_dir() else "") for p in folder.iterdir())
+
+        def apply() -> None:
+            try:
+                n = clear_folder(folder)
+            except (OSError, ValueError) as e:
+                ui.notify(f"Not cleared: {e}", type="negative", multi_line=True)
+                return
+            ui.notify(f"Folder cleared: {n} items deleted")
+            ui.navigate.to("/generate")
+
+        with theme.dialog("Clear the working folder?", "md", ("Delete everything", "delete_forever", apply, "negative")) as dialog:
+            ui.label(str(folder)).classes("text-sm font-mono")
+            if entries:
+                ui.label(f"All {len(entries)} items in it are deleted for good (not the Recycle Bin): "
+                         "the exam source, the PDFs, the class list, the scans and what was read from them, "
+                         "the grading.").classes("text-sm")
+                ui.label(", ".join(entries[:30]) + (" …" if len(entries) > 30 else "")).classes("text-xs text-grey-7")
+            else:
+                ui.label("The folder is already empty.").classes("text-sm")
+            theme.status("warning", "This cannot be undone.")
+        open_once(dialog)
 
     def use(value: str) -> None:
         if A.choose_exam_dir(value, "generate") is not None:
@@ -309,7 +371,7 @@ def generate_page() -> None:
             with ui.tab_panels(how, value="new").classes("w-full"):
                 with ui.tab_panel("new").classes("p-2 gap-2"):
                     with ui.row().classes("items-end gap-3"):
-                        code = ui.input("Course code", value=DUMMY["course_code"]).classes("w-28")
+                        code = ui.input("Course code", value="ABC1").classes("w-28")
                         course = ui.input("Course title", value=DUMMY["course_title"]).classes("w-72")
                         kind = ui.select(list(EXAM_KINDS), value=DUMMY["kind"], label="Exam").classes("w-48")
                         number = ui.number("Number (optional)", min=1, step=1, format="%d").classes("w-36")
@@ -325,24 +387,37 @@ def generate_page() -> None:
                                 with ui.menu() as menu:
                                     ui.date(mask="YYYY-MM-DD").bind_value(exam_date) \
                                         .on_value_change(lambda: menu.close())
+                        date_touched = {"changed": False}   # the date still today's: warned at Initialize
+                        exam_date.on_value_change(lambda: date_touched.update(changed=True))
                         name = ui.input("File name").classes("w-72")
                     ui.label("The course, term and exam codes make the exam identifier in the page QR codes "
                              "(e.g. CP1-F26-M): course code in capitals and digits only.") \
                         .classes("text-sm text-grey-8")
-                    content = ui.toggle({False: "Example template", True: "Empty exam"},
-                                        value=bool(A.CTX.settings["init_empty"])) \
-                        .props("no-caps dense").mark("init-content") \
-                        .tooltip("Example template: one question of each kind to replace. Empty exam: the header only.")
-                    ui.button("Initialize", icon="note_add",
-                              on_click=lambda: initialize(name.value, form_info, content.value)).mark("initialize")
+                    with ui.row().classes("w-full justify-end items-center gap-3"):
+                        ui.button("Demo template", icon="science",
+                                  on_click=lambda: check_date_then(
+                                      date_touched, exam_date,
+                                      lambda: initialize(name.value, form_info, False)))                             .props("outline").mark("initialize-demo")                             .tooltip("One question of each kind to replace, instead of an empty exam")
+                        ui.button("Initialize", icon="note_add",
+                                  on_click=lambda: check_date_then(
+                                      date_touched, exam_date,
+                                      lambda: initialize(name.value, form_info, True))).mark("initialize")                             .tooltip("An empty exam: the header only")
                 with ui.tab_panel("import").classes("p-2 gap-2"):
-                    ui.label("Start from an exam you already have (Word, PDF, text). The exam's details (course, "
+                    ui.label("Import existing .typ file: an exam already written in omr's Typst syntax (from another "
+                             "working folder), taken as it is, without a check: its header and the images and other files it refers to are copied.") \
+                        .classes("text-sm text-grey-8")
+                    ui.label("Convert from another format: start from an exam you already have (Word, PDF, text). "
+                             "The exam's details (course, "
                              "title, running header, date) are read from the import when a chat gives them; "
                              "otherwise placeholders are written (course code 000, \"Course Title\", Quiz, Fall, "
                              "today's date): edit them in the Exam editor's header card.") \
                         .classes("text-sm text-grey-8")
-                    ui.button("Import an exam…", icon="auto_fix_high",
-                              on_click=lambda: import_exam(dummy_info().file_name(), dummy_info)).mark("import-exam")
+                    with ui.row().classes("items-center gap-3 w-full justify-end"):
+                        ui.button("Import existing .typ file", icon="upload_file",
+                                  on_click=lambda: pick_path(above(folder), import_typ_file, {".typ"})) \
+                            .mark("import-typ").tooltip("An exam already written in Typst (omr's syntax), used as it is")
+                        ui.button("Convert from another format", icon="auto_fix_high",
+                                  on_click=lambda: import_exam(dummy_info().file_name(), dummy_info)).mark("import-exam")
 
             def form_info() -> ExamInfo:
                 return ExamInfo(course_code=(code.value or "").strip().upper(), course_title=(course.value or "").strip(),
@@ -396,9 +471,18 @@ def generate_page() -> None:
         save_config(folder, exam_config(folder) | {"source": value})
         ui.navigate.to("/generate")
 
+    def check_date_then(touched: dict, exam_date, go: Callable[[], None]) -> None:
+        """Initialize, after a warning if the exam's date was never changed (still today's, the default)."""
+        if touched["changed"] or not exam_date.value:
+            go()
+            return
+        with theme.dialog("Is this the exam's date?", "md", ("Initialize anyway", "note_add", go, "primary")) as dialog:
+            theme.status("warning", f"The date is still today's ({exam_date.value}): you never changed it. "
+                                    "It is printed on page 1 of the exam.")
+            ui.label("Cancel to change it, or initialize now (the date can be edited in the Exam editor).")                 .classes("text-sm")
+        open_once(dialog)
+
     def initialize(file: str, info: Callable[[], ExamInfo], empty: bool = False) -> None:
-        A.CTX.settings["init_empty"] = bool(empty)   # remembered
-        settings.save(A.CTX.settings)
         try:
             rules = my_instructions(A.CTX.settings["my_rules"])   # the user's own rules, if any (the editor saves them)
             created = init_exam(folder, (file or "").strip(), info(), None if rules == "auto" else rules,
@@ -406,8 +490,22 @@ def generate_page() -> None:
         except (OSError, ValueError) as e:
             ui.notify(str(e), type="negative")
             return
-        ui.notify(f"Initialized: {created.name}")
-        ui.navigate.to("/generate")
+        # the page is loaded again first (the Exam editor tab enabled), the dialog is shown on it
+        ui.navigate.to("/generate?done=init" if A.CTX.settings["init_dialog"] else "/generate")
+
+    def import_typ_file(path: str) -> None:
+        """Import existing .typ file: taken as it is (no check), with the files it refers to. A dialog
+        confirms it (and warns about the files not found); OK reloads the page, the Exam editor tab enabled."""
+        source = Path(path)
+        try:
+            missing = typ_files(source)[1]
+            import_typ(folder, source)
+        except (OSError, ValueError, UnicodeDecodeError) as e:
+            ui.notify(f"{source.name}: {e}", type="negative", multi_line=True)
+            return
+        # the page is loaded again first (the Exam editor tab enabled), the dialog is shown on it
+        ui.navigate.to("/generate?" + urlencode({"done": "import", "name": source.name,
+                                                   "missing": "|".join(missing)}))
 
     def import_exam(file: str, info: Callable[[], ExamInfo]) -> None:
         """The Import Exam dialog on a scratch exam (a temporary folder: Check builds trial copies in it);
@@ -448,28 +546,31 @@ def generate_page() -> None:
     current_roster = roster_path(folder)
     current_roster = current_roster if current_roster and current_roster.exists() else None
     students: list = []
-    with theme.card("3. Class list (optional)", "groups",
-                    "A CSV or Excel export of the class: choose its first name, last name and identifier columns "
-                    "(a student ID or an email address); only those are kept, in class_list.csv. With a class "
-                    "list, each student gets a copy with name and identifier already printed."):
-        ui.label("Each student gets a copy with name and identifier printed.").classes("text-sm text-grey-8")
-        if current_roster:
-            try:
-                students, warnings = students_of(str(current_roster))
-                theme.status("ok", f"{current_roster.name}: {len(students)} students. Label on the sheet: "
-                                   f"{id_label(folder)}")
-                for w in warnings:
-                    theme.status("warning", w)
-            except (OSError, ValueError) as e:
-                theme.status("error", str(e))
-        else:
-            theme.status("info", f"No class list: the sheet asks for the \"{id_label(folder)}\".")
-        with ui.row().classes("items-center gap-2"):
-            ui.button("Import class list", icon="upload_file", on_click=lambda: pick_path(
-                str(folder), lambda p: class_list_dialog(Path(p), change_class_list, with_label=True),
-                files=ROSTER_EXT)).props("outline")
+    # cards 3 and 4 side by side on wide windows (the drawer takes 320 px: below xl, one column)
+    two = ui.element("div").classes("w-full grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch")
+    with two:
+        with theme.card("3. Class list (optional)", "groups",
+                        "A CSV or Excel export of the class: choose its first name, last name and identifier columns "
+                        "(a student ID or an email address); only those are kept, in class_list.csv. With a class "
+                        "list, each student gets a copy with name and identifier already printed."):
+            ui.label("Each student gets a copy with name and identifier printed.").classes("text-sm text-grey-8")
             if current_roster:
-                ui.button("No class list", on_click=lambda: change_class_list(None, "")).props("flat")
+                try:
+                    students, warnings = students_of(str(current_roster))
+                    theme.status("ok", f"{current_roster.name}: {len(students)} students. Label on the sheet: "
+                                       f"{id_label(folder)}")
+                    for w in warnings:
+                        theme.status("warning", w)
+                except (OSError, ValueError) as e:
+                    theme.status("error", str(e))
+            else:
+                theme.status("info", f"No class list: the sheet asks for the \"{id_label(folder)}\".")
+            with ui.row().classes("items-center gap-2 mt-auto w-full justify-end"):   # bottom right of the card (cards 3 and 4 same height)
+                ui.button("Import class list", icon="upload_file", on_click=lambda: pick_path(
+                    str(folder), lambda p: class_list_dialog(Path(p), change_class_list, with_label=True),
+                    files=ROSTER_EXT)).props("outline")
+                if current_roster:
+                    ui.button("No class list", on_click=lambda: change_class_list(None, "")).props("flat")
 
     def change_class_list(new: list | None, label: str) -> None:
         """A new class list (or none): the PDFs made with the old one, and its label, are deleted,
@@ -499,28 +600,33 @@ def generate_page() -> None:
             theme.status("warning", "If copies were already printed, cancel and keep the current list.")
         open_once(dialog)
 
-    # 4. exam copies PDF: only once there is an exam source
-    if source is not None:
+    # 4. exam copies PDF: always shown, disabled until there is an exam source
+    with two:
         with theme.card("4. Exam copies PDF", "print",
                         "Numbered copies, each page with a QR code carrying its copy number"
                         + (", one per student with the name printed, then copies without name." if students else ".")
                         + " Saved in export/."):
             ui.label("Print this file, not the proof-reading exam PDF.").classes("text-sm text-grey-8")
             with ui.row().classes("items-center gap-4"):
-                out_name = ui.input("File name", value=print_name(source).name).classes("w-80")
                 if students:
                     blank = ui.number("Copies without name", value=1, min=0, step=1, format="%d").classes("w-44")
                     ui.label(f"+ {len(students)} with name")
                 else:
                     blank = ui.number("Copies", value=30, min=1, step=1, format="%d").classes("w-28")
-            with ui.row().classes("items-center gap-2 no-wrap"):   # Make, then Open, on a line of their own
+                if source is None:
+                    blank.disable()
+            if source is not None:
+                snapshot_status(folder)
+            with ui.row().classes("items-center gap-2 no-wrap mt-auto w-full justify-end"):   # bottom right: Make, then Open
                 step_button("Make exam copies PDF", "print", lambda: run_step(
-                    "Print", print_pdf(source, print_name(source).with_name(out_name.value.strip()), students,
+                    "Print", print_pdf(source, print_name(source), students,
                                        int(blank.value or 0), current_roster), refresh_files))
-                open_copies(folder, source)
-            snapshot_status(folder)
+                if source is not None:
+                    open_copies(folder, source)
 
     step_status(buttons)
+    if source is not None:
+        done_dialog(done, name, missing)   # after Initialize or Import existing .typ file
 
     def refresh_files() -> None:
         seen["signature"] = signature(folder)

@@ -129,7 +129,10 @@ def pick_path(start: str, on_pick: Callable[[str], None], files: set[str] | None
         if path.is_dir()]
     places = [p for k, p in enumerate(places) if all(p[2] != q[2] for q in places[:k])]   # Exams may be Home
 
-    with ui.dialog() as dialog, ui.card().classes("w-[46rem]"):
+    # no text selection in the dialog: a double click that enters a folder would select a word and show
+    # the browser's mini menu (Edge); the new folder's name field stays editable
+    ui.add_css(".omr-picker { user-select: none; } .omr-picker input { user-select: text; }")
+    with ui.dialog() as dialog, ui.card().classes("w-[46rem] omr-picker"):
         @ui.refreshable
         def listing() -> None:
             d = here["dir"]

@@ -65,7 +65,8 @@ def home_page() -> None:
         A.model_indicator()   # the calibration's benchmark uses the local model
         settings_button()
 
-    with ui.column().classes("w-full max-w-4xl mx-auto gap-6"):
+    # the cards centred vertically in the window (below the header)
+    with ui.column().classes("w-full max-w-4xl mx-auto gap-6 justify-center").style("min-height: calc(100vh - 6rem)"):
         with ui.element("div").classes("grid grid-cols-1 md:grid-cols-2 gap-6 w-full"):
             section("Generate an exam", "A new exam or an existing working folder: the exam source, the class "
                     "list, the proof-reading and solutions PDFs, the exam copies PDF.", "edit_document",

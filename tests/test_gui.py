@@ -898,7 +898,9 @@ def test_initialize_form(tmp_path):
         field(user, ui.number, "Year").value = 2027
         assert field(user, ui.input, "File name").value == "quiz-3_CS101-S27.typ"
         user.find(marker="initialize").click()
-        await user.should_see("Initialized: quiz-3_CS101-S27.typ")
+        await user.should_see("Is this the exam's date?")   # the date was never changed from today's
+        user.find("Initialize anyway").click()
+        await user.should_see("Exam initialized")   # the dialog, on the page loaded again
 
     run_gui(tmp_path, scenario)
     source = tmp_path / "quiz-3_CS101-S27.typ"

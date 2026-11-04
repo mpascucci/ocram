@@ -668,3 +668,36 @@ def test_exam_keeps_its_colour(tmp_path):
         assert exam_color(b.parent) == "#9A3412"
     finally:
         settings.save(saved)
+
+
+def test_import_typ(tmp_path):
+    """An existing .typ file becomes the folder's exam as it is, with the files it refers to."""
+    from omr.examfolder import import_typ, typ_files
+    src = tmp_path / "from"
+    (src / "img").mkdir(parents=True)
+    (src / "img" / "a.png").write_bytes(b"x")
+    exam = src / "midterm.typ"
+    exam.write_text('#import "build/omr.typ": *\n#show: exam.with(course-code: "CP1", term-code: "F26", '
+                    'exam-code: "M")\n#image("img/a.png")\n#image("img/b.png")\n', encoding="utf-8")
+    assert typ_files(exam) == (["img/a.png"], ["img/b.png"])
+    folder = tmp_path / "new"
+    target = import_typ(folder, exam)
+    assert target.read_text(encoding="utf-8") == exam.read_text(encoding="utf-8")
+    assert (folder / "img" / "a.png").exists() and (folder / "build" / "omr.typ").exists()
+    assert config(folder)["source"] == "midterm.typ" and config(folder)["exam_code"] == "M"
+    with pytest.raises(ValueError):   # no longer initialized
+        import_typ(folder, exam)
+
+
+def test_clear_folder(tmp_path):
+    """Everything in a working folder is deleted, the folder stays; a folder holding code is refused."""
+    from omr.examfolder import clear_folder, clear_problem
+    folder = tmp_path / "w"
+    (folder / "scans").mkdir(parents=True)
+    (folder / "scans" / "a.png").write_bytes(b"x")
+    (folder / "exam.typ").write_text("x")
+    assert clear_folder(folder) == 2 and folder.is_dir() and not list(folder.iterdir())
+    (tmp_path / "g" / ".git").mkdir(parents=True)
+    with pytest.raises(ValueError):
+        clear_folder(tmp_path / "g")
+    assert clear_problem(tmp_path.anchor and __import__("pathlib").Path(tmp_path.anchor))

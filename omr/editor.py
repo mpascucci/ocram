@@ -819,6 +819,24 @@ def without_comment(block: Block) -> Block:
     return Block("question", replace(q, comment="").text())
 
 
+def blank(block: Block) -> Block:
+    """A new question of the kind of `block` (a template's): its title and its first sub-question's
+    arguments (points, lines, height...) kept, the texts, the options' texts (which stay correct or
+    not) and the solutions emptied (a fill-gaps one needs a gap before it can be saved)."""
+    first = next((it for it in group(fields(block)) if isinstance(it, Sub)), None)
+    if first is None:
+        return without_comment(block)
+    options = options_form(first.blocks[1]) if first.func == "multiple-choice" and len(first.blocks) > 1 else None
+    if first.func == "multiple-choice":
+        blocks = ["", options_text([("", right) for _, right in options or [("", False), ("", True)]])]
+    elif first.func == "fill-gaps":
+        blocks = [""]
+    else:
+        blocks = ["", ""]
+    sub = replace(first, blocks=blocks, before=0, edited=True)
+    return set_fields(without_comment(block), body=write_group([sub]))
+
+
 # -- operations on the list of blocks ---------------------------------------------------------
 
 def _ends(block: Block) -> Block:
@@ -921,6 +939,7 @@ def line_of(blocks: list[Block], line: int) -> int | None:
 
 KEPT_ESCAPES = "$*_`"   # the user's own: \$ is a dollar sign
 ESCAPED = "\\#[]<@"
+HEADING = re.compile(r"={2,}[ \t]")   # == Section, === Subsection at a line's start: kept (a single = is the exam's sections)
 
 
 def _verbatim(s: str, i: int) -> int | None:
@@ -935,12 +954,31 @@ def _line_start(s: str, i: int) -> bool:
     return not s[s.rfind("\n", 0, i) + 1:i].strip()
 
 
-def escape(s: str, keep: str = "") -> str:
+def _structural(line: str) -> bool:
+    """A line that is a list item, a heading or the edge of a code or math block: no line break beside it."""
+    return re.match(r"([-+] |={2,}[ \t]|```|\$ )", line.lstrip()) is not None
+
+
+def _break_after(s: str, i: int) -> bool:
+    """The newline at `i` of a field is a line break (Typst's backslash at the end of the line): between
+    two lines of text, not beside a blank line, the end of the text, a list item, a heading or a block."""
+    cur = s[s.rfind("\n", 0, i) + 1:i]
+    j = s.find("\n", i + 1)
+    nxt = s[i + 1:len(s) if j < 0 else j]
+    return bool(cur.strip() and nxt.strip()) and not _structural(cur) and not _structural(nxt)
+
+
+def escape(s: str, keep: str = "", breaks: bool = False) -> str:
     """A field's text as Typst markup (`unescape(escape(s)) == s`); `keep`: characters left as
-    they are."""
+    they are; `breaks`: a newline between two lines of text is a line break (a backslash at the
+    end of the line), else Typst reads it as a space."""
     out, i = [], 0
     while i < len(s):
         c, after = s[i], s[i + 1:i + 2]
+        if c == "\n" and breaks and _break_after(s, i):
+            out.append("\\\n")
+            i += 1
+            continue
         end = _verbatim(s, i) if c in "`$" else None
         if end is not None:
             out.append(s[i:end])
@@ -950,7 +988,8 @@ def escape(s: str, keep: str = "") -> str:
             out.append(s[i:i + 2])
             i += 2
             continue
-        if (c in ESCAPED and c not in keep) or (_line_start(s, i) and (c == "=" or (c == "/" and after == " "))) \
+        if (c in ESCAPED and c not in keep) or (_line_start(s, i) and ((c == "=" and not HEADING.match(s, i))
+                                                                       or (c == "/" and after == " "))) \
                 or (c == "/" and after in ("/", "*") and not (i > 0 and s[i - 1] == ":")):   # a link's // kept
             out.append("\\" + c)
         else:
@@ -959,10 +998,11 @@ def escape(s: str, keep: str = "") -> str:
     return "".join(out)
 
 
-def unescape(m: str, brackets: bool = False) -> str | None:
+def unescape(m: str, brackets: bool = False, breaks: bool = False) -> str | None:
     """Typst markup as a field's text; None if it holds more than light markup (code, content
     brackets, labels, references, comments, headings); `brackets`: balanced brackets kept as
-    text (a gap's answer, `#blank[[20, 30]]`)."""
+    text (a gap's answer, `#blank[[20, 30]]`); `breaks`: a line break (a backslash at the end of
+    a line) is a newline of the text (see `escape`)."""
     out, i = [], 0
     while i < len(m):
         c, after = m[i], m[i + 1:i + 2]
@@ -971,7 +1011,7 @@ def unescape(m: str, brackets: bool = False) -> str | None:
                 end = _markup(m, i)
             except EditorError:
                 return None
-            inner = unescape(m[i + 1:end - 1], True)
+            inner = unescape(m[i + 1:end - 1], True, breaks)
             if inner is None:
                 return None
             out.append(f"[{inner}]")
@@ -985,6 +1025,8 @@ def unescape(m: str, brackets: bool = False) -> str | None:
         if c == "\\":
             if after and after in KEPT_ESCAPES:
                 out.append(m[i:i + 2])
+            elif breaks and after == "\n":
+                out.append("\n")
             elif after and not after.isalnum() and not after.isspace() \
                     and not (_line_start(m, i) and after in "-+"):   # not an escaped list marker
                 out.append(after)
@@ -994,7 +1036,7 @@ def unescape(m: str, brackets: bool = False) -> str | None:
             continue
         if c in "#[]" or (c == "@" and re.match(r"@\w", m[i:])) or re.match(r"<[\w\-:.]+>", m[i:]) \
                 or (c == "/" and after in ("/", "*") and not (i > 0 and m[i - 1] == ":")) \
-                or (_line_start(m, i) and (c == "=" or (c == "/" and after == " "))):
+                or (_line_start(m, i) and ((c == "=" and not HEADING.match(m, i)) or (c == "/" and after == " "))):
             return None
         out.append(c)
         i += 1
@@ -1153,6 +1195,43 @@ def gap_marks(text: str, pair: tuple[str, str] = (GAP_OPEN, GAP_CLOSE)) -> list[
         if start is not None:
             line_end = text.find("\n", start)
             marks.append((start, len(text) if line_end < 0 else line_end, "gap-error"))
+    return sorted(marks)
+
+
+def markup_marks(text: str) -> list[tuple[int, int, str]]:
+    """The look of a free-text field (the card's CodeMirror): (start, end, class) for *bold* and
+    _italic_ (their marks `dim`, the words bold or italic), the `== Section` lines (`sec`: bold), raw
+    text and math (as typed, coloured). Like Typst: a mark inside a word is text, an emphasis never
+    closed or crossing a blank line shows nothing."""
+    marks: list[tuple[int, int, str]] = []
+    first = {"*": None, "_": None}
+    names = {"*": "bold", "_": "italic"}
+    verbatim: list[tuple[int, int]] = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == "\\":
+            i += 2
+            continue
+        if c in "`$":
+            end = _verbatim(text, i)
+            if end is not None:
+                verbatim.append((i, end))
+                marks.append((i, end, ("raw-block" if text.startswith("```", i) else "raw") if c == "`" else "math"))
+                i = end
+                continue
+        if c in "*_" and not (text[i - 1:i].isalnum() and text[i + 1:i + 2].isalnum()):
+            if first[c] is None:
+                first[c] = i
+            else:
+                marks += [(first[c], i + 1, names[c]), (first[c], first[c] + 1, "dim"), (i, i + 1, "dim")]
+                first[c] = None
+        elif c == "\n" and re.match(r"\n[ \t]*\n", text[i:]):
+            first = dict.fromkeys(first)
+        i += 1
+    for m in re.finditer(r"^(={2,})[ \t].*$", text, re.M):
+        if not any(a <= m.start() < b for a, b in verbatim):
+            marks += [(m.start(), m.end(), "sec"), (m.start(), m.end(1), "dim")]
     return sorted(marks)
 
 
@@ -1327,7 +1406,7 @@ def _sub(text: str, lead: str, func: str, before: int) -> Sub:
 def free_kind(text: str) -> str:
     """A run of free content's box: text (light markup only), table or image (as their cards write
     them), else typst."""
-    if unescape(text) is not None:
+    if unescape(text, breaks=True) is not None:
         return "text"
     return "table" if table_form(text) else "image" if image_form(text) else "typst"
 

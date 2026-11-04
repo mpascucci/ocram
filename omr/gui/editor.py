@@ -101,8 +101,9 @@ SHEET_KEYS_JS = """(e) => {
 }"""
 # The (i) panels: a title, the formatting table (Text only), short notes (a key chip, a few words),
 # and a Text formatting button opening the table in a dialog of its own
-MARKUP_ROWS = [("*bold*", "bold", "font-bold"), ("_italic_", "italic", "italic"),
+MARKUP_ROWS = [("*bold*", "bold  (Ctrl+B)", "font-bold"), ("_italic_", "italic  (Ctrl+I)", "italic"),
                ("`code`", "code", "font-mono"), ("$x^2$", "x²  (math)", "italic"),
+               ("== Section", "Section", "font-bold"), ("=== Subsection", "Subsection", "font-bold"),
                ("\\*  \\_  \\$", "*  _  $  (the characters)", "")]
 MARKUP_HELP = ("Text", MARKUP_ROWS, [("-  +", "at the start of a line: a bulleted or numbered list")], False)
 TABLE_HELP = ("Table", [], [("Ctrl+V", "in a cell: paste cells from a spreadsheet"),
@@ -193,7 +194,7 @@ def examples() -> list[tuple[str, str, E.Block]]:
         kinds.add(kind)
         comment = E.question(b).comment.strip().splitlines()
         first = comment[0].lstrip("/ ").split(":", 1)[0].strip() if comment else ""
-        out.append((E.fields(b)["title"] or "Question", first, E.without_comment(b)))
+        out.append((E.fields(b)["title"] or "Question", first, E.blank(b)))
     return out
 
 
@@ -225,11 +226,40 @@ CUSTOM = ("Custom question", "Only a title: add its sub-questions (multiple choi
 # measures them once, while a folded card hides them), on typing, on resizing the window, and
 # by fit_text after a card opens or the cards are redrawn; hidden ones are left alone
 FIT_SCRIPT = """<style>.omr-fit textarea { overflow: hidden; resize: none; }</style><script>
+const omrWidths = new WeakMap();
+const omrWatch = new ResizeObserver(entries => entries.forEach(en => {   // a new width re-wraps the text
+    const t = en.target, w = Math.round(t.getBoundingClientRect().width);
+    if (w && omrWidths.get(t) !== w) omrFit1(t); }));
+window.omrFit1 = (t) => { if (!t.offsetParent) return; omrWidths.set(t, Math.round(t.getBoundingClientRect().width));
+    t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; };
 window.omrFit = (root) => (root || document).querySelectorAll('.omr-fit textarea').forEach(t => {
-    if (!t.offsetParent) return; t.style.height = 'auto'; t.style.height = (t.scrollHeight + 2) + 'px'; });
+    omrWatch.observe(t); omrFit1(t); });
 document.addEventListener('input', e => { const f = e.target.closest && e.target.closest('.omr-fit');
     if (f) omrFit(f); });
 window.addEventListener('resize', () => omrFit());
+document.addEventListener('keydown', e => {   // Ctrl+B / Ctrl+I: the selection in *bold* / _italic_ (again: unwrapped)
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+    const m = {b: '*', i: '_'}[(e.key || '').toLowerCase()], t = e.target;
+    if (!m || !t.closest) return;
+    const cm = t.closest('.omr-markup');
+    if (cm) {   // a CodeMirror field (the card's texts)
+        e.preventDefault();
+        const v = getElement(cm.id.slice(1)).editor, d = v.state.doc.toString(), s = v.state.selection.main;
+        const a = s.from, z = s.to, sel = d.slice(a, z);
+        if (a < z && a > 0 && d[a - 1] === m && d[z] === m)
+            v.dispatch({changes: {from: a - 1, to: z + 1, insert: sel}, selection: {anchor: a - 1, head: z - 1}});
+        else if (sel.length > 1 && sel[0] === m && sel.endsWith(m))
+            v.dispatch({changes: {from: a, to: z, insert: sel.slice(1, -1)}, selection: {anchor: a, head: z - 2}});
+        else v.dispatch({changes: {from: a, to: z, insert: m + sel + m}, selection: {anchor: a + 1, head: z + 1}});
+        return;
+    }
+    if (!t.matches('.omr-fit textarea')) return;
+    e.preventDefault();
+    const a = t.selectionStart, z = t.selectionEnd, v = t.value, sel = v.slice(a, z);
+    if (a < z && a > 0 && v[a - 1] === m && v[z] === m) t.setRangeText(sel, a - 1, z + 1, 'select');
+    else if (sel.length > 1 && sel[0] === m && sel.endsWith(m)) t.setRangeText(sel.slice(1, -1), a, z, 'select');
+    else { t.setRangeText(m + sel + m, a, z, 'end'); t.setSelectionRange(a + 1, z + 1); }
+    t.dispatchEvent(new Event('input', {bubbles: true})); });
 </script>"""
 
 
@@ -245,7 +275,7 @@ def summary(items: list) -> str:
     for it in items:
         text = (it.blocks[0] if it.readable and it.blocks else it.text) if isinstance(it, E.Sub) else it.text
         if text.strip():
-            return start_of(E.unescape(text) or text)
+            return start_of(E.unescape(text, breaks=True) or text)
     return ""
 
 
@@ -390,6 +420,11 @@ def edit_page() -> None:
                   .omr-broken { background: #ffebee; }
                   .omr-rawcard { background: #f3e5f5; }
                   .omr-gaps .cm-content { font-family: inherit; font-size: 14px; }
+                  .typ-bold { font-weight: 700; }
+                  .typ-italic { font-style: italic; }
+                  .typ-sec { font-weight: 700; }
+                  .typ-dim { color: #b0b0b0; }   /* the marks of bold, italic and sections */
+                  .omr-hint { color: #9e9e9e; pointer-events: none; }
                   .typ-gap-bracket { color: #9e9e9e; }
                   .typ-gap-answer { color: #c62828; font-weight: 500; }
                   .typ-gap-error { background: rgba(229, 57, 53, 0.25); }
@@ -751,20 +786,20 @@ def edit_page() -> None:
             if args is None:
                 return
             group_title("Exam")
-            string_field("course", "Course", "w-full", "Printed at the top of page 1",
-                         "CP1 – Computer Programming 1")
+            string_field("course", "Exam Title", "w-full", "Printed at the top of page 1",
+                         "Title")
             with ui.row().classes("w-full gap-3 no-wrap"):
-                string_field("title", "Title", "grow min-w-0", "Printed under the course, on page 1",
-                             "Midterm · Fall 2026")
-                string_field("short", "Running header", "w-56 shrink-0",
+                string_field("title", "Subtitle", "grow min-w-0", "Printed under the course, on page 1",
+                             "Subtitle above the main title")
+                string_field("short", "Header", "w-56 shrink-0",
                              "Printed at the top of every page after the first, before the Name line",
-                             "CP1 Midterm")
+                             "Header")
                 date_field()
             group_title("Exam identifier", "in the QR code of every page")
             with ui.row().classes("items-center gap-2 no-wrap"):
                 shown = []   # the identifier's label, after the fields
                 for i, (name, label, example) in enumerate(zip(E.HEADER_CODES, ("Course code", "Term code", "Exam code"),
-                                                               ("CP1", "F26", "M"))):
+                                                               ("ABC1", "F26", "Q"))):
                     if i:
                         ui.label("–").classes("text-grey-6 pb-5")
                     code_field(name, label, example, lambda: shown and shown[0].set_text(identifier()))
@@ -1700,6 +1735,7 @@ def edit_page() -> None:
             return sub.blocks[at] if at < len(sub.blocks) else ""
 
         if sub.func == "fill-gaps":
+            field_label("Question text")
             text = E.gaps_text(sub.blocks[0])
             if text is None:   # more than light markup: a #blank with arguments, code...
                 markup_area(sub.blocks[0], lambda v: set_block(0, v), "Text with #blank[answer] gaps",
@@ -1709,7 +1745,8 @@ def edit_page() -> None:
             markup_area(block(1), lambda v: set_block(1, v), "Comment (solutions PDF only, optional)",
                         (f"{nm}-comment", f"{nm}-comment-typst"))
             return
-        markup_area(sub.blocks[0], lambda v: set_block(0, v), "Question text", (f"{nm}-text", f"{nm}-text-typst"))
+        field_label("Question text")
+        markup_area(sub.blocks[0], lambda v: set_block(0, v), "", (f"{nm}-text", f"{nm}-text-typst"))
         if sub.func == "multiple-choice":
             options = E.options_form(sub.blocks[1])
             if options is None:
@@ -1725,8 +1762,9 @@ def edit_page() -> None:
             markup_area(block(2), lambda v: set_block(2, v), "Comment (solutions PDF only, optional)",
                         (f"{nm}-comment", f"{nm}-comment-typst"))
         else:
-            hint = "Model answer (solutions PDF)" if sub.func == "open-question" else \
-                "Short description of the drawing (optional)"
+            hint = "" if sub.func == "open-question" else "Short description of the drawing (optional)"
+            if sub.func == "open-question":
+                field_label("Expected solution (optional, for the solutions PDF)")
             markup_area(sub.blocks[1], lambda v: set_block(1, v), hint,
                         (f"{nm}-solution", f"{nm}-solution-typst"))
 
@@ -1735,22 +1773,39 @@ def edit_page() -> None:
         ui.run_javascript(f"const v = getElement({cm.id}).editor; "
                           f"v.dispatch(v.state.replaceSelection({json.dumps(text)})); v.focus();")
 
+    def field_label(text: str) -> None:
+        """A small label above a text field of the sub-question's card."""
+        ui.label(text).classes("text-xs text-grey-7 -mb-2")
+
     def markup_area(markup: str, write, placeholder: str, marks: tuple[str, str],
                     typst: bool | None = None) -> ui.codemirror | None:
         """A block as a text field of light markup (escaped when written), or as Typst text if it
         holds more (or `typst`); `write(markup)`; marked `marks` (text, Typst: tests). The Typst
         field (a code editor) is returned."""
-        text = None if typst else E.unescape(markup)
+        text = None if typst else E.unescape(markup, breaks=True)
         if text is None:   # Typst: coloured as in Source, with line numbers (the raw cards' editor)
             def typed(value: str) -> None:
                 write(value or "")
                 cm.decorations = typst_colours(value or "")
             cm = ui.codemirror(markup, line_wrapping=True, on_change=lambda e: typed(e.value)) \
-                .classes("w-full omr-raw omr-typst").mark(marks[1]).tooltip(placeholder + " (Typst)")
+                .classes("w-full omr-raw omr-typst").mark(marks[1]).tooltip((placeholder + " (Typst)").strip())
             cm.decorations = typst_colours(markup)
             return cm
-        ui.textarea(value=text, placeholder=placeholder, on_change=lambda e: write(E.escape(e.value or ""))) \
-            .props("outlined dense rows=1").classes("w-full omr-form omr-fit").mark(marks[0])
+        def look(value: str) -> list[dict]:   # bold, italic, sections and code as in the PDF; the hint while empty
+            specs = [{"kind": "mark", "from": a, "to": z, "class": "typ-" + c} for a, z, c in E.markup_marks(value)]
+            if value or not placeholder:
+                return specs
+            return [{"kind": "widget", "position": 0, "text": placeholder, "class": "omr-hint"}]
+
+        def typed(value: str) -> None:
+            write(E.escape(value, breaks=True))
+            field.decorations = look(value)
+
+        field = ui.codemirror(text, line_wrapping=True, on_change=lambda e: typed(e.value or "")) \
+            .classes("w-full omr-gaps omr-markup").mark(marks[0])
+        field.decorations = look(text)
+        ui.run_javascript(f"for (const ms of [100, 600]) setTimeout(() => {{ try {{ getElement({field.id}).editor"
+                          ".contentDOM.setAttribute('spellcheck', 'true'); } catch (e) {} }}, ms)")
         return None
 
     def form_rows(form: dict, key: str, cells, write, name: str, noun: str, align: str = "center",

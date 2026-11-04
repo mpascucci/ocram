@@ -169,6 +169,82 @@ def init_exam(folder: Path, name: str, info: ExamInfo, instructions: str | None 
     return source
 
 
+FILE_REF = re.compile(r'"([^"\n]+)"')
+
+
+def typ_files(source: Path) -> tuple[list[str], list[str]]:
+    """The files an exam source refers to by a quoted relative path (images, data, any static
+    content): those that exist next to it, and those that don't (a quoted string with a file
+    extension that isn't a file). Paths outside its folder and the style are left out."""
+    found, missing = [], []
+    for ref in dict.fromkeys(FILE_REF.findall(source.read_text(encoding="utf-8"))):
+        path = Path(ref)
+        try:
+            if path.is_absolute() or ".." in path.parts or path.parts[0] == BUILD:
+                continue
+            if (source.parent / path).is_file():
+                found.append(ref)
+            elif re.fullmatch(r"[\w./ -]+\.[A-Za-z0-9]{2,5}", ref):
+                missing.append(ref)
+        except (OSError, ValueError, IndexError):   # a quoted text that isn't a path
+            continue
+    return found, missing
+
+
+def import_typ(folder: Path, source: Path) -> Path:
+    """Initialize a folder without an exam source with an existing .typ file as it is: the file
+    and the files it refers to (`typ_files`) copied, the style, exam.toml (the source and the
+    codes of its header) and scans/. Returns the new source."""
+    problem = init_problem(folder)
+    if problem:
+        raise ValueError(problem)
+    text = source.read_text(encoding="utf-8")
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / source.name
+    target.write_text(text, encoding="utf-8")
+    for ref in typ_files(source)[0]:
+        (folder / ref).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source.parent / ref, folder / ref)
+    (folder / BUILD).mkdir(exist_ok=True)
+    shutil.copy2(STYLE_SOURCE, folder / BUILD / STYLE)
+    (folder / "scans").mkdir(exist_ok=True)
+    codes = {key: m.group(1) for key in ("course_code", "term_code", "exam_code")
+             if (m := re.search(rf'{key.replace("_", "-")}:\s*"([^"]+)"', text))}
+    save_config(folder, config(folder) | {"source": source.name} | codes)
+    return target
+
+
+def clear_problem(folder: Path) -> str:
+    """Why a working folder must not be cleared ("" if it may): a drive root, the user's home, or a
+    folder that holds this project."""
+    folder = folder.resolve()
+    if folder.parent == folder:
+        return f"{folder} is a drive root"
+    if folder == Path.home().resolve():
+        return f"{folder} is your home folder"
+    if folder == PACKAGE_DIR.parent or folder in PACKAGE_DIR.parents or (folder / ".git").exists():
+        return f"{folder} holds code (this project, or a git repository)"
+    return ""
+
+
+def clear_folder(folder: Path) -> int:
+    """Delete everything in a working folder (the folder itself stays). A link or junction is
+    removed, never followed. Returns how many entries were deleted."""
+    problem = clear_problem(folder)
+    if problem:
+        raise ValueError(problem)
+    n = 0
+    for entry in folder.iterdir():
+        if entry.is_symlink() or entry.is_junction():
+            entry.rmdir() if entry.is_junction() and not entry.is_symlink() else entry.unlink()
+        elif entry.is_dir():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+        n += 1
+    return n
+
+
 def info_dir_old(folder: Path) -> Path:
     """export/exam_info/ of a previous version (exam.toml, snapshot, results store): its
     files are moved where they now belong."""

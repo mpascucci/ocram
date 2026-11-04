@@ -88,7 +88,7 @@ A new working folder starts from a template with one question of each kind (`omr
 ]
 ```
 
-`date:` is optional, written `"YYYY-MM-DD"` (the Exam details card has a calendar): it is printed after the title, "MIDTERM · FALL 2026 · 15 DECEMBER 2026". `= ...` starts a section. Text is written as in Typst: `*bold*`, `_italic_`, `` `code` ``, `$x^2$` for math, `+` for a numbered list and `-` for a bulleted one.
+`date:` is optional, written `"YYYY-MM-DD"` (the Exam details card has a calendar): it is printed after the title, "MIDTERM · FALL 2026 · 15 DECEMBER 2026". `= ...` starts a section. Text is written as in Typst (in the editor's cards, Ctrl+B and Ctrl+I put the selected words in these marks): `*bold*`, `_italic_`, `` `code` ``, `$x^2$` for math, `+` for a numbered list and `-` for a bulleted one, `== Section` and `=== Subsection` for headings inside a question's text (a single `=` is the exam's own section, at the root). In Typst a single newline is a space: a line break is a backslash at the end of the line (the editor's text areas write one for each newline they hold, except beside a blank line, a list item or a heading).
 
 The identification block has character boxes for the first and last name and a line for the student's identifier: a student ID or an email address, whichever the class list holds. The label before that line is set by the generation app when you import the class list ("Student ID" or "Email", as the list holds), so the source needs nothing. Without a class list it is "ID", so that every student writes the same kind of identifier. `id-label: "..."` in `exam.with(...)` overrides it.
 

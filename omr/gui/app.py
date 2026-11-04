@@ -16,6 +16,7 @@ import functools
 import html
 import json
 import math
+import re
 import statistics
 import threading
 import zlib
@@ -416,8 +417,8 @@ def header(active: str, touch: str = "") -> None:
 
 
 def settings_header() -> None:
-    """Settings is shared by the three sections: a grey header of its own, no tabs."""
-    with ui.header().classes("items-center gap-4 bg-grey-7"):
+    """Settings is shared by the three sections: the home screen's header (dark grey), no tabs."""
+    with ui.header().classes("items-center gap-4 bg-grey-9"):
         home_button()
         # back to the page Settings was opened from (any section)
         ui.button(icon="arrow_back", on_click=lambda: ui.run_javascript("history.back()")) \
@@ -578,7 +579,7 @@ def overview_page() -> None:
     with theme.card("Items", "list_alt",
                     "Points: errors that bring the score to 0. Weight: the item's share of the total. "
                     "Score = (points − errors) / points × weight.",
-                    right=lambda: total.append(ui.label(total_text(items)).classes("font-bold"))),             ui.grid().classes("compact items-stretch gap-0 w-full border border-grey-4").style(
+                    right=lambda: total.append(ui.label(total_text(items)).classes("font-bold"))),             ui.grid().classes("compact items-stretch gap-0 w-full border border-grey-4 omr-keep-light").style(
                 "grid-template-columns: repeat(7, auto) 1fr"):
         # Graded as a bar of the share graded; Average (over the graded answers) from red to
         # green; Transcribed: answers transcribed by the local model (or by hand)
@@ -1112,6 +1113,7 @@ def thumbnail(image: Path) -> str:
 
 @ui.page("/flags")
 def flags_page() -> None:
+    theme.apply("correct")
     header("Flags")
     if not need_work():
         return
@@ -2155,8 +2157,12 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     ui.button(f"copy {c}", on_click=lambda c=c: (state.update(copy=c), refresh_answer())) \
                         .props("flat dense no-caps color=negative")
 
-        rows = row_mode(it, views)
         buttons: list = []
+        if page_mode(it, views):   # answer pages: one page at a time (the page controls, the comment on the last)
+            paged_answer(copy, it, views, marks, comments, hands, buttons)
+            model_buttons(buttons)
+            return
+        rows = row_mode(it, views)
         px_per_mm = DISPLAY[CTX.settings["display"]]
         # one row per area: the images in a column of one width, the longer ones scaled down to fit
         column_mm = min(max(v.w for v in views), ROW_MAX_MM) if rows else None
@@ -2275,6 +2281,73 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             ui.space()   # Transcribe at the bottom, level with Auto comment (the row stretches the column)
             buttons.append(ui.button("Transcribe", icon="subject", on_click=lambda: transcribe_one(copy, it, view))
                            .props("flat dense"))
+
+    def paged_answer(copy: int, it: g.Item, views: list, marks, comments, hands, buttons: list) -> None:
+        """An item made of answer pages (page_mode): one page at a time, its transcription to the right of
+        it; the arrows turn the page (no key: they would clash with the others); the corner button opens
+        the page in a dialog (read-only: the marks are made on the page here). The comment is only on the
+        last page: Auto comment writes it from every page's transcription."""
+        store = db()
+        shown = state.setdefault("page_of", {})
+        key = (copy, it.key)
+        index = max(0, min(shown.get(key, 0), len(views) - 1))
+        view, last = views[index], index == len(views) - 1
+        px_per_mm = DISPLAY[CTX.settings["display"]]
+
+        def turn(delta: int) -> None:
+            shown[key] = max(0, min(len(views) - 1, index + delta))
+            answer.refresh()
+
+        def on_click(e: events.MouseEventArguments) -> None:
+            use_tool(copy, it, view, e.image_x, e.image_y, e.sender.parent_slot.parent)
+
+        with ui.row().classes("w-full items-start gap-4" + ("" if mode else " no-wrap")):
+            with ui.element("div").classes("min-w-0").style("max-width: 100%"):
+                with ui.element("div").classes("relative").style(f"width: {view.w * px_per_mm:.0f}px; max-width: 100%"):
+                    image = ui.interactive_image(media(view.shown), content=svg_overlay(view, marks, comments, hands),
+                                                 on_mouse=on_click, events=["click"], cross="red", sanitize=False
+                                                 ).classes("omr-answer-image border cursor-crosshair").style(
+                                                     f"width: {view.w * px_per_mm:.0f}px; max-width: 100%")
+                stampable(image, copy, it, view)
+            side = "w-72" if mode else "w-[27rem]"
+            with ui.row().classes("no-wrap gap-4 items-stretch shrink-0"):
+                with ui.column().classes(f"{side} gap-1"):
+                    # right above the transcription: the page to open larger, then the arrows turning the page
+                    with ui.row().classes("items-center gap-1"):
+                        ui.button(icon="fullscreen",
+                                  on_click=lambda: zoom_dialog(view, marks, comments, hands, (0.5, 0.0), 1.0)) \
+                            .props("flat dense" + big).mark("page-zoom") \
+                            .tooltip("Open this page in a dialog, larger (to look at: the marks are made on the page)")
+                        ui.button(icon="chevron_left", on_click=lambda: turn(-1)) \
+                            .props("flat dense" + big + ("" if index else " disable")).mark("page-prev") \
+                            .tooltip("Previous page")
+                        ui.label(f"Page {index + 1} / {len(views)}").classes("font-bold").mark("page-number")
+                        ui.button(icon="chevron_right", on_click=lambda: turn(1)) \
+                            .props("flat dense" + big + ("" if not last else " disable")).mark("page-next") \
+                            .tooltip("Next page")
+                    if not view.sketch:
+                        ui.label("Transcription (model, may be wrong: editable)").classes("text-xs text-grey-7")
+                        ui.textarea(value=g.transcription(store, copy, it, view.n) or "",
+                                    on_change=lambda e: g.edit_transcription(db(), copy, it, view.n, e.value or "")
+                                    ).classes("w-full grow omr-fill text-sm font-mono").props("outlined dense rows=1")
+                        buttons.append(ui.button("Transcribe", icon="subject",
+                                                 on_click=lambda: transcribe_one(copy, it, view)).props("flat dense"))
+                    if not last:
+                        ui.label("The comment is on the last page.").classes("text-xs text-grey-7")
+                if last:
+                    with ui.column().classes(f"{side} gap-1"):
+                        ui.label("Comment (placed with the Comment tool)").classes("text-xs text-grey-7")
+                        with ui.row().classes("w-full no-wrap items-start gap-1"):
+                            box = ui.textarea(value=g.draft(store, copy, it, view.n)["text"],
+                                              on_change=lambda e: comment_edited(e.value, copy, it, view, box)
+                                              ).classes("grow text-sm").props("outlined dense autogrow")
+                            show_verdict(box, copy, it, view)
+                            ui.button(icon="add_comment", on_click=lambda: place_comment(copy, it, view, box.value)) \
+                                .props("flat dense round").tooltip("Place this comment: then click on the answer")
+                        gen = ui.button("Auto comment", icon="auto_awesome").props("flat dense") \
+                            .tooltip("Written from the transcription of every page")
+                        buttons.append(gen)
+                    gen.on_click(lambda: auto_generate_pages(copy, it, views, box, gen))
 
     def blank_row(view: View, on_click, buttons: list, column_mm: float, prompt_w: str) -> None:
         """One blank of a list of them (row_mode), compact: the prompt, its solution in green
@@ -2522,7 +2595,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     def answer_figure(view: View, marks, comments, hands, width: str):
         """The answer image with its marks and comments drawn over it, read-only, `width` wide."""
         w, h = view.w * PX_PER_MM, view.sh * PX_PER_MM
-        with ui.element("div").classes("relative border").style(
+        with ui.element("div").classes("relative border omr-crop").style(   # omr-crop: the negative crops' switch
                 f"width: {width}; aspect-ratio: {w:.0f} / {h:.0f}") as figure:
             ui.element("img").props(f'src="{media(view.shown)}" loading="lazy"') \
                 .classes("absolute inset-0 w-full h-full")
@@ -2531,10 +2604,12 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     sanitize=False).classes("absolute inset-0 w-full h-full")
         return figure
 
-    def zoom_dialog(view: View, marks, comments, hands, at: tuple[float, float] = (0.5, 0.5)) -> None:
-        """The zoom tool: the answer read-only, opened at ZOOM_START times the dialog's width and
+    def zoom_dialog(view: View, marks, comments, hands, at: tuple[float, float] = (0.5, 0.5),
+                    start: float = ZOOM_START) -> None:
+        """The zoom tool: the answer read-only, opened at `start` (ZOOM_START) times the dialog's width and
         scrolled to centre the tapped place `at` (shares of the image's width and height); pinched with
-        two fingers or enlarged with + / − (it then scrolls)."""
+        two fingers or enlarged with + / − (it then scrolls). The page button of answer pages opens it at
+        the dialog's width (start 1), at the top of the image (at y 0)."""
         with ui.dialog().props("full-width") as dialog, ui.card().classes("w-full gap-2"):
             with ui.row().classes("items-center w-full gap-1"):
                 ui.button(icon="zoom_out", on_click=lambda: resize(1 / 1.5)).props("flat dense" + big)
@@ -2544,7 +2619,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             # one finger scrolls, two fingers enlarge the answer (not the page): below
             with ui.element("div").classes("w-full overflow-auto").style(
                     "max-height: 80vh; touch-action: pan-x pan-y") as box:
-                figure = answer_figure(view, marks, comments, hands, f"{100 * ZOOM_START:.0f}%")
+                figure = answer_figure(view, marks, comments, hands, f"{100 * start:.0f}%")
         # the width as a percentage of the box, 100–400 %
         size = f"(f, k) => f.style.width = Math.max(100, Math.min(400, (parseFloat(f.style.width) || 100) * k)) + '%'"
 
@@ -2923,6 +2998,31 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         if refresh:   # a fill the gaps: the gaps transcribed for the comment shown in its list
             refresh_answer()
 
+    async def auto_generate_pages(copy: int, it: g.Item, views: list, box, button) -> None:
+        """Auto comment of an item of answer pages: written from the transcription of every page (each made
+        if missing), joined, and put in the comment box of the last page."""
+        job = claim_model("comment", f"{it.label}, copy {copy}", 1)
+        if not job:
+            return
+        button.props("loading")
+        try:
+            texts = [await transcription_of(copy, it, v) for v in views if not v.sketch]
+            sug, _ = await generate_comment(copy, it, views[-1], "\n\n".join(t.strip() for t in texts if t and t.strip()))
+            box.set_value(sug)
+            show_verdict(box, copy, it, views[-1])
+            job["done"] = 1
+        except OllamaCancelled:
+            job["cancel"] = True
+        except OllamaTimeout as e:
+            job["error"] = "timed out"
+            ui.notify(f"The model timed out: {e} (timeouts in Settings)", type="warning")
+        except (OllamaError, ValueError) as e:
+            job["error"] = "model not available"
+            ui.notify(f"Model not available: {e}", type="negative")
+        finally:
+            job["running"] = False
+            button.props(remove="loading")
+
     async def transcribe_one(copy: int, it: g.Item, view: View, redraw: bool = True) -> None:
         job = claim_model("transcribe", f"{it.label}, copy {copy}", 1)
         if not job:
@@ -3223,6 +3323,13 @@ def row_mode(it: g.Item, views: list) -> bool:
     return len(it.areas) > 1 and [v.n for v in views] == list(range(1, len(it.areas) + 1))
 
 
+def page_mode(it: g.Item, views: list) -> bool:
+    """An item made of answer pages (`pages:` of an open question): several areas, each on a page of its own
+    and about as tall as the page. Grading shows one page at a time, the comment on the last one."""
+    return (len(views) > 1 and row_mode(it, views) and len({v.page for v in views}) == len(views)
+            and CTX.layout is not None and all(v.h >= 0.5 * CTX.layout.height for v in views))
+
+
 def gaps_answer(copy: int, it: g.Item, view: View) -> str:
     """A fill the gaps' answer for the comment model: one line per gap, its transcription."""
     store = db()
@@ -3260,9 +3367,10 @@ async def generate_comment(copy: int, it: g.Item, view: View, answer_text: str |
     if answer_text is None:
         answer_text = await transcription_of(copy, it, view)
     target = it
+    all_views = views_of(copy, it)
     if view.gaps:   # a fill the gaps: the model sees each gap's answer and solution
         target = replace(it, solution="\n".join(f"gap {k}: {s}" for k, (_, s) in enumerate(it.areas, 1)))
-    elif row_mode(it, views_of(copy, it)):
+    elif row_mode(it, all_views) and not page_mode(it, all_views):   # (answer pages: the whole question and solution)
         # one blank of a list: the model sees that line and its own solution
         prompt, solution = it.areas[view.n - 1]
         target = replace(it, text=f"{it.text}\n\nThis answer is for: {prompt}", solution=solution)
@@ -3289,7 +3397,10 @@ def start_job(what: str, items: list[g.Item], label: str) -> None:
                     continue
                 if what == "comment" and g.is_commented(store, c, it):
                     continue
-                out += [(c, it, v) for v in views_of(c, it)
+                views = views_of(c, it)
+                if what == "comment" and page_mode(it, views):
+                    views = views[-1:]   # answer pages: one comment, on the last page, from every page
+                out += [(c, it, v) for v in views
                         if what == "comment" or (not v.sketch and any(
                             g.transcription(store, c, it, x.n) is None for x in v.gaps or [v]))]
         return out
@@ -3305,7 +3416,12 @@ def start_job(what: str, items: list[g.Item], label: str) -> None:
                     if what == "transcribe":
                         await transcription_of(c, it, v)
                     elif not g.draft(db(), c, it, v.n)["text"]:
-                        await generate_comment(c, it, v)
+                        pages = views_of(c, it)
+                        if page_mode(it, pages):   # answer pages: the comment is written from every page
+                            texts = [await transcription_of(c, it, x) for x in pages if not x.sketch]
+                            await generate_comment(c, it, v, "\n\n".join(t.strip() for t in texts if t and t.strip()))
+                        else:
+                            await generate_comment(c, it, v)
                 except OllamaCancelled:
                     break
                 except OllamaTimeout:
@@ -3406,6 +3522,18 @@ def settings_footer(on_display, grading: bool = False, extra: Callable | None = 
             else:
                 ui.switch("Larger crops", value=CTX.settings["shown_pad"], on_change=larger) \
                     .tooltip("Half a line of the page more above and below each answer: room for handwriting")
+            if theme.dark_theme():   # the crops as a negative: only in the dark theme (on by default)
+                def negative(e) -> None:
+                    CTX.settings["negative_crops"] = bool(e.value)
+                    settings.save(CTX.settings)
+                    ui.run_javascript(theme.theme_js())   # the style put into the page again
+                if touch:
+                    ToggleButton("invert_colors", "negative", CTX.settings["negative_crops"], negative) \
+                        .mark("negative-crops")
+                else:
+                    ui.switch("Negative crops", value=CTX.settings["negative_crops"], on_change=negative) \
+                        .mark("negative-crops").tooltip("The scanned answers as a negative: light ink on a dark "
+                                                        "page (the marks you draw keep their colours)")
             if touch:   # the pause set on the PC
                 ToggleButton("fast_forward", "auto next", CTX.settings["auto_next"], lambda e: auto_next(e.value)).mark("auto-next")
                 return
@@ -3482,7 +3610,7 @@ def qq_svg(ordered: list[float], expected: list[float], mean: float, std: float)
     def y(v: float) -> float:
         return height - bottom - (height - bottom - 6) * (v - low) / (high - low)
 
-    out = [f'<svg width="100%" viewBox="0 0 {width} {height}" style="display: block" font-family="sans-serif" '
+    out = [f'<svg class="omr-plot" width="100%" viewBox="0 0 {width} {height}" style="display: block" font-family="sans-serif" '
            f'font-size="9"><line x1="{x(low):.1f}" y1="{y(low):.1f}" x2="{x(high):.1f}" y2="{y(high):.1f}" '
            f'stroke="{PLOT_MUTED}" stroke-dasharray="4 3"/>',
            f'<line x1="{left}" y1="{height - bottom}" x2="{width - 6}" y2="{height - bottom}" stroke="{PLOT_MUTED}"/>'
@@ -3797,7 +3925,7 @@ def grading_svg(spec: dict, scores: dict | None) -> str:
 
     # the axis for the lines dragged in the browser (drag_plot.js): pixels of 0 and of `top`
     # as wide as its place, keeping its proportions (up to a height)
-    out = [f'<svg width="100%" viewBox="0 0 {PLOT_W} {PLOT_H}" style="display: block; max-height: 360px" '
+    out = [f'<svg class="omr-plot" width="100%" viewBox="0 0 {PLOT_W} {PLOT_H}" style="display: block; max-height: 360px" '
            f'font-family="sans-serif" font-size="11" data-x0="{left}" data-x1="{right}" data-top="{top:g}">']
 
     def draggable(key: str, value: float, low: float, high: float, y_top: float, y_bottom: float,
@@ -3853,7 +3981,7 @@ def letter_ranks(spec: dict) -> dict[str, float]:
 
 def svg_open(height: int) -> str:
     """An SVG as wide as its place, keeping its proportions."""
-    return (f'<svg width="100%" viewBox="0 0 {PLOT_W} {height}" style="display: block" '
+    return (f'<svg class="omr-plot" width="100%" viewBox="0 0 {PLOT_W} {height}" style="display: block" '
             f'font-family="sans-serif" font-size="11">')
 
 
@@ -3893,7 +4021,12 @@ def curve_svg(spec: dict) -> str:
             out.append(f'<polygon points="{x(z0):.1f},{base} {points} {x(z1):.1f},{base}" '
                        f'fill="{grade_color(ranks.get(name, 0), 0.62)}">'
                        f'<title>{html.escape(name)}: {share:g}% of the students</title></polygon>')
-            labels.append((x((z0 + z1) / 2), name))
+            centre = x((z0 + z1) / 2)
+            if len(shares) > 1 and k == len(shares) - 1:   # the leftmost letter (a wide tail): near its line
+                centre = max(centre, x(z1) - 12)
+            elif len(shares) > 1 and k == 0:               # the rightmost letter (a wide tail): near its line
+                centre = min(centre, x(z0) + 12)
+            labels.append((centre, name))
         if k > 0:   # the boundary with the letter above: between the boundaries next to it
             low = z_at((cumulative - share) * 100 / total) + z_max
             high = z_at((cumulative + shares[k - 1][1]) * 100 / total) + z_max
@@ -3911,8 +4044,8 @@ def curve_svg(spec: dict) -> str:
     out.append(f'<polyline points="{points}" fill="none" stroke="#000" stroke-width="2"/>'
                f'<line x1="{left}" y1="{base}" x2="{right}" y2="{base}" stroke="#000"/>')
     for lx, name, row in staggered(labels):   # above the curve where they are close
-        out.append(f'<text x="{lx:.1f}" y="{base - 6 - 12 * row}" text-anchor="middle" fill="{PLOT_INK}" '
-                   f'font-weight="bold">{html.escape(name)}</text>')
+        out.append(f'<text class="omr-letter" x="{lx:.1f}" y="{base - 6 - 12 * row}" text-anchor="middle" '
+                   f'fill="{PLOT_INK}" font-weight="bold">{html.escape(name)}</text>')
     out.append("</svg>")
     return "".join(out)
 
@@ -3962,8 +4095,8 @@ def histogram_svg(spec: dict, scores: dict | None) -> str:
                        f'fill="{grade_color(ranks.get(name, 0), 0.62)}" stroke="#fff" stroke-width="1">'
                        f'<title>{k * width}–{k * width + width}%: {count} {html.escape(name or "?")}</title></rect>')
             if name and y(level) - y(level + count) >= 12:   # the letter at the bottom of its part, if it fits
-                out.append(f'<text x="{x(k * width + width / 2):.1f}" y="{y(level) - 3:.1f}" text-anchor="middle" '
-                           f'fill="{PLOT_INK}" font-size="10" pointer-events="none">{html.escape(name)}</text>')
+                out.append(f'<text class="omr-letter" x="{x(k * width + width / 2):.1f}" y="{y(level) - 3:.1f}" '
+                           f'text-anchor="middle" fill="{PLOT_INK}" font-size="10" pointer-events="none">{html.escape(name)}</text>')
             level += count
     if fit:   # the Gaussian of the same mean and standard deviation, scaled to the counts
         points = " ".join(f"{x(top * i / 100):.1f},{y(n * width * fit.pdf(top * i / 100)):.1f}" for i in range(101))
@@ -3995,7 +4128,8 @@ def grading_editor(spec: dict, on_change: Callable[[dict], None], scores: dict |
             drawn["plot"].set_svg(grading_svg(spec, scores))
         if "curve" in drawn:
             drawn["curve"].set_svg(curve_svg(spec))
-            drawn["histogram"].set_content(histogram_svg(spec, scores))
+            if "histogram" in drawn:
+                drawn["histogram"].set_content(histogram_svg(spec, scores))
 
     @ui.refreshable
     def body() -> None:
@@ -4026,9 +4160,10 @@ def grading_editor(spec: dict, on_change: Callable[[dict], None], scores: dict |
                 with ui.column().classes("grow min-w-0 gap-1"):
                     ui.label("The shares on a Gaussian").classes("text-xs text-grey-7")
                     drawn["curve"] = DragPlot(curve_svg(spec), moved).classes("w-full")
-                    ui.label("The scores of the sheets fully graded, by letter, and their Gaussian fit") \
-                        .classes("text-xs text-grey-7 mt-2")
-                    drawn["histogram"] = ui.html(histogram_svg(spec, scores), sanitize=False).classes("w-full")
+                    if scores is not None:   # no sheets (the user settings): the histogram has nothing to show
+                        ui.label("The scores of the sheets fully graded, by letter, and their Gaussian fit") \
+                            .classes("text-xs text-grey-7 mt-2")
+                        drawn["histogram"] = ui.html(histogram_svg(spec, scores), sanitize=False).classes("w-full")
 
     def moved(key: str, value: float) -> None:
         """A boundary dragged on a plot and released: of the scale (its letter's lowest percentage), or
@@ -4093,6 +4228,7 @@ def remember(key: str, value) -> None:
 
 @ui.page("/results")
 def results_page() -> None:
+    theme.apply("correct")
     header("Results")
     if not need_work():
         return
@@ -4235,6 +4371,7 @@ def results_page() -> None:
 
 @ui.page("/export")
 def export_page() -> None:
+    theme.apply("correct")
     header("Export")
     ui.query(".nicegui-content").classes("max-w-4xl mx-auto")   # this page's content: centred, at most so wide
     if not need_work():
@@ -4544,7 +4681,35 @@ def settings_page() -> None:
                         root.value, lambda p: (root.set_value(p), use_root(p)))).props("outline")
                     ui.button("Use", icon="check", on_click=lambda: use_root(root.value))
 
-            with fold("GUI settings", "tune", hint="How Grading looks and behaves."):
+            with fold("GUI settings", "tune", hint="How the app and Grading look and behave."):
+                entry("Dark theme", "The whole app in a dark theme, the tablet's Grading too.",
+                      "Applies at once here, and on the other pages when they load. The page background colour "
+                      "below is for the light theme only.")
+                ui.switch("Dark theme", value=CTX.settings["dark_theme"],
+                          on_change=lambda e: set_dark(bool(e.value))).mark("dark-theme")
+                ui.separator()
+                entry("Page background", "The colour behind the cards, on every page of the app (light theme).",
+                      "Applies at once here, and on the other pages when they load. Not used by the dark theme.")
+                with ui.row().classes("items-center gap-2"):
+                    def set_dark(on: bool) -> None:
+                        save("dark_theme", on)
+                        theme.sync_dark()   # the pages loaded from now on
+                        # the page drawn again for the new theme: switching it live left Quasar's components
+                        # (the cards' text) in the old one
+                        ui.navigate.reload()
+
+                    def set_page_color(value: str | None) -> None:
+                        if value and re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+                            save("page_color", value.lower())
+                            if not CTX.settings["dark_theme"]:
+                                ui.query("body").style(f"background: {value} !important")
+                    page_box = ui.color_input("Colour", value=theme.page_color(), on_change=lambda e: set_page_color(e.value))                         .classes("w-40").mark("page-color")
+                    reset_page = ui.button("Reset", icon="restart_alt",
+                                           on_click=lambda: page_box.set_value(theme.PAGE_GREY))                         .props("flat dense no-caps").tooltip("The default light grey")
+                    if CTX.settings["dark_theme"]:   # the colour is for the light theme: disabled in the dark one
+                        page_box.disable()
+                        reset_page.disable()
+                ui.separator()
                 entry("Stamp pen", "On a tablet, the stylus writes an X (two strokes) or a ~ (one stroke) on an answer.",
                       "A stroke is remembered, and shown in red, for this long after it ended: strokes closer "
                       "than that make one writing, and the mark is placed when it has passed.")
@@ -4562,11 +4727,6 @@ def settings_page() -> None:
                 entry("Comments on the answers", "Inline comments are drawn on the answer image in lines of "
                       "at most this many characters.", "Their own line breaks are kept.")
                 number("comment_wrap", "Wrap inline comments at", "characters", 20, 200)
-            with fold("Grading scales", "workspace_premium",
-                            hint="An exam can have its own grading, set in its Results tab."):
-                ui.label("The letter grades of every exam.").classes("text-sm text-grey-8")
-                grading_editor({k: CTX.settings[k] for k in grades.SPEC_KEYS},
-                               lambda spec: [save(k, v) for k, v in spec.items()])
 
         with ui.column().classes("gap-4 w-full min-w-0"):
             with fold("Offline AI features", "auto_awesome",
@@ -4610,6 +4770,14 @@ def settings_page() -> None:
                     with ui.row().classes("items-center gap-4"):
                         number(f"{use}_timeout", "Timeout", "s", 1, 3600)
                         number(f"{use}_tokens", "Max answer length", "tokens", 16, 32768)
+
+        # the grading scales: a card over both columns (below them), one column on a narrow window
+        with ui.element("div").classes("xl:col-span-2 w-full min-w-0"):
+            with fold("Grading scales", "workspace_premium",
+                      hint="An exam can have its own grading, set in its Results tab."):
+                ui.label("The default letter grades of new exams.").classes("text-sm text-grey-8")
+                grading_editor({k: CTX.settings[k] for k in grades.SPEC_KEYS},
+                               lambda spec: [save(k, v) for k, v in spec.items()])
     ui.label(f"Saved in {settings.path()}").classes("text-xs text-grey-7 w-full text-center")
 
 

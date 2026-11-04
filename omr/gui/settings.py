@@ -56,6 +56,10 @@ DEFAULTS = {"display": "normal", "quality": "original",
             # largest qwen3.5 the memory allows, convert.default_model); timeout and answer length not
             # shown in the app
             "conversion_model": "", "conversion_timeout": 600, "conversion_tokens": 8192,
+            "negative_crops": True,   # dark theme only: the answer crops shown as a negative (Grading footer switch)
+            "dark_theme": False,   # the app in a dark theme (Settings, GUI settings); the page colour below is for the light one
+            "page_color": "#e6e6e6",   # the background of every page of the app (Settings, GUI settings)
+            "init_dialog": True,   # Initialize: the dialog telling to go to the Exam editor tab, shown each time
             "conversion_discard": True,   # Convert, offline model: the solutions it writes emptied
             "conversion_solutions": False,   # Import, chat: the prompt asks the model to write the solutions
             "conversion_file": False,   # Import, chat: the prompt asks for a file to download (else in the chat)
@@ -81,7 +85,6 @@ DEFAULTS = {"display": "normal", "quality": "original",
             # the instructions box: the user's own rules (after the default ones, one per line) and
             # own text, as last saved in an exam; offered to the other exams and new ones
             "my_rules": "", "my_own_text": "",
-            "init_empty": False,   # Initialize: an empty exam instead of the example template
             "auto_next": True,  # grading: the next answer opens when one is marked done
             "shown_pad": True,  # grading: answers shown with half a line of the page more above and below
             "swipe_help": True,        # grading on a tablet: the two-finger swipe help dialog at each opening

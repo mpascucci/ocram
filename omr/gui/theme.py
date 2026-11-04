@@ -7,8 +7,13 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from nicegui import ui
+import json
+import re
 
+from nicegui import app, ui
+from starlette.responses import Response
+
+from . import settings
 from .common import home_button, open_path
 
 ORANGE = "#ea580c"   # generation
@@ -17,7 +22,7 @@ TEAL = "#0d9488"     # calibration
 NARROW = "max-w-3xl"   # the width of `card(narrow=True)`
 
 SECTIONS = {"generate": ORANGE, "correct": BLUE, "calibration": TEAL, "home": "#212121",
-            "settings": "#616161"}   # settings: grey, as its header (bg-grey-7)
+            "settings": "#616161"}   # settings: grey (its header is the home screen's, bg-grey-9)
 
 # status lines: icon, its colour, the text's colour class
 STATUS = {"ok": ("check_circle", "positive", ""), "warning": ("warning", "orange-9", "text-orange-9"),
@@ -26,11 +31,123 @@ STATUS = {"ok": ("check_circle", "positive", ""), "warning": ("warning", "orange
 DIALOG_SIZES = {"sm": "w-[32rem]", "md": "w-[36rem]", "lg": "w-[48rem]", "xl": "w-[64rem]"}
 
 
+PAGE_GREY = "#e6e6e6"   # the default page background: a light grey, solid
+
+
+PAGE_CSS = "/omr-page.css"   # the same background on every page (a style sheet linked from each, read at each load)
+
+
+def page_color() -> str:
+    """The page background chosen in the user settings (a #rrggbb colour), else PAGE_GREY."""
+    value = str(settings.load().get("page_color", ""))
+    return value if re.fullmatch(r"#[0-9a-fA-F]{6}", value) else PAGE_GREY
+
+
+DARK_PAGE = "#121212"   # the page background of the dark theme (the user's page colour is for the light one)
+DARK_LABEL = "#b3b3b3"  # every grey text of the cards (text-grey-6 to 9): 70% white
+DARK_CARD = "#343434"   # the cards and panels there (Quasar's #1d1d1d, 10% towards white)
+
+# the dark theme: Quasar's own dark mode restyles its components; what the app colours by hand is here.
+# NiceGUI puts Quasar's `!important` rules in a CSS layer (quasar_importants), and a layered !important
+# beats an unlayered one: ours go in its first layer (theme), which wins among the important ones.
+DARK_CSS = f"""
+@layer theme {{
+body.body--dark {{ background: {DARK_PAGE} !important; }}
+body.body--dark .q-card, body.body--dark .bg-white {{ background: {DARK_CARD} !important; }}
+body.body--dark .bg-grey-1, body.body--dark .bg-grey-2 {{ background: {DARK_CARD} !important; }}
+body.body--dark .text-black {{ color: #eeeeee !important; }}
+body.body--dark .text-grey-6, body.body--dark .text-grey-7, body.body--dark .text-grey-8,
+body.body--dark .text-grey-9 {{ color: {DARK_LABEL} !important; }}
+body.body--dark .omr-keep-white {{ background: #ffffff !important; }}
+body.body--dark .bg-red-1 {{ background: #4a2528 !important; }}   /* the transcription and comment boxes when the model was wrong */
+body.body--dark .omr-picker .bg-blue-1 {{ background: #274b6d !important; }}   /* the selected row of the folder selector */
+body.body--dark .omr-keep-light .bg-white {{ background: #ffffff !important; }}
+body.body--dark .omr-keep-light .bg-grey-2 {{ background: #eeeeee !important; }}
+body.body--dark .omr-keep-light .q-field__native, body.body--dark .omr-keep-light .q-field__control {{ color: #000000 !important; }}
+}}
+body.body--dark .omr-plot [fill="#37474f"] {{ fill: #cfd8dc; }}
+body.body--dark .omr-plot [stroke="#37474f"] {{ stroke: #cfd8dc; }}
+body.body--dark .omr-plot [fill="#000"] {{ fill: #e0e0e0; }}
+body.body--dark .omr-plot [stroke="#000"] {{ stroke: #e0e0e0; }}
+body.body--dark .omr-plot .omr-letter {{ fill: #37474f; }}
+body.body--dark .omr-keep-light {{ color: #000000; }}
+body.body--dark .cm-editor {{ background: #1e1e1e; color: #dddddd; }}
+body.body--dark .cm-gutters {{ background: #1e1e1e; color: #888888; border: none; }}
+body.body--dark .cm-cursor {{ border-left-color: #dddddd; }}
+"""
+
+
+def dark_theme() -> bool:
+    return bool(settings.load().get("dark_theme"))
+
+
+def dark_js(on: bool) -> str:
+    """Quasar's dark mode on or off in this page, and the class that lets the light page show again
+    (the dark page colour is painted from the page's first moment, before Quasar is ready). On, a
+    watcher puts Quasar's dark mode back if anything on the page resets it (Grading was left light)."""
+    return ("(() => { const dark = " + ("true" if on else "false") + ";"
+            " if (window.omrDarkWatch) { window.omrDarkWatch.disconnect(); window.omrDarkWatch = null; }"
+            " const apply = () => { if (window.Quasar && Quasar.Dark && Quasar.Dark.isActive !== dark) Quasar.Dark.set(dark); };"
+            " apply(); document.body.classList.toggle('omr-light', !dark);"
+            " if (dark) { window.omrDarkWatch = new MutationObserver(apply);"
+            " window.omrDarkWatch.observe(document.body, {attributes: true, attributeFilter: ['class']}); } })();")
+
+
+# the answer crops as a negative (the scan's image only: the marks drawn over it keep their colours)
+NEGATIVE_CSS = ("body.body--dark .omr-answer-image img, body.body--dark .omr-crop img "
+                "{ filter: invert(1) hue-rotate(180deg); }\n")
+
+
+def theme_css(negative: bool = False) -> str:
+    """The style sheet of the theme: the user's page colour (light), the dark rules; `negative`: also the
+    negative crops when the setting is on (only in the style put into the page, so that the Grading
+    footer's switch can change it without a reload)."""
+    css = f"body:not(.body--dark) {{ background: {page_color()} !important; }}" + DARK_CSS
+    if negative and settings.load().get("negative_crops"):
+        css += NEGATIVE_CSS
+    if dark_theme():   # also without Quasar's class: the colours must not depend on its dark mode being on
+        css += DARK_CSS.replace("body.body--dark", "body:not(.omr-light)")
+    return css
+
+
+@app.get(PAGE_CSS)
+def page_css() -> Response:
+    return Response(theme_css(), media_type="text/css", headers={"Cache-Control": "no-store"})
+
+
+def theme_js() -> str:
+    """Dark mode, and the style sheet put into the page itself (not only linked): the Grading page didn't
+    take the linked one's rules."""
+    return dark_js(dark_theme()) + (
+        " (() => { let s = document.getElementById('omr-theme');"
+        " if (!s) { s = document.createElement('style'); s.id = 'omr-theme'; document.head.appendChild(s); }"
+        f" s.textContent = {json.dumps(theme_css(negative=True))}; }})();")
+
+
+def sync_dark() -> None:
+    """NiceGUI renders each page with Quasar already in dark (or light) mode from `app.config.dark`: no
+    switch after the page loaded (a heavy page like Grading connected before Quasar was ready, and was reset to light)."""
+    app.config.dark = dark_theme()
+
+
+app.on_startup(sync_dark)   # after ui.run's own config: every page, the tablet's too
+app.on_connect(lambda client: client.run_javascript(theme_js()))   # and again once connected, with the style sheet in the page
+
+
+ui.add_head_html(f'<link rel="stylesheet" href="{PAGE_CSS}">', shared=True)
+
+
+BLUE_DARK = "#5898d4"   # the correction section's primary in the dark theme: brighter, the header's blue is too dark there
+
+
 def apply(section: str) -> None:
-    """The section's colour as the primary colour (buttons, card borders), a light grey page so the
-    white cards stand out."""
-    ui.colors(primary=SECTIONS[section])
-    ui.query("body").classes("bg-grey-1")
+    """The section's colour as the primary colour (buttons, card borders); in the dark theme the
+    correction section's is brighter (BLUE_DARK)."""
+    ui.colors(primary=BLUE_DARK if section == "correct" and dark_theme() else SECTIONS[section])
+    # every tab (ui.tabs) with a faint background in the section's colour, a stronger one when active
+    ui.add_css(".q-tabs .q-tab { background: color-mix(in srgb, var(--q-primary) 7%, transparent); "
+               "border-radius: 6px 6px 0 0; } "
+               ".q-tabs .q-tab--active { background: color-mix(in srgb, var(--q-primary) 16%, transparent); }")
 
 
 @contextmanager

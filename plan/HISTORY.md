@@ -90,3 +90,59 @@
 2026-11-04 12:50 — Grading statistics, stage 2: the aggregates (stats.summary) and the CSV (stats.write_csv, long format, format_version, small_group under 10 copies): context, reading against the corrector's decisions, identification per model, flags, active time per page and device (gaps capped at 2 min, pause to resume counting zero, PC and tablet as separate streams), time per answer by question type and per copy as distributions, Read's machine time, transcriptions and suggested comments per model; copies left out; tests
 2026-11-04 13:45 — Grading statistics, stage 3: "Record grading statistics" switch in Scan & Read's Exam card (off by default); Pause in the header (PC and tablet) while it is on, an overlay resumed by the first click or key (Grading's shortcuts off meanwhile), its time not counted; Export's Grading statistics card: the dialog (neutral course and grader codes, term, exam type, computer, scan resolution, scanning time, students left out, not saved), the CSV named from the codes, then Delete detailed statistics (store and snapshot copy, VACUUM, recording turned off); tests
 2026-11-04 13:52 — Grading statistics: the header's Pause button reads "Pause logging stats"
+2026-11-04 14:10 — Editor: text areas of the cards refitted to their text whenever their width changes (they stayed short after an import until another click)
+2026-11-04 14:30 — Editor: Ctrl+B / Ctrl+I in the cards' text areas wrap the selection in *bold* / _italic_ (again: unwrap)
+2026-11-04 14:55 — Cards' text areas: lines starting with == or === are headings (styled in omr.typ; a single = stays escaped); the (i) formatting table and the guide show them
+2026-11-04 15:05 — Headings == and === always in black
+2026-11-04 15:40 — Cards' free-text fields (question texts, comments, model answers, Text boxes): a newline typed in the text area prints as a line break (a backslash at the end of the line in the source; not beside a blank line, a list item, a heading or at the end); options, gaps, cells and header rules unchanged
+2026-11-04 16:20 — Cards' free-text fields are CodeMirror fields: bold and italic words shown bold and italic (their * and _ dimmed), == sections in bold, code and math coloured as typed; the hint while empty, spellcheck, Ctrl+B / Ctrl+I kept
+2026-11-04 16:40 — Question cards: small labels "Question text" and "Expected solution (optional, for the solutions PDF)" above the fields (no more hints inside)
+2026-11-04 16:55 — Editor formatting table (the (i) panels and the Text formatting dialog): the Ctrl+B / Ctrl+I shortcuts in parentheses after the bold and italic examples
+2026-11-04 17:10 — Editor + Add question menu: the new questions come empty (title and points of the template's example kept; question texts, options' texts, gap texts and solutions removed)
+2026-11-04 17:35 — Generate card 2, Import tab: new button "Import existing .typ file" (a .typ exam used as it is, with the images it refers to, trial build shown) before the old one, renamed "Convert from another format"; only offered while the folder has no exam
+2026-11-04 17:45 — Import existing .typ file: after Import, the Exam editor tab opens
+2026-11-04 17:55 — Import existing .typ file: no dialog nor check, the chosen file is taken as it is and the Exam editor opens
+2026-11-04 18:05 — Import existing .typ file: every file the source refers to by a relative path (images, data, any static content) is copied silently
+2026-11-04 18:15 — Import existing .typ file: a non-blocking warning lists the files the source mentions that were not found next to it
+2026-11-04 18:25 — Import existing .typ file: no jump to the editor; a dialog confirms the import (missing files warned) and says to click the Exam editor tab
+2026-11-04 18:40 — Generate card 1: "Clear folder" button deleting all the working folder's content after a warning dialog (refused for a drive root, the home folder, or a folder holding code)
+2026-11-04 18:50 — Generate's folder selector dialogs (Browse the working folder, Import existing .typ file) open on the folder that contains the working folder
+2026-11-04 19:05 — Generate card 2: the last buttons of the Initialize and Import tabs aligned to the right
+2026-11-04 19:20 — Generate: cards 3 (Class list) and 4 (Exam copies PDF) side by side from the xl breakpoint, one column below
+2026-11-04 19:30 — Generate card 4 (Exam copies PDF) always shown, its fields and button disabled until the folder has an exam source
+2026-11-04 19:40 — Generate: cards 3 and 4 the same height
+2026-11-04 19:45 — Generate card 3: the buttons aligned to the card's bottom
+2026-11-04 19:55 — Generate card 2: the Initialize and Import tabs get a faint orange background (a stronger one for the active tab)
+2026-11-04 20:20 — Folder/file selector dialog: no text selection, so a double click on a folder no longer shows the browser's mini menu
+2026-11-04 20:35 — Working folder line (Generate and Scan and read): Change opens the folder selector dialog at once (one level up), the chosen folder is used immediately
+2026-11-04 21:00 — Exam editor header card: labels Exam Title / Subtitle / Header, and the empty-field hints Title, Subtitle above the main title, Header, ABC1 · F26 · Q
+2026-11-04 21:30 — Initialize tab: the course code field starts at ABC1
+2026-11-04 21:45 — Initialize: a warning dialog (Cancel / Initialize anyway) when the exam's date was never changed from today's default
+2026-11-04 22:05 — Generate card 4: the file name field removed (the exam copies PDF keeps its default name)
+2026-11-04 22:15 — Coloured tabs everywhere: every tab gets a faint background in the section's colour (stronger when active), set once in theme.apply
+2026-11-04 22:30 — Generate card 2: Example/Empty toggle removed; Initialize makes an empty exam; new "Demo template" button (white) to its left makes the example template
+2026-11-04 22:45 — Generate: dialog after Initialize / Demo template (go to the Exam editor tab, come back to print; checkbox to show it next time); card 3's button styled like Demo template; the buttons of cards 3 and 4 at the card's bottom right
+2026-11-04 23:00 — Home screen: the cards centred vertically, light grey background (black at 0.1)
+2026-11-04 23:15 — Generate, Grading and Settings pages get the home screen's grey background (black at 0.1; theme.PAGE_GREY)
+2026-11-04 23:35 — Pages' grey (home, Generate, Grading, Settings): a solid #e6e6e6 (the same as black at 0.1 over white), identical wherever it is painted
+2026-11-04 23:58 — Settings, GUI settings card: a Page background colour (default light grey), the same on every page of the app, applied to every page through a style sheet read at each load (the tablet gate lets it through)
+2026-11-04 23:59 — Settings: the Grading scales card spans both columns (below them); the header has the home screen's colour
+2026-11-05 00:05 — Settings, Grading scales: with the distribution method, the bottom histogram is hidden (it stays in Results)
+2026-11-05 00:15 — Grading curve plot: the labels of the first and last letters (D and A by default) stay close to their vertical line instead of the middle of their wide tail
+2026-11-05 00:20 — Settings, Grading scales: the label reads "The default letter grades of new exams."
+2026-11-05 00:40 — Settings, GUI settings: a Dark theme switch (Quasar's dark mode on every page, the tablet's Grading too, the hand-coloured backgrounds, labels, plots and code editors adapted); the page background colour is for the light theme only and disabled in the dark one
+2026-11-05 00:55 — Dark theme: cards 10% lighter; the Overview table keeps its light look and black text; the letters of the curve and histogram plots stay dark
+2026-11-05 01:10 — Dark theme: Quasar's dark mode is part of each page from the start (app.config.dark), so the heavy Grading page gets it too (control bar, question panel, footer)
+2026-11-05 01:20 — Dark theme: every grey text of the cards the same grey, 70% white (#b3b3b3); the input labels as Quasar draws them
+2026-11-05 01:40 — Tablet pairing QR code: a white background (and a white tile in the dark theme too) for contrast
+2026-11-05 01:55 — Dark theme: the dark colours no longer depend on Quasar's own dark class and a watcher keeps its dark mode on (the Grading page stayed light)
+2026-11-05 02:10 — Dark theme: the style sheet is also put into each page by the script that switches dark mode on (the Grading page ignored the linked one)
+2026-11-05 02:25 — Dark theme: the important rules go in NiceGUI's first CSS layer (Quasar's !important rules live in a layer that beat unlayered ones: white bars stayed white on Grading)
+2026-11-05 02:40 — Generate: Demo template and Import class list buttons styled like Start new (outline), in both themes
+2026-11-05 02:55 — Settings, Dark theme switch: the page reloads after the switch (the card titles stayed white when going back to light)
+2026-11-05 03:10 — Generate: after Initialize or Import existing .typ file the page is loaded again first (the Exam editor tab enabled) and the confirmation dialog is shown on it
+2026-11-05 03:20 — Dark theme: the selected row of the folder/file selector dialog a dark blue (#274b6d), not the light blue under white text
+2026-11-05 09:10 — Correction pages: Flags, Results and Export now set the section colour too; in the dark theme the correction's primary blue is the brighter #5898d4 on all of them
+2026-11-05 10:05 — Grading, dark theme only: a Negative crops switch in the footer (on by default) showing the scanned answers as a negative (CSS filter on the image, the marks keep their colours); setting negative_crops
+2026-11-05 10:20 — Dark theme: the transcription and comment boxes marked wrong (faint red) get a dark red background, the text stays readable
+2026-11-05 11:30 — Grading, answer pages (an open question with pages:): one page at a time, with the page arrows and a full-screen button above the transcription box (no keys; the dialog opens at its width, at the top of the page), the comment box and Auto comment only on the last page (written from every page's transcription; the batch Comment job too)
