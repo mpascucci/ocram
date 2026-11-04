@@ -1490,15 +1490,18 @@ def test_exam_editor_save_deletes_copies(tmp_path):
         user.find(marker="q1-fold").elements.pop().value = True
         user.find(marker="q1-0-option0").elements.pop().value = "`str`"
         user.find(marker="save").click()
-        await user.should_see("The exam copies PDF was deleted")
+        await user.should_see("moved to export/previous_versions/")
         assert not copies.exists()
+        kept = list((copies.parent / "previous_versions").glob("*.pdf"))   # moved, not deleted
+        assert [k.name for k in kept] == [copies.name] and kept[0].read_bytes() == b"%PDF copies"
         from omr.gui import app as A
         copies.write_bytes(b"%PDF copies")
-        A.CTX.settings["editor_build_on_save"] = True      # a build, the source unchanged: deleted too
+        A.CTX.settings["editor_build_on_save"] = True      # a build, the source unchanged: moved too
         try:
             user.find(marker="save").click()
-            await user.should_see("The exam copies PDF was deleted")
+            await user.should_see("moved to export/previous_versions/")
             assert not copies.exists()
+            assert len(list((copies.parent / "previous_versions").glob("*.pdf"))) == 2   # same name: numbered
             await user.should_see("Built: the proof-reading exam PDF", retries=200)   # the step over
         finally:
             A.CTX.settings["editor_build_on_save"] = False
@@ -1662,6 +1665,30 @@ def test_exam_editor_gaps_field(tmp_path):
 
     run_gui(tmp_path, scenario)
 
+
+def test_exam_editor_gaps_field_unclosed_math(tmp_path):
+    """An unclosed `$` typed in the gaps field (while a formula is started) is written as a dollar sign:
+    no error, nothing stale; closing it makes math."""
+    from omr.examfolder import ExamInfo, init_exam
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("Q3")
+        user.find(marker="q3-fold").elements.pop().value = True
+        field = user.find(marker="q3-0-text").elements.pop()
+        good = field.value
+        field.value = good + " $"
+        await user.should_not_see("math ($) is not closed")
+        user.find(marker="save").click()
+        await user.should_see("Saved quiz.typ")
+        assert "\\$" in nth_sub(source, 2)
+        field.value = good + " $x$"
+        user.find(marker="save").click()
+        await user.should_see("Saved quiz.typ")
+        assert nth_sub(source, 2).endswith(" $x$\n]")
+
+    run_gui(tmp_path, scenario)
 
 
 def test_exam_editor_make_gap(tmp_path, monkeypatch):

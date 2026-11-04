@@ -988,7 +988,7 @@ def escape(s: str, keep: str = "", breaks: bool = False) -> str:
             out.append(s[i:i + 2])
             i += 2
             continue
-        if (c in ESCAPED and c not in keep) or (_line_start(s, i) and ((c == "=" and not HEADING.match(s, i))
+        if (c in ESCAPED and c not in keep) or c in "`$" or (_line_start(s, i) and ((c == "=" and not HEADING.match(s, i))
                                                                        or (c == "/" and after == " "))) \
                 or (c == "/" and after in ("/", "*") and not (i > 0 and s[i - 1] == ":")):   # a link's // kept
             out.append("\\" + c)

@@ -30,7 +30,7 @@ from .. import convert, editor as E, snapshot
 from .common import open_once, run_step, step_dialog, STEP
 from .generate import build_both, color_select, copies_pdf, guide_dialog, tabs
 from .importexam import convert_dialog
-from ..examfolder import BUILD, TEMPLATE, config as exam_config, exam_source, print_pdf, sync_codes
+from ..examfolder import BUILD, TEMPLATE, archive_copies, config as exam_config, copies_pdfs, exam_source, sync_codes
 
 KEYS = itertools.count(1)
 # the cards' left border; a skipped question's card is gray, a section's blue (omr-skipped, omr-section)
@@ -1926,16 +1926,22 @@ def edit_page() -> None:
                     for a, z, c in E.gap_marks(value, E.delimiters(sub))]
 
         def changed(value: str) -> None:
+            problem = ""   # the Typst the text makes can't be written (an unclosed `$`...): said under the field
             try:
                 body = E.gaps_body(value)
                 E.code_gaps(value, E.delimiters(sub))
             except ValueError as e:
                 sub.gaps_error, sub.edited = str(e), True
             else:
-                sub.gaps_error = ""
-                update(body)
+                try:
+                    update(body)
+                except E.EditorError as e:
+                    sub.gaps_error, sub.edited = str(e), True
+                    problem = "❌ " + re.sub(r"^line \d+: ", "", str(e)) + ": the exam keeps its previous text until this is fixed"
+                else:
+                    sub.gaps_error = ""
             field.decorations = colours(value)
-            info.set_text(count(value))
+            info.set_text(problem or count(value))
             info.set_visibility(bool(info.text))
             info.classes(replace="text-xs " + ("text-negative" if sub.gaps_error else "text-grey-7"))
 
@@ -2162,16 +2168,15 @@ def edit_page() -> None:
     def stale_copies() -> None:
         """The source changed or the exam is built again (the editor's Save, Build, a new colour): the
         exam copies PDF in export/ (its default name and the snapshot's) no longer matches the build and
-        is deleted (Make exam copies PDF builds and makes it again); kept once scans were read with it
-        (the snapshot keeps a copy anyway)."""
+        is moved to export/previous_versions/ (never deleted: it may be the one already printed; Make exam
+        copies PDF builds and makes a new one); kept once scans were read with it (the snapshot keeps a
+        copy anyway)."""
         if snapshot.read_with(folder) is not None:
             return
-        stale = [p for p in dict.fromkeys((print_pdf(source), copies_pdf(folder, source))) if p.exists()]
-        for p in stale:
-            p.unlink(missing_ok=True)
-        if stale:
-            ui.notify("The exam copies PDF was deleted (it no longer matches the exam): make it again "
-                      "in Generate", type="warning", multi_line=True)
+        moved = archive_copies([*copies_pdfs(source), copies_pdf(folder, source)])
+        if moved:
+            ui.notify("The exam copies PDF no longer matches the exam: it was moved to "
+                      "export/previous_versions/. Make a new one in Generate", type="warning", multi_line=True)
 
     def reload() -> None:
         load()

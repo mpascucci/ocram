@@ -24,7 +24,7 @@ from .. import convert, editor, items, printconfig, snapshot
 from ..build import exam_color
 from .common import (ROSTER_EXT, build, class_list_dialog, open_once, open_path, pick_path, process_rows, run_step,
                      settings_button, step_status)
-from ..examfolder import (BUILD, clear_folder, clear_problem, EXAM_KINDS, EXPORT, STYLE, STYLE_SOURCE, TERMS, ExamInfo, config as exam_config, copies_file,
+from ..examfolder import (BUILD, PREVIOUS_VERSIONS, archive_copies, copies_pdfs, clear_folder, clear_problem, EXAM_KINDS, EXPORT, STYLE, STYLE_SOURCE, TERMS, ExamInfo, config as exam_config, copies_file,
                           exam_source, id_label, import_typ, init_exam, init_problem, items_file, layout_file as layout_file_of,
                           print_pdf as print_name, roster_path, save_class_list, save_config, typ_files)
 from .importexam import convert_dialog
@@ -54,7 +54,7 @@ def made_pdfs(folder: Path, source: Path | None) -> list[Path]:
     name, and the one of the snapshot)."""
     if source is None:
         return []
-    pdfs = [source.with_suffix(".pdf"), source.with_name(source.stem + "_solutions.pdf"), print_name(source)]
+    pdfs = [source.with_suffix(".pdf"), source.with_name(source.stem + "_solutions.pdf"), *copies_pdfs(source)]
     snap = snapshot.current(folder)
     if snap:
         pdfs.append(folder / snapshot.info(snap)["print_pdf"])
@@ -97,9 +97,12 @@ def newer(path: Path, *refs: Path | None) -> bool:
 
 
 def copies_pdf(folder: Path, source: Path) -> Path:
-    """The exam copies PDF: the one of the snapshot (its name may have been changed), else the default."""
+    """The exam copies PDF: the one of the snapshot (its name may have been changed), else the newest in
+    export/, else a new name (not made yet)."""
     snap = snapshot.current(folder)
-    return folder / snapshot.info(snap)["print_pdf"] if snap else print_name(source)
+    if snap:
+        return folder / snapshot.info(snap)["print_pdf"]
+    return (copies_pdfs(source) or [print_name(source)])[0]
 
 
 def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | None]]:
@@ -682,6 +685,8 @@ def print_pdf(source: Path, out: Path, students: list, blank: int, roster: Path 
         if out.suffix.lower() != ".pdf" or out.parent != source.parent / EXPORT:
             raise RuntimeError("the exam copies PDF name must end in .pdf (no folders)")
         snapshot.check_replace(source.parent)
+        for old in archive_copies(copies_pdfs(source)):   # the new ones replace them: kept, not deleted
+            log(f"{old.name} moved to export/{PREVIOUS_VERSIONS}/")
         build_both(source)(log, progress)   # the copies always match the saved source and calibration
         if not layout_file.exists():
             raise RuntimeError(f"{layout_file.name} not found: build the exam first")
