@@ -35,6 +35,7 @@ def exam_folder(tmp_path: Path) -> Path:
 def make(folder: Path) -> Path:
     source = folder / f"{STEM}.typ"
     out = folder / "export" / f"{STEM}_copies_to_print.pdf"
+    out.parent.mkdir(exist_ok=True)
     out.write_bytes(b"%PDF print")
     return snapshot.make(folder, source, load_layout(folder / "build" / f"{STEM}.omr.csv"), out, 3, 0, None)
 
@@ -45,14 +46,14 @@ def test_make_and_extract(tmp_path):
     assert snap.parent == folder and snap.name.startswith(f"{STEM}_snapshot_")
     with zipfile.ZipFile(snap) as z:
         # paths of the working folder: unzipped there, it restores the exam
-        assert set(z.namelist()) == {f"{STEM}.typ", f"{STEM}.pdf", "README.md", "export/exam.toml",
+        assert set(z.namelist()) == {f"{STEM}.typ", f"{STEM}.pdf", "README.md", "build/exam.toml",
                                      f"export/{STEM}_copies_to_print.pdf", "build/omr.typ",
                                      f"build/{STEM}.omr.csv", f"build/{STEM}.items.json", "build/exam.json"}
     data = snapshot.info(snap)
     assert not (folder / "build" / "exam.json").exists()   # only in the zip
     assert data["course"] == "CP1 — Computer Programming 1" and data["title"] == "Midterm Exam · Fall 2026"
     assert data["pages"] == 7 and data["copies"] == 3 and len(data["items"]) == 24 and data["created"]
-    assert data["course_code"] == "CP1"   # no course_code in exam.toml: from the exam identifier
+    assert data["course_code"] == "CP1"   # from the exam identifier
     texts = parse_items(folder / f"{STEM}.typ")
     assert snapshot.item_texts(data) == {k: texts[k] for k in snapshot.item_texts(data)}
     layout = load_layout(snapshot.extract(snap, folder))
@@ -62,7 +63,6 @@ def test_make_and_extract(tmp_path):
     # a new snapshot replaces it while no scans were read
     assert snapshot.read_with(folder) is None
     assert snapshot.current(folder) == snap
-    assert config(folder)["copies_made"] == data["created"]     # export/exam.toml: when the copies were made
 
 
 def test_exam_toml_of_the_snapshot(tmp_path, read_run):
@@ -141,7 +141,7 @@ def test_read_with_snapshot(tmp_path, read_run):
 
 def test_print_step(tmp_path):
     """Make exam copies PDF in the generation app: the copies in export/, copies.csv in build/,
-    the snapshot with the class list, the time in exam.toml."""
+    the snapshot with the class list."""
     from omr.gui.generate import print_pdf
     from omr.roster import Student, write_roster
     folder = exam_folder(tmp_path)
@@ -157,7 +157,6 @@ def test_print_step(tmp_path):
         assert {"class_list.csv", "build/copies.csv", f"export/{out.name}"} <= set(z.namelist())
     data = snapshot.info(snap)
     assert data["copies"] == 2 and data["named_copies"] == 1 and data["print_pdf"] == f"export/{out.name}"
-    assert config(folder)["copies_made"] == data["created"]
     roster.unlink()                                  # gone from the exam folder: the snapshot's copy
     assert snapshot.roster(folder).read_text(encoding="utf-8-sig").startswith("First name")
 
@@ -211,3 +210,17 @@ def test_export_completes_the_snapshot(tmp_path, read_run):
             assert np.array_equal(read_png(p), images[k]), k
     finally:
         store.close()
+
+
+def test_older_snapshot_has_exam_toml_in_export(tmp_path):
+    """A snapshot made before exam.toml moved to build/ has it as export/exam.toml: still read (TEMPORARY)."""
+    folder = exam_folder(tmp_path)
+    snap = make(folder)
+    old = snap.with_name("old.zip")
+    with zipfile.ZipFile(snap) as src, zipfile.ZipFile(old, "w") as z:
+        for entry in src.infolist():
+            z.writestr("export/exam.toml" if entry.filename == "build/exam.toml" else entry.filename,
+                       src.read(entry.filename))
+    snap.unlink()
+    old.rename(snap)
+    assert snapshot.exam_config(folder)["source"] == f"{STEM}.typ"

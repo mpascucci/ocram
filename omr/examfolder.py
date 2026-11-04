@@ -9,10 +9,10 @@ any shared project (plan/student-data.md).
     <name>_snapshot_<time>.zip             the whole exam except scans/, unzipped here it restores it
                                            (omr/snapshot.py): written by Make exam copies PDF, completed by
                                            each Export; archive it with scans/
-    export/                                exam.toml (which source and class list; when the copies
-                                           were last made), the copies to print (<name>_copies_to_print.pdf),
+    export/                                the copies to print (<name>_copies_to_print.pdf),
                                            later the scores and the annotated PDFs (correction-pdf/)
-    build/                                 never needs opening: omr.typ (the style),
+    build/                                 never needs opening: exam.toml (the source, the exam's
+                                           colour, the identifier label, the grading...), omr.typ (the style),
                                            <name>.omr.csv (layout file), <name>.items.json (question
                                            texts and solutions), copies.csv (who got which named copy), exam.json (summary of
                                            the exam as printed), read/ (the results store, page images and
@@ -21,7 +21,7 @@ any shared project (plan/student-data.md).
 
 init_exam() makes a new one (in a folder without an exam source) from the package's templates and style, so the folder
 keeps its own copy of the style. Older folders (layout file and
-copies.csv next to the source, exam.toml at the root, processing/ or work/, the snapshot in export/,
+copies.csv next to the source, exam.toml at the root or in export/, processing/ or work/, the snapshot in export/,
 export/exam_info/) still work: their files are found where they are, or moved where they now belong.
 """
 
@@ -127,11 +127,6 @@ class ExamInfo:
         """Default name of the source: quiz-2_CP1-F26.typ"""
         return f"{re.sub(r'[^a-z0-9]+', '-', self.title.lower())}_{self.course_code}-{self.term_code}.typ"
 
-    def config(self) -> dict:
-        """The fields written to exam.toml."""
-        return {"course_code": self.course_code, "course_title": self.course_title, "exam": self.title,
-                "exam_code": self.exam_code, "term": self.term_name, "term_code": self.term_code}
-
 
 DATE_LINE = "  // date: \"2026-12-15\",           // the exam's date, printed after the title (optional)\n"
 
@@ -139,7 +134,7 @@ DATE_LINE = "  // date: \"2026-12-15\",           // the exam's date, printed af
 def init_exam(folder: Path, name: str, info: ExamInfo, instructions: str | None = None,
               empty: bool = False) -> Path:
     """Initialize a folder without an exam source: the source from the template, the style,
-    a README with the steps, exam.toml (the source and `info`) and scans/. Files already
+    a README with the steps, build/exam.toml (the source) and scans/. Files already
     there (a class list, scans) are kept. `instructions`: the header's instructions argument
     (Typst; the template's `auto` if None). `empty`: the header and a section
     heading only, instead of one example question of each kind. Returns the source."""
@@ -165,7 +160,7 @@ def init_exam(folder: Path, name: str, info: ExamInfo, instructions: str | None 
     (folder / BUILD).mkdir(exist_ok=True)
     shutil.copy2(STYLE_SOURCE, folder / BUILD / STYLE)
     (folder / "scans").mkdir(exist_ok=True)
-    save_config(folder, config(folder) | {"source": name} | info.config())   # keeps a class list already chosen
+    save_config(folder, config(folder) | {"source": name})
     return source
 
 
@@ -193,8 +188,7 @@ def typ_files(source: Path) -> tuple[list[str], list[str]]:
 
 def import_typ(folder: Path, source: Path) -> Path:
     """Initialize a folder without an exam source with an existing .typ file as it is: the file
-    and the files it refers to (`typ_files`) copied, the style, exam.toml (the source and the
-    codes of its header) and scans/. Returns the new source."""
+    and the files it refers to (`typ_files`) copied, the style, build/exam.toml (the source) and scans/. Returns the new source."""
     problem = init_problem(folder)
     if problem:
         raise ValueError(problem)
@@ -208,9 +202,7 @@ def import_typ(folder: Path, source: Path) -> Path:
     (folder / BUILD).mkdir(exist_ok=True)
     shutil.copy2(STYLE_SOURCE, folder / BUILD / STYLE)
     (folder / "scans").mkdir(exist_ok=True)
-    codes = {key: m.group(1) for key in ("course_code", "term_code", "exam_code")
-             if (m := re.search(rf'{key.replace("_", "-")}:\s*"([^"]+)"', text))}
-    save_config(folder, config(folder) | {"source": source.name} | codes)
+    save_config(folder, config(folder) | {"source": source.name})
     return target
 
 
@@ -252,23 +244,31 @@ def info_dir_old(folder: Path) -> Path:
 
 
 def exam_file(folder: Path) -> Path:
-    """export/exam.toml; an older folder's exam.toml (at the root, or in export/exam_info/)
-    is moved there."""
-    new = folder / EXPORT / EXAM_FILE
-    if not new.exists():
-        for old in (folder / EXAM_FILE, info_dir_old(folder) / EXAM_FILE):
-            if old.exists():
-                new.parent.mkdir(parents=True, exist_ok=True)
-                old.rename(new)
-                break
+    """build/exam.toml, where it is written. A folder from before the move has it in export/ (or in
+    export/exam_info/, or at the root): read from there until the next write moves it to build/.
+    TEMPORARY: remove the old places in the refactoring before the release (only build/)."""
+    new = folder / BUILD / EXAM_FILE
+    if new.exists():
+        return new
+    for old in _old_exam_files(folder):
+        if old.exists():
+            return old
     return new
 
 
+def _old_exam_files(folder: Path) -> list[Path]:
+    return [folder / EXPORT / EXAM_FILE, info_dir_old(folder) / EXAM_FILE, folder / EXAM_FILE]
+
+
+# what exam.toml keeps: what nothing else holds (the rest is read from the source, the layout and the
+# files: the exam codes from the header, the class list from class_list.csv, the copies from the PDF)
+KEPT = ("source", "exam_color", "id_label", "read_class_list", "statistics",
+        "grade_method", "grade_scale", "grade_shares", "grade_a_from", "grade_f_below")
+
+
 def config(folder: Path) -> dict:
-    """exam.toml of a working folder: source (file name), roster (file name), id_label (the label
-    printed before the identifier line), copies_made, and from the
-    Initialize form course_code, course_title, exam, exam_code, term, term_code (older folders
-    don't have them)."""
+    """build/exam.toml of a working folder (KEPT): source (file name), exam_color, id_label (the label
+    printed before the identifier line), read_class_list, statistics, the exam's grading."""
     try:
         return tomllib.loads(exam_file(folder).read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError):
@@ -276,29 +276,21 @@ def config(folder: Path) -> dict:
 
 
 def config_text(values: dict) -> str:
-    """exam.toml's text for `values`."""
-    lines = ["# exam of this working folder (written by omr)"]
+    """exam.toml's text for `values` (only KEPT keys)."""
+    lines = ["# settings of this exam kept by omr (nothing here needs editing by hand)"]
     # literal strings ('...'): Windows paths keep their backslashes
     lines += [f"{k} = '{v}'" if "'" not in str(v) else f"{k} = {json.dumps(str(v))}"
-              for k, v in values.items() if v]
+              for k, v in values.items() if v and k in KEPT]
     return "\n".join(lines) + "\n"
 
 
 def save_config(folder: Path, values: dict) -> None:
-    path = exam_file(folder)
+    """Write build/exam.toml; a file of the old places is removed (moved: `values` came from it)."""
+    path = folder / BUILD / EXAM_FILE
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(config_text(values), encoding="utf-8")
-
-
-def sync_codes(folder: Path, codes: dict[str, str]) -> None:
-    """exam.toml's course_code, term_code and exam_code follow the source's header (`codes`:
-    {"course-code": ...}, from editor.header_fields), when all three are capitals and digits."""
-    values = {k.replace("-", "_"): codes.get(k, "") for k in ("course-code", "term-code", "exam-code")}
-    current = config(folder)
-    if not exam_file(folder).exists() or not all(re.fullmatch(r"[A-Z0-9]+", v) for v in values.values()) \
-            or all(current.get(k) == v for k, v in values.items()):
-        return
-    save_config(folder, current | values)
+    for old in _old_exam_files(folder):
+        old.unlink(missing_ok=True)
 
 
 def exam_source(folder: Path) -> Path | None:
@@ -368,9 +360,9 @@ def print_pdf(source: Path) -> Path:
 
 
 def roster_path(folder: Path) -> Path | None:
-    """The class list in exam.toml (a file name in the folder, or an older absolute path)."""
-    value = config(folder).get("roster")
-    return (folder / value) if value else None
+    """The class list of the folder: class_list.csv, if it is there."""
+    path = folder / CLASS_LIST
+    return path if path.exists() else None
 
 
 def id_label(folder: Path) -> str:
@@ -387,5 +379,4 @@ def save_class_list(folder: Path, students: list[Student] | None, label: str = D
         write_roster(students, folder / CLASS_LIST)
     else:
         (folder / CLASS_LIST).unlink(missing_ok=True)
-    values = config(folder) | {"roster": CLASS_LIST if students else "", "id_label": label if students else ""}
-    save_config(folder, values)
+    save_config(folder, config(folder) | {"id_label": label if students else ""})

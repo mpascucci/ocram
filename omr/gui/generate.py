@@ -62,13 +62,12 @@ def made_pdfs(folder: Path, source: Path | None) -> list[Path]:
 
 
 def reset_pdfs(folder: Path, source: Path | None, stale: list[Path]) -> None:
-    """Delete the PDFs `stale` (from made_pdfs), the list of who got which copy and copies_made:
-    they must be made again (a new class list, a new style)."""
+    """Delete the PDFs `stale` (from made_pdfs) and the list of who got which copy: they must be
+    made again (a new class list, a new style)."""
     for p in stale:
         p.unlink(missing_ok=True)
     if source:
         copies_file(source).unlink(missing_ok=True)
-    save_config(folder, {k: v for k, v in exam_config(folder).items() if k != "copies_made"})
 
 
 def old_style(folder: Path) -> bool:
@@ -326,7 +325,6 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
 
     if folder is None:
         return
-    config = exam_config(folder)
     source = exam_source(folder)
     buttons: list = []   # disabled while a step runs (step_status); those without a source stay disabled
 

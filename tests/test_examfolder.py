@@ -37,10 +37,9 @@ def test_init_exam(tmp_path):
     assert "@" not in text
     assert 'course-code: "CS999"' in text and 'term-code: "S27"' in text
     assert 'exam-code: "Q2"' in text and 'short: "CS999 Quiz 2"' in text
-    assert config(folder) == {"source": source.name, "course_code": "CS999", "course_title": "Test",
-                              "exam": "Quiz 2", "exam_code": "Q2", "term": "Spring 2027", "term_code": "S27"}
+    assert config(folder) == {"source": source.name}   # the codes and titles are in the header, not here
     assert exam_source(folder) == source
-    assert (folder / "export" / "exam.toml").exists() and not (folder / "exam.toml").exists()
+    assert (folder / "build" / "exam.toml").exists() and not (folder / "export" / "exam.toml").exists()
 
 
 def test_init_empty_exam(tmp_path):
@@ -54,10 +53,10 @@ def test_init_empty_exam(tmp_path):
 
 def test_init_needs_a_folder_without_exam(tmp_path):
     (tmp_path / "roster.csv").write_text("First name,Last name,Email address\n")   # kept
-    save_config(tmp_path, {"roster": "roster.csv"})
+    save_config(tmp_path, {"id_label": "Student ID"})
     init_exam(tmp_path, "a.typ", QUIZ)
     assert (tmp_path / "roster.csv").exists()
-    assert config(tmp_path) == {"roster": "roster.csv", "source": "a.typ"} | QUIZ.config()
+    assert config(tmp_path) == {"id_label": "Student ID", "source": "a.typ"}   # what was chosen is kept
     with pytest.raises(ValueError):
         init_exam(tmp_path, "b.typ", QUIZ)  # has an exam source now
     other = tmp_path / "other"
@@ -500,7 +499,12 @@ def test_read_dir(tmp_path):
     (info / "results.sqlite").write_bytes(b"")
     (info / "exam.toml").write_text("source = 'a.typ'\n")
     assert results_db(read) == read / "results.sqlite" and (read / "results.sqlite").exists()
-    assert exam_file(tmp_path) == tmp_path / "export" / "exam.toml" and config(tmp_path) == {"source": "a.typ"}
+    assert exam_file(tmp_path) == info / "exam.toml" and config(tmp_path) == {"source": "a.typ"}   # read where it is
+    save_config(tmp_path, config(tmp_path))   # a write moves it to build/
+    assert exam_file(tmp_path) == tmp_path / "build" / "exam.toml" and not (info / "exam.toml").exists()
+    (tmp_path / "export" / "exam.toml").write_text("source = 'b.typ'\n")   # export/ of the real tests: read too
+    (tmp_path / "build" / "exam.toml").unlink()
+    assert exam_file(tmp_path) == tmp_path / "export" / "exam.toml" and config(tmp_path) == {"source": "b.typ"}
 
 
 def test_init_exam_date(tmp_path):
@@ -600,7 +604,7 @@ def test_separate_sheet(tmp_path):
 def test_copied_source_gets_the_style(tmp_path):
     from omr.gui import settings
     """A source copied into a folder of its own (no build/omr.typ, no exam.toml): the build copies omr's
-    style there and writes exam.toml (the source, the codes of its exam identifier), says so, and builds;
+    style there and writes build/exam.toml (the source), says so, and builds;
     an existing style is left as it is."""
     init = init_exam(tmp_path / "init", "exam.typ", QUIZ, empty=True)
     folder = tmp_path / "copied"
@@ -609,9 +613,8 @@ def test_copied_source_gets_the_style(tmp_path):
     shutil.copy2(init, source)
     built = build(source)
     assert built.warnings == ["build/omr.typ was missing: omr's style copied",
-                              "export/exam.toml was missing: made from the source"]
-    assert config(folder) == {"source": "exam.typ", "course_code": "CS999", "term_code": "S27", "exam_code": "Q2",
-                              "exam_color": settings.load()["exam_color"]}
+                              "build/exam.toml was missing: made from the source"]
+    assert config(folder) == {"source": "exam.typ", "exam_color": settings.load()["exam_color"]}
     assert (folder / "build" / "omr.typ").exists() and (folder / "exam.pdf").exists()
     (folder / "build" / "omr.typ").write_text((folder / "build" / "omr.typ").read_text(encoding="utf-8")
                                              + "\n// kept\n", encoding="utf-8")
@@ -684,7 +687,7 @@ def test_import_typ(tmp_path):
     target = import_typ(folder, exam)
     assert target.read_text(encoding="utf-8") == exam.read_text(encoding="utf-8")
     assert (folder / "img" / "a.png").exists() and (folder / "build" / "omr.typ").exists()
-    assert config(folder)["source"] == "midterm.typ" and config(folder)["exam_code"] == "M"
+    assert config(folder)["source"] == "midterm.typ"
     with pytest.raises(ValueError):   # no longer initialized
         import_typ(folder, exam)
 

@@ -14,7 +14,7 @@ from nicegui import Client, background_tasks, context, run, ui
 
 from . import settings
 from ..build import BuildError, build as build_exam
-from ..examfolder import BUILD, layout_file
+from ..examfolder import BUILD, exam_file, layout_file
 from ..roster import Student, columns_of, guess_columns, propose_label, read_table, sheet_names, students_from
 from ..scan import check_data_location
 from ..scanio import list_inputs
@@ -103,9 +103,9 @@ def has_snapshot(folder: Path) -> bool:
 
 
 def is_exam_folder(folder: Path) -> bool:
-    """A working folder initialized with an exam (its export/exam.toml), copies made or not."""
+    """A working folder initialized with an exam (its build/exam.toml, or an older folder's), copies made or not."""
     try:
-        return (folder / "export" / "exam.toml").is_file()
+        return exam_file(folder).is_file()
     except OSError:
         return False
 

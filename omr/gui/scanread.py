@@ -356,7 +356,7 @@ def class_list_choice(folder: Path) -> None:
     def take(students: list, _label: str) -> None:
         def apply() -> None:
             write_roster(students, folder / CLASS_LIST)
-            save_config(folder, exam_config(folder) | {"roster": CLASS_LIST, "read_class_list": "folder"})
+            save_config(folder, exam_config(folder) | {"read_class_list": "folder"})
             ui.notify(f"Class list saved: {len(students)} students")
             ui.navigate.to("/scan")
 

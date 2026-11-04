@@ -4414,7 +4414,7 @@ def export_page() -> None:
                      "Go to Identification", "/ident")
         return
     stats.record(store, "shown")
-    out = exam_folder_of(CTX.work) / EXPORT   # with exam.toml and the exam copies PDF
+    out = exam_folder_of(CTX.work) / EXPORT   # with the exam copies PDF
 
     why = g.export_blocked(store)
 
@@ -4569,8 +4569,8 @@ def statistics_card(store: Store, out: Path, why: str) -> None:
                 fields = {
                     "course_code": ui.input("Course code", placeholder="Course A"),
                     "grader_code": ui.input("Grader code", value=CTX.settings["stats_grader"], placeholder="Grader 1"),
-                    "term": ui.input("Term", value=exam.get("term", "")),
-                    "exam_type": ui.input("Exam type", value=exam.get("exam", "")),
+                    "term": ui.input("Term"),
+                    "exam_type": ui.input("Exam type"),
                     "hardware": ui.input("Computer", value=CTX.settings["stats_hardware"],
                                          placeholder="laptop, 16 GB RAM, no GPU"),
                     "scan_resolution": ui.input("Scan resolution (dpi)", placeholder="300"),

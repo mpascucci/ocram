@@ -85,8 +85,8 @@ def test_exam_with_a_snapshot_has_its_own_icon(tmp_path):
     from omr.gui.common import has_snapshot, is_exam_folder
     (tmp_path / "plain").mkdir()
     (tmp_path / "printed").mkdir()
-    (tmp_path / "draft" / "export").mkdir(parents=True)
-    (tmp_path / "draft" / "export" / "exam.toml").write_text("source = 'a.typ'\n")
+    (tmp_path / "draft" / "build").mkdir(parents=True)
+    (tmp_path / "draft" / "build" / "exam.toml").write_text("source = 'a.typ'\n")
     (tmp_path / "printed" / "midterm_snapshot_2026-11-02_10-00.zip").write_bytes(b"PK")
     assert has_snapshot(tmp_path / "printed") and not has_snapshot(tmp_path / "plain")
     assert is_exam_folder(tmp_path / "draft") and not is_exam_folder(tmp_path / "plain")

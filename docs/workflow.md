@@ -15,8 +15,8 @@ my-exam/
 ├── README.md                           the steps, from writing to grading
 ├── midterm_CP1-F26_snapshot_<time>.zip the exam as printed (everything but the scans)
 ├── scans/                              the scanned copies
-├── export/                             exam.toml, the exam copies PDF, scores, annotated PDFs
-└── build/                              the style, the layout file, the question texts, the results store, page images
+├── export/                             the exam copies PDF, scores, annotated PDFs
+└── build/                              exam.toml (the exam's settings), the style, the layout file, the question texts, the results store, page images
 ```
 
 Archive an exam by keeping the snapshot zip and `scans/`: unzipped in the folder, the snapshot restores everything else.

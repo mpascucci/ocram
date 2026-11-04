@@ -98,10 +98,8 @@ def build(source: Path, solutions: bool = False) -> Built:
         write_items(records, items_file(source), printconfig.typst_inputs(printconfig.load()),
                     settings.load()["gap_pad"])
         if not exam_file(folder).exists():   # a source copied into a folder of its own: exam.toml made here
-            exam_id = next((r.get("exam-id", "") for r in records if r["kind"] == "exam"), "").split("-")
-            codes = dict(zip(("course_code", "term_code", "exam_code"), exam_id)) if len(exam_id) == 3 else {}
-            save_config(folder, {"source": source.name} | codes)
-            built.warnings.append(f"{EXPORT}/{EXAM_FILE} was missing: made from the source")
+            save_config(folder, {"source": source.name})
+            built.warnings.append(f"{BUILD}/{EXAM_FILE} was missing: made from the source")
         if not config(folder).get("exam_color"):   # the colour it was built with: the exam's from now on
             save_config(folder, config(folder) | {"exam_color": exam_color(folder)})
     return built

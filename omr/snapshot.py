@@ -4,7 +4,7 @@ Its entries are paths of the working folder, so unzipping it there (next to scan
 restores the exam:
 
     <name>.typ, <name>.pdf, <name>_solutions.pdf, the class list, README.md
-    export/exam.toml, export/<name>_copies_to_print.pdf, images/ (the image cards' files)
+    build/exam.toml, export/<name>_copies_to_print.pdf, images/ (the image cards' files)
     build/omr.typ, build/<name>.omr.csv, build/<name>.items.json, build/copies.csv, build/exam.json
     (only in the zip, not in the folder), and the rest of build/ (not build/read/)
                                   written by Make exam copies PDF (generation app): a new zip,
@@ -30,14 +30,15 @@ from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
 
-from .examfolder import (BUILD, CORRECTION_PDF, EXAM_FILE, EXPORT, READ, config, config_text, exam_file,
+from .examfolder import (BUILD, CORRECTION_PDF, EXAM_FILE, EXPORT, READ, config, config_text,
                          info_dir_old, items_file, read_dir, results_db, save_config)
 from .items import ItemText, heading, parse_items
 from .layout import Layout
 
 EXAM_JSON = f"{BUILD}/exam.json"
 RESULTS = f"{BUILD}/{READ}/results.sqlite"
-EXAM_ENTRY = f"{EXPORT}/{EXAM_FILE}"   # the snapshot's copy of exam.toml
+EXAM_ENTRY = f"{BUILD}/{EXAM_FILE}"   # the snapshot's copy of exam.toml
+EXAM_ENTRY_OLD = f"{EXPORT}/{EXAM_FILE}"   # where older snapshots have it. TEMPORARY: remove before the release
 EXTRACTED = "exam"   # in build/read/: the exam as printed, unpacked for Read
 PREVIOUS = "previous_snapshots"   # in the working folder: the snapshots replaced by a newer one
 
@@ -100,24 +101,24 @@ def check_replace(folder: Path) -> None:
 
 
 def _generation_files(folder: Path, source: Path, print_pdf: Path, roster: Path | None) -> list[Path]:
-    """What Make exam copies PDF puts in the snapshot: the root files, export/ (exam.toml, the
-    exam copies PDF), images/ (the image cards' files), and build/ except build/read/."""
+    """What Make exam copies PDF puts in the snapshot: the root files, export/ (the exam copies
+    PDF), images/ (the image cards' files), and build/ (exam.toml too) except build/read/."""
     root = [source, source.with_suffix(".pdf"), source.with_name(source.stem + "_solutions.pdf"), roster,
             folder / "README.md"]
     build = folder / BUILD
     built = [p for p in sorted(build.rglob("*")) if p.is_file() and (build / READ) not in p.parents]
     images = [p for p in sorted((folder / "images").rglob("*")) if p.is_file()]
-    return [p for p in root + [exam_file(folder), print_pdf] + images + built if p and p.exists()]
+    return [p for p in root + [print_pdf] + images + built if p and p.exists()]
 
 
 def make(folder: Path, source: Path, layout: Layout, print_pdf: Path, copies: int, named: int,
          roster: Path | None, printing: dict | None = None) -> Path:
-    """Write a new snapshot (replacing the previous one), with the time in exam.toml
-    (copies_made) and build/exam.json in the zip only; returns its path. `printing`: the print
+    """Write a new snapshot (replacing the previous one), with build/exam.json in the zip only
+    (build/exam.toml is in it, moved there from an older place first); returns its path. `printing`: the print
     settings used (font, embedding, bubble thresholds), recorded as exam.json's "print"."""
     check_replace(folder)
     created = datetime.now()
-    save_config(folder, config(folder) | {"copies_made": created.isoformat(timespec="seconds")})
+    save_config(folder, config(folder))   # in build/ (an older folder: moved), as it is printed
     course, title = heading(items_file(source))
     texts = parse_items(source)
     items = [asdict(texts.get((g.question, g.part)) or ItemText(g.question, g.part))
@@ -125,8 +126,8 @@ def make(folder: Path, source: Path, layout: Layout, print_pdf: Path, copies: in
     files = _generation_files(folder, source, print_pdf, roster)
     names = [p.relative_to(folder).as_posix() for p in files if p != folder / EXAM_JSON]
     data = {"created": created.isoformat(timespec="seconds"), "course": course, "title": title,
-            # exam.toml's, else the first part of the exam identifier <course>-<term>-<exam> (no exam.toml)
-            "course_code": config(folder).get("course_code", "") or layout.exam.split("-")[0],
+            # the first part of the exam identifier <course>-<term>-<exam>
+            "course_code": layout.exam.split("-")[0],
             "exam": layout.exam, "version": layout.version, "source": source.name,
             "layout": layout.path.relative_to(folder).as_posix(), "pdf": source.with_suffix(".pdf").name,
             "pages": layout.n_pages, "total_weight": sum(g.weight for g in layout.grading if not g.bonus),
@@ -160,7 +161,9 @@ def exam_config(folder: Path) -> dict:
         return {}
     try:
         with zipfile.ZipFile(snap) as z:
-            return tomllib.loads(z.read(EXAM_ENTRY).decode("utf-8"))
+            names = set(z.namelist())
+            entry = EXAM_ENTRY if EXAM_ENTRY in names else EXAM_ENTRY_OLD   # TEMPORARY: older snapshots
+            return tomllib.loads(z.read(entry).decode("utf-8"))
     except (KeyError, OSError, tomllib.TOMLDecodeError):
         return {}
 
@@ -184,7 +187,7 @@ def add_results(folder: Path, work: Path, scores: Path | None, pdfs: list[Path] 
 
     def exported(name: str) -> bool:
         """An entry of a previous export (replaced now)."""
-        return name == RESULTS or (exam is not None and name == EXAM_ENTRY) or (pdfs is not None and name.startswith(f"{EXPORT}/{CORRECTION_PDF}/")) or (
+        return name == RESULTS or (exam is not None and name in (EXAM_ENTRY, EXAM_ENTRY_OLD)) or (pdfs is not None and name.startswith(f"{EXPORT}/{CORRECTION_PDF}/")) or (
             scores is not None and name.startswith(f"{EXPORT}/")
             and name.endswith(("_scores.csv", "_scores.xlsx", "_scores.ods")) and name not in generation)
 

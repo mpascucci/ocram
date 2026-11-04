@@ -21,7 +21,7 @@ C:\exams\CP1-F26-midterm\
     roster.xlsx                       class list (optional)
     <exam>_snapshot_<date-time>.zip   the whole exam except the scans; after an export, with the results
     scans\                            copier PDFs, as received
-    export\                           exam.toml, exam copies PDF, scores CSV, correction-pdf\ (annotated PDFs)
+    export\                           exam copies PDF, scores CSV, correction-pdf\ (annotated PDFs)
     build\read\                       page images, crops, results.sqlite
 ```
 

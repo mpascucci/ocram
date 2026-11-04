@@ -906,8 +906,7 @@ def test_initialize_form(tmp_path):
     source = tmp_path / "quiz-3_CS101-S27.typ"
     text = source.read_text(encoding="utf-8")
     assert 'course: "CS101 – Data Science"' in text and 'title: "Quiz 3 · Spring 2027"' in text
-    assert config(tmp_path) == {"source": source.name, "course_code": "CS101", "course_title": "Data Science",
-                              "exam": "Quiz 3", "exam_code": "Q3", "term": "Spring 2027", "term_code": "S27"}
+    assert config(tmp_path) == {"source": source.name}
 
 
 def test_import_tab_makes_the_exam(tmp_path):
@@ -1176,6 +1175,7 @@ def test_import_class_list(tmp_path):
     from omr.roster import load_roster
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
     pdfs = [tmp_path / "quiz.pdf", tmp_path / "quiz_solutions.pdf", tmp_path / "export" / "quiz_copies_to_print.pdf"]
+    (tmp_path / "export").mkdir(exist_ok=True)   # made with the copies
     for p in pdfs:
         p.write_bytes(b"%PDF")
     (tmp_path / "build" / "copies.csv").write_text("copy,first_name,last_name,identifier\n")
@@ -1222,7 +1222,7 @@ def test_import_class_list(tmp_path):
     run_gui(tmp_path, scenario)
     assert not any(p.exists() for p in pdfs) and not (tmp_path / "build" / "copies.csv").exists()
     assert [s.identifier for s in load_roster(tmp_path / "class_list.csv")] == ["S261", "S262"]
-    assert config(tmp_path)["id_label"] == "Student ID" and config(tmp_path)["roster"] == "class_list.csv"
+    assert config(tmp_path)["id_label"] == "Student ID" and (tmp_path / "class_list.csv").exists()
     assert not list(tmp_path.glob("*registrar*"))                 # the original is not copied
 
     async def replace(user: UserInteraction):
@@ -1270,7 +1270,6 @@ def test_class_list_for_read(tmp_path):
     source = tmp_path / "midterm_CP1-Fall2026.typ"
     own = tmp_path / "class_list.csv"
     write_roster([Student("Ana", "Lopez", "S261", 2)], own)
-    save_config(tmp_path, {"roster": own.name})
     assert read_class_list(tmp_path) == own                       # no snapshot: the folder's
     snapshot.make(tmp_path, source, load_layout(source.with_suffix(".omr.csv")), tmp_path / "print.pdf", 1, 0, own)
     write_roster([Student("Ana", "Lopez", "S261", 2), Student("Bob", "Marino", "S262", 3)], own)  # changed later
@@ -1294,7 +1293,7 @@ def test_scan_page_class_list_choice(work, tmp_path):
     source = tmp_path / "midterm_CP1-Fall2026.typ"
     own = tmp_path / "class_list.csv"
     write_roster([Student("Ana", "Lopez", "S261", 2)], own)
-    save_config(tmp_path, {"source": source.name, "roster": own.name})
+    save_config(tmp_path, {"source": source.name})
     snapshot.make(tmp_path, source, load_layout(source.with_suffix(".omr.csv")), tmp_path / "print.pdf", 1, 0, own)
     write_roster([Student("Ana", "Lopez", "S261", 2), Student("Bob", "Marino", "S262", 3)], own)
 
@@ -2188,8 +2187,8 @@ def test_exam_editor_info_panels(tmp_path):
 def test_exam_editor_header(tmp_path):
     """The header card: its fields write their own argument (a code not in capitals and digits
     isn't written, a date only once whole), the instructions choice; Typst edits the whole header: one the fields can't
-    read stays in Visual with the reason, Save refuses it; fixed, Save writes it and exam.toml's
-    codes follow."""
+    read stays in Visual with the reason, Save refuses it; fixed, Save writes it.
+    """
     from omr.examfolder import ExamInfo, config, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
     original = source.read_text(encoding="utf-8")
@@ -2235,7 +2234,6 @@ def test_exam_editor_header(tmp_path):
     # only the edited values changed: the template's comments kept
     assert blocks[0].text.count("//") == E.parse(original)[0].text.count("//")
     assert E.write(blocks[1:]) == E.write(E.parse(original)[1:])   # the questions untouched
-    assert config(tmp_path)["course_code"] == "CS998"
     from omr.gui import settings
     saved = settings.load()   # the rules kept for the other exams
     assert saved["my_rules"] == "Calculators allowed.\nNo phones."
@@ -2282,7 +2280,8 @@ def test_exam_editor_header_locked(tmp_path):
     """Once copies were made, the codes are read-only; Unlock, after a warning, makes them editable."""
     from omr.examfolder import ExamInfo, config, init_exam, save_config
     init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
-    save_config(tmp_path, config(tmp_path) | {"copies_made": "2027-01-01T10:00:00"})
+    (tmp_path / "export").mkdir(exist_ok=True)
+    (tmp_path / "export" / "quiz_copies_to_print.pdf").write_bytes(b"%PDF")   # the copies were made
 
     async def scenario(user: UserInteraction):
         await user.open("/generate/edit")

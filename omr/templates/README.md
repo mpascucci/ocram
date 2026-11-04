@@ -9,8 +9,8 @@ Working folder of this exam, made by `omr init`. It holds everything for the exa
 README.md, the class list (optional)
 scans/                    the copier files
 @STEM@_snapshot_<date-time>.zip   the whole exam except scans/ (archive it with scans/)
-export/                   exam.toml, the copies to print, later the results
-build/                    the style, the layout file, the results store, page images
+export/                   the copies to print, later the results
+build/                    exam.toml (the exam's settings), the style, the layout file, the results store, page images
 ```
 
 ## 1. Write the exam

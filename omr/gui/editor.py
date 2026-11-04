@@ -30,7 +30,7 @@ from .. import convert, editor as E, snapshot
 from .common import open_once, run_step, step_dialog, STEP
 from .generate import build_both, color_select, copies_pdf, guide_dialog, tabs
 from .importexam import convert_dialog
-from ..examfolder import BUILD, TEMPLATE, config as exam_config, exam_source, print_pdf, sync_codes
+from ..examfolder import BUILD, TEMPLATE, exam_source, print_pdf
 
 KEYS = itertools.count(1)
 # the cards' left border; a skipped question's card is gray, a section's blue (omr-skipped, omr-section)
@@ -665,7 +665,7 @@ def edit_page() -> None:
         stays Visual) until it is fixed."""
         lead = b.text[:len(b.text) - len(b.text.lstrip())]
         trail = b.text[len(b.text.rstrip()):] if b.text.strip() else ""
-        made = exam_config(folder).get("copies_made")
+        made = print_pdf(source).exists()   # copies were made: the exam copies PDF is there
 
         def locked() -> bool:   # copies were made, and the lock wasn't overridden (Unlock, this page only)
             return bool(made) and not state.get("codes_unlocked")
@@ -2209,7 +2209,6 @@ def edit_page() -> None:
             backup.write_bytes(source.read_bytes())
             source.write_text(text, encoding="utf-8")
             stale_copies()
-        sync_codes(folder, E.header_fields(text))   # exam.toml's codes follow the header
         remember_instructions(text)
         state.update(text=text, source_text=text, mtime=source.stat().st_mtime, dirty=False)
         dirty_label.refresh()

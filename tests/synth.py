@@ -297,7 +297,7 @@ def main() -> None:
         write_png(out / "scans" / f"{n + 1:04d}.png", scans[i].image)
     print(f"{out}:\n  {exam.name}, {exam.stem}.pdf, {exam.stem}_solutions.pdf  the exam; build/: style, layout file\n"
           f"  {snap.name}  the snapshot (the exam as printed)\n"
-          f"  export/     exam.toml, the exam copies PDF ({args.copies} numbered copies, "
+          f"  export/     the exam copies PDF ({args.copies} numbered copies, "
           f"{named} with the name printed: build/copies.csv)\n"
           f"  filled.pdf  the copies filled in by fake students (handwriting fonts; "
           f"{args.copies - named} with the name written by hand)\n"

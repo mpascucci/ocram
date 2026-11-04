@@ -162,3 +162,4 @@
 2026-11-04 23:05 — Exam editor: a Space card (one number, the height in cm, written #v(Ncm)); an "Add space" button, left of Add listing; a #v in cm as the card writes it opens as one; tests
 2026-11-04 23:40 — Exam editor: the Listing card faint orange, the Space card faint brown (and their badges)
 2026-11-04 23:50 — Exam editor: the Listing card and its button renamed Code
+2026-11-04 23:59 — exam.toml shrunk and moved to build/ (an older export/exam.toml is read until the next write moves it; snapshots too): it keeps the source, the exam colour, the identifier label, read_class_list, statistics and the grading; the codes, titles, term, roster and copies_made are read from the header, class_list.csv and the copies PDF; sync_codes removed; tests, docs
