@@ -64,7 +64,7 @@ def inputs(folder: Path, solutions: bool) -> dict[str, str]:
     values = printconfig.typst_inputs(printconfig.load()) | {
         "id-label": id_label(folder), "accent": accent, "accent-dark": settings.dark_color(accent),
         "accent-light": "1" if settings.light_color(accent) else "0",
-        "gap-scale": str(user["gap_scale"]), "gap-min": str(user["gap_min"]), "gap-pad": str(user["gap_pad"]),
+        "gap-char": str(user["gap_char"]), "gap-min": str(user["gap_min"]), "gap-round": str(user["gap_round"]), "gap-pad": str(user["gap_pad"]),
         "separate-note": user["separate_note"].strip() or settings.DEFAULTS["separate_note"]}
     return values | ({"solutions": "1"} if solutions else {})
 
@@ -95,7 +95,7 @@ def build(source: Path, solutions: bool = False) -> Built:
         built.total_weight = sum(r["weight"] for r in records if r["kind"] == "grading" and not r["bonus"])
         write_layout(records, pdf, layout_file(source))
         write_items(records, items_file(source), printconfig.typst_inputs(printconfig.load()),
-                    gap_pad_mm(settings.load()["gap_pad"]))
+                    settings.load()["gap_pad"])
         if not exam_file(folder).exists():   # a source copied into a folder of its own: exam.toml made here
             exam_id = next((r.get("exam-id", "") for r in records if r["kind"] == "exam"), "").split("-")
             codes = dict(zip(("course_code", "term_code", "exam_code"), exam_id)) if len(exam_id) == 3 else {}
@@ -197,14 +197,6 @@ def merged_items(records: list[dict]) -> list[dict]:
             texts = (r["text"], item["text"]) if r["where"] == "before" else (item["text"], r["text"])
             item["text"] = "\n\n".join(t for t in texts if t)
     return list(out.values())
-
-
-TEXT_PT = 11   # the exam's text size (omr.typ), the em of the gaps' side space
-
-
-def gap_pad_mm(gap_pad_em: float) -> float:
-    """The space before and after a gap ("Space around" in the editor's settings, in em), in mm."""
-    return round(gap_pad_em * TEXT_PT * 25.4 / 72, 2)
 
 
 def write_items(records: list[dict], path: Path, printing: dict[str, str], gap_pad: float = 0.0) -> None:

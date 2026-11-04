@@ -1505,9 +1505,9 @@ def test_exam_editor_gaps_field(tmp_path):
         field = user.find(marker="q3-0-text").elements.pop()
         assert field.value == ('Write the value of each expression.\n+ `7 // 2` <<`3`>>\n+ `"ab" * 2` <<`"abab"`>>\n'
                                '+ `len([1, 2, 3])` <<`3`>>')
-        await user.should_see("3 gaps: error budget 3, one per gap, unless set above")
+        await user.should_not_see("This text has a gap")   # the gap count is no longer shown
         field.value = "Write #1.\n+ `7 % 2` <<`1`>>\n+ `a[0]` of `<<1>>` << [1] >>"
-        await user.should_see("2 gaps: error budget 2, one per gap, unless set above")
+        await user.should_not_see("This text has a gap")   # the gap count is no longer shown
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
         assert nth_sub(source, 2) == ("#fill-gaps(weight: 3)[\n  Write \\#1.\n  + `7 % 2` #blank[`1`]\n"
@@ -1525,7 +1525,7 @@ def test_exam_editor_gaps_field(tmp_path):
         field.value = "Complete:\n```\nfor i in <<range>>(3): x = 1 << 2\n```"
         await user.should_see("This text has a gap in the code not closed on its line: '<<' without '>>' (line 3)")
         field.value = "Complete <<the>> loop:\n```\nfor i in <<range>>(3): x = 1 >> 2\n```"
-        await user.should_see("2 gaps: error budget 2, one per gap, unless set above")
+        await user.should_not_see("This text has a gap")   # the gap count is no longer shown
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
         assert nth_sub(source, 2) == ("#fill-gaps(weight: 3)[\n  Complete #blank[the] loop:\n  ```\n"
@@ -1563,7 +1563,7 @@ def test_exam_editor_make_gap(tmp_path, monkeypatch):
         user.find(marker="q3-0-make-gap").click()
         await asyncio.sleep(0.1)
         assert field.value.startswith("Write the value <<of>> each")
-        assert user.find(marker="q3-0-gaps").elements.pop().text == "4 gaps: error budget 4, one per gap, unless set above"
+        await user.should_not_see("This text has a gap")
         field.value = text = "Complete:\n```python\nfor i in range(3):\n```"     # in a code block: the code's gap
         head, tail = text.split("range", 1)
         reply[:] = [head, "range", tail]
@@ -1588,10 +1588,10 @@ def test_exam_editor_settings(tmp_path):
         await user.should_see("Q3")
         user.find(marker="editor-settings").click()
         await user.should_see("Fill-the-gaps gaps")
-        user.find(marker="gap_scale").elements.pop().value = 9
+        user.find(marker="gap_char").elements.pop().value = 99
         user.find(marker="settings-ok").click()
-        await user.should_see("Factor: from 1.0 to 3.0")
-        user.find(marker="gap_scale").elements.pop().value = 2
+        await user.should_see("Space per letter: from 2.0 to 15.0")
+        user.find(marker="gap_char").elements.pop().value = 7
         user.find(marker="gap_min").elements.pop().value = 2.5
         user.find(marker="gap_pad").elements.pop().value = 0.5
         user.find(marker="points_open-question_budget").elements.pop().value = "x"   # refused
@@ -1605,11 +1605,11 @@ def test_exam_editor_settings(tmp_path):
     try:
         run_gui(tmp_path, scenario)
         saved = settings.load()
-        assert (saved["gap_scale"], saved["gap_min"], saved["editor_build_on_save"]) == (2.0, 2.5, False)
+        assert (saved["gap_char"], saved["gap_min"], saved["editor_build_on_save"]) == (7.0, 2.5, False)
         assert (saved["points_open-question_budget"], saved["points_open-question_weight"]) == ("3", "")
-        assert {"gap-scale": "2.0", "gap-min": "2.5", "gap-pad": "0.5"}.items() <= build.inputs(tmp_path, False).items()
-        settings.path().write_text("gap_scale = 7\ngap_min = 2.0\n", encoding="utf-8")
-        assert (settings.load()["gap_scale"], settings.load()["gap_min"]) == (1.6, 2.0)
+        assert {"gap-char": "7.0", "gap-min": "2.5", "gap-pad": "0.5"}.items() <= build.inputs(tmp_path, False).items()
+        settings.path().write_text("gap_char = 99\ngap_min = 2.0\n", encoding="utf-8")
+        assert (settings.load()["gap_char"], settings.load()["gap_min"]) == (5.0, 2.0)
     finally:
         settings.save(settings.DEFAULTS | {"editor_build_on_save": False})
 

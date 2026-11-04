@@ -1382,8 +1382,14 @@ def svg_overlay(view: View, marks: list, comments: list, hands: list = ()) -> st
                        f'text-anchor="middle">~</text>')
         elif m["kind"] == g.MANUAL:   # the manual score, at the right end of the answer's first crop
             top = (view.y - view.sy) * PX_PER_MM
-            out.append(f'<text x="{view.w * PX_PER_MM - 20}" y="{top + 50}" text-anchor="end" fill="#1565c0" '
-                       f'font-size="50" font-weight="bold" stroke="#fff" stroke-width="6" paint-order="stroke">⚡ {m["score"]:g}</text>')
+            label = f'{m["score"]:g}'
+            right = view.w * PX_PER_MM - 20
+            bx = right - 30 * len(label) - 34   # the bolt is drawn, not a glyph: fonts without ⚡ show nothing
+            out.append(f'<path d="M{bx + 16},{top + 8} L{bx},{top + 32} L{bx + 12},{top + 32} L{bx + 6},{top + 56} '
+                       f'L{bx + 26},{top + 26} L{bx + 13},{top + 26} Z" fill="#1565c0" stroke="#fff" '
+                       f'stroke-width="4" paint-order="stroke" stroke-linejoin="round" />')
+            out.append(f'<text x="{right}" y="{top + 50}" text-anchor="end" fill="#1565c0" '
+                       f'font-size="50" font-weight="bold" stroke="#fff" stroke-width="6" paint-order="stroke">{label}</text>')
     # numbered as in the annotated PDF: one sequence in the copy, in reading order (page, top to bottom)
     numbered = [c for c in comments if c["mode"] == "numbered"]
     number = g.comment_numbers(db(), numbered[0]["copy"]) if numbered else {}
@@ -1660,21 +1666,26 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             after()
 
         def quarters(on: bool) -> None:
-            """The slider's step: 0.5, or 0.25 (the Quarter points switch); the value kept on the step."""
+            """The slider's step: 0.5, or 0.25 (the Quarter points switch, remembered in the user
+            settings); the value kept on the step."""
+            if on != CTX.settings["quarter_points"]:
+                remember("quarter_points", on)
             step = 0.25 if on else 0.5
             slider.props(f"step={step}")
             slider.set_value(min(round(slider.value / step) * step, it.weight))
         with ui.dialog() as dialog, ui.card().classes("w-[24rem] max-w-full"):
             ui.label(f"Manual score: {it.label}, copy {copy}").classes("text-lg font-bold")
-            ui.label("In place of the marks, which are hidden and not counted until the manual score is "
+            ui.label("In place of the marks, which stay shown but are not counted until the manual score is "
                      "turned off.").classes("text-sm text-grey-8")
             with ui.row().classes("w-full items-baseline gap-2"):
                 shown = ui.label().classes("text-2xl font-bold text-primary")
                 ui.label(f"/ {it.weight:g} w.pts").classes("text-grey-8")
                 ui.space()
-                ui.switch("Quarter points", on_change=lambda e: quarters(e.value)).props("dense") \
+                ui.switch("Quarter points", value=CTX.settings["quarter_points"],
+                          on_change=lambda e: quarters(e.value)).props("dense") \
                     .tooltip("Steps of 0.25 instead of 0.5")
-            slider = ui.slider(min=0, max=it.weight, step=0.5, value=it.weight).props("snap").mark("manual-slider")
+            slider = ui.slider(min=0, max=it.weight, step=0.25 if CTX.settings["quarter_points"] else 0.5,
+                               value=it.weight).props("snap").mark("manual-slider")
             shown.bind_text_from(slider, "value", backward=lambda v: f"{v:g}")
             with ui.row().classes("w-full"):
                 ui.space()
@@ -2611,7 +2622,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             return
         copy, it = state["copy"], state["item"]
         actions = state.setdefault("actions", {}).get((copy, it.key), [])
-        # (a manual score hides the marks: none undone, they come back when it is removed)
+        # (with a manual score the marks stay shown but don't count: none undone by the history)
         marks = set() if g.manual_score(db(), copy, it) is not None else {m["id"] for m in g.marks_of(db(), copy, it)}
         hands = {h["id"] for h in g.handwriting_of(db(), copy, it)}
         while actions:   # skipping those erased meanwhile

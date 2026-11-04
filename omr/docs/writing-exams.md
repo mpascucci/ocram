@@ -137,7 +137,7 @@ An unknown argument stops the build with the list of the accepted ones.
 ][`num` is not a type.]
 ```
 
-The options are a list (`-` or `+` items, lettered A, B, C... either way); `#correct[...]` marks the right ones. One `#correct` gives round bubbles (one answer), two or more give square boxes ("mark all that apply"); there is no argument for the shape. The options go on one line if they fit, else in two columns; `columns: 3` sets the number of columns (`columns: 1`: one per line). Bubbles are read automatically, with error marks placed on the annotated PDF. A student who changes their mind crosses the old bubble out with a large X (the instructions explain it).
+The options are a list (`-` or `+` items, lettered A, B, C... either way); `#correct[...]` marks the right ones. One `#correct` gives round bubbles (one answer), two or more give square boxes ("mark all that apply"); there is no argument for the shape. The options go on one line if they fit, else in two columns; `columns: 3` sets the number of columns (`columns: 1`: one per line); `size: "small"` sets the options (not the question) in a smaller font (80%). Bubbles are read automatically, with error marks placed on the annotated PDF. A student who changes their mind crosses the old bubble out with a large X (the instructions explain it).
 
 ### Fill the gaps
 

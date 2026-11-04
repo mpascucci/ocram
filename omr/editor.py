@@ -1182,7 +1182,7 @@ def _escape_gap(gap: str) -> str:
 TYPES = {"multiple-choice": "Multiple choice", "fill-gaps": "Fill the gaps", "open-question": "Open question",
          "drawing": "Drawing"}
 POINTS = ("error-budget", "weight", "bonus", "skip")
-OWN_ARGS = {"multiple-choice": ("columns",), "fill-gaps": ("gap-delimiters",),
+OWN_ARGS = {"multiple-choice": ("columns", "size"), "fill-gaps": ("gap-delimiters",),
             "open-question": ("lines", "ruled", "pages", "grid", "separate-sheet"),
             "drawing": ("height", "pages", "grid", "separate-sheet")}
 # the arguments of the answer space, refused with separate-sheet: true (cleared when it is ticked)

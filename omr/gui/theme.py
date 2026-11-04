@@ -68,7 +68,7 @@ def card(title: str, icon: str | None = None, hint: str | None = None,
             ui.label(title).classes("text-lg font-bold")
             if hint:
                 with ui.icon("info_outline", size="xs", color="grey-6").classes("cursor-help"):
-                    ui.tooltip(hint).classes("text-sm max-w-md")
+                    ui.tooltip(hint).classes("text-sm max-w-md whitespace-pre-line")
             if right:
                 ui.space()
                 right()
@@ -89,7 +89,7 @@ def fold_card(title: str, icon: str | None, value: bool, on_change: Callable[[bo
             ui.label(title).classes("text-lg font-bold")
             if hint:
                 with ui.icon("info_outline", size="xs", color="grey-6").classes("cursor-help"):
-                    ui.tooltip(hint).classes("text-sm max-w-md")
+                    ui.tooltip(hint).classes("text-sm max-w-md whitespace-pre-line")
         yield fold
 
 

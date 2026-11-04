@@ -83,7 +83,7 @@ def test_marks_change_scores(store):
 
 
 def test_manual_score(store):
-    """A manual score replaces the marks' count (hidden, not counted, back when removed), takes off
+    """A manual score replaces the marks' count (the marks stay shown, not counted), takes off
     0 points, waits for Confirm; a new weight rescales it or caps it."""
     q1 = item(store, "1")   # multiple choice, read automatically
     weight, auto = q1.weight, g.sheet_score(store, 2, [q1]).items["1"]

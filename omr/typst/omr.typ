@@ -298,15 +298,17 @@
 })
 #let ruled(width, lines) = answer-lines(width, lines)   // the calibration sheet's answer line
 
-// A gap as long as its answer printed, times gap-scale for handwriting, plus 5 mm, at least
-// gap-min, rounded up to 5 mm (`width: 5cm`: that long), or the answer in its place in the
-// solutions PDF: #blank[42]. In the text of #fill-gaps only. The last thing of a list item,
-// it runs on to the end of the line (#fill-gaps rebuilds those, `fill: true`). gap-scale and
-// gap-min (cm) come from the user settings (omr/gui/settings.py), as gap-pad (em): the space
+// A gap as long as its answer has characters × gap-char (the room of one handwritten letter, 5 mm),
+// plus 5 mm, at least gap-min, rounded up to a multiple of gap-round (1 mm; never shorter than that):
+// the font and its size don't enter. `width: 5cm`: that long. In the solutions PDF the answer is in
+// its place: #blank[42]. In the text of #fill-gaps only. The last thing of a list item, it runs on to
+// the end of the line (#fill-gaps rebuilds those, `fill: true`). gap-char (mm), gap-min (cm) and
+// gap-round (mm) come from the user settings (omr/gui/settings.py), as gap-pad (mm): the space
 // before and after a gap (none after one that runs on to the end of the line).
-#let gap-scale = float(sys.inputs.at("gap-scale", default: "1.6"))
+#let gap-char = float(sys.inputs.at("gap-char", default: "5")) * 1mm   // handwriting room per character of the answer
+#let gap-round = float(sys.inputs.at("gap-round", default: "1")) * 1mm   // gaps come in multiples of this
 #let gap-min = float(sys.inputs.at("gap-min", default: "1.5")) * 1cm
-#let gap-pad = float(sys.inputs.at("gap-pad", default: "0.8")) * 1em
+#let gap-pad = float(sys.inputs.at("gap-pad", default: "1")) * 1mm
 #let gap-mark(body, width) = metadata((omr-text: " " + area-mark, omr-solution: plain(body).trim(),
   omr-sketch: false, omr-kind: "blank", omr-body: body, omr-width: width))
 // what a gap draws, with the space before and after it (in a code line too: the crops take it)
@@ -322,7 +324,7 @@
   }
   else { context {
     let len = if width != auto { width } else {
-      calc.ceil(calc.max(gap-min, gap-scale * measure(body).width + 5mm).mm() / 5) * 5mm
+      calc.ceil(calc.max(gap-min, gap-char * plain(body).replace("`", "").trim().clusters().len() + 5mm).mm() / gap-round.mm()) * gap-round
     }
     if not fill { gap-line(len, layout(size => record("answer-area", size.width, 7.5mm))); h(gap-pad, weak: true) }
     else {
@@ -597,15 +599,17 @@
 // #multiple-choice[question][options][comment, optional]: options a list, the right ones
 // #correct[...]; one right option: round bubbles, two or more: square boxes (mark all that
 // apply). On one line if they fit, else in two columns (columns: a number of columns).
-#let multiple-choice(error-budget: auto, weight: 1, bonus: false, skip: false, columns: auto, ..args) = {
+// size: "small" sets the options (not the question) in a smaller font.
+#let multiple-choice(error-budget: auto, weight: 1, bonus: false, skip: false, columns: auto, size: "normal", ..args) = {
   let name = "#multiple-choice"
-  check-args(name, ("error-budget", "weight", "bonus", "skip", "columns"), args, 2, 3,
+  check-args(name, ("error-budget", "weight", "bonus", "skip", "columns", "size"), args, 2, 3,
     "[question text][options][comment, optional]")
   if skip { return skipped }
   let (txt, opts, comment) = (..args.pos(), none).slice(0, 3)
   check-number(name, "error-budget", error-budget)
   check-number(name, "weight", weight)
   check-number(name, "columns", columns, whole: true)
+  if size not in ("normal", "small") { panic("#multiple-choice: size is \"normal\" or \"small\"") }
   for c in (txt, opts, comment) { check-raw(c); no-blank(c, "in #multiple-choice") }
   no-correct(txt, "in the question text of #multiple-choice")
   no-correct(comment, "in the comment of #multiple-choice")
@@ -621,6 +625,7 @@
     + listed + "\n", solution: "Correct: " + right.map(((l, b, _)) => l + " (" + plain(b).trim() + ")").join(", "))
   let comment-mark = if comment != none { text-mark(solution: plain(comment).trim()) }
   let boxes = options.map(((l, b, ok)) => box(bubble(kind, l, ok) + h(0.5em) + b))
+  if size == "small" { boxes = boxes.map(b => text(size: 0.8em, b)) }
   let grid-of(n) = grid(columns: (1fr,) * n, row-gutter: 0.8em, ..boxes)
   let shown = if columns == auto {
     layout(size => {

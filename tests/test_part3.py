@@ -422,9 +422,7 @@ def test_gap_crops_take_just_the_blank(read_run):
 
 
 def test_gap_pad_is_read_from_the_items_file(tmp_path):
-    from omr.build import gap_pad_mm
     from omr.layout import load_layout
-    assert gap_pad_mm(0.8) == 3.1 and gap_pad_mm(0) == 0
     data = Path(__file__).parent / "data"
     assert load_layout(data / "midterm_CP1-Fall2026.omr.csv").gap_pad_mm == 3.1
     (tmp_path / "x.omr.csv").write_text((data / "midterm_CP1-Fall2026.omr.csv").read_text(encoding="utf-8"),

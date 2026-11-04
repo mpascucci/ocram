@@ -64,9 +64,10 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "tex": "",         # exam source in the project folder, chosen in Process
             "editor_preview": True,   # exam editor: the preview of the last build shown beside the cards
             "editor_build_on_save": True,    # exam editor: Save also builds
-            "gap_scale": 1.6,   # fill the gaps: a gap is the answer's printed width times this, plus 5 mm
+            "gap_char": 5.0,    # fill the gaps: a gap is the answer's characters × this (mm per letter), plus 5 mm
             "gap_min": 1.5,     # fill the gaps: the shortest gap, in cm (all three: GAP_RANGES)
-            "gap_pad": 0.8,     # fill the gaps: the space before and after a gap, in em
+            "gap_round": 1.0,   # fill the gaps: a gap is rounded up to a multiple of this, in mm
+            "gap_pad": 1.0,     # fill the gaps: the space before and after a gap, in mm
             # the points written into a new sub-question (Add sub-question), per type (editor.SUB_TYPES):
             # error budget and weight, "" for the style's default (not written)
             **{f"points_{kind}_{what}": "" for kind in ("choice", "fill-gaps", "open-question", "drawing")
@@ -82,6 +83,7 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "init_empty": False,   # Initialize: an empty exam instead of the example template
             "auto_next": True,  # grading: the next answer opens when one is marked done
             "shown_pad": True,  # grading: answers shown with half a line of the page more above and below
+            "quarter_points": False,   # grading: the manual score's Quarter points switch (steps of 0.25)
             "comment_wrap": 60,   # grading: the characters per line of an inline comment drawn on the answer
             "stamp_delay": "0.5 s",   # grading, Stamp pen: how long a stroke is remembered and shown (STAMP_DELAY)
             "life_style": "Hearts",   # grading: the error life bar (LIFE_STYLES)
@@ -111,7 +113,7 @@ CHOICES = {"display": DISPLAY, "quality": QUALITY, "done_delay": DONE_DELAY, "st
            "grade_method": grades.METHODS, "export_format": EXPORT_FORMATS,
            "ident_filter": IDENT_FILTERS}
 # numbers with their own bounds (the editor's settings dialog): (lowest, highest, step)
-GAP_RANGES = {"gap_scale": (1.0, 3.0, 0.1), "gap_min": (0.5, 5.0, 0.5), "gap_pad": (0.0, 2.0, 0.1)}
+GAP_RANGES = {"gap_char": (2.0, 15.0, 0.5), "gap_min": (0.5, 5.0, 0.5), "gap_round": (1.0, 10.0, 1.0), "gap_pad": (0.0, 10.0, 0.5)}
 BOOLS = {k for k, v in DEFAULTS.items() if isinstance(v, bool)}
 NUMBERS = {k for k, v in DEFAULTS.items() if isinstance(v, int)} - BOOLS
 FRACTIONS = {k for k, v in DEFAULTS.items() if isinstance(v, float)} - set(GAP_RANGES)   # from 0 to 1

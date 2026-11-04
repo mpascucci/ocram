@@ -15,6 +15,7 @@ preview shows the last build.
 """
 
 import dataclasses
+import functools
 import itertools
 import json
 import re
@@ -1381,6 +1382,15 @@ def edit_page() -> None:
                         ui.label(letters.get(id(sub), "—" if sub.skipped else "")) \
                             .classes("font-bold shrink-0 " + ("text-grey-6" if sub.skipped else "text-primary"))
                         tag = type_badge(badge).classes("shrink-0" + struck).mark(f"{nm}-type")
+                        # a bonus sub-question: the star of its Bonus checkbox, folded only, right of the type badge
+                        # (checked when the card folds: Bonus can only be changed while it is opened)
+                        ui.icon("star", size="xs", color="amber-8").classes("shrink-0").mark(f"{nm}-bonus-badge") \
+                            .bind_visibility_from(fold, "value", backward=lambda opened: not opened and sub.arg("bonus") == "true") \
+                            .tooltip("Bonus")
+                        # answered on a separate sheet: its icon, folded only (checked when the card folds)
+                        ui.icon("description", size="xs", color="primary").classes("shrink-0").mark(f"{nm}-separate-badge") \
+                            .bind_visibility_from(fold, "value", backward=lambda opened: not opened and sub.arg("separate-sheet") == "true") \
+                            .tooltip("Answered on a separate sheet")
                         info_button(SUB_HELP, f"{nm}-info", "About sub-questions") \
                             .bind_visibility_from(fold, "value")   # opened only
                         with ui.row().classes("items-center gap-x-2 no-wrap omr-args") \
@@ -1510,11 +1520,13 @@ def edit_page() -> None:
                 with ui.checkbox("Separate sheet", value=sub.arg("separate-sheet") == "true",
                                  on_change=lambda e: separate(e.value)).props("dense size=sm") \
                         .mark(f"{nm}-separate-sheet"):
+                    ui.icon("description", size="xs", color="primary").classes("ml-1")   # as the Grading's separate-sheet icon
                     ui.tooltip("Answered on a separate sheet: a one-line note in the exam, not read.\n"
                                "Graded with the manual score only.").classes("whitespace-pre-line")
-            ui.checkbox("Bonus", value=sub.arg("bonus") == "true", on_change=lambda e: bonus(e.value)) \
-                .props("dense size=sm").mark(f"{nm}-bonus") \
-                .tooltip("A BONUS tag; its weight is not counted in the total")
+            with ui.checkbox("Bonus", value=sub.arg("bonus") == "true", on_change=lambda e: bonus(e.value)) \
+                    .props("dense size=sm").mark(f"{nm}-bonus"):
+                ui.icon("star", size="xs", color="amber-8").classes("ml-1")   # after the word, as the exam's BONUS tag
+                ui.tooltip("A BONUS tag; its weight is not counted in the total")
 
     def sub_args(sub: E.Sub, nm: str, write) -> None:
         """A sub-question's points (error budget, weight, bonus) and its type's arguments
@@ -1528,9 +1540,9 @@ def edit_page() -> None:
             if redraw:
                 block_list.refresh()
 
-        def number(key: str, value: str, pattern: str = r"\d+(\.\d+)?", unit: str = "") -> bool:
+        def number(key: str, value: str, pattern: str = r"\d+(\.\d+)?", unit: str = "", zero: bool = False) -> bool:
             value = (value or "").strip()
-            if not value or value == "default":   # "default" typed: as empty
+            if not value or value == "default" or (zero and re.fullmatch(r"0+(\.0*)?", value)):   # as empty
                 set_arg(key, None)
                 return False
             elif re.fullmatch(pattern, value) and float(value) > 0:
@@ -1540,23 +1552,27 @@ def edit_page() -> None:
             return bool(value)
 
         def field(key: str, label: str, width: str = "w-20", pattern: str = r"\d+(\.\d+)?", unit: str = "",
-                  tip: str = "", clears: ui.input | None = None, default: str = "", step: float = 1) -> ui.input:
+                  tip: str = "", clears: ui.input | None = None, default: str = "", step: float = 1,
+                  zero: bool = False) -> ui.input:
+            """`zero`: 0 is a value (the default: written as no argument)."""
             value = sub.arg(key) or ""
             if unit and value.endswith(unit):
                 value = value[:-len(unit)]
 
             def changed(e) -> None:   # pages: and lines: (height:) exclude each other
-                if number(key, e.value, pattern, unit) and clears is not None and clears.value:
+                if number(key, e.value, pattern, unit, zero) and clears is not None and clears.value:
                     clears.value = ""
 
             def bump(delta: float) -> None:
                 """The arrows: the value (empty: its default, or 0) plus or minus `step`, kept above 0."""
+                if box.props.get("disable"):
+                    return
                 typed = (box.value or "").strip()
                 try:
                     current = float(typed or default or 0)
                 except ValueError:   # "default" (the number of options or gaps): from 0
                     current = 0.0
-                if current + delta > 0:
+                if current + delta > 0 or (zero and current + delta == 0):
                     box.value = f"{current + delta:g}"   # its on_change writes it
             # empty: the default in grey (a placeholder, not written to the source), the label kept above it
             box = ui.input(label, value=value, placeholder=default, on_change=changed) \
@@ -1572,22 +1588,75 @@ def edit_page() -> None:
             return box
 
         budget_default = {"multiple-choice": ("default", "the number of correct options"),
-                          "fill-gaps": ("default", "the number of gaps, one point per gap")}.get(sub.func, ("1", "1"))
-        field("error-budget", "Error budget", "w-24", default=budget_default[0],
-              tip="The errors the grader can take away before it scores 0.\n"
-                  "A stamp X costs 1, ~ costs 0.5.\n" + ('Empty or "default"' if budget_default[0] == "default" else "Empty")
-                  + f": {budget_default[1]}.")
+                          "fill-gaps": ("1 point per gap", "the number of gaps, one point per gap")}.get(sub.func, ("1", "1"))
+        field("error-budget", "Error budget", "w-40" if sub.func == "fill-gaps" else "w-24", default=budget_default[0],
+              tip="The errors the grader can take away before it scores 0.\n" + f"Empty : {budget_default[1]}.")
         field("weight", "Weight", "w-16", default="1",
               tip="Its weight in the exam's score:\nwhat is left of the error budget, times the weight.\nEmpty: 1.")
         if sub.func == "multiple-choice":
-            ui.select({"auto": "Auto", **{str(n): str(n) for n in range(1, 5)}}, label="Columns",
-                      value=sub.arg("columns") if sub.arg("columns") in ("1", "2", "3", "4") else "auto",
-                      on_change=lambda e: set_arg("columns", None if e.value == "auto" else e.value)) \
-                .props("dense options-dense").classes("w-20").mark(f"{nm}-columns") \
-                .tooltip("Auto: on one line if they fit, else two columns")
+            def stepper(key: str, label: str, width: str, value: str, placeholder: str, on_change, bump, tip: str,
+                        readonly: bool = False) -> ui.input:
+                """An input with the up / down arrows, as the error budget's (marks `<nm>-<key>`)."""
+                box = ui.input(label, value=value, placeholder=placeholder, on_change=on_change) \
+                    .props("dense stack-label" + (" readonly" if readonly else "")).classes(width).mark(f"{nm}-{key}")
+                with box.add_slot("append"), ui.column().classes("gap-0 omr-step"):
+                    ui.button(icon="arrow_drop_up", on_click=lambda: bump(1)) \
+                        .props("flat dense round size=xs tabindex=-1").mark(f"{nm}-{key}-up")
+                    ui.button(icon="arrow_drop_down", on_click=lambda: bump(-1)) \
+                        .props("flat dense round size=xs tabindex=-1").mark(f"{nm}-{key}-down")
+                with box:
+                    ui.tooltip(tip).classes("whitespace-pre-line")
+                return box
+
+            def columns_changed(e) -> None:   # empty or "auto": the style decides; else 1 to 4
+                value = (e.value or "").strip()
+                if not value or value == "auto":
+                    set_arg("columns", None)
+                elif re.fullmatch(r"[1-4]", value):
+                    set_arg("columns", value)
+
+            def columns_bump(delta: int) -> None:
+                typed = (columns_box.value or "").strip()
+                current = int(typed) if re.fullmatch(r"[1-4]", typed) else 0
+                new = max(0, min(4, current + delta))
+                columns_box.value = str(new) if new else ""   # 0: auto (its on_change writes it)
+            columns_box = stepper("columns", "Columns", "w-24", sub.arg("columns") if sub.arg("columns") in
+                                  ("1", "2", "3", "4") else "", "auto", columns_changed, columns_bump,
+                                  "From 1 to 4. Empty: on one line if they fit, else two columns.")
+
+            # the options' font: two buttons showing "aA" drawn in SVG, at 8 pt (small, writes size: "small")
+            # and at 11 pt (normal); the chosen one filled
+            def font_buttons() -> None:
+                small = sub.arg("size") == '"small"'
+
+                def choose(value: str) -> None:
+                    set_arg("size", '"small"' if value == "small" else None)
+                    font_buttons.refresh()
+                with ui.button_group().props("unelevated").classes("bg-white"):
+                    for value, pt in (("small", 8), ("normal", 11)):
+                        chosen = (value == "small") == small
+                        with ui.button(on_click=functools.partial(choose, value)) \
+                                .props("dense no-caps " + ("color=primary" if chosen else "color=white text-color=primary")) \
+                                .mark(f"{nm}-size-{value}"):
+                            ui.html(f'<svg xmlns="http://www.w3.org/2000/svg" width="26" height="18" viewBox="0 0 26 18">'
+                                    f'<text x="13" y="14" text-anchor="middle" font-size="{pt}pt" fill="currentColor">aA</text></svg>',
+                                    sanitize=False)
+                            ui.tooltip("The font of the options (not the question): " +
+                                       ("smaller (80%)" if value == "small" else "normal"))
+            font_buttons = ui.refreshable(font_buttons)
+            font_buttons()
         if sub.func in ("open-question", "drawing") and sub.arg("separate-sheet") != "true":
             space = field("lines", "Lines", "w-16", pattern=r"\d+", default="2", tip="Ruled lines.\nEmpty: 2.") if sub.func == "open-question" \
                 else field("height", "Height (cm)", "w-24", unit="cm", step=0.5, tip="The frame's height (at most one page)")
+            pages = field("pages", "Pages", "w-16", pattern=r"\d+", clears=space, default="0", zero=True,
+                          tip="Full answer pages after the question, only when it is alone in its question.\n"
+                              "0 (or empty): none. With pages, the lines (or the height) are off.")
+
+            def pages_on(e=None) -> None:   # pages above 0: the lines (the height) off
+                on = (pages.value or "").strip().isdigit() and int(pages.value) > 0
+                space.props(add="disable") if on else space.props(remove="disable")
+            pages.on_value_change(pages_on)
+            pages_on()
             if sub.func == "open-question":   # the frame's look: ruled: and grid: exclude each other
                 def look(value: str) -> None:
                     sub.set_arg("grid", "true" if value == "grid" else None)
@@ -1602,9 +1671,6 @@ def edit_page() -> None:
                 ui.checkbox("Grid", value=sub.arg("grid") == "true",
                             on_change=lambda e: set_arg("grid", "true" if e.value else None)).props("dense size=sm") \
                     .mark(f"{nm}-grid").tooltip("A thin gray grid (5 mm) in the frame")
-            pages = field("pages", "Pages", "w-16", pattern=r"\d+", clears=space,
-                          tip="Full answer pages after the question, only when it is alone in its question")
-            space.on_value_change(lambda e: e.value and pages.value and pages.set_value(""))
 
     def sub_form(sub: E.Sub, nm: str, write, relabel=lambda: None) -> None:
         """A sub-question's blocks as fields: its text, then the options and a comment (multiple
@@ -1793,13 +1859,12 @@ def edit_page() -> None:
         the number of gaps under it, or why it can't be written (Save refuses it:
         `sub.gaps_error`); `name` marks them (tests)."""
         def count(value: str) -> str:
+            """Why the text can't be written (Save refuses it), else nothing: the gap count is not shown."""
             try:
-                n = len(E.all_gaps(value, E.delimiters(sub)))
+                E.all_gaps(value, E.delimiters(sub))
             except ValueError as e:
                 return f"❌ This text {e}"
-            budget = sub.arg("error-budget")
-            return (f"{n} gap{'' if n == 1 else 's'}: error budget " +
-                    (f"{budget} (set above)" if budget else f"{n}, one per gap, unless set above"))
+            return ""
 
         def colours(value: str) -> list[dict]:
             return [{"kind": "mark", "from": a, "to": z, "class": "typ-" + c}
@@ -1816,6 +1881,7 @@ def edit_page() -> None:
                 update(body)
             field.decorations = colours(value)
             info.set_text(count(value))
+            info.set_visibility(bool(info.text))
             info.classes(replace="text-xs " + ("text-negative" if sub.gaps_error else "text-grey-7"))
 
         async def make_gap() -> None:
@@ -1843,12 +1909,14 @@ def edit_page() -> None:
             .classes("w-full omr-gaps").mark(f"{name}-text")
         field.decorations = colours(text)
         with ui.row().classes("w-full items-center gap-2"):
-            ui.button("Make gap", icon="space_bar", on_click=make_gap).props("flat dense no-caps size=sm") \
+            ui.button("Make gap", icon="space_bar", on_click=make_gap).props("outline dense no-caps size=sm color=primary") \
                 .tooltip("Wraps the selected text in << >>: a gap, its answer inside (shown in the solutions PDF). "
                          "Example: In Python, a loop that never ends is an <<infinite>> loop. A list: lines "
                          "starting with +. In a ``` code block too: for i in <<range>>(10):") \
                 .mark(f"{name}-make-gap")
-            info = ui.label(count(text)).classes("text-xs text-grey-7").mark(f"{name}-gaps")
+            ui.label("Select text and press this button to add a gap.").classes("text-xs text-grey-7")
+        info = ui.label(count(text)).classes("text-xs text-negative").mark(f"{name}-gaps")   # only an error, under the button's line
+        info.set_visibility(bool(info.text))
 
     def raw_block(k: int, b: E.Block) -> None:
         """Typst code the cards don't take apart, in its own small editor; a broken one with the
@@ -2252,49 +2320,51 @@ def edit_page() -> None:
 
     def settings_dialog() -> None:
         """The editor's settings (user settings, every exam): Build on save, the length of the
-        gaps of fill the gaps (the answer's printed width times a factor, plus 5 mm, at least a
-        minimum), the separate-sheet note, the points of a new sub-question; OK saves them, and builds
+        gaps of fill the gaps (the answer's letters times the space per letter, plus 5 mm, at least a
+        minimum, rounded up), the separate-sheet note, the points of a new sub-question; OK saves them, and builds
         again if the gaps or the note changed."""
         cfg = A.CTX.settings
-        with ui.dialog() as dialog, ui.card().classes("w-[56rem] max-w-full"):
-            ui.label("Editor settings").classes("text-lg font-medium")
+        with ui.dialog() as dialog, ui.card().classes("w-[56rem] max-w-full bg-grey-2 no-shadow"):
+            ui.label("Editor settings").classes("text-lg font-bold")
             ui.label("For all your exams. Changing the gaps or the note builds again.").classes("text-sm text-grey-8")
-            # two columns on a wide window (the build and the PDFs left, new sub-questions right), one below
-            with ui.element("div").classes("grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2 w-full items-start"):
-                with ui.column().classes("gap-1 min-w-0"):
-                    build = ui.switch("Build on save", value=cfg["editor_build_on_save"]).props("dense") \
-                        .mark("build-on-save").tooltip("Save also builds both PDFs (the preview then shows the edit)")
-                    ui.label("Fill-the-gaps gaps").classes("font-medium mt-2")
-                    ui.label("Length: the answer's width × factor + 5 mm, at least the minimum. "
-                             "#blank(width: 5cm) sets one by hand.").classes("text-sm text-grey-8")
-                    fields = {}
-                    with ui.row().classes("gap-2"):
-                        for key, label, suffix in (("gap_scale", "Factor", "×"), ("gap_min", "Minimum", "cm"),
-                                                   ("gap_pad", "Spacing", "em")):
-                            low, high, step = settings.GAP_RANGES[key]
-                            fields[key] = ui.number(label, value=cfg[key], min=low, max=high, step=step, suffix=suffix,
-                                                    format="%.1f").props("dense outlined").classes("w-36").mark(key)
+            # cards like the application settings; two columns on a wide window, one below
+            with ui.element("div").classes("grid grid-cols-1 md:grid-cols-2 gap-4 w-full items-start"):
+                with ui.column().classes("gap-4 w-full min-w-0"):
+                    with theme.card("Build", "build", hint="Save also builds both PDFs, so the preview "
+                                                           "shows the edit."):
+                        build = ui.switch("Build on save", value=cfg["editor_build_on_save"]).props("dense") \
+                            .mark("build-on-save")
+                    with theme.card("Fill-the-gaps gaps", "space_bar"):
+                        ui.label("The lenght of the gaps is proportional to the lenght of the expected word (solution)") \
+                            .classes("text-sm text-grey-8")
+                        fields = {}
+                        with ui.row().classes("gap-2"):
+                            for key, label, suffix in (("gap_char", "Space per letter", "mm"), ("gap_min", "Min gap", "cm"),
+                                                       ("gap_round", "Round up to", "mm"),
+                                                       ("gap_pad", "Space around", "mm")):
+                                low, high, step = settings.GAP_RANGES[key]
+                                fields[key] = ui.number(label, value=cfg[key], min=low, max=high, step=step,
+                                                        suffix=suffix, format="%.1f") \
+                                    .props("dense outlined").classes("w-32").mark(key)
 
-                with ui.column().classes("gap-1 min-w-0"):
-                    ui.label("Separate sheet note").classes("font-medium")
-                    ui.label("Printed in place of the answer space. Empty: the default.").classes("text-sm text-grey-8")
-                    note = ui.input(value=cfg["separate_note"], placeholder=settings.DEFAULTS["separate_note"]) \
-                        .props("dense outlined").classes("w-full").mark("separate-note")
-
-                    ui.label("New sub-question points").classes("font-medium mt-2")
-                    ui.label("Empty: the default (not written).").classes("text-sm text-grey-8")
-                    defaults = {"choice": "its right options", "fill-gaps": "its gaps", "open-question": "1", "drawing": "1"}
-                    points = {}
-                    with ui.grid(columns="auto 7rem 7rem").classes("items-center gap-x-3 gap-y-1"):
-                        ui.label("")
-                        ui.label("Errors").classes("text-xs text-grey-7")
-                        ui.label("Weight").classes("text-xs text-grey-7")
-                        for kind, label in E.SUB_TYPES.items():
-                            ui.label(label).classes("text-sm")
-                            for what, placeholder in (("budget", defaults[kind]), ("weight", "1")):
-                                key = f"points_{kind}_{what}"
-                                points[key] = ui.input(value=cfg[key], placeholder=placeholder) \
-                                    .props("dense outlined").classes("w-28").mark(key)
+                with ui.column().classes("gap-4 w-full min-w-0"):
+                    with theme.card("Separate sheet note", "description",
+                                    hint="Printed in place of the answer space. Empty: the default."):
+                        note = ui.input(value=cfg["separate_note"], placeholder=settings.DEFAULTS["separate_note"]) \
+                            .props("dense outlined").classes("w-full").mark("separate-note")
+                    with theme.card("Default score settings", hint="The score of a question is calculated as \n (error_budget-errors)/error_budget) x weight"):
+                        defaults = {"choice": "its right options", "fill-gaps": "its gaps", "open-question": "1", "drawing": "1"}
+                        points = {}
+                        with ui.grid(columns="auto 1fr 4rem").classes("items-center gap-x-3 gap-y-1 w-full"):
+                            ui.label("")
+                            ui.label("Errors").classes("text-xs text-grey-7")
+                            ui.label("Weight").classes("text-xs text-grey-7")
+                            for kind, label in E.SUB_TYPES.items():
+                                ui.label(label).classes("text-sm")
+                                for what, placeholder in (("budget", defaults[kind]), ("weight", "1")):
+                                    key = f"points_{kind}_{what}"
+                                    points[key] = ui.input(value=cfg[key], placeholder=placeholder) \
+                                        .props("dense outlined").classes("w-full").mark(key)
 
             def ok() -> None:
                 for key, f in points.items():

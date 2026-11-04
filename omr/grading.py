@@ -271,14 +271,16 @@ def manual_copies(store: Store, item: Item) -> list[int]:
 
 
 def shown_marks(store: Store, copy: int, item: Item) -> list:
-    """The marks drawn on the answer: its marks, or with a manual score only its marker (kind
-    MANUAL, at answer_start, with the score)."""
+    """The marks drawn on the answer: its marks, plus with a manual score its marker (kind
+    MANUAL, at answer_start, with the score); the marks stay visible, they just don't count."""
+    marks = list(marks_of(store, copy, item))
     score = manual_score(store, copy, item)
     if score is None:
-        return marks_of(store, copy, item)
+        return marks
     where = answer_start(store, copy, item)
-    return [] if where is None else [{"kind": MANUAL, "page": where["page"], "x": where["x"], "y": where["y"],
-                                      "score": score}]
+    if where is not None:
+        marks.append({"kind": MANUAL, "page": where["page"], "x": where["x"], "y": where["y"], "score": score})
+    return marks
 
 
 # -- handwriting -------------------------------------------------------------

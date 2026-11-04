@@ -76,3 +76,7 @@
 2026-11-03 17:43 — Grading: with a manual score, a lightning in place of the life bar (was a lock), in the answer header and Compare
 2026-11-03 17:49 — The separate-sheet note moved from the Settings page (its Exam PDFs card removed) to the Exam editor's settings (the gear; a change builds again)
 2026-11-03 17:50 — Exam editor's settings: two columns (Build on save and the gaps left; the separate-sheet note and the new sub-question points right), shorter labels
+2026-11-03 18:10 — Grading: a manual score no longer hides the error marks (X, ~ still shown, just not counted); the manual score dialog's wording
+2026-11-03 18:20 — Grading: the manual score's marker in the answer crop draws its lightning as an SVG path (the ⚡ glyph was missing in some fonts)
+2026-11-03 18:30 — Grading: the manual score dialog's Quarter points switch is remembered in the user settings (quarter_points)
+2026-11-03 18:45 — Exam editor's settings dialog: its sections as cards like the application settings (Build, Fill-the-gaps gaps, Separate sheet note, New sub-question points; hints as info icons)
