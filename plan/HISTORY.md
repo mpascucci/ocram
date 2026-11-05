@@ -139,4 +139,5 @@
 2026-11-05 17:05 — Project rename moved to just before the first release
 2026-11-05 18:00 — Refactoring stage 1: gui/app.py (4901 lines) split into app.py (shared base, 440) and one module per page (overview_page, ident_page, flags_page, grade_page, results_page, export_page, settings_page) plus page_helpers, answer_views, grading_scale; tests updated
 2026-11-05 20:00 — Refactoring stage 2: omr/editor.py (2075 lines) split into the package omr/editor/ (scan, question, args, text, cards, reader, header, ops, syntax; __init__ re-exports every name); placeholder.svg path adjusted
-2026-11-05 22:00 — Refactoring stage 2 (rest): omr/grading.py split into the package omr/grading/ (item_model, marks, notes, identity, pages, model_reading) and omr/export.py into omr/export/ (layout, sheets, pdfs, bundle); __init__ re-exports every name; store.py left whole
+2026-11-05 22:00 — Refactoring stage 2 (rest): omr/grading.py split into the package omr/grading/ (item_model, marks, notes, identity, pages, model_reading) and omr/export.py into omr/export/ (common, sheets, pdfs, bundle); __init__ re-exports every name; store.py left whole
+2026-11-05 22:30 — Refactoring: omr/export/layout.py renamed common.py (clash with omr/layout.py); regrouping of the root modules and the project rename added to the refactoring plan
