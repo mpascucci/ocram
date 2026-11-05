@@ -9,6 +9,7 @@ confirmed by the instructor in the GUI.
 """
 
 import csv
+import re
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -29,6 +30,11 @@ ID_KINDS = ("firstname", "lastname", "identifier")
 MISMATCH = 0.35     # best distance above this: the reading matches nobody, read again
 CLEAR_MAX = 0.25    # proposal is clear if its distance is at most this...
 CLEAR_MARGIN = 0.15 # ...and the second candidate is at least this much further
+# the same in percent, the defaults of the app settings (a good match: at least GOOD_MIN % match, the
+# runner-up at least MARGIN_MIN points lower); the GUI judges a sheet from its stored distance and margin
+GOOD_MIN = round((1 - CLEAR_MAX) * 100)
+MARGIN_MIN = round(CLEAR_MARGIN * 100)
+PERFECT_MIN = 95   # a perfect match (the only one confirmed all at once): at least this match (%), the runner-up far enough
 
 PROMPT = PROMPTS["identification"]["text"]
 SCHEMA = {"type": "object", "properties": {f: {"type": "string"} for f in FIELDS}, "required": FIELDS}
@@ -82,6 +88,11 @@ class Candidate:
     d_first: float | None
     d_last: float | None
     d_identifier: float | None
+
+
+def match_percent(distance: float) -> int:
+    """A candidate's distance (0 identical, 1 nothing in common) as a match in percent."""
+    return round((1 - distance) * 100)
 
 
 def rank(reading: dict, students: list[Student]) -> list[Candidate]:
@@ -245,9 +256,7 @@ def identify(store: Store, layout: Layout, students: list[Student], transcribe: 
             best = ranked[0]
             margin = ranked[1].distance - best.distance if len(ranked) > 1 else 1.0
             clear = best.distance <= CLEAR_MAX and margin >= CLEAR_MARGIN
-            note = None if clear else (
-                f"unclear match: best {best.student.name} ({best.distance:.2f})"
-                + (f", then {ranked[1].student.name} ({ranked[1].distance:.2f})" if len(ranked) > 1 else ""))
+            note = None   # the unclear wording is made when shown (sheet_note), from the stored distances
             store.db.execute(
                 """INSERT OR REPLACE INTO sheets (copy, identifier, status, distance, margin, clear, reading_id, note)
                    VALUES (?, ?, 'proposed', ?, ?, ?, ?, ?)""",
@@ -269,14 +278,44 @@ def same_student(store: Store) -> dict[int, list[int]]:
     return {c: [x for x in cs if x != c] for cs in by_student.values() if len(cs) > 1 for c in cs}
 
 
-def sheet_note(store: Store, sheet) -> str:
-    """Why a sheet not yet confirmed needs a look ("" if it doesn't)."""
+UNCLEAR = "unclear match"
+
+
+def is_clear(sheet, good_min: float = GOOD_MIN, margin_min: float = MARGIN_MIN) -> bool:
+    """Whether a proposed sheet is a good match: its match at least `good_min` % and the runner-up's at least
+    `margin_min` points lower (judged from the stored distance and margin, so a change of the settings applies
+    at once)."""
+    if sheet is None or sheet["distance"] is None or sheet["margin"] is None:
+        return False
+    eps = 1e-9
+    return (1 - sheet["distance"]) * 100 >= good_min - eps and sheet["margin"] * 100 >= margin_min - eps
+
+
+def is_perfect(sheet, perfect_min: float = PERFECT_MIN, margin_min: float = MARGIN_MIN) -> bool:
+    """Whether a proposed sheet is a perfect match: a match of at least `perfect_min` % (distance up to 0.05 by
+    default) and the runner-up at least `margin_min` points lower."""
+    return is_clear(sheet, perfect_min, margin_min)
+
+
+def sheet_note(store: Store, sheet, good_min: float = GOOD_MIN, margin_min: float = MARGIN_MIN) -> str:
+    """Why a sheet not yet confirmed needs a look ("" if it doesn't); the thresholds as `is_clear`."""
     if sheet is None or sheet["status"] == "confirmed":
         return ""
     others = same_student(store).get(sheet["copy"])
     if others:
         return f"same student as copy {', '.join(map(str, others))}"
-    return sheet["note"] or ""
+    note = sheet["note"] or ""
+    if note.startswith(UNCLEAR):   # (an older folder stored the wording: it is made again below)
+        note = ""
+    if sheet["status"] == "proposed" and not is_clear(sheet, good_min, margin_min):
+        # the best candidates, as match percentages (the distances stay stored)
+        top = store.db.execute("""SELECT s.first_name, s.last_name, c.distance FROM candidates c
+                                  LEFT JOIN students s ON s.identifier = c.identifier
+                                  WHERE c.copy = ? ORDER BY c.rank LIMIT 2""", (sheet["copy"],)).fetchall()
+        if top:
+            names = [f"{r['first_name']} {r['last_name']} ({match_percent(r['distance'])}%)" for r in top]
+            return f"{UNCLEAR}: best {names[0]}" + (f", then {names[1]}" if len(names) > 1 else "")
+    return note
 
 
 ID_COLUMNS = ["copy", "check", "status", "first_name", "last_name", "identifier", "distance",

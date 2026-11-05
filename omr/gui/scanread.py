@@ -340,14 +340,18 @@ def class_list_choice(folder: Path) -> None:
         else:
             theme.status("error", "No class list: you type the students' names in Identification "
                                   "(sheets printed with a name too).")
-        ui.button("Import", icon="upload_file", on_click=lambda: pick_path(
-            str(folder), lambda p: class_list_dialog(Path(p), take, with_label=False), files=ROSTER_EXT)
-                  ).props("outline dense")
     if differ:
         ui.radio({"printed": f"the class list the copies were printed with ({len(students_key(printed))} students)",
                   "folder": f"{own.name} in the working folder ({len(students_key(own))} students)"},
                  value="folder" if used == own else "printed",
                  on_change=lambda e: choose(e.value)).props("dense")
+    with ui.row().classes("w-full justify-end mt-auto"):   # the card's buttons: bottom right
+        if used:   # the class list Read uses, in the system's viewer
+            ui.button("Open", icon="open_in_new", on_click=lambda: open_path(used)).props("flat dense") \
+                .tooltip(f"Open {used.name} (the class list Read uses)")
+        ui.button("Import", icon="upload_file", on_click=lambda: pick_path(
+            str(folder), lambda p: class_list_dialog(Path(p), take, with_label=False), files=ROSTER_EXT)
+                  ).props("outline dense")
 
     def choose(value: str) -> None:
         save_config(folder, exam_config(folder) | {"read_class_list": value})
@@ -441,25 +445,29 @@ def register() -> None:
 
         # 3. the scans
         scans = await run.io_bound(scans_info, folder)
-        with theme.card("3. Scans", "document_scanner",
-                        "Read takes every file of the scans folder (PDF, TIFF, PNG or JPG, also in subfolders). "
-                        "Add scans copies the files of another folder into it; those already there are skipped."):
-            with ui.row().classes("items-center gap-4"):
+        # cards 3 and 4 side by side on wide windows (the drawer takes some width: below lg, one column)
+        two = ui.element("div").classes("w-full grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch")
+        with two:
+            with theme.card("3. Scans", "document_scanner",
+                            "Read takes every file of the scans folder (PDF, TIFF, PNG or JPG, also in subfolders). "
+                            "Add scans copies the files of another folder into it; those already there are skipped."):
                 if scans:
                     theme.status("ok", scans)
                 else:
                     theme.status("info", "No scans yet: put the copier files in the scans folder, or add them.")
-                ui.button("Open scans folder", icon="folder_open",
-                          on_click=lambda: open_path(folder / "scans")).props("flat dense")
-                # pick_path calls back synchronously: the copy (async) runs from a timer
-                ui.button("Add scans…", icon="add", on_click=lambda: pick_path(
-                    "", lambda p: ui.timer(0.01, lambda: take_scans(p), once=True))).props("outline dense")
+                with ui.row().classes("w-full justify-end items-center gap-4 mt-auto"):   # the card's buttons: bottom right
+                    ui.button("Open scans folder", icon="folder_open",
+                              on_click=lambda: open_path(folder / "scans")).props("flat dense")
+                    # pick_path calls back synchronously: the copy (async) runs from a timer
+                    ui.button("Add scans…", icon="add", on_click=lambda: pick_path(
+                        "", lambda p: ui.timer(0.01, lambda: take_scans(p), once=True))).props("outline dense")
 
         # 4. class list
-        with theme.card("4. Class list", "groups",
-                        "Read matches the students to it. Import another one for a late enrolment or a "
-                        "corrected name: Read then uses it instead."):
-            class_list_choice(folder)
+        with two:
+            with theme.card("4. Class list", "groups",
+                            "Read matches the students to it. Import another one for a late enrolment or a "
+                            "corrected name: Read then uses it instead."):
+                class_list_choice(folder)
 
         async def take_scans(value: str) -> None:
             source = Path(value).expanduser()

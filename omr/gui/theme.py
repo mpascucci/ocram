@@ -82,6 +82,10 @@ body.body--dark .compact .bg-orange-1 {{ background: color-mix(in srgb, #fff3e0 
 body.body--dark .compact .bg-blue-1 {{ background: color-mix(in srgb, #e3f2fd 16%, {DARK_CARD}) !important; }}
 body.body--dark .compact .text-orange-10 {{ color: #ffb74d !important; }}
 body.body--dark .compact.border, body.body--dark .compact [class*="border-grey"] {{ border-color: #5a5a5a !important; }}
+/* Results: the alternate rows, lighter on the dark card */
+body.body--dark .omr-striped tbody tr:nth-child(even) {{ background: rgba(255, 255, 255, 0.10) !important; }}
+/* Results: the overridden letters in white */
+body.body--dark .omr-override-set .q-field__native {{ color: #ffffff !important; }}
 /* the Exam editor: the tints of its cards and boxes in a dark version (the tint mixed into the dark card) */
 body.body--dark [style*="--omr-bg"] {{ background: color-mix(in srgb, var(--omr-bg) 20%, #2a2a2a) !important; }}
 body.body--dark .omr-section {{ background: color-mix(in srgb, #e3f2fd 16%, {DARK_CARD}) !important; }}

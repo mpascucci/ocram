@@ -96,6 +96,9 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "life_style": "Hearts",   # grading: the error life bar (LIFE_STYLES)
             "done_delay": "0.4 s",   # grading: after Done, before the next answer opens (DONE_DELAY)
             "scan_advice_open": True,  # scan and read: the How to scan card unfolded
+            "ident_perfect_min": 95,  # identification: a perfect match (Confirm all) from this match (%) ...
+            "ident_good_min": 75,     # identification: a proposal is a good match from this match (%) ...
+            "ident_margin_min": 15,   # ... when the runner-up's match is at least this many points lower
             "ident_filter": "all",    # identification: the sheets listed (IDENT_FILTERS)
             "grading_open": False,    # results: the Grading card unfolded
             "distribution_open": True,   # results: the Score distribution card unfolded
@@ -104,7 +107,7 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "models_card_open": False,   # home: the Offline AI features card unfolded (folded by default)
             # the settings page: its cards unfolded
             "settings_root_open": True, "settings_scales_open": True, "settings_gui_open": True,
-            "settings_ai_open": True,
+            "settings_ai_open": True, "settings_ident_open": True,
             # letter grades (grades.py): the method, scale or distribution, and the settings of both;
             # an exam's own in its exam.toml
             **grades.DEFAULT_SPEC,

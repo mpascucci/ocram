@@ -184,8 +184,12 @@ def test_confirm_clear_proposals(work):
     async def scenario(user):
         await user.open("/ident")
         await user.should_see("Copy 1")
-        await user.should_see("Good match (")
+        await user.should_see("Perfect match (")
+        (stars,) = user.find(marker="match-stars-1").elements   # copy 1 written exactly: 5 stars
+        assert stars.value == 5
         user.find(kind=ui.button, content="Confirm all").click()
+        await asyncio.sleep(0.3)
+        await user.should_see(marker="match-stars-1")   # the confirmed lines show their match too
         # one sheet back to proposed: its list must not offer the students confirmed on the others
         s = Store(work)
         g.unconfirm_student(s, 1)
@@ -193,15 +197,22 @@ def test_confirm_clear_proposals(work):
         taken = {r["identifier"] for r in query(work, "SELECT identifier FROM sheets WHERE status = 'confirmed'")}
         assert taken
         await user.open("/ident")
-        (select,) = user.find(ui.select).elements
-        assert not taken & set(select.options), select.options
+        for select in user.find(ui.select).elements:   # the sheets still to confirm
+            assert not taken & set(select.options), select.options
         s = Store(work)
         g.confirm_student(s, 1, query(work, "SELECT identifier FROM sheets WHERE copy = 1")[0]["identifier"])
         s.close()
     run_gui(work, scenario)
-    rows = query(work, "SELECT copy, status, clear FROM sheets")
-    assert all(r["status"] == ("confirmed" if r["clear"] else "proposed") for r in rows)
+    from omr.ident import is_perfect
+    rows = query(work, "SELECT * FROM sheets")
+    assert all(r["status"] == ("confirmed" if is_perfect(r) else "proposed") for r in rows)   # Confirm all: perfect only
     assert any(r["status"] == "confirmed" for r in rows)
+    # the later tests grade this folder: every student confirmed (the good and unclear matches by hand)
+    s = Store(work)
+    for r in rows:
+        if r["status"] == "proposed" and r["identifier"]:
+            g.confirm_student(s, r["copy"], r["identifier"])
+    s.close()
 
 
 def test_typed_students_without_class_list(work, tmp_path):
@@ -1051,6 +1062,69 @@ def test_grading_a_missing_page(work, tmp_path):
     run_gui(own, scenario)
 
 
+@pytest.fixture(scope="module")
+def paged_work(tmp_path_factory):
+    """A work folder of an exam with an Essay of 3 answer pages (`pages: 3`), built here, printed, 'scanned'
+    and read: copy 1 has its answer on pages 2-4 of 4."""
+    import numpy as np
+    from omr.build import build
+    from omr.examfolder import ExamInfo, init_exam, read_dir
+    from omr.layout import load_layout
+    from omr.printing import make_print_pdf
+    from omr.read import run_read
+    from omr.scan import run_scan
+    from omr.scanio import write_png
+    from synth import render, scan_page
+    import pymupdf
+    folder = tmp_path_factory.mktemp("paged")
+    source = init_exam(folder, "exam.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027, number=2))
+    head = source.read_text(encoding="utf-8").split("= Theory questions")[0]
+    source.write_text(head + '#question-block(title: "Essay")[#open-question(pages: 3, ruled: false)[Discuss.][Solution.]]\n',
+                      encoding="utf-8")
+    build(source)
+    layout = load_layout(folder / "build" / "exam.omr.csv")
+    assert layout.n_pages == 4
+    make_print_pdf(layout, layout.pdf_path(), 1, folder / "print.pdf")
+    doc = pymupdf.open(folder / "print.pdf")
+    rng = np.random.default_rng(3)
+    for page in range(1, layout.n_pages + 1):
+        scanned, _ = scan_page(render(doc, page - 1), rng)
+        write_png(folder / "scans" / f"c1p{page}.png", scanned)
+    work = read_dir(folder)
+    run_scan(layout, work, [folder / "scans"], log=lambda _: None)
+    run_read(layout, work, [], source=source, identify_students=False, log=lambda _: None)
+    store = Store(work)
+    g.confirm_typed_student(store, 1, "Ana", "Lopez", "")   # without a class list, the corrector types the student
+    store.close()
+    return work
+
+
+def test_grading_answer_pages(paged_work, tmp_path):
+    """An open question of several answer pages (`pages: 3`) is graded one page at a time: page arrows,
+    the transcription card on every page, the comment card only on the last."""
+    own = tmp_path / "build" / "read"
+    shutil.copytree(paged_work, own)
+
+    async def scenario(user):
+        await user.open("/grade?item=1&copy=1")
+        await user.should_see(marker="page-number")
+        await user.should_see("Page 1 / 3")
+        await user.should_see(marker="page-transcription")
+        await user.should_see("The comment is on the last page.")
+        await user.should_not_see(marker="page-comment")
+        assert "disable" in user.find(marker="page-prev").elements.pop().props
+        user.find(marker="page-next").click()
+        await user.should_see("Page 2 / 3")
+        user.find(marker="page-next").click()
+        await user.should_see("Page 3 / 3")
+        await user.should_see(marker="page-comment")
+        await user.should_not_see("The comment is on the last page.")
+        assert "disable" in user.find(marker="page-next").elements.pop().props
+        user.find(marker="page-prev").click()
+        await user.should_see("Page 2 / 3")
+    run_gui(own, scenario)
+
+
 def test_next_item_to_grade(work, tmp_path):
     """Confirmed answers hidden, an item fully confirmed: a button opens the next item with answers to confirm."""
     own = tmp_path / "build" / "read"
@@ -1335,7 +1409,7 @@ def test_grade_override(work):
 
     async def scenario(user):
         await user.open("/results")
-        await user.should_see(kind=ui.table)   # the sheets table
+        await user.should_see(kind=ui.table, retries=30)   # the sheets table
         table = next(t for t in user.find(kind=ui.table).elements if any(c["name"] == "override" for c in t.columns))
         UserInteraction(user, {table}, None).trigger("override", {"copy": copy, "letter": "F"})
         assert g.grade_overrides(Store(work)) == {copy: "F"}

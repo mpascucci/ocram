@@ -257,6 +257,8 @@ def main() -> None:
     parser.add_argument("--copies", type=int, default=3)
     parser.add_argument("--named", type=int, help="copies printed with the student's name "
                         "(default: all but the last, whose student writes it by hand)")
+    parser.add_argument("--no-class-list", action="store_true", help="no class list (and no printed names): "
+                        "the students write their names, the corrector types them in the Identification tab")
     parser.add_argument("--layout", help="an exam already built (its layout file) instead of the template")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--graded", action="store_true", help="also read the scans and grade them at random "
@@ -264,6 +266,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.graded:
         args.named = args.copies
+    if args.no_class_list:
+        args.named = 0
     from omr import snapshot
     from omr.examfolder import BUILD, CLASS_LIST, save_class_list
     from omr.printing import write_copies
@@ -276,7 +280,8 @@ def main() -> None:
     # exam copies PDF in export/, the snapshot
     out.mkdir(parents=True, exist_ok=True)
     students = demo_students(args.copies, args.seed)
-    save_class_list(out, demo_class_list(students, args.seed), "Email")
+    if not args.no_class_list:
+        save_class_list(out, demo_class_list(students, args.seed), "Email")
     exam, layout = make_exam(out, args.layout)
     per_copy: list = as_students(students[:named])
     per_copy += [None] * (args.copies - named)

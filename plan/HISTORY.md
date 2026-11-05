@@ -59,129 +59,61 @@
 2026-11-03 14:58 — Questions answered on a separate sheet: separate-sheet: true on #open-question and #drawing (style: one unframed line "Answer on a separate sheet", no answer space, lines:/ruled:/pages:/height:/grid: refused; recorded as an answer area labelled separate, never cut out); new store column items.separate (from the layout); Grading: no image, a panel with the manual score (0 until typed, Confirm only once typed), no bar, no 0 points; Compare the same; the editor's Separate sheet box; the guide; tests
 2026-11-03 15:04 — The separate-sheet note's wording in the user settings (Settings: a new Exam PDFs card, separate_note, given to the style at build; empty: the default); test
 2026-11-03 15:08 — Generate, card 4: Make exam copies PDF first builds the proof-reading exam and solutions PDFs again from the saved source; an Open button right of it once the exam copies PDF exists; the snapshot lines removed (only the warning once scans were read is left)
-2026-11-03 15:28 — Build: a source copied into a folder without build/omr.typ gets omr's style copied there (a warning says so; an existing style never replaced); test
-2026-11-03 15:29 — Snapshot: without a course code in exam.toml (a copied source, no exam.toml), the course code from the exam identifier (the scores file's name); test
-2026-11-03 15:33 — Build: a folder without exam.toml gets one at the build (the source, the codes of its exam identifier; a warning says so); test
-2026-11-03 15:35 — Exam editor: saving a changed source deletes the exam copies PDF in export/ (kept once scans were read; a notice says so); Generate, card 4: Make exam copies PDF and Open on a line of their own, below the fields; test
-2026-11-03 15:45 — Exam editor: the number fields of a sub-question (error budget, weight, lines, height by 0.5 cm, pages) with up / down arrows (from the default when empty, never to 0); test
-2026-11-03 15:54 — Exam editor: Move to… on each sub-question (a menu of the other questions, to the end of the chosen one); Merge up / down on an opened question (with the question above or below, the upper one's title; none across a section or free content: editor.merge); the sub-question's first row compact (smaller fields, dense checkboxes, tight arrows); tests
-2026-11-03 15:57 — Exam editor: Weight, Lines and Pages fields narrower; Bonus and Separate sheet moved to the bottom of the sub-question's card, on the right
-2026-11-03 15:59 — Open question: grid: true, the 5 mm grid in place of the ruled lines (the height from lines:, on the answer pages too; refused with separate-sheet); the editor's Grid checkbox on open questions; the guide; test
-2026-11-03 16:03 — Exam editor: an open question's Ruled and Grid checkboxes replaced by one Style select (Ruled, Grid, Empty); the style refuses ruled: false with grid: true; the compact row's CSS fixed for selects; test
-2026-11-03 16:19 — Exam editor: every build (Save and build, the colour, the gap settings, the preview) deletes the exam copies PDF, not only a changed source; test
-2026-11-03 17:13 — Exam copies with a name: the name boxes covered in white and the first and last name printed whole in normal text (the layout and the header unchanged; named copies are identified by copy number); test
+2026-11-03 15:28 — Build and snapshot fallbacks for a source copied into a folder: omr's style copied to build/ when missing (a warning says so, an existing style never replaced); an exam.toml written at the build when missing; the course code taken from the exam identifier when exam.toml has none; tests
+2026-11-03 15:35 — Exam editor: every build and every save of a changed source deletes the exam copies PDF in export/ (kept once scans were read; a notice says so); Generate, card 4: Make exam copies PDF and Open on a line of their own; test
+2026-11-03 15:45 — Exam editor, sub-question cards: number fields with up / down arrows (never to 0); Move to… (a menu of the other questions); Merge up / down on an opened question (editor.merge); compact first row; Weight, Lines and Pages narrower; Bonus and Separate sheet at the bottom right; test
+2026-11-03 15:59 — Open question: grid: true, the 5 mm grid in place of the ruled lines (from lines:, on the answer pages too; refused with separate-sheet); the editor's Style select (Ruled, Grid, Empty) in place of two checkboxes; the style refuses ruled: false with grid: true; the guide; test
+2026-11-03 17:13 — Exam copies with a name: the name boxes and the banner "Write in CAPITAL LETTERS..." covered in white, the first and last name printed whole in normal text (layout and header unchanged; named copies identified by copy number); tests
 2026-11-03 17:26 — The exam colour belongs to the exam: exam_color in its exam.toml (the editor's colour picker writes it there; the first build keeps the default there), the user setting only the default of new exams (the last one chosen); test
 2026-11-03 17:29 — Exam editor, Exam details: Unlock beside the lock of the exam identifier (copies made): a warning dialog, then the codes editable on this page; refused once scans were read; test
-2026-11-03 17:31 — Exam copies with a name: the banner "Write in CAPITAL LETTERS..." covered in white too (found on page 1 of the proof-reading exam PDF by its text; the layout unchanged); test
-2026-11-03 17:43 — Grading: with a manual score, a lightning in place of the life bar (was a lock), in the answer header and Compare
-2026-11-03 17:49 — The separate-sheet note moved from the Settings page (its Exam PDFs card removed) to the Exam editor's settings (the gear; a change builds again)
-2026-11-03 17:50 — Exam editor's settings: two columns (Build on save and the gaps left; the separate-sheet note and the new sub-question points right), shorter labels
-2026-11-03 18:10 — Grading: a manual score no longer hides the error marks (X, ~ still shown, just not counted); the manual score dialog's wording
-2026-11-03 18:20 — Grading: the manual score's marker in the answer crop draws its lightning as an SVG path (the ⚡ glyph was missing in some fonts)
-2026-11-03 18:30 — Grading: the manual score dialog's Quarter points switch is remembered in the user settings (quarter_points)
-2026-11-03 18:45 — Exam editor's settings dialog: its sections as cards like the application settings (Build, Fill-the-gaps gaps, Separate sheet note, New sub-question points; hints as info icons)
+2026-11-03 17:43 — Grading, manual score: a lightning (an SVG path) in place of the life bar in the answer header and Compare; the error marks (X, ~) stay shown but not counted; the dialog's wording; its Quarter points switch remembered (quarter_points)
+2026-11-03 17:49 — The separate-sheet note moved from Settings (its Exam PDFs card removed) to the Exam editor's settings (the gear; a change builds again); that dialog in two columns, then in cards like the application settings (Build, Fill-the-gaps gaps, Separate sheet note, New sub-question points; hints as info icons)
 2026-11-04 07:42 — Grading on a tablet: a swipe help dialog (two-finger swipes, inline SVG) at each opening, with a "Display this message again" checkbox and a Settings switch (swipe_help)
-2026-11-04 08:00 — Import dialog, Offline model tab: a label on top, "This is an Experimental feature. Import does not work well with small models."
-2026-11-04 08:03 — Import dialog, Chat tab: the word "complete" removed from the buttons (Copy prompt, omr-syntax.md)
-2026-11-04 08:04 — Import dialog, Chat tab: the opening text as three numbered steps
-2026-11-04 08:06 — Import prompt, reply as a file: the model names the .typ file from the exam's header (course code, title, kind, term, date), no fixed format
-2026-11-04 08:10 — Import dialog: the answer field's hint reads "Paste text or drag and drop a file."
+2026-11-04 08:00 — Import dialog: the Offline model tab labelled experimental; the Chat tab's opening text as three numbered steps, "complete" removed from the buttons; the reply-as-a-file prompt names the .typ file from the exam's header; the answer field's hint "Paste text or drag and drop a file."
 2026-11-04 12:19 — Grading statistics, stage 1 (plan/15-grading-statistics.md): the store's events table and omr/stats.py; the corrector's decisions recorded from grading.py (marks, Confirm, manual score, comments and suggestions, transcription edits, identification with the proposal it replaces, letter grades), the pages shown, flag resolutions, the export and Read's duration, each with its page and device (PC or tablet); only while the exam's switch is on (exam.toml statistics, off by default; its switch on Scan & Read comes in stage 3); tests/test_stats.py and a GUI test
 2026-11-04 12:50 — Grading statistics, stage 2: the aggregates (stats.summary) and the CSV (stats.write_csv, long format, format_version, small_group under 10 copies): context, reading against the corrector's decisions, identification per model, flags, active time per page and device (gaps capped at 2 min, pause to resume counting zero, PC and tablet as separate streams), time per answer by question type and per copy as distributions, Read's machine time, transcriptions and suggested comments per model; copies left out; tests
 2026-11-04 13:45 — Grading statistics, stage 3: "Record grading statistics" switch in Scan & Read's Exam card (off by default); Pause in the header (PC and tablet) while it is on, an overlay resumed by the first click or key (Grading's shortcuts off meanwhile), its time not counted; Export's Grading statistics card: the dialog (neutral course and grader codes, term, exam type, computer, scan resolution, scanning time, students left out, not saved), the CSV named from the codes, then Delete detailed statistics (store and snapshot copy, VACUUM, recording turned off); tests
 2026-11-04 13:52 — Grading statistics: the header's Pause button reads "Pause logging stats"
-2026-11-04 14:10 — Editor: text areas of the cards refitted to their text whenever their width changes (they stayed short after an import until another click)
-2026-11-04 14:30 — Editor: Ctrl+B / Ctrl+I in the cards' text areas wrap the selection in *bold* / _italic_ (again: unwrap)
-2026-11-04 14:55 — Cards' text areas: lines starting with == or === are headings (styled in omr.typ; a single = stays escaped); the (i) formatting table and the guide show them
-2026-11-04 15:05 — Headings == and === always in black
-2026-11-04 15:40 — Cards' free-text fields (question texts, comments, model answers, Text boxes): a newline typed in the text area prints as a line break (a backslash at the end of the line in the source; not beside a blank line, a list item, a heading or at the end); options, gaps, cells and header rules unchanged
-2026-11-04 16:20 — Cards' free-text fields are CodeMirror fields: bold and italic words shown bold and italic (their * and _ dimmed), == sections in bold, code and math coloured as typed; the hint while empty, spellcheck, Ctrl+B / Ctrl+I kept
-2026-11-04 16:40 — Question cards: small labels "Question text" and "Expected solution (optional, for the solutions PDF)" above the fields (no more hints inside)
-2026-11-04 16:55 — Editor formatting table (the (i) panels and the Text formatting dialog): the Ctrl+B / Ctrl+I shortcuts in parentheses after the bold and italic examples
-2026-11-04 17:10 — Editor + Add question menu: the new questions come empty (title and points of the template's example kept; question texts, options' texts, gap texts and solutions removed)
-2026-11-04 17:35 — Generate card 2, Import tab: new button "Import existing .typ file" (a .typ exam used as it is, with the images it refers to, trial build shown) before the old one, renamed "Convert from another format"; only offered while the folder has no exam
-2026-11-04 17:45 — Import existing .typ file: after Import, the Exam editor tab opens
-2026-11-04 17:55 — Import existing .typ file: no dialog nor check, the chosen file is taken as it is and the Exam editor opens
-2026-11-04 18:05 — Import existing .typ file: every file the source refers to by a relative path (images, data, any static content) is copied silently
-2026-11-04 18:15 — Import existing .typ file: a non-blocking warning lists the files the source mentions that were not found next to it
-2026-11-04 18:25 — Import existing .typ file: no jump to the editor; a dialog confirms the import (missing files warned) and says to click the Exam editor tab
+2026-11-04 14:10 — Editor cards' text fields: refitted to their text when their width changes; Ctrl+B / Ctrl+I wrap the selection in *bold* / _italic_; lines starting with == or === are headings (black, styled in omr.typ); a typed newline prints as a line break (a backslash in the source; options, gaps, cells and header rules unchanged); the free-text fields are CodeMirror fields (bold and italic shown, code and math coloured, hint while empty, spellcheck); labels "Question text" and "Expected solution (optional, for the solutions PDF)"; the formatting table shows the shortcuts; + Add question menu: new questions come empty (title and points kept)
+2026-11-04 17:35 — Generate card 2, Import tab: "Import existing .typ file" (a .typ exam used as it is, no dialog nor check, only while the folder has no exam; every file it refers to by a relative path copied silently, a non-blocking warning for those not found; a dialog confirms and says to click the Exam editor tab); the old button renamed "Convert from another format"
 2026-11-04 18:40 — Generate card 1: "Clear folder" button deleting all the working folder's content after a warning dialog (refused for a drive root, the home folder, or a folder holding code)
-2026-11-04 18:50 — Generate's folder selector dialogs (Browse the working folder, Import existing .typ file) open on the folder that contains the working folder
-2026-11-04 19:05 — Generate card 2: the last buttons of the Initialize and Import tabs aligned to the right
-2026-11-04 19:20 — Generate: cards 3 (Class list) and 4 (Exam copies PDF) side by side from the xl breakpoint, one column below
-2026-11-04 19:30 — Generate card 4 (Exam copies PDF) always shown, its fields and button disabled until the folder has an exam source
-2026-11-04 19:40 — Generate: cards 3 and 4 the same height
-2026-11-04 19:45 — Generate card 3: the buttons aligned to the card's bottom
-2026-11-04 19:55 — Generate card 2: the Initialize and Import tabs get a faint orange background (a stronger one for the active tab)
-2026-11-04 20:20 — Folder/file selector dialog: no text selection, so a double click on a folder no longer shows the browser's mini menu
-2026-11-04 20:35 — Working folder line (Generate and Scan and read): Change opens the folder selector dialog at once (one level up), the chosen folder is used immediately
-2026-11-04 21:00 — Exam editor header card: labels Exam Title / Subtitle / Header, and the empty-field hints Title, Subtitle above the main title, Header, ABC1 · F26 · Q
-2026-11-04 21:30 — Initialize tab: the course code field starts at ABC1
-2026-11-04 21:45 — Initialize: a warning dialog (Cancel / Initialize anyway) when the exam's date was never changed from today's default
-2026-11-04 22:05 — Generate card 4: the file name field removed (the exam copies PDF keeps its default name)
-2026-11-04 22:15 — Coloured tabs everywhere: every tab gets a faint background in the section's colour (stronger when active), set once in theme.apply
-2026-11-04 22:30 — Generate card 2: Example/Empty toggle removed; Initialize makes an empty exam; new "Demo template" button (white) to its left makes the example template
-2026-11-04 22:45 — Generate: dialog after Initialize / Demo template (go to the Exam editor tab, come back to print; checkbox to show it next time); card 3's button styled like Demo template; the buttons of cards 3 and 4 at the card's bottom right
-2026-11-04 23:00 — Home screen: the cards centred vertically, light grey background (black at 0.1)
-2026-11-04 23:15 — Generate, Grading and Settings pages get the home screen's grey background (black at 0.1; theme.PAGE_GREY)
-2026-11-04 23:35 — Pages' grey (home, Generate, Grading, Settings): a solid #e6e6e6 (the same as black at 0.1 over white), identical wherever it is painted
-2026-11-04 23:58 — Settings, GUI settings card: a Page background colour (default light grey), the same on every page of the app, applied to every page through a style sheet read at each load (the tablet gate lets it through)
-2026-11-04 23:59 — Settings: the Grading scales card spans both columns (below them); the header has the home screen's colour
-2026-11-05 00:05 — Settings, Grading scales: with the distribution method, the bottom histogram is hidden (it stays in Results)
-2026-11-05 00:15 — Grading curve plot: the labels of the first and last letters (D and A by default) stay close to their vertical line instead of the middle of their wide tail
-2026-11-05 00:20 — Settings, Grading scales: the label reads "The default letter grades of new exams."
-2026-11-05 00:40 — Settings, GUI settings: a Dark theme switch (Quasar's dark mode on every page, the tablet's Grading too, the hand-coloured backgrounds, labels, plots and code editors adapted); the page background colour is for the light theme only and disabled in the dark one
-2026-11-05 00:55 — Dark theme: cards 10% lighter; the Overview table keeps its light look and black text; the letters of the curve and histogram plots stay dark
-2026-11-05 01:10 — Dark theme: Quasar's dark mode is part of each page from the start (app.config.dark), so the heavy Grading page gets it too (control bar, question panel, footer)
-2026-11-05 01:20 — Dark theme: every grey text of the cards the same grey, 70% white (#b3b3b3); the input labels as Quasar draws them
-2026-11-05 01:40 — Tablet pairing QR code: a white background (and a white tile in the dark theme too) for contrast
-2026-11-05 01:55 — Dark theme: the dark colours no longer depend on Quasar's own dark class and a watcher keeps its dark mode on (the Grading page stayed light)
-2026-11-05 02:10 — Dark theme: the style sheet is also put into each page by the script that switches dark mode on (the Grading page ignored the linked one)
-2026-11-05 02:25 — Dark theme: the important rules go in NiceGUI's first CSS layer (Quasar's !important rules live in a layer that beat unlayered ones: white bars stayed white on Grading)
-2026-11-05 02:40 — Generate: Demo template and Import class list buttons styled like Start new (outline), in both themes
-2026-11-05 02:55 — Settings, Dark theme switch: the page reloads after the switch (the card titles stayed white when going back to light)
-2026-11-05 03:10 — Generate: after Initialize or Import existing .typ file the page is loaded again first (the Exam editor tab enabled) and the confirmation dialog is shown on it
-2026-11-05 03:20 — Dark theme: the selected row of the folder/file selector dialog a dark blue (#274b6d), not the light blue under white text
-2026-11-05 09:10 — Correction pages: Flags, Results and Export now set the section colour too; in the dark theme the correction's primary blue is the brighter #5898d4 on all of them
+2026-11-04 18:50 — Generate polish: folder selectors open on the folder containing the working folder, no text selection in them; last buttons of the Initialize and Import tabs aligned right; cards 3 and 4 side by side from xl, same height, card 4 always shown (disabled until an exam source exists), buttons at the bottom; faint orange tabs; the working folder line's Change opens the selector at once (one level up) and uses the chosen folder
+2026-11-04 21:00 — Exam editor header card: labels Exam Title / Subtitle / Header and empty-field hints; Initialize: the course code starts at ABC1, a warning dialog when the date was never changed from today's; Generate card 4: the file name field removed
+2026-11-04 22:15 — Coloured tabs everywhere (a faint background in the section's colour, stronger when active, set in theme.apply); Generate card 2: Example/Empty toggle removed, Initialize makes an empty exam, a "Demo template" button makes the example; a dialog after Initialize / Demo template (go to the Exam editor tab, checkbox to show it next time)
+2026-11-04 23:00 — Page background: the home screen's light grey (solid #e6e6e6, theme.PAGE_GREY) on home, Generate, Grading and Settings; a Page background colour in Settings > GUI settings, applied to every page through a style sheet read at each load (the tablet gate lets it through); the Grading scales card spans both columns, the Settings header has the home screen's colour
+2026-11-05 00:05 — Settings, Grading scales: with the distribution method the bottom histogram is hidden (it stays in Results); the curve plot's first and last letter labels stay close to their line; the label "The default letter grades of new exams."
+2026-11-05 00:40 — Dark theme (Settings > GUI settings > Dark theme switch, the page reloads after it): Quasar's dark mode on every page including the tablet's Grading, hand-coloured backgrounds, labels, plots and code editors adapted; cards 10% lighter, greys 70% white; dark mode part of each page from the start; the important rules in NiceGUI's first CSS layer and the style sheet also put in by the switching script (Quasar's rules had left the Grading bars white); the page background colour is for the light theme only; the tablet pairing QR code on white; the selector dialog's selected row dark blue; Demo template and Import class list buttons outlined; Generate reloads the page after Initialize or Import existing .typ before its dialog
+2026-11-05 09:10 — Correction pages: Flags, Results and Export set the section colour too, the correction's primary blue the brighter #5898d4 in the dark theme; the transcription and comment boxes marked wrong get a dark red background
 2026-11-05 10:05 — Grading, dark theme only: a Negative crops switch in the footer (on by default) showing the scanned answers as a negative (CSS filter on the image, the marks keep their colours); setting negative_crops
-2026-11-05 10:20 — Dark theme: the transcription and comment boxes marked wrong (faint red) get a dark red background, the text stays readable
-2026-11-05 11:30 — Grading, answer pages (an open question with pages:): one page at a time, with the page arrows and a full-screen button above the transcription box (no keys; the dialog opens at its width, at the top of the page), the comment box and Auto comment only on the last page (written from every page's transcription; the batch Comment job too)
-2026-11-05 12:10 — Grading, answer pages: the page crop is never taller than the window (scrollbars inside it)
-2026-11-05 12:25 — Grading, answer pages: the transcription and the comment in two cards, one above the other, filling the width the page leaves
-2026-11-05 12:40 — Grading, answer pages: the page controls above the transcription card, not inside it
-2026-11-05 13:00 — Grading, answer pages: the transcription and comment cards collapsible (their state kept while the page is open)
+2026-11-05 11:30 — Grading, answer pages (an open question with pages:): one page at a time with page arrows and a full-screen button above the transcription card (no keys), the page crop never taller than the window, the transcription and comment in two collapsible cards (state kept while the page is open), the comment box and Auto comment only on the last page (written from every page's transcription)
 2026-11-05 13:30 — Settings: the transcription and student identification model selectors list only the models that can read images (Ollama's capabilities, /api/show); a saved model without vision stays shown as "(no vision)"; no filter if Ollama doesn't say
-2026-11-04 20:20 — Editor settings, Fill-the-gaps gaps: a Height control (mm, 5–15, default 7.5) for the height of a gap (style input gap-height, user setting gap_height); guide and test updated
-2026-11-04 20:35 — Editor settings, Fill-the-gaps gaps: a "Boxed gaps" checkbox (a frame instead of a ruled line; style input gap-boxed, user setting gap_boxed)
-2026-11-04 20:50 — Fill-gaps card: a newline between two lines of the question text is a line break (backslash) in the source, and read back; test
-2026-11-04 21:10 — Fill-gaps field: inline code on white too (no tint)
-2026-11-04 21:40 — Fill-gaps in the PDFs: code (inline, blocks, blocks with gaps) on white, blocks with a thin frame, so the scanned gaps keep their contrast (style white-code)
-2026-11-04 22:00 — Exam editor: an "Add listing" button, left of Add Typst, inserts a Typst card with a #listing (code with line numbers); test
-2026-11-04 22:30 — Exam editor: a Listing card (code and language, the #listing tag not shown); Add listing creates one; a #listing written as the card does opens as one; tests
-2026-11-04 22:50 — Listing card: the language is a combo box of the languages Typst highlights (a tag can still be typed)
-2026-11-04 23:05 — Exam editor: a Space card (one number, the height in cm, written #v(Ncm)); an "Add space" button, left of Add listing; a #v in cm as the card writes it opens as one; tests
-2026-11-04 23:40 — Exam editor: the Listing card faint orange, the Space card faint brown (and their badges)
-2026-11-04 23:50 — Exam editor: the Listing card and its button renamed Code
+2026-11-04 20:20 — Editor settings, Fill-the-gaps gaps: a Height control (mm, 5–15, default 7.5; style input gap-height, user setting gap_height) and a "Boxed gaps" checkbox (a frame instead of a ruled line; gap-boxed, gap_boxed); guide and test
+2026-11-04 20:50 — Fill-gaps: a newline between two lines of the card's question text is a line break, read back; inline code on white in the field; in the PDFs code (inline, blocks, blocks with gaps) on white, blocks with a thin frame, so the scanned gaps keep their contrast (style white-code); test
+2026-11-04 22:00 — Exam editor: Code card (a #listing: code and language in a combo box of the languages Typst highlights; "Add code" button, faint orange) and Space card (the height in cm, written #v(Ncm); "Add space" button, faint brown), both opened when written as the card does; tests
 2026-11-04 23:59 — exam.toml shrunk and moved to build/ (an older export/exam.toml is read until the next write moves it; snapshots too): it keeps the source, the exam colour, the identifier label, read_class_list, statistics and the grading; the codes, titles, term, roster and copies_made are read from the header, class_list.csv and the copies PDF; sync_codes removed; tests, docs
 2026-11-04 23:59 — Exam header: code-language: (default python) sets the language of inline code and untagged code blocks; a combo box in the Exam details card; docs; tests
-2026-11-05 00:30 — Default exam (template, demos): easier questions on varied subjects (geography, biology, arithmetic and chemistry, astronomy with a table, seasons, a Python function, a cell drawing, an essay), same 8 blocks, kinds and weights; the style's plain() writes math as text ($7 × 6 =$) in the items file; tests updated
-2026-11-05 00:50 — Default exam: an image (Mars, public domain, omr/templates/images/mars.jpg, copied into new exams by init_exam) in the "Several parts" intro next to a table card, and a separate-sheet sub-question in the Open question block (the editor cards and three editor tests of the template still to update)
+2026-11-05 00:30 — Default exam (template, demos): easier questions on varied subjects, same 8 blocks, kinds and weights; an image (Mars, public domain, omr/templates/images/mars.jpg, copied into new exams by init_exam) next to a table card, a separate-sheet sub-question; the style's plain() writes math as text in the items file; tests
 2026-11-04 23:05 — Conversion prompt (prompts.toml, version 10): the exam's text must be kept word for word, no rewording, no invention, even if it sounds wrong
 2026-11-04 23:20 — Tests fixed for the new default exam (not the template): test_exam_editor_skip (letters, the skipped fill-gaps is q4-3), test_exam_editor_table_style (new tables in Q5 and Q6, after the template's own), test_exam_editor (the Typst card of Several parts is q4-6)
-2026-11-04 23:30 — Exam editor: the Settings gear in the page header, like the other pages
-2026-11-04 23:45 — omr/gui/editor.py: section comments only (no code change)
-2026-11-04 23:55 — Exam editor: the main button bar's buttons have 20% less inner padding
-2026-11-04 23:58 — Exam editor: the main button bar's buttons, left and right padding another 20% smaller (10px)
-2026-11-05 00:05 — Exam editor: the Add buttons at the bottom get the same smaller padding as the main button bar
-2026-11-05 00:15 — Generate: the card 2 summary line says Header, not Running header
-2026-11-05 00:40 — Dark theme, Exam editor: the tints of the cards and boxes in dark versions (--omr-bg mixed into the dark card; section, skipped, raw, broken cards; sub-rows, table cells, fields and code boxes dark)
-2026-11-05 00:55 — Dark theme, Exam editor: the type badges (Image, Table, Typst...) brightened (--omr-badge, .omr-badge rule in the theme layer)
-2026-11-05 01:05 — Dark theme, Exam editor: the editor's dark rules moved inside the theme layer (they sat outside it, so Quasar's important rules beat them: the badge stayed dark)
-2026-11-05 01:30 — Dark theme, correction Overview: the items table is dark too (omr-keep-light removed; dark versions of its header, section, question and alternate rows; the average's red-to-green tint kept as a dark mix)
-2026-11-05 01:40 — Correction Overview: the Graded bar column moved just before the Grade button (after Transcribed)
-2026-11-05 01:50 — Correction Overview: the Average column in percent of the item's weight (the points in the tooltip)
-2026-11-05 02:00 — Correction Overview: the Average column removed (the percent request before it is gone with it)
-2026-11-05 02:10 — Correction Overview: the Transcribed column shows a progress bar like Graded's (hidden for items without written answers)
-2026-11-05 02:20 — Correction Overview: the Transcribed column shows the bar only (the count as hover text)
-2026-11-05 02:30 — Correction Overview: the Graded numbers are green and bold when every copy is graded
-2026-11-05 09:00 — Correction Results: the "Sheets" heading above the table removed
+2026-11-04 23:30 — Exam editor: the Settings gear in the page header; the main button bar and bottom Add buttons with about 36% less inner padding; section comments in omr/gui/editor.py (no code change); Generate card 2 summary says Header, not Running header
+2026-11-05 00:40 — Dark theme, Exam editor: card and box tints as dark versions (--omr-bg), brightened type badges (--omr-badge), the editor's dark rules inside the theme layer
+2026-11-05 01:30 — Correction Overview: dark items table; the Graded bar column before the Grade button, its numbers green and bold when every copy is graded; the Transcribed column a progress bar only (count as hover text); the Average column tried and removed
+2026-11-05 09:00 — Correction Results: the "Sheets" heading removed; the page not centered (table 40%, the right column fills the rest); first name before last name, the column headed Last name; overridden grades white in the dark theme; alternating rows more contrasted
+2026-11-05 09:30 — Every page header: a full screen switch left of the Settings gear (common.settings_button); tests that waited for the removed Sheets heading wait for the table
+2026-11-05 09:50 — Scan and read: cards 3 (Scans) and 4 (Class list) side by side, same height (one column below lg), buttons at the bottom right, an Open button on card 4 (the class list in use)
+2026-11-05 00:39 — Note: no lines were written for the evening of 2026-11-03 (between 18:45 and 2026-11-04 07:42) nor for four changes of the Windows session of 2026-11-05; the Mac lines of 2026-11-04/05 carry the Mac clock, so they are out of order with the Windows ones
+2026-11-05 00:45 — Test test_grading_answer_pages: a 3-page Essay (pages: 3) built, printed, scanned and read inside the test (fixture paged_work); Grading shows one page at a time, the page arrows, the comment card only on the last page
+2026-11-05 00:45 — Identification tab: the confirmed sheets (one line each) in two columns from the lg breakpoint
+2026-11-05 00:49 — Identification cards (to confirm and confirmed, with a class list): a read-only star bar (0 to 5, half stars) right of the copy number, the match of the proposed student (5 identical, 0 nothing in common; the distance in the tooltip); test
+2026-11-05 00:56 — tests/synth.py: a --no-class-list option (no class list, no printed names) for a demo to try the Identification tab without a roster
+2026-11-05 00:59 — Identification cards: the star bar after the status badge
+2026-11-05 00:59 — Identification cards: the distance written after the star bar
+2026-11-05 01:00 — Identification: the distance removed from the Student field's options (it is shown after the star bar)
+2026-11-05 01:02 — Identification: the match in percent ("match 88%") after the star bar and after each name of the Student field
+2026-11-05 01:05 — Identification, Student field: names in capitals, first name then last name
+2026-11-05 01:07 — Identification: the unclear-match note gives the best and runner-up matches in percent (was the distance); notes already stored keep the old wording until Read runs again
+2026-11-05 01:14 — Identification: the unclear-match note is no longer stored as text with distances (the column holds a marker); sheet_note writes it from the stored candidates as match percentages, so older folders show percentages too, and the GUI-only conversion keeps the distances stored (replaces the previous line on the note)
+2026-11-05 01:16 — Settings (GUI settings): what a good identification match is, in percent (least match, least gap to the next student; defaults 75% and 15 points); judged in the Identification page from the stored distance and margin (ident.is_clear), so a change applies at once; test
+2026-11-05 01:19 — Settings: the identification match settings in a card of their own, "Identification matches", below the Offline AI features card
+2026-11-05 01:22 — Identification: a third category, Perfect match (match at least 95%, a setting, with the next student far enough behind), the only one with Confirm all; Good match keeps its group without the button; the gap setting is shared; the Identification matches card has the new control; docs and tests
+2026-11-05 01:26 — Settings, Identification matches card: the three number controls narrower (shorter labels and suffixes)

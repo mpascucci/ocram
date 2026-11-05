@@ -43,7 +43,7 @@ from ..examfolder import CORRECTION_PDF, EXPORT, config, exam_folder_of, read_di
 from ..export import EXPORT_KEYS, FORMATS, export_all, layout_of
 from ..read import identify_again, read_copy
 from ..footer import PROMPT as FOOTER_PROMPT, SCHEMA as FOOTER_SCHEMA, footer_crop, has_footer, parse, save_footer
-from ..ident import id_crop, sheet_note
+from ..ident import id_crop, is_clear, is_perfect, match_percent, sheet_note
 from ..layout import Layout
 from ..ollama import Ollama, OllamaCancelled, OllamaError, OllamaTimeout, abort_all, vision_models
 from ..scanio import read_png, write_png
@@ -687,14 +687,22 @@ def ident_page() -> None:
     # without a class list: each student typed in, from what the model read (or from the scan)
     listed = g.has_class_list(store)
 
+    def thresholds() -> tuple[int, int]:
+        """What a good match is (Settings): the least match in percent, the least gap to the runner-up in points."""
+        return CTX.settings["ident_good_min"], CTX.settings["ident_margin_min"]
+
+    def perfect(s) -> bool:
+        """A perfect match (Settings): the least match in percent (higher than a good one's), the same gap."""
+        return is_perfect(s, CTX.settings["ident_perfect_min"], CTX.settings["ident_margin_min"])
+
     def confirm_clear() -> None:
         n = 0
         store = db()
-        for s in store.db.execute("SELECT * FROM sheets WHERE status = 'proposed' AND clear = 1").fetchall():
-            if not sheet_note(store, s):   # not proposed for another sheet too
+        for s in store.db.execute("SELECT * FROM sheets WHERE status = 'proposed'").fetchall():
+            if perfect(s) and not sheet_note(store, s, *thresholds()):   # not proposed for another sheet too
                 g.confirm_student(db(), s["copy"], s["identifier"])
                 n += 1
-        ui.notify(f"{n} clear proposals confirmed")
+        ui.notify(f"{n} perfect matches confirmed")
         sheet_list.refresh()
 
     def set_filter(value: str) -> None:
@@ -702,8 +710,23 @@ def ident_page() -> None:
         remember("ident_filter", value)
         sheet_list.refresh()
 
-    options = {s["identifier"]: f"{s['last_name']}, {s['first_name']}  ({s['identifier']})" for s in students}
+    options = {s["identifier"]: f"{s['first_name']} {s['last_name']}".upper() + f"  ({s['identifier']})" for s in students}
     shown: set[int] = set()   # confirmed sheets opened in full (Show)
+
+    def match_stars(store, copy: int, s) -> None:
+        """A read-only star bar, 0 to 5 in half stars: how well the sheet's student (the selected one, else the
+        best candidate) matches what the model read: 5 identical, 0 nothing in common. With a class list only."""
+        cands = g.candidates(store, copy) if listed else []
+        if not cands:
+            return
+        chosen = s["identifier"] if s and s["identifier"] else None
+        best = next((c for c in cands if c["identifier"] == chosen), None if chosen else cands[0])
+        if best is None:   # a student picked from the whole list, not ranked for this sheet
+            return
+        ui.rating(value=round((1 - best["distance"]) * 10) / 2, max=5, size="sm", color="amber") \
+            .props("readonly icon-half=star_half").mark(f"match-stars-{copy}") \
+            .tooltip(f"Match with {best['last_name']}, {best['first_name']}: {match_percent(best['distance'])}%")
+        ui.label(f"match {match_percent(best['distance'])}%").classes("text-xs text-grey-7")
 
     def confirmed_row(store, copy: int, s) -> None:
         """A confirmed sheet in one line: the student, Show (the full card) and Undo."""
@@ -714,6 +737,7 @@ def ident_page() -> None:
             with ui.row().classes("w-full items-center gap-3 no-wrap"):
                 ui.icon("check_circle", color="positive", size="sm")
                 ui.label(f"Copy {copy}").classes("font-bold")
+                match_stars(store, copy, s)
                 ui.label(name + (f"  ({ident})" if ident else "")).classes("grow")
                 ui.button("Show", icon="expand_more",
                           on_click=lambda: (shown.add(copy), sheet_list.refresh())).props("flat dense")
@@ -726,18 +750,21 @@ def ident_page() -> None:
         status = s["status"] if s else "unidentified"
         if status in ("confirmed", "unidentified"):
             return status
-        return "good" if listed and s["clear"] and not note else "unclear"
+        if listed and not note and is_clear(s, *thresholds()):
+            return "perfect" if perfect(s) else "good"
+        return "unclear"
 
     # group: heading, colour; in this order
     groups = {"unidentified": ("Missing identification data", "negative"),
               "unclear": ("Unclear match" if listed else "To type in", "orange"),
-              "good": ("Good match", "positive"), "confirmed": ("Confirmed", "grey-7")}
+              "good": ("Good match", "light-green-8"), "perfect": ("Perfect match", "positive"),
+              "confirmed": ("Confirmed", "grey-7")}
 
     @ui.refreshable
     def sheet_list() -> None:
         store = db()
         # why a sheet needs a look (unreadable, unclear match, same student as another sheet)
-        notes = {c: sheet_note(store, g.sheet(store, c)) for c in store.copies()}
+        notes = {c: sheet_note(store, g.sheet(store, c), *thresholds()) for c in store.copies()}
         members = {k: [] for k in groups}
         for c in store.copies():
             members[group_of(g.sheet(store, c), notes[c])].append(c)
@@ -770,11 +797,11 @@ def ident_page() -> None:
             with ui.row().classes("items-center gap-3 mt-3"):
                 ui.icon("circle", color=color, size="xs")
                 ui.label(f"{title} ({len(members[group])})").classes("text-lg font-bold")
-                if group == "good":
+                if group == "perfect":
                     ui.button(f"Confirm all {len(members[group])}", icon="done_all", on_click=confirm_clear) \
-                        .props("outline color=positive dense").tooltip("Confirm every good match")
-            # sheets to confirm: two columns on wide screens; confirmed ones: one line each
-            with ui.element("div").classes("w-full flex flex-col gap-2" if group == "confirmed" else
+                        .props("outline color=positive dense").tooltip("Confirm every perfect match")
+            # sheets to confirm: two columns on wide screens; confirmed ones: one line each, two columns from lg
+            with ui.element("div").classes("w-full grid grid-cols-1 lg:grid-cols-2 gap-2" if group == "confirmed" else
                                            "w-full grid grid-cols-1 2xl:grid-cols-2 gap-4"):
                 for copy in members[group]:
                     sheet_card(store, copy, notes[copy], taken)
@@ -797,6 +824,7 @@ def ident_page() -> None:
             with ui.row().classes("items-center gap-2"):
                 ui.label(f"Copy {copy}").classes("text-lg font-bold")
                 ui.badge(status, color=ID_COLOR.get(status, "grey"))
+                match_stars(store, copy, s)
                 if status == "confirmed":
                     ui.button("Hide", icon="expand_less", on_click=lambda copy=copy: (
                         shown.discard(copy), sheet_list.refresh())).props("flat dense")
@@ -812,7 +840,7 @@ def ident_page() -> None:
                 return
             cands = g.candidates(store, copy)
             free = lambda identifier: taken.get(identifier, copy) == copy
-            cand_opts = {c["identifier"]: f"{c['last_name']}, {c['first_name']}  (distance {c['distance']:.2f})"
+            cand_opts = {c["identifier"]: f"{c['first_name']} {c['last_name']}".upper() + f"  ({match_percent(c['distance'])}%)"
                          for c in cands if free(c["identifier"])}
             current = s["identifier"] if s and s["identifier"] else None
             if current and current not in cand_opts and current not in options:
@@ -4272,9 +4300,10 @@ def results_page() -> None:
 
     # two columns: the sheets on the left, the score distribution and the grading on the right
     # (one under the other when the window is narrow)
-    with ui.row().classes("w-full items-start justify-center gap-6"):
-        left = ui.column().classes("flex-1 min-w-[24rem] max-w-[44.8rem] gap-2")
-        right = ui.column().classes("flex-1 min-w-[24rem] max-w-[50.4rem] gap-4")
+    # (the page's width: the sheets 40%, the right column takes the rest)
+    with ui.row().classes("w-full items-start gap-6"):
+        left = ui.column().classes("w-[40%] shrink-0 min-w-[24rem] gap-2")
+        right = ui.column().classes("flex-1 min-w-[24rem] gap-4")
     with right:
         # each question's average, % of its weight, over its answers graded (not to grade, not on a missing page)
         averages = []
@@ -4298,7 +4327,7 @@ def results_page() -> None:
                 ui.label(f"{left_over} answer{'s' * (left_over > 1)} left to grade on {sheets_left} "
                          f"sheet{'s' * (sheets_left > 1)}: they count 0 in the scores and letters below.") \
                     .classes("text-sm text-negative")
-    ui.add_css(".omr-striped tbody tr:nth-child(even) { background: rgba(0, 0, 0, 0.04); }")   # alternate rows
+    ui.add_css(".omr-striped tbody tr:nth-child(even) { background: rgba(0, 0, 0, 0.09); }")   # alternate rows
     # the Override drop-down: its value in the colour and weight of the cell (no override grey, an override bold)
     ui.add_css(""".omr-override-none .q-field__native { color: #9e9e9e; }
                   .omr-override-set .q-field__native { color: #000; font-weight: bold; }
@@ -4331,9 +4360,9 @@ def results_page() -> None:
                                                if chosen.get(c, "") not in known else [])})
         # the score a number (sorted as one, shown with %), the best first; no sorting by the letters
         # (alphabetical: B+ before B)
-        table = ui.table(columns=[{"name": k, "label": k.replace("_", " ").capitalize(), "field": k,
-                                   "sortable": k not in ("grade", "override"), "align": "right" if k == "graded" else "left"}
-                                  for k in ("copy", "name", "first_name", "graded", "score", "grade", "override")],
+        table = ui.table(columns=[{"name": k, "label": "Last name" if k == "name" else k.replace("_", " ").capitalize(),
+                                   "field": k, "sortable": k not in ("grade", "override"), "align": "right" if k == "graded" else "left"}
+                                  for k in ("copy", "first_name", "name", "graded", "score", "grade", "override")],
                  rows=rows, row_key="copy",
                  pagination={"rowsPerPage": 50, "sortBy": "score", "descending": True}) \
             .classes("w-full omr-striped").props("dense flat bordered")
@@ -4672,9 +4701,9 @@ def settings_page() -> None:
             options = {"": "(none)"} | options
         ui.select(options, value=current, label=label, on_change=lambda e: save(key, e.value)).classes("w-80")
 
-    def number(key: str, label: str, suffix: str, low: int, high: int) -> None:
+    def number(key: str, label: str, suffix: str, low: int, high: int, width: str = "w-48") -> None:
         ui.number(label, value=CTX.settings[key], min=low, max=high, step=1, format="%d", suffix=suffix,
-                  on_change=lambda e: e.value and save(key, max(low, min(high, int(e.value))))).classes("w-48")
+                  on_change=lambda e: e.value and save(key, max(low, min(high, int(e.value))))).classes(width)
 
     def use_root(value: str) -> None:
         value = (value or "").strip()
@@ -4686,7 +4715,8 @@ def settings_page() -> None:
         ui.notify(f"Exams root folder: {value or Path.home()}")
 
     folds = {"Exams root folder": "settings_root_open", "Grading scales": "settings_scales_open",
-             "GUI settings": "settings_gui_open", "Offline AI features": "settings_ai_open"}
+             "GUI settings": "settings_gui_open", "Offline AI features": "settings_ai_open",
+             "Identification matches": "settings_ident_open"}
 
     def fold(title: str, icon: str, hint: str | None = None):
         """A card of the page, folded by a click on its title; its state remembered (`folds`)."""
@@ -4805,6 +4835,18 @@ def settings_page() -> None:
                     with ui.row().classes("items-center gap-4"):
                         number(f"{use}_timeout", "Timeout", "s", 1, 3600)
                         number(f"{use}_tokens", "Max answer length", "tokens", 16, 32768)
+
+            with fold("Identification matches", "badge",
+                      hint="How a proposed student is judged against what the model read on the sheet."):
+                ui.label("A student proposed for a sheet is a perfect match (the only one with Confirm all) or a good match "
+                         "from these matches, when the next best student is far enough behind; otherwise the match "
+                         "is unclear.").classes("text-sm text-grey-8")
+                ui.label("The match is 100% for a name written exactly as in the class list, less for each wrong "
+                         "letter. It applies when the Identification page loads.").classes("text-sm text-grey-8")
+                with ui.row().classes("items-center gap-4 mt-2"):
+                    number("ident_perfect_min", "Perfect from", "%", 1, 100, "w-28")
+                    number("ident_good_min", "Good from", "%", 1, 100, "w-28")
+                    number("ident_margin_min", "Next student behind by", "points", 1, 100, "w-36")
 
         # the grading scales: a card over both columns (below them), one column on a narrow window
         with ui.element("div").classes("xl:col-span-2 w-full min-w-0"):

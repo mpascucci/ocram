@@ -447,3 +447,25 @@ def test_remember_comment():
     assert recent == ["a", "b"]
     remember_comment(recent, "b changed", replaces="b")   # picked and edited: updated, not added
     assert recent == ["b changed", "a"]
+
+
+def test_match_thresholds(read_run):
+    """A proposal is a good match from a minimum match (%) with the runner-up a minimum of points behind; judged
+    from the stored distance and margin, so the settings apply without reading again. The note gives percentages."""
+    from omr.ident import is_clear, sheet_note
+    _, work, *_ = read_run
+    store = Store(work)
+    try:
+        sheet = dict(store.db.execute("SELECT * FROM sheets WHERE status = 'proposed' AND distance IS NOT NULL").fetchone())
+        sheet["distance"], sheet["margin"], sheet["status"] = 0.20, 0.30, "proposed"   # 80% match, 30 points ahead
+        assert is_clear(sheet) and is_clear(sheet, 80, 30)
+        assert not is_clear(sheet, 81, 30) and not is_clear(sheet, 80, 31)
+        assert not is_clear({"distance": None, "margin": None})
+        from omr.ident import is_perfect
+        assert not is_perfect(sheet) and is_perfect({**sheet, "distance": 0.04}) and is_perfect(sheet, 80, 30)
+        assert not is_perfect({**sheet, "distance": 0.04, "margin": 0.10})   # the runner-up too close
+        sheet["note"] = "unclear match: best A B (0.40)"   # an older folder's stored wording is not shown
+        assert sheet_note(store, sheet) == "" or "%" in sheet_note(store, sheet)
+        assert "0.40" not in sheet_note(store, sheet, 95, 30)
+    finally:
+        store.close()
