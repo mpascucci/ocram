@@ -8,8 +8,8 @@ cards with the reason, each with its own small code editor (Apply: fixed, it bec
 with its points, its type's arguments and its blocks as small forms (Typst text where a form
 can't read them), and the free content between them (Text, or Typst); dragged and removed; Add
 sub-question, Add text. The Source view (a switch in the tool bar) edits the Typst text itself,
-coloured by `editor.highlight`, and opens by itself when the header can't be read or the build
-fails. Save writes the source (the previous version in build/<name>.typ.bak), and with Build on
+coloured by `editor.highlight`; when the source can't be read as cards (or drawn), a dialog offers it
+or the last version that built (build/<name>.typ.good); a failed build never switches view. Save writes the source (the previous version in build/<name>.typ.bak), and with Build on
 save also builds both PDFs, and a Typst error is shown on the block holding its line; the
 preview shows the last build.
 """
@@ -18,6 +18,7 @@ import dataclasses
 import functools
 import itertools
 import json
+import logging
 import re
 from pathlib import Path
 
@@ -30,7 +31,23 @@ from .. import convert, editor as E, snapshot
 from .common import open_once, run_step, settings_button, step_dialog, STEP
 from .generate import build_both, color_select, copies_pdf, guide_dialog, tabs
 from .importexam import convert_dialog
-from ..examfolder import BUILD, TEMPLATE, exam_source, print_pdf
+from ..examfolder import BUILD, TEMPLATE, compiled_copy, exam_source, print_pdf
+
+LOG = logging.getLogger(__name__)
+
+
+def safe_parse(text: str) -> list[E.Block]:
+    """`editor.parse`, but any failure is an `EditorError` (the known ones as they are, an unforeseen
+    exception with its type and message, logged): the caller says "syntax problem" and offers a way
+    out instead of leaving the page half-working."""
+    try:
+        return E.parse(text)
+    except E.EditorError:
+        raise
+    except Exception as e:   # a bug of the parser, whatever the text
+        LOG.warning("the exam editor's parser failed", exc_info=True)   # shown in the dialog too
+        raise E.EditorError(f"unexpected {type(e).__name__}: {e}") from e
+
 
 # -- Card colours and badges ----------------------------------------------------------------------
 KEYS = itertools.count(1)
@@ -197,7 +214,7 @@ def examples() -> list[tuple[str, str, E.Block]]:
     comment): one source for the kinds of question, one example per kind (the template's code
     answer is another open question; a question of mixed types is made with Add sub-question)."""
     out, kinds = [], set()
-    for b in E.parse(TEMPLATE.read_text(encoding="utf-8")):
+    for b in safe_parse(TEMPLATE.read_text(encoding="utf-8")):
         if b.kind != "question":
             continue
         labels = {it.label() for it in E.group(E.fields(b)) if isinstance(it, E.Sub)}
@@ -297,7 +314,7 @@ def remember_instructions(text: str) -> None:
     """The exam's own rules or own text (its header's instructions), saved in the user settings
     for the other exams and new ones (my_rules, my_own_text)."""
     try:
-        header = E.parse(text)[0]
+        header = safe_parse(text)[0]
     except (E.EditorError, IndexError):
         return
     args = E.header_args(header.text) if header.kind == "header" else None
@@ -478,7 +495,7 @@ def edit_page() -> None:
         state.update(text=text, source_text=text, mtime=source.stat().st_mtime, dirty=False, problem=None,
                      paint=True)
         try:
-            blocks = E.parse(text)
+            blocks = safe_parse(text)
         except E.EditorError as e:
             state["problem"] = str(e)
             return
@@ -501,7 +518,7 @@ def edit_page() -> None:
             code.value = state["source_text"]
         else:
             try:
-                blocks = E.parse(state["source_text"])
+                blocks = safe_parse(state["source_text"])
             except E.EditorError as e:
                 state["problem"] = str(e)
                 ui.notify(f"The cards can't show this text ({e}): fix it first", type="negative", multi_line=True)
@@ -584,6 +601,19 @@ def edit_page() -> None:
     # -- The list of blocks (the cards), drag and drop --------------------------------------------
     @ui.refreshable
     def block_list() -> None:
+        """The cards; if drawing them fails (a block the cards can't take), what was drawn is removed
+        and the syntax problem dialog opens."""
+        try:
+            draw_blocks()
+        except Exception as e:
+            LOG.warning("the exam editor couldn't draw the cards", exc_info=True)
+            ui.context.slot.parent.clear()
+            reason = f"the cards couldn't be drawn ({type(e).__name__}: {e})"
+            state["problem"] = reason
+            theme.status("error", f"Syntax problem: {reason}")
+            ui.timer(0.1, lambda: problem_dialog(reason), once=True)
+
+    def draw_blocks() -> None:
         ui.timer(0.05, fit_text, once=True)   # once drawn
         blocks = state["blocks"]
         number = 0   # as in the PDFs: skipped questions aren't numbered
@@ -702,7 +732,7 @@ def edit_page() -> None:
 
         def check() -> None:
             try:
-                E.parse(E.write(state["blocks"]))
+                safe_parse(E.write(state["blocks"]))
                 state["header_problem"] = None if E.header_args(text()) is not None \
                     else "the fields can't read #show: exam.with(...)"
             except E.EditorError as e:
@@ -2137,7 +2167,7 @@ def edit_page() -> None:
         can't be taken apart (said, unless `quiet`)."""
         text = E.write(state["blocks"])
         try:
-            blocks = E.parse(text)
+            blocks = safe_parse(text)
         except E.EditorError as e:
             if not quiet:
                 ui.notify(f"The cards can't show this code ({e}): fix it, or edit it in Source",
@@ -2201,7 +2231,7 @@ def edit_page() -> None:
         problems = []
         number = 0
         try:
-            blocks = E.parse(state["source_text"]) if state["mode"] == "source" else state["blocks"]
+            blocks = safe_parse(state["source_text"]) if state["mode"] == "source" else state["blocks"]
         except E.EditorError:
             blocks = []
         for k, b in enumerate(blocks):
@@ -2241,7 +2271,7 @@ def edit_page() -> None:
         text = current_text()
         if state["mode"] == "source":   # the cards follow, if they can
             try:
-                blocks = E.parse(text)
+                blocks = safe_parse(text)
                 if [b.text for b in blocks] != [b.text for b in state["blocks"]]:
                     state.update(blocks=blocks, keys=[next(KEYS) for _ in blocks])
                 state["problem"] = None
@@ -2289,17 +2319,77 @@ def edit_page() -> None:
             ui.notify("The exam copies PDF was deleted (it no longer matches the exam): make it again "
                       "in Generate", type="warning", multi_line=True)
 
+    # -- A syntax problem: a dialog, never a silent switch ----------------------------------------
+    def show_source(from_cards: bool = False) -> None:
+        """The Source view, by the user's choice (`from_cards`: with the text the cards write, else
+        the text as read from the file)."""
+        if from_cards:
+            try:
+                state["source_text"] = E.write(state["blocks"])
+            except Exception:
+                LOG.warning("the exam editor couldn't write the cards", exc_info=True)
+        state.update(mode="source", paint=True)
+        mode_toggle.value = "source"
+        code.value = state["source_text"]
+        show_mode()
+
+    def restore_compiled() -> bool:
+        """The last version that built (build/<name>.typ.good) in the editor, unsaved: Save keeps it."""
+        good = compiled_copy(source)
+        try:
+            text = good.read_text(encoding="utf-8")
+            blocks = safe_parse(text)
+        except (OSError, E.EditorError) as e:
+            ui.notify(f"The last version that built can't be loaded ({e})", type="negative", multi_line=True)
+            return False
+        state.update(blocks=blocks, keys=[next(KEYS) for _ in blocks], source_text=text, problem=None,
+                     mode="visual", dirty=True, paint=True)
+        mode_toggle.value = "visual"
+        code.value = text
+        show_mode()
+        block_list.refresh()
+        unsaved_changes.refresh()
+        source_status.refresh()
+        ui.notify(f"The last version that built is loaded: Save to keep it ({source.name} is unchanged "
+                  "until then)", multi_line=True)
+        return True
+
+    def problem_dialog(reason: str) -> None:
+        """The editor can't take the source apart (any error of the parsing, known or not): says so and
+        offers the Source view or the last version that built. No way to dismiss it: the cards would
+        show an older text than the file."""
+        if state.get("problem_dialog"):
+            return
+        good = compiled_copy(source)
+        with theme.dialog("There is a syntax problem", "md") as dialog:
+            dialog.props("persistent")
+            ui.label(f"The editor can't read {source.name} as cards: {reason}.").classes("text-sm")
+            ui.label("Open the source to fix it by hand, or go back to the last version that built "
+                     + ("(nothing is written until you Save; then the file as it is now is kept in build/ as .bak)."
+                        if good.exists() else "(none yet: the exam has not been built from here).")) \
+                .classes("text-sm")
+            with ui.row().classes("w-full"):
+                ui.space()
+                ui.button("Open the source", icon="code",
+                          on_click=lambda: (dialog.close(), show_source(from_cards="couldn't be drawn" in reason))) \
+                    .props("outline").mark("problem-source")
+                restore = ui.button("Reload the last version that built", icon="history",
+                                    on_click=lambda: restore_compiled() and dialog.close()) \
+                    .props("color=primary").mark("problem-restore")
+                restore.set_enabled(good.exists())
+        state["problem_dialog"] = True
+        dialog.on("hide", lambda: state.update(problem_dialog=False))
+        dialog.open()
+
     # -- Reloading, importing, clearing and discarding --------------------------------------------
     def reload() -> None:
         load()
         code.value = state["source_text"]
-        if state["problem"] and state["mode"] == "visual":
-            state["mode"] = "source"
-            mode_toggle.value = "source"
-            show_mode()
         block_list.refresh()
         unsaved_changes.refresh()
         source_status.refresh()
+        if state["problem"]:
+            problem_dialog(state["problem"])
 
     def append_converted(text: str, details: dict[str, str] | None = None) -> None:
         """The questions of the Convert dialog after the last block, the exam's details (course,
@@ -2318,7 +2408,7 @@ def edit_page() -> None:
             code.value = new
         else:
             try:
-                blocks = E.parse(new)
+                blocks = safe_parse(new)
             except E.EditorError as e:   # not after a header that reads: kept as Typst
                 ui.notify(f"Not appended: {e}", type="negative", multi_line=True)
                 return
@@ -2330,7 +2420,7 @@ def edit_page() -> None:
     def clear() -> None:
         """Everything after the header removed (asked first), not saved: Save, or Discard to undo."""
         try:
-            blocks = E.parse(current_text())
+            blocks = safe_parse(current_text())
         except E.EditorError as e:
             ui.notify(f"The header can't be read ({e}): fix it first", type="negative", multi_line=True)
             return
@@ -2408,10 +2498,10 @@ def edit_page() -> None:
             error_status.refresh()
             source_status.refresh()
             state["paint"] = True
-            if state["error"]:   # the build failed: the Source view, at the error's line
-                mode_toggle.value = "source"
-                if state["error"][2]:
-                    code.reveal_line(state["error"][2])
+            # a failed build stays where it is: the error is on its card (or above the cards), and in the
+            # Source view, at its line, when that is open
+            if state["error"] and state["error"][2] and state["mode"] == "source":
+                code.reveal_line(state["error"][2])
 
     # -- The tool bar and the page layout ---------------------------------------------------------
 
@@ -2440,7 +2530,7 @@ def edit_page() -> None:
                 ui.label("Editor:").classes("text-sm text-grey-8")
                 mode_toggle = ui.toggle({"visual": "Visual", "source": "Source"}, value=state["mode"],
                                         on_change=lambda e: set_mode(e.value)).props("dense no-caps").mark("mode") \
-                    .tooltip("The questions as cards, or the exam's Typst source (shown by itself when the build fails)")
+                    .tooltip("The questions as cards, or the exam's Typst source")
             color_select(folder, lambda: not STEP["running"] and save_source(build=True))
             ui.space()
             guide = ui.button("Syntax guide", icon="menu_book", on_click=guide_dialog) \
@@ -2595,3 +2685,5 @@ def edit_page() -> None:
     show_mode()
     ui.timer(1.0, tick)
     ui.timer(0.4, paint)
+    if state["problem"]:   # the source can't be read as cards: said, not just shown as Source
+        ui.timer(0.3, lambda: problem_dialog(state["problem"]), once=True)

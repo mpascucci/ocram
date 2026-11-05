@@ -363,6 +363,12 @@ def print_pdf(source: Path) -> Path:
     return source.parent / EXPORT / (source.stem + "_copies_to_print.pdf")
 
 
+def compiled_copy(source: Path) -> Path:
+    """The last version of the source that built, kept by the build: build/<name>.typ.good (the
+    editor offers it when the source can't be read)."""
+    return source.parent / BUILD / (source.name + ".good")
+
+
 def roster_path(folder: Path) -> Path | None:
     """The class list of the folder: class_list.csv, if it is there."""
     path = folder / CLASS_LIST

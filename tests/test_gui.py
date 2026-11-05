@@ -2011,7 +2011,9 @@ def test_exam_editor_source_view(tmp_path):
         build_and_save(user)
         await user.should_see("unknown variable: nosuchfunction", retries=200)
         await asyncio.sleep(1.5)   # the page's tick
-        assert mode.value == "source" and "#nosuchfunction()" in code.value
+        assert mode.value == "visual"   # a failed build doesn't switch views
+        mode.value = "source"
+        assert "#nosuchfunction()" in code.value
 
     run_gui(tmp_path, scenario)
 
@@ -2040,9 +2042,44 @@ def test_exam_editor_opens_broken_source(tmp_path):
         await user.open("/generate/edit")
         await user.should_see("The cards can't show quiz.typ")
         assert user.find(marker="mode").elements.pop().value == "source"
+        await user.should_see("There is a syntax problem", retries=20)   # the dialog, with the way out
+        user.find(marker="problem-source").click()
+        assert not [d for d in user.find(kind=ui.dialog).elements if d.value]   # closed
 
     run_gui(tmp_path, scenario)
 
+
+
+def test_exam_editor_syntax_problem_dialog(tmp_path, monkeypatch):
+    """A source the cards can't read, or a parser failure of any kind: the dialog offers the Source
+    or the last version that built (build/<name>.typ.good), which comes back unsaved."""
+    from omr.examfolder import ExamInfo, compiled_copy, init_exam
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+    text = source.read_text(encoding="utf-8")
+    compiled_copy(source).parent.mkdir(exist_ok=True)
+    compiled_copy(source).write_text(text, encoding="utf-8")
+    broken = text.replace("  instructions: auto,\n)", "  instructions: auto,\n")
+    source.write_text(broken, encoding="utf-8")
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("There is a syntax problem", retries=20)
+        user.find(marker="problem-restore").click()
+        await user.should_see("Q1")
+        assert user.find(marker="mode").elements.pop().value == "visual"
+        assert source.read_text(encoding="utf-8") == broken   # nothing written until Save
+        # an unforeseen exception of the parser is the same dialog
+        from omr import editor as E
+        def boom(text):
+            raise IndexError("boom")
+        monkeypatch.setattr(E, "parse", boom)
+        source.write_text(text + "\n// edited outside\n", encoding="utf-8")
+        user.find(marker="discard").click()   # dirty: asks, then reads the file again
+        await user.should_see("Discard the unsaved changes?")
+        user.find(marker="discard-confirm").click()
+        await user.should_see("unexpected IndexError: boom")
+
+    run_gui(tmp_path, scenario)
 
 
 def test_exam_editor_raw_card(tmp_path):
@@ -2443,9 +2480,8 @@ def test_exam_editor(tmp_path):
         await user.should_see("unknown variable: nosuchfunction", retries=100)
         await asyncio.sleep(1.5)   # the page's tick
         mode = user.find(marker="mode").elements.pop()
-        assert mode.value == "source"   # a failed build shows the Source view
-        mode.value = "visual"           # where the error is on its question too
-        await user.should_see("unknown variable: nosuchfunction")
+        assert mode.value == "visual"   # a failed build doesn't switch views
+        await user.should_see("unknown variable: nosuchfunction")   # the error is on its question
         # edited outside meanwhile: Save asks instead of overwriting
         title = title_field(user, "Data types")
         title.value = "Types"   # first: with unsaved edits, the page doesn't reload by itself

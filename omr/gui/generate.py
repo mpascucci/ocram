@@ -26,7 +26,7 @@ from .common import (ROSTER_EXT, build, class_list_dialog, open_once, open_path,
                      settings_button, step_status)
 from ..examfolder import (BUILD, clear_folder, clear_problem, EXAM_KINDS, EXPORT, STYLE, STYLE_SOURCE, TERMS, ExamInfo, config as exam_config, copies_file,
                           exam_source, id_label, import_typ, init_exam, init_problem, items_file, layout_file as layout_file_of,
-                          print_pdf as print_name, roster_path, save_class_list, save_config, typ_files)
+                          print_pdf as print_name, compiled_copy, roster_path, save_class_list, save_config, typ_files)
 from .importexam import convert_dialog
 from ..layout import load_layout
 from ..printing import make_print_pdf, write_copies
@@ -680,6 +680,9 @@ def build_both(source: Path):
     def work(log, progress) -> None:
         build(source, False)(log, progress)
         build(source, True)(log, progress)
+        good = compiled_copy(source)   # both built: this text is the last that compiled
+        good.parent.mkdir(exist_ok=True)
+        shutil.copyfile(source, good)
     return work
 
 
