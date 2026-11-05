@@ -134,3 +134,6 @@
 2026-11-05 15:15 — Exam editor: the syntax-problem dialog's buttons on one line at the bottom, right-aligned
 2026-11-05 15:45 — Exam editor: one text_field component for the multi-line markup fields (question texts, comments, solutions, fill the gaps): same look, hint, spellcheck, Ctrl+B / Ctrl+I
 2026-11-05 16:00 — Exam editor: Ctrl+B in the markup fields wraps the selection again on the Mac (the shortcut handler runs before CodeMirror's)
+2026-11-05 16:40 — Variants and randomization moved to the low-priority TODO (postponed to after the first release)
+2026-11-05 16:55 — Compact header moved after the preliminary tests (in 2-3 weeks)
+2026-11-05 17:05 — Project rename moved to just before the first release

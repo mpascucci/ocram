@@ -1,6 +1,6 @@
 # Part 9: variants per copy (question order and values)
 
-**Status: plan (2026-10-28, revised 2026-10-29), not implemented.** An impact estimate discussed with the user. Decided 2026-10-28: too costly for now. Revised 2026-10-29: the user wants it before the first release, as a **reduced version** (below: few variants, values and a question bank first, the same page count in every variant); detecting answer areas on the scan was considered and set aside. The full plan below stays as the reference for what comes later (question order, one variant per copy).
+**Status: plan (2026-10-28, revised 2026-10-29), not implemented; postponed to after the first release, only if needed (2026-11-05).** An impact estimate discussed with the user. Decided 2026-10-28: too costly for now. Revised 2026-10-29: the user wants it before the first release, as a **reduced version** (below: few variants, values and a question bank first, the same page count in every variant); detecting answer areas on the scan was considered and set aside. The full plan below stays as the reference for what comes later (question order, one variant per copy).
 
 ## Why
 
