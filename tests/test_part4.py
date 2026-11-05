@@ -147,6 +147,24 @@ def test_deleting_an_auto_mark_keeps_it_deleted(store):
     assert len(left) == 4 and {m["source"] for m in left} == {"manual"}
 
 
+def test_annotated_pdf_shows_marks_of_a_manual_score_in_blue(store, tmp_path):
+    from omr.export import BLUE, annotated_pdf, layout_of
+    q = next(i for i in g.items(store) if any(m["kind"] == "X" for m in g.marks_of(store, 3, i)))
+
+    def colors(name):
+        annotated_pdf(store, layout_of(store), 3, tmp_path / name, items=[q])
+        return {tuple(round(c, 2) for c in d["color"]) for page in pymupdf.open(tmp_path / name)
+                for d in page.get_drawings() if d.get("color")}
+    before = colors("a.pdf")
+    g.set_manual_score(store, 3, q, q.weight / 2)
+    try:
+        after = colors("b.pdf")
+    finally:
+        g.set_manual_score(store, 3, q, None)
+    blue = tuple(round(c, 2) for c in BLUE)
+    assert blue not in before and blue in after
+
+
 def test_comments_and_library(store):
     q = item(store, "4a")
     c1 = g.add_comment(store, 2, q, 2, 60, 80, "Slicing excludes the end index.", "inline")

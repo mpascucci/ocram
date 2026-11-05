@@ -30,6 +30,7 @@ from .store import Store
 
 PT = 72 / 25.4
 RED = (0.8, 0.05, 0.05)
+BLUE = (0.1, 0.25, 0.8)   # marks of an item with a manual score: shown, not counted
 NOTE_FILL = (1, 0.97, 0.85)
 
 
@@ -336,14 +337,14 @@ def _anchor(layout: Layout, item: g.Item):
     return None
 
 
-def _draw_mark(page: pymupdf.Page, kind: str, x: float, y: float) -> None:
+def _draw_mark(page: pymupdf.Page, kind: str, x: float, y: float, color=RED) -> None:
     px, py = x * PT, y * PT
     if kind == "X":
         d = 1.8 * PT
         for s in (1, -1):
-            page.draw_line((px - d, py - s * d), (px + d, py + s * d), color=RED, width=1.6)
+            page.draw_line((px - d, py - s * d), (px + d, py + s * d), color=color, width=1.6)
     elif kind == "~":
-        page.insert_text((px - 2.4 * PT, py + 2.2 * PT), "~", fontsize=22, fontname="hebo", color=RED)
+        page.insert_text((px - 2.4 * PT, py + 2.2 * PT), "~", fontsize=22, fontname="hebo", color=color)
 
 
 LINE_GAP_MM = 9   # omr.typ's line-gap
@@ -415,13 +416,13 @@ def annotated_pdf(store: Store, layout: Layout, copy: int, out: Path, items: lis
 
     # marks
     for item in items:
-        if g.manual_score(store, copy, item) is not None:   # its marks hidden; only the score in the margin
-            continue
+        manual = g.manual_score(store, copy, item) is not None   # its marks in blue (not counted), no 0 points
         for m in g.marks_of(store, copy, item):
             if m["kind"] == g.ZERO:   # over the whole answer, not where the mark is
-                _draw_zero(doc, layout, item)
+                if not manual:
+                    _draw_zero(doc, layout, item)
             else:
-                _draw_mark(doc[m["page"] - 1], m["kind"], m["x"], m["y"])
+                _draw_mark(doc[m["page"] - 1], m["kind"], m["x"], m["y"], BLUE if manual else RED)
 
     # item scores in the right margin
     for item in items:

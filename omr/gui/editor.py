@@ -1729,10 +1729,10 @@ def edit_page() -> None:
                     ui.tooltip(tip).classes("whitespace-pre-line")
             return box
 
-        budget_default = {"multiple-choice": ("default", "the number of correct options"),
+        budget_default = {"multiple-choice": ("1 per correct option", "the number of correct options, one point per option"),
                           "fill-gaps": ("1 point per gap", "the number of gaps, one point per gap")}.get(sub.func, ("1", "1"))
-        field("error-budget", "Error budget", "w-40" if sub.func == "fill-gaps" else "w-24", default=budget_default[0],
-              tip="The errors the grader can take away before it scores 0.\n" + f"Empty : {budget_default[1]}.")
+        field("error-budget", "Error budget", "w-40" if sub.func in ("fill-gaps", "multiple-choice") else "w-24", default=budget_default[0],
+              tip="The errors the grader can take away before it scores 0.\n" + f"Empty: {budget_default[1]}.")
         field("weight", "Weight", "w-16", default="1",
               tip="Its weight in the exam's score:\nwhat is left of the error budget, times the weight.\nEmpty: 1.")
         if sub.func == "multiple-choice":
@@ -1762,7 +1762,7 @@ def edit_page() -> None:
                 current = int(typed) if re.fullmatch(r"[1-4]", typed) else 0
                 new = max(0, min(4, current + delta))
                 columns_box.value = str(new) if new else ""   # 0: auto (its on_change writes it)
-            columns_box = stepper("columns", "Columns", "w-24", sub.arg("columns") if sub.arg("columns") in
+            columns_box = stepper("columns", "Columns", "w-20", sub.arg("columns") if sub.arg("columns") in
                                   ("1", "2", "3", "4") else "", "auto", columns_changed, columns_bump,
                                   "From 1 to 4. Empty: on one line if they fit, else two columns.")
 

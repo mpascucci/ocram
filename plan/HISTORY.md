@@ -117,3 +117,13 @@
 2026-11-05 01:19 — Settings: the identification match settings in a card of their own, "Identification matches", below the Offline AI features card
 2026-11-05 01:22 — Identification: a third category, Perfect match (match at least 95%, a setting, with the next student far enough behind), the only one with Confirm all; Good match keeps its group without the button; the gap setting is shared; the Identification matches card has the new control; docs and tests
 2026-11-05 01:26 — Settings, Identification matches card: the three number controls narrower (shorter labels and suffixes)
+2026-11-05 07:50 — Annotated PDF: the marks (X, ~) of an item with a manual score are drawn in blue (shown, not counted) instead of hidden; no 0 points overlay for it; test
+2026-11-05 08:05 — Grading and Compare: the X and ~ marks of an item with a manual score are drawn in blue, as in the annotated PDF
+2026-11-05 08:20 — Editor: multiple choice's Error budget placeholder reads "1 per correct option" (as fill the gaps' "1 point per gap"); tip typo
+2026-11-05 08:30 — Editor: multiple choice's Columns field narrower (w-20)
+2026-11-05 08:45 — Identification: a confirmed sheet's one-line card shortened to the copy number, stars, percent and "First Last" (no "Copy", "match" or ID)
+2026-11-05 09:10 — Identification: the sheets in two vertical columns (dealt in turn) instead of grid rows, so an opened card does not stretch its neighbour; Hide at the right edge
+2026-11-05 09:20 — Identification: every group in two columns from lg (not only the confirmed ones)
+2026-11-05 09:35 — Identification: a click on the name crop opens it larger in a dialog
+2026-11-05 09:50 — Identification: the Best Matching student field shows the student in boldface
+2026-11-05 10:05 — Identification: the best candidate in boldface in the student list

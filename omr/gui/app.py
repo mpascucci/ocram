@@ -713,7 +713,7 @@ def ident_page() -> None:
     options = {s["identifier"]: f"{s['first_name']} {s['last_name']}".upper() + f"  ({s['identifier']})" for s in students}
     shown: set[int] = set()   # confirmed sheets opened in full (Show)
 
-    def match_stars(store, copy: int, s) -> None:
+    def match_stars(store, copy: int, s, short: bool = False) -> None:
         """A read-only star bar, 0 to 5 in half stars: how well the sheet's student (the selected one, else the
         best candidate) matches what the model read: 5 identical, 0 nothing in common. With a class list only."""
         cands = g.candidates(store, copy) if listed else []
@@ -726,22 +726,21 @@ def ident_page() -> None:
         ui.rating(value=round((1 - best["distance"]) * 10) / 2, max=5, size="sm", color="amber") \
             .props("readonly icon-half=star_half").mark(f"match-stars-{copy}") \
             .tooltip(f"Match with {best['last_name']}, {best['first_name']}: {match_percent(best['distance'])}%")
-        ui.label(f"match {match_percent(best['distance'])}%").classes("text-xs text-grey-7")
+        ui.label(f"{match_percent(best['distance'])}%" if short else f"match {match_percent(best['distance'])}%") \
+            .classes("text-xs text-grey-7")
 
     def confirmed_row(store, copy: int, s) -> None:
         """A confirmed sheet in one line: the student, Show (the full card) and Undo."""
         who = g.student(store, s["identifier"]) if s["identifier"] else None
-        name = f"{who['last_name']}, {who['first_name']}" if who else "?"
-        ident = g.shown_identifier(who["identifier"]) if who else ""
+        name = f"{who['first_name']} {who['last_name']}" if who else "?"
         with ui.card().classes("w-full py-1"):
             with ui.row().classes("w-full items-center gap-3 no-wrap"):
                 ui.icon("check_circle", color="positive", size="sm")
-                ui.label(f"Copy {copy}").classes("font-bold")
-                match_stars(store, copy, s)
-                ui.label(name + (f"  ({ident})" if ident else "")).classes("grow")
+                ui.label(str(copy)).classes("font-bold")
+                match_stars(store, copy, s, short=True)
+                ui.label(name).classes("grow")
                 ui.button("Show", icon="expand_more",
                           on_click=lambda: (shown.add(copy), sheet_list.refresh())).props("flat dense")
-                ui.button("Undo", on_click=lambda: undo(copy)).props("flat dense")
 
     def group_of(s, note: str) -> str:
         """The group of a sheet: no name read (or page 1 missing), a match to check (unclear, or
@@ -800,11 +799,24 @@ def ident_page() -> None:
                 if group == "perfect":
                     ui.button(f"Confirm all {len(members[group])}", icon="done_all", on_click=confirm_clear) \
                         .props("outline color=positive dense").tooltip("Confirm every perfect match")
-            # sheets to confirm: two columns on wide screens; confirmed ones: one line each, two columns from lg
-            with ui.element("div").classes("w-full grid grid-cols-1 lg:grid-cols-2 gap-2" if group == "confirmed" else
-                                           "w-full grid grid-cols-1 2xl:grid-cols-2 gap-4"):
-                for copy in members[group]:
-                    sheet_card(store, copy, notes[copy], taken)
+            # two vertical columns on wide screens (from lg, every group), the sheets dealt
+            # in turn (1st left, 2nd right...): a card that opens only moves those below it in its own column
+            bp = "lg"
+            gap = "gap-2" if group == "confirmed" else "gap-4"
+            with ui.element("div").classes(f"w-full flex flex-col {bp}:flex-row {gap} items-start"):
+                for column in (members[group][0::2], members[group][1::2]):
+                    with ui.column().classes(f"w-full {gap} min-w-0 {bp}:flex-1"):
+                        for copy in column:
+                            sheet_card(store, copy, notes[copy], taken)
+
+    def big_crop(src: str, copy: int) -> None:
+        """The name crop larger, in a dialog (Close or Escape)."""
+        with ui.dialog() as dialog, ui.card().classes("gap-2").style("width: 1100px; max-width: 92vw"):
+            ui.label(f"Copy {copy}: name and identifier").classes("text-lg font-bold")
+            ui.image(src).classes("w-full border")
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Close", on_click=dialog.close).props("flat")
+        open_once(dialog)
 
     def sheet_card(store, copy: int, note: str, taken: dict) -> None:
         """One sheet: the name crop, what the model read, the student to confirm (a confirmed
@@ -816,18 +828,20 @@ def ident_page() -> None:
             return
         # the name crop on top, what to check and confirm below it
         with ui.card().classes("w-full gap-1"):
-            src = id_image(copy)
-            if src:
-                ui.image(src).classes("w-full max-w-[640px] border")
-            else:
-                ui.label("page 1 missing").classes("text-negative")
-            with ui.row().classes("items-center gap-2"):
+            with ui.row().classes("w-full items-center gap-2 no-wrap"):
                 ui.label(f"Copy {copy}").classes("text-lg font-bold")
                 ui.badge(status, color=ID_COLOR.get(status, "grey"))
                 match_stars(store, copy, s)
                 if status == "confirmed":
+                    ui.space()
                     ui.button("Hide", icon="expand_less", on_click=lambda copy=copy: (
                         shown.discard(copy), sheet_list.refresh())).props("flat dense")
+            src = id_image(copy)
+            if src:
+                ui.image(src).classes("w-full max-w-[640px] border cursor-pointer") \
+                    .on("click", lambda src=src, copy=copy: big_crop(src, copy)).tooltip("Click to enlarge")
+            else:
+                ui.label("page 1 missing").classes("text-negative")
             if note:
                 ui.label(note).classes("text-sm text-orange-9")
             reading = store.db.execute("SELECT * FROM id_readings WHERE id = ?",
@@ -849,11 +863,17 @@ def ident_page() -> None:
                 select = ui.select({**cand_opts, **{k: v for k, v in options.items()
                                                     if k not in cand_opts and free(k)}},
                                    value=current if current and free(current) else None, with_input=True,
-                                   label="Student").classes("grow")
-                ui.button("Confirm", icon="check", on_click=lambda copy=copy, select=select:
-                          confirm(copy, select.value)).props("color=positive")
+                                   label="Best Matching student").classes("grow font-bold")
+                if cand_opts:   # the best candidate in boldface in the list
+                    select.add_slot("option", f"""
+                      <q-item v-bind="props.itemProps"><q-item-section>
+                        <q-item-label :class="props.opt.value === {json.dumps(next(iter(cand_opts)))} ? 'text-bold' : ''">
+                          {{{{ props.opt.label }}}}</q-item-label>
+                      </q-item-section></q-item>""")
                 if status == "confirmed":
                     ui.button("Undo", on_click=lambda copy=copy: undo(copy)).props("flat")
+                ui.button("Confirm", icon="check", on_click=lambda copy=copy, select=select:
+                          confirm(copy, select.value)).props("color=positive")
 
     def typed_student(store, copy: int, s, reading, status: str) -> None:
         """Without a class list: first name, last name and ID to type, filled with the confirmed
@@ -1467,6 +1487,7 @@ def svg_overlay(view: View, marks: list, comments: list, hands: list = ()) -> st
         for gap in view.gaps:   # a zigzag under a gap whose transcription differs from the solution
             if gap.n in view.wrong:
                 out.append(zigzag(view, gap))
+    ink = "#1565c0" if any(m["kind"] == g.MANUAL for m in marks) else "#d00"   # blue: shown, not counted
     for m in marks:
         if m["page"] != view.page or m["kind"] == g.ZERO:   # 0 points: drawn above, over the whole answer
             continue
@@ -1476,9 +1497,9 @@ def svg_overlay(view: View, marks: list, comments: list, hands: list = ()) -> st
         if m["kind"] == "X":
             d = 1.8 * PX_PER_MM
             out.append(f'<path d="M{cx - d},{cy - d} L{cx + d},{cy + d} M{cx - d},{cy + d} L{cx + d},{cy - d}" '
-                       f'stroke="#d00" stroke-width="7" />')
+                       f'stroke="{ink}" stroke-width="7" />')
         elif m["kind"] == "~":
-            out.append(f'<text x="{cx}" y="{cy + 20}" fill="#d00" font-size="90" font-weight="bold" '
+            out.append(f'<text x="{cx}" y="{cy + 20}" fill="{ink}" font-size="90" font-weight="bold" '
                        f'text-anchor="middle">~</text>')
         elif m["kind"] == g.MANUAL:   # the manual score, at the right end of the answer's first crop
             top = (view.y - view.sy) * PX_PER_MM
