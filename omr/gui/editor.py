@@ -273,7 +273,7 @@ document.addEventListener('keydown', e => {   // Ctrl+B / Ctrl+I: the selection 
     if (!m || !t.closest) return;
     const cm = t.closest('.omr-markup');
     if (cm) {   // a CodeMirror field (the card's texts)
-        e.preventDefault();
+        e.preventDefault(); e.stopPropagation();
         const v = getElement(cm.id.slice(1)).editor, d = v.state.doc.toString(), s = v.state.selection.main;
         const a = s.from, z = s.to, sel = d.slice(a, z);
         if (a < z && a > 0 && d[a - 1] === m && d[z] === m)
@@ -289,7 +289,7 @@ document.addEventListener('keydown', e => {   // Ctrl+B / Ctrl+I: the selection 
     if (a < z && a > 0 && v[a - 1] === m && v[z] === m) t.setRangeText(sel, a - 1, z + 1, 'select');
     else if (sel.length > 1 && sel[0] === m && sel.endsWith(m)) t.setRangeText(sel.slice(1, -1), a, z, 'select');
     else { t.setRangeText(m + sel + m, a, z, 'end'); t.setSelectionRange(a + 1, z + 1); }
-    t.dispatchEvent(new Event('input', {bubbles: true})); });
+    t.dispatchEvent(new Event('input', {bubbles: true})); }, true);   // capture: before CodeMirror's own keys (Ctrl+B moves the cursor on a Mac)
 </script>"""
 
 
@@ -1943,22 +1943,35 @@ def edit_page() -> None:
                 .classes("w-full omr-raw omr-typst").mark(marks[1]).tooltip((placeholder + " (Typst)").strip())
             cm.decorations = typst_colours(markup)
             return cm
-        def look(value: str) -> list[dict]:   # bold, italic, sections and code as in the PDF; the hint while empty
-            specs = [{"kind": "mark", "from": a, "to": z, "class": "typ-" + c} for a, z, c in E.markup_marks(value)]
-            if value or not placeholder:
-                return specs
-            return [{"kind": "widget", "position": 0, "text": placeholder, "class": "omr-hint"}]
+        def look(value: str) -> list[dict]:   # bold, italic, sections and code as in the PDF
+            return [{"kind": "mark", "from": a, "to": z, "class": "typ-" + c} for a, z, c in E.markup_marks(value)]
+
+        text_field(text, lambda value: write(E.escape(value, breaks=True)), look, placeholder, marks[0])
+        return None
+
+    def text_field(text: str, write, decorate, placeholder: str, mark: str) -> ui.codemirror:
+        """The one multi-line text field of the cards (question texts, comments, solutions, fill the
+        gaps): a small CodeMirror, light markup coloured by `decorate(value)` (a list of marks),
+        the `placeholder` as a hint while empty, spellcheck, Ctrl+B / Ctrl+I (the `omr-markup` class,
+        FIT_SCRIPT); `write(value)` on each edit; `mark` for the tests. `field.paint(value)` colours
+        it again (for a caller that changes the marks without a change of text)."""
+        def paint(value: str) -> None:
+            marks = list(decorate(value))
+            if not value and placeholder:
+                marks = [{"kind": "widget", "position": 0, "text": placeholder, "class": "omr-hint"}]
+            field.decorations = marks
 
         def typed(value: str) -> None:
-            write(E.escape(value, breaks=True))
-            field.decorations = look(value)
+            write(value)
+            paint(value)
 
         field = ui.codemirror(text, line_wrapping=True, on_change=lambda e: typed(e.value or "")) \
-            .classes("w-full omr-gaps omr-markup").mark(marks[0])
-        field.decorations = look(text)
+            .classes("w-full omr-gaps omr-markup").mark(mark)
+        field.paint = paint
+        paint(text)
         ui.run_javascript(f"for (const ms of [100, 600]) setTimeout(() => {{ try {{ getElement({field.id}).editor"
                           ".contentDOM.setAttribute('spellcheck', 'true'); } catch (e) {} }}, ms)")
-        return None
+        return field
 
     def form_rows(form: dict, key: str, cells, write, name: str, noun: str, align: str = "center",
                   style=None, with_handle: bool = False) -> None:
@@ -2092,7 +2105,6 @@ def edit_page() -> None:
                     problem = "❌ " + re.sub(r"^line \d+: ", "", str(e)) + ": the exam keeps its previous text until this is fixed"
                 else:
                     sub.gaps_error = ""
-            field.decorations = colours(value)
             info.set_text(problem or count(value))
             info.set_visibility(bool(info.text))
             info.classes(replace="text-xs " + ("text-negative" if sub.gaps_error else "text-grey-7"))
@@ -2118,9 +2130,7 @@ def edit_page() -> None:
             ui.run_javascript(f"setTimeout(() => {{ const v = getElement({field.id}).editor; v.focus(); "
                               f"v.dispatch({{selection: {{anchor: Math.min({caret}, v.state.doc.length)}}}}); }}, 100)")
 
-        field = ui.codemirror(text, line_wrapping=True, on_change=lambda e: changed(e.value or "")) \
-            .classes("w-full omr-gaps").mark(f"{name}-text")
-        field.decorations = colours(text)
+        field = text_field(text, changed, colours, "", f"{name}-text")   # colours painted after `changed`
         with ui.row().classes("w-full items-center gap-2"):
             ui.button("Make gap", icon="space_bar", on_click=make_gap).props("outline dense no-caps size=sm color=primary") \
                 .tooltip("Wraps the selected text in << >>: a gap, its answer inside (shown in the solutions PDF). "

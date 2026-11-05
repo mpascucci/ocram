@@ -132,3 +132,5 @@
 2026-11-05 14:30 — Exam editor: build errors shortened to "Line N: message  →  source line"
 2026-11-05 15:00 — Exam editor: an exception in any field handler opens the syntax-problem dialog (closable)
 2026-11-05 15:15 — Exam editor: the syntax-problem dialog's buttons on one line at the bottom, right-aligned
+2026-11-05 15:45 — Exam editor: one text_field component for the multi-line markup fields (question texts, comments, solutions, fill the gaps): same look, hint, spellcheck, Ctrl+B / Ctrl+I
+2026-11-05 16:00 — Exam editor: Ctrl+B in the markup fields wraps the selection again on the Mac (the shortcut handler runs before CodeMirror's)
