@@ -864,10 +864,11 @@ def ident_page() -> None:
                                                     if k not in cand_opts and free(k)}},
                                    value=current if current and free(current) else None, with_input=True,
                                    label="Best Matching student").classes("grow font-bold")
-                if cand_opts:   # the best candidate in boldface in the list
+                if cand_opts:   # the best candidate in boldface in the list (a single-quoted JS string, in a double-quoted attribute)
+                    best_js = "'" + html.escape(next(iter(cand_opts)).replace("\\", "\\\\").replace("'", "\\'")) + "'"
                     select.add_slot("option", f"""
                       <q-item v-bind="props.itemProps"><q-item-section>
-                        <q-item-label :class="props.opt.value === {json.dumps(next(iter(cand_opts)))} ? 'text-bold' : ''">
+                        <q-item-label :class="props.opt.value === {best_js} ? 'text-bold' : ''">
                           {{{{ props.opt.label }}}}</q-item-label>
                       </q-item-section></q-item>""")
                 if status == "confirmed":
