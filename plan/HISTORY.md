@@ -127,3 +127,4 @@
 2026-11-05 09:35 — Identification: a click on the name crop opens it larger in a dialog
 2026-11-05 09:50 — Identification: the Best Matching student field shows the student in boldface
 2026-11-05 10:05 — Identification: the best candidate in boldface in the student list
+2026-11-05 13:30 — Identification: the student list is a plain list again (no boldface best candidate in it)
