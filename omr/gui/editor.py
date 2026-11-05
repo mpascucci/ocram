@@ -347,6 +347,20 @@ def error_line(message: str, source: Path) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def short_error(message: str, source: Path) -> str:
+    """A Typst diagnostic as "Line 25: unexpected argument: x" (the source line quoted after it);
+    anything not shaped like a diagnostic is returned as it is."""
+    text = re.sub(r"^Typst:\s*", "", message.strip())
+    first = text.splitlines()[0] if text else ""
+    m = re.match(r"(?:error|warning):\s*(.*)", first)
+    if not m:
+        return message
+    line = error_line(text, source)
+    quoted = re.search(r"^\s*\d+\s*│\s?(.*)$", text, re.M)
+    out = (f"Line {line}: " if line else "") + m.group(1)
+    return out + (f"  →  {quoted.group(1).strip()}" if quoted and quoted.group(1).strip() else "")
+
+
 @app.get("/generate/edit/pdf")
 def pdf_route(solutions: bool = False):
     """The proof-reading exam PDF, or the solutions PDF, of the generation section's working folder
@@ -611,7 +625,7 @@ def edit_page() -> None:
             reason = f"the cards couldn't be drawn ({type(e).__name__}: {e})"
             state["problem"] = reason
             theme.status("error", f"Syntax problem: {reason}")
-            ui.timer(0.1, lambda: problem_dialog(reason), once=True)
+            ui.timer(0.1, lambda: problem_dialog(reason, from_cards=True), once=True)
 
     def draw_blocks() -> None:
         ui.timer(0.05, fit_text, once=True)   # once drawn
@@ -2301,7 +2315,7 @@ def edit_page() -> None:
             except RuntimeError as e:
                 line = error_line(str(e), source)
                 k = E.line_of(saved, line) if line and not state["problem"] else None
-                state["error"] = (keys[k] if k is not None else None, str(e), line)
+                state["error"] = (keys[k] if k is not None else None, short_error(str(e), source), line)
                 raise
         run_step("Build", work, lambda: ui.notify("Built: the proof-reading exam PDF and the solutions PDF"))
 
@@ -2354,25 +2368,30 @@ def edit_page() -> None:
                   "until then)", multi_line=True)
         return True
 
-    def problem_dialog(reason: str) -> None:
-        """The editor can't take the source apart (any error of the parsing, known or not): says so and
-        offers the Source view or the last version that built. No way to dismiss it: the cards would
-        show an older text than the file."""
+    def problem_dialog(reason: str, from_cards: bool = False, persistent: bool = True) -> None:
+        """The editor can't take the source apart (any error of the parsing, known or not), or a card
+        failed: says so and offers the Source view or the last version that built. `persistent`: no
+        way to dismiss it (the cards would show an older text than the file); `from_cards`: the
+        Source view gets the text the cards write, not the file's."""
         if state.get("problem_dialog"):
             return
         good = compiled_copy(source)
-        with theme.dialog("There is a syntax problem", "md") as dialog:
-            dialog.props("persistent")
-            ui.label(f"The editor can't read {source.name} as cards: {reason}.").classes("text-sm")
+        with theme.dialog("There is a syntax problem", "lg") as dialog:
+            if persistent:
+                dialog.props("persistent")
+            ui.label(f"The editor can't read {source.name} as cards: {reason}." if persistent
+                     else f"An edit could not be applied: {reason}. The card may not show your last change.") \
+                .classes("text-sm")
             ui.label("Open the source to fix it by hand, or go back to the last version that built "
                      + ("(nothing is written until you Save; then the file as it is now is kept in build/ as .bak)."
                         if good.exists() else "(none yet: the exam has not been built from here).")) \
                 .classes("text-sm")
-            with ui.row().classes("w-full"):
-                ui.space()
+            with ui.row().classes("w-full items-end justify-end gap-2 no-wrap pt-2"):   # at the bottom, one line
                 ui.button("Open the source", icon="code",
-                          on_click=lambda: (dialog.close(), show_source(from_cards="couldn't be drawn" in reason))) \
+                          on_click=lambda: (dialog.close(), show_source(from_cards=from_cards))) \
                     .props("outline").mark("problem-source")
+                if not persistent:
+                    ui.button("Close", on_click=dialog.close).props("flat")
                 restore = ui.button("Reload the last version that built", icon="history",
                                     on_click=lambda: restore_compiled() and dialog.close()) \
                     .props("color=primary").mark("problem-restore")
@@ -2380,6 +2399,15 @@ def edit_page() -> None:
         state["problem_dialog"] = True
         dialog.on("hide", lambda: state.update(problem_dialog=False))
         dialog.open()
+
+    def handler_failed(e: Exception) -> None:
+        """Any exception of this page's handlers (a field edited, a button, a timer) that nothing
+        caught: logged by NiceGUI, and said here instead of a card quietly not updating."""
+        LOG.warning("the exam editor: an unexpected exception", exc_info=e)
+        with visual_box:
+            problem_dialog(f"{type(e).__name__}: {e}", from_cards=True, persistent=False)
+
+    ui.context.client.on_exception(handler_failed)
 
     # -- Reloading, importing, clearing and discarding --------------------------------------------
     def reload() -> None:

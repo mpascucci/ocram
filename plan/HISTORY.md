@@ -129,3 +129,6 @@
 2026-11-05 10:05 — Identification: the best candidate in boldface in the student list
 2026-11-05 13:30 — Identification: the student list is a plain list again (no boldface best candidate in it)
 2026-11-05 14:10 — Exam editor: no automatic switch to Source on a failed build; any parsing/drawing exception opens a syntax-problem dialog (open the source, or reload the last version that built, build/<name>.typ.good)
+2026-11-05 14:30 — Exam editor: build errors shortened to "Line N: message  →  source line"
+2026-11-05 15:00 — Exam editor: an exception in any field handler opens the syntax-problem dialog (closable)
+2026-11-05 15:15 — Exam editor: the syntax-problem dialog's buttons on one line at the bottom, right-aligned

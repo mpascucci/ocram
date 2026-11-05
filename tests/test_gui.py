@@ -38,7 +38,7 @@ class _Errors(logging.Handler):
         self.records.append(self.format(record))
 
 
-def run_gui(work: Path, scenario) -> None:
+def run_gui(work: Path, scenario, expected_errors: int = 0) -> None:
     """Run a simulated user session; fail on any error logged by the app (event
     handler exceptions are logged, not raised)."""
     errors = _Errors()
@@ -57,7 +57,7 @@ def run_gui(work: Path, scenario) -> None:
         logging.getLogger().removeHandler(errors)
         for k, m in loaded.items():
             sys.modules.setdefault(k, m)
-    assert not errors.records, "\n".join(errors.records)
+    assert len(errors.records) == expected_errors, "\n".join(errors.records)
 
 
 def query(work, sql, *args):
@@ -2080,6 +2080,30 @@ def test_exam_editor_syntax_problem_dialog(tmp_path, monkeypatch):
         await user.should_see("unexpected IndexError: boom")
 
     run_gui(tmp_path, scenario)
+
+
+def test_exam_editor_handler_exception(tmp_path):
+    """An exception in a field's handler (not the parser): the same dialog, not a card quietly stuck."""
+    from omr.examfolder import ExamInfo, init_exam
+    init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("Q1")
+        E = sys.modules["omr.editor"]
+        def boom(*a, **k):
+            raise ValueError("unescaped $")
+        real, E.set_fields = E.set_fields, boom
+        try:
+            field = title_field(user, "Multiple choice")
+            with field:   # as in a browser event: the handler runs in the element's slot
+                field.set_value("Changed")
+            await user.should_see("An edit could not be applied", retries=20)
+            await user.should_see("unescaped $")
+        finally:
+            E.set_fields = real
+
+    run_gui(tmp_path, scenario, expected_errors=1)   # NiceGUI logs the exception it passes on
 
 
 def test_exam_editor_raw_card(tmp_path):
