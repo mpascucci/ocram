@@ -199,7 +199,7 @@ def test_gaps_field():
     template and the test exam; more than light markup, or a gap `<<...>>` can't show, stays
     Typst (None); a `<<` not closed can't be written; code blocks kept as written, their gaps
     counted (the question's `gap-delimiters`)."""
-    for path in (Path(E.__file__).parent / "templates/exam-template.typ", DATA / "midterm_CP1-Fall2026.typ"):
+    for path in (Path(E.__file__).parent.parent / "templates/exam-template.typ", DATA / "midterm_CP1-Fall2026.typ"):
         subs = [it for b in E.parse(path.read_text(encoding="utf-8")) if b.kind == "question"
                 for it in E.group(E.fields(b)) if isinstance(it, E.Sub) and it.func == "fill-gaps"]
         assert subs
@@ -282,7 +282,7 @@ def test_unmatched_brackets():
              "// (in a comment\nok": [], "\\[ escaped": [], "#f([a)]": [2], '#image("x.png").width': []}
     for text, found in cases.items():
         assert E.unmatched_brackets(text) == found, text
-    for path in (TEMPLATE, DATA / "midterm_CP1-Fall2026.typ", Path(E.__file__).parent / "typst" / "omr.typ"):
+    for path in (TEMPLATE, DATA / "midterm_CP1-Fall2026.typ", Path(E.__file__).parent.parent / "typst" / "omr.typ"):
         assert E.unmatched_brackets(path.read_text(encoding="utf-8")) == [], path
 
 
