@@ -69,6 +69,7 @@ def test_exam_toml_of_the_snapshot(tmp_path, read_run):
     """Grading reads the snapshot's exam.toml, not the folder's; a grading never exported is not
     remembered; Export puts it in the snapshot; a new snapshot keeps the previous one in previous_snapshots/."""
     import omr.gui.app as A
+    import omr.gui.grading_scale as GS
     _, work, *_ = read_run
     folder = exam_folder(tmp_path)
     save_config(folder, config(folder) | {"id_label": "Student ID"})
@@ -77,18 +78,18 @@ def test_exam_toml_of_the_snapshot(tmp_path, read_run):
     save_config(folder, {"source": STEM + ".typ", "id_label": "Other"})   # the folder's file changes: ignored
     A.CTX.work = folder / "build" / "read"
     A.CTX.settings = dict(A.CTX.settings)
-    A.PENDING.clear()
-    assert A.grading_config(folder)["id_label"] == "Student ID"
-    A.save_exam_grading({**A.exam_grading()[0], "grade_method": "scale", "grade_scale": "P=60"})
-    assert A.exam_grading()[0]["grade_scale"] == "P=60" and A.exam_grading()[1]
+    GS.PENDING.clear()
+    assert GS.grading_config(folder)["id_label"] == "Student ID"
+    GS.save_exam_grading({**GS.exam_grading()[0], "grade_method": "scale", "grade_scale": "P=60"})
+    assert GS.exam_grading()[0]["grade_scale"] == "P=60" and GS.exam_grading()[1]
     assert "grade_method" not in snapshot.exam_config(folder)          # not exported: not in the snapshot
-    A.PENDING.clear()                                                  # the app restarted
-    assert not A.exam_grading()[1]
-    A.save_exam_grading({**A.exam_grading()[0], "grade_method": "scale", "grade_scale": "P=60"})
+    GS.PENDING.clear()                                                  # the app restarted
+    assert not GS.exam_grading()[1]
+    GS.save_exam_grading({**GS.exam_grading()[0], "grade_method": "scale", "grade_scale": "P=60"})
     shutil.copytree(work, folder / "build" / "read", dirs_exist_ok=True)
-    snapshot.add_results(folder, folder / "build" / "read", None, None, exam=A.grading_config(folder))
-    A.PENDING.clear()
-    assert snapshot.exam_config(folder)["grade_scale"] == "P=60" and A.exam_grading()[1]
+    snapshot.add_results(folder, folder / "build" / "read", None, None, exam=GS.grading_config(folder))
+    GS.PENDING.clear()
+    assert snapshot.exam_config(folder)["grade_scale"] == "P=60" and GS.exam_grading()[1]
     with zipfile.ZipFile(snap) as z:
         assert z.testzip() is None
 

@@ -1,0 +1,274 @@
+"""Identification page (/ident): confirm the proposed student of each sheet."""
+
+from nicegui import ui
+
+from .. import grading as g, stats
+from ..ident import id_crop, is_clear, is_perfect, match_percent, sheet_note
+from ..scanio import read_png, write_png
+from . import theme
+from .common import open_once
+from .app import CTX, db, header, media, need_work, on_job_end
+from .page_helpers import remember
+
+
+ID_COLOR = {"confirmed": "positive", "proposed": "orange", "unidentified": "negative"}
+
+
+def id_image(copy: int) -> str | None:
+    """Crop of the identification block of page 1 (made once, kept in the work folder)."""
+    path = CTX.work / "gui" / "id" / f"c{copy:03d}.png"
+    if not path.exists():
+        page1 = g.page_image(db(), copy, 1)
+        if page1 is None:
+            return None
+        write_png(path, id_crop(read_png(page1), CTX.layout, 150))
+    return media(path)
+
+
+@ui.page("/ident")
+def ident_page() -> None:
+    theme.apply("correct")
+    header("Identification")
+    if not need_work():
+        return
+    store = db()
+    stats.record(store, "shown")
+    students = g.students(store)
+    # without a class list: each student typed in, from what the model read (or from the scan)
+    listed = g.has_class_list(store)
+
+    def thresholds() -> tuple[int, int]:
+        """What a good match is (Settings): the least match in percent, the least gap to the runner-up in points."""
+        return CTX.settings["ident_good_min"], CTX.settings["ident_margin_min"]
+
+    def perfect(s) -> bool:
+        """A perfect match (Settings): the least match in percent (higher than a good one's), the same gap."""
+        return is_perfect(s, CTX.settings["ident_perfect_min"], CTX.settings["ident_margin_min"])
+
+    def confirm_clear() -> None:
+        n = 0
+        store = db()
+        for s in store.db.execute("SELECT * FROM sheets WHERE status = 'proposed'").fetchall():
+            if perfect(s) and not sheet_note(store, s, *thresholds()):   # not proposed for another sheet too
+                g.confirm_student(db(), s["copy"], s["identifier"])
+                n += 1
+        ui.notify(f"{n} perfect matches confirmed")
+        sheet_list.refresh()
+
+    def set_filter(value: str) -> None:
+        """The sheets listed: to confirm, confirmed or all; remembered in the user settings."""
+        remember("ident_filter", value)
+        sheet_list.refresh()
+
+    options = {s["identifier"]: f"{s['first_name']} {s['last_name']}".upper() + f"  ({s['identifier']})" for s in students}
+    shown: set[int] = set()   # confirmed sheets opened in full (Show)
+
+    def match_stars(store, copy: int, s, short: bool = False) -> None:
+        """A read-only star bar, 0 to 5 in half stars: how well the sheet's student (the selected one, else the
+        best candidate) matches what the model read: 5 identical, 0 nothing in common. With a class list only."""
+        cands = g.candidates(store, copy) if listed else []
+        if not cands:
+            return
+        chosen = s["identifier"] if s and s["identifier"] else None
+        best = next((c for c in cands if c["identifier"] == chosen), None if chosen else cands[0])
+        if best is None:   # a student picked from the whole list, not ranked for this sheet
+            return
+        ui.rating(value=round((1 - best["distance"]) * 10) / 2, max=5, size="sm", color="amber") \
+            .props("readonly icon-half=star_half").mark(f"match-stars-{copy}") \
+            .tooltip(f"Match with {best['last_name']}, {best['first_name']}: {match_percent(best['distance'])}%")
+        ui.label(f"{match_percent(best['distance'])}%" if short else f"match {match_percent(best['distance'])}%") \
+            .classes("text-xs text-grey-7")
+
+    def confirmed_row(store, copy: int, s) -> None:
+        """A confirmed sheet in one line: the student, Show (the full card) and Undo."""
+        who = g.student(store, s["identifier"]) if s["identifier"] else None
+        name = f"{who['first_name']} {who['last_name']}" if who else "?"
+        with ui.card().classes("w-full py-1"):
+            with ui.row().classes("w-full items-center gap-3 no-wrap"):
+                ui.icon("check_circle", color="positive", size="sm")
+                ui.label(str(copy)).classes("font-bold")
+                match_stars(store, copy, s, short=True)
+                ui.label(name).classes("grow")
+                ui.button("Show", icon="expand_more",
+                          on_click=lambda: (shown.add(copy), sheet_list.refresh())).props("flat dense")
+
+    def group_of(s, note: str) -> str:
+        """The group of a sheet: no name read (or page 1 missing), a match to check (unclear, or
+        the same student as another sheet; without a class list: a reading to type in), a good
+        match, confirmed."""
+        status = s["status"] if s else "unidentified"
+        if status in ("confirmed", "unidentified"):
+            return status
+        if listed and not note and is_clear(s, *thresholds()):
+            return "perfect" if perfect(s) else "good"
+        return "unclear"
+
+    # group: heading, colour; in this order
+    groups = {"unidentified": ("Missing identification data", "negative"),
+              "unclear": ("Unclear match" if listed else "To type in", "orange"),
+              "good": ("Good match", "light-green-8"), "perfect": ("Perfect match", "positive"),
+              "confirmed": ("Confirmed", "grey-7")}
+
+    @ui.refreshable
+    def sheet_list() -> None:
+        store = db()
+        # why a sheet needs a look (unreadable, unclear match, same student as another sheet)
+        notes = {c: sheet_note(store, g.sheet(store, c), *thresholds()) for c in store.copies()}
+        members = {k: [] for k in groups}
+        for c in store.copies():
+            members[group_of(g.sheet(store, c), notes[c])].append(c)
+        # students already confirmed on a sheet are not offered for the others
+        taken = {r["identifier"]: r["copy"] for r in store.db.execute(
+            "SELECT copy, identifier FROM sheets WHERE status = 'confirmed' AND identifier IS NOT NULL")}
+        # the instructions, and the filter with its counts
+        shown_filter = CTX.settings["ident_filter"]
+        n_confirmed = len(members["confirmed"])
+        n_open = len(store.copies()) - n_confirmed
+        with ui.row().classes("w-full items-center gap-4"):
+            if listed:
+                ui.label("Check each name against the proposed student, then confirm. Sheets needing attention "
+                         "come first.")
+            else:
+                ui.label("No class list: type each student's name as written, starting from what the model read "
+                         "(the ID only if the student wrote one), then confirm.").classes("text-orange-9")
+            ui.space()
+            ui.toggle({"to_confirm": f"To confirm ({n_open})", "confirmed": f"Confirmed ({n_confirmed})",
+                       "all": "All"}, value=shown_filter, on_change=lambda e: set_filter(e.value)) \
+                .props("no-caps dense")
+        if shown_filter == "to_confirm" and not n_open:
+            ui.label("Every student is confirmed.").classes("text-positive mt-3")
+        elif shown_filter == "confirmed" and not n_confirmed:
+            ui.label("No sheet confirmed yet.").classes("text-grey-7 mt-3")
+        for group, (title, color) in groups.items():
+            if not members[group] or (shown_filter == "to_confirm" and group == "confirmed") \
+                    or (shown_filter == "confirmed" and group != "confirmed"):
+                continue
+            with ui.row().classes("items-center gap-3 mt-3"):
+                ui.icon("circle", color=color, size="xs")
+                ui.label(f"{title} ({len(members[group])})").classes("text-lg font-bold")
+                if group == "perfect":
+                    ui.button(f"Confirm all {len(members[group])}", icon="done_all", on_click=confirm_clear) \
+                        .props("outline color=positive dense").tooltip("Confirm every perfect match")
+            # two vertical columns on wide screens (from lg, every group), the sheets dealt
+            # in turn (1st left, 2nd right...): a card that opens only moves those below it in its own column
+            bp = "lg"
+            gap = "gap-2" if group == "confirmed" else "gap-4"
+            with ui.element("div").classes(f"w-full flex flex-col {bp}:flex-row {gap} items-start"):
+                for column in (members[group][0::2], members[group][1::2]):
+                    with ui.column().classes(f"w-full {gap} min-w-0 {bp}:flex-1"):
+                        for copy in column:
+                            sheet_card(store, copy, notes[copy], taken)
+
+    def big_crop(src: str, copy: int) -> None:
+        """The name crop larger, in a dialog (Close or Escape)."""
+        with ui.dialog() as dialog, ui.card().classes("gap-2").style("width: 1100px; max-width: 92vw"):
+            ui.label(f"Copy {copy}: name and identifier").classes("text-lg font-bold")
+            ui.image(src).classes("w-full border")
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Close", on_click=dialog.close).props("flat")
+        open_once(dialog)
+
+    def sheet_card(store, copy: int, note: str, taken: dict) -> None:
+        """One sheet: the name crop, what the model read, the student to confirm (a confirmed
+        sheet: one line, unless opened with Show)."""
+        s = g.sheet(store, copy)
+        status = s["status"] if s else "unidentified"
+        if status == "confirmed" and copy not in shown:
+            confirmed_row(store, copy, s)
+            return
+        # the name crop on top, what to check and confirm below it
+        with ui.card().classes("w-full gap-1"):
+            with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                ui.label(f"Copy {copy}").classes("text-lg font-bold")
+                ui.badge(status, color=ID_COLOR.get(status, "grey"))
+                match_stars(store, copy, s)
+                if status == "confirmed":
+                    ui.space()
+                    ui.button("Hide", icon="expand_less", on_click=lambda copy=copy: (
+                        shown.discard(copy), sheet_list.refresh())).props("flat dense")
+            src = id_image(copy)
+            if src:
+                ui.image(src).classes("w-full max-w-[640px] border cursor-pointer") \
+                    .on("click", lambda src=src, copy=copy: big_crop(src, copy)).tooltip("Click to enlarge")
+            else:
+                ui.label("page 1 missing").classes("text-negative")
+            if note:
+                ui.label(note).classes("text-sm text-orange-9")
+            reading = store.db.execute("SELECT * FROM id_readings WHERE id = ?",
+                                       (s["reading_id"],)).fetchone() if s and s["reading_id"] else None
+            if reading:
+                ui.label(f"Read: {reading['first_name']} {reading['last_name']} · {reading['identifier']}"
+                         ).classes("text-sm text-grey-8")
+            if not listed:
+                typed_student(store, copy, s, reading, status)
+                return
+            cands = g.candidates(store, copy)
+            free = lambda identifier: taken.get(identifier, copy) == copy
+            cand_opts = {c["identifier"]: f"{c['first_name']} {c['last_name']}".upper() + f"  ({match_percent(c['distance'])}%)"
+                         for c in cands if free(c["identifier"])}
+            current = s["identifier"] if s and s["identifier"] else None
+            if current and current not in cand_opts and current not in options:
+                current = None
+            with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                select = ui.select({**cand_opts, **{k: v for k, v in options.items()
+                                                    if k not in cand_opts and free(k)}},
+                                   value=current if current and free(current) else None, with_input=True,
+                                   label="Best Matching student").classes("grow font-bold")
+                if status == "confirmed":
+                    ui.button("Undo", on_click=lambda copy=copy: undo(copy)).props("flat")
+                ui.button("Confirm", icon="check", on_click=lambda copy=copy, select=select:
+                          confirm(copy, select.value)).props("color=positive")
+
+    def typed_student(store, copy: int, s, reading, status: str) -> None:
+        """Without a class list: first name, last name and ID to type, filled with the confirmed
+        student or what the model read; the other readings as suggestions."""
+        who = g.student(store, s["identifier"]) if s and s["identifier"] else None
+        # suggestions while typing: what the model read on any sheet, and the students typed in
+        names = {f: sorted({r[f] for r in store.db.execute(f"SELECT {f} FROM id_readings WHERE ok = 1 "
+                                                             f"UNION SELECT {f} FROM students") if r[f]
+                            and not r[f].startswith(g.NO_ID)})
+                 for f in ("first_name", "last_name", "identifier")}
+        start = ({"first_name": who["first_name"], "last_name": who["last_name"],
+                  "identifier": g.shown_identifier(who["identifier"])} if who else
+                 {f: reading[f] or "" for f in ("first_name", "last_name", "identifier")} if reading else {})
+        fields = {f: ui.input(label, value=start.get(f, ""), autocomplete=names[f]).classes("w-full")
+                  for f, label in (("first_name", "First name"), ("last_name", "Last name"),
+                                   ("identifier", "ID (optional)"))}
+        others = store.db.execute("""SELECT DISTINCT first_name, last_name, identifier FROM id_readings
+                                     WHERE copy = ? AND ok = 1 ORDER BY id DESC""", (copy,)).fetchall()
+        for r in others:
+            values = {f: r[f] or "" for f in fields}
+            if any(values.values()) and values != {f: fields[f].value for f in fields}:
+                ui.button(f"Use: {values['first_name']} {values['last_name']} · {values['identifier']}",
+                          on_click=lambda values=values: [fields[f].set_value(v) for f, v in values.items()]) \
+                    .props("flat dense no-caps").classes("text-sm")
+        with ui.row():
+            ui.button("Confirm", icon="check", on_click=lambda: confirm_typed(
+                copy, *(fields[f].value or "" for f in ("first_name", "last_name", "identifier")))) \
+                .props("color=positive")
+            if status == "confirmed":
+                ui.button("Undo", on_click=lambda: undo(copy)).props("flat")
+
+    def confirm_typed(copy: int, first_name: str, last_name: str, identifier: str) -> None:
+        try:
+            g.confirm_typed_student(db(), copy, first_name, last_name, identifier)
+        except ValueError as e:
+            ui.notify(str(e), type="warning")
+            return
+        shown.discard(copy)   # back to one line
+        sheet_list.refresh()
+
+    def confirm(copy: int, identifier: str | None) -> None:
+        if not identifier:
+            ui.notify("Choose a student first")
+            return
+        g.confirm_student(db(), copy, identifier)
+        shown.discard(copy)   # back to one line
+        sheet_list.refresh()
+
+    def undo(copy: int) -> None:
+        g.unconfirm_student(db(), copy)
+        sheet_list.refresh()
+
+    on_job_end(lambda: sheet_list.refresh())   # a first page filed in Flags, identified meanwhile
+    sheet_list()

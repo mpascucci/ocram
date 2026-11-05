@@ -21,7 +21,7 @@ from pathlib import Path
 
 from nicegui import run, ui
 
-from . import app as A, theme
+from . import app as A, grading_scale, page_helpers, theme
 from .. import grading as g, snapshot, stats
 from .common import (ROSTER_EXT, check_folder, class_list_dialog, open_once, open_path, pick_path, process_rows,
                      run_step, scan_files, step_dialog)
@@ -149,7 +149,7 @@ def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | str | 
         try:
             items = g.items(store)
             status = [s for c in store.copies() for s in g.sheet_score(store, c, items).status.values()]
-            exported = export_state(store, A.export_options(folder))
+            exported = export_state(store, grading_scale.export_options(folder))
         except Exception:   # scanned, not read yet
             status, exported = [], "none"
     finally:
@@ -393,7 +393,7 @@ def register() -> None:
 
         # 1. scanning on the copier: folded or not, remembered
         with theme.fold_card("1. How to scan", "print", A.CTX.settings["scan_advice_open"],
-                             lambda value: A.remember("scan_advice_open", value), narrow=folder is None):
+                             lambda value: page_helpers.remember("scan_advice_open", value), narrow=folder is None):
             for line in SCAN_ADVICE:
                 with ui.row().classes("items-start gap-2 no-wrap"):
                     ui.icon("check", color="primary")

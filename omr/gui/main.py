@@ -1,5 +1,5 @@
 """The app: one local web app (NiceGUI) on 127.0.0.1 with three sections (plan/GUI_REDESIGN.md):
-exam generation (generate.py, orange, /generate), exam correction (app.py and scanread.py, blue,
+exam generation (generate.py, orange, /generate), exam correction (app.py, the *_page.py modules and scanread.py, blue,
 /scan, /flags, /overview, /ident, /grade, /results, /export), and printer and scanner calibration in
 a card of the home screen (calibration.py, teal); the models and display in /settings. The home
 screen (/) leads to them. omr gui, or a section directly: omr generate-gui, correct-gui.
@@ -17,7 +17,7 @@ from .. import printconfig
 from ..convert import ram_gb
 from .. import ollamasetup
 from . import app as A
-from . import calibration, editor, generate, tablet   # their pages register on import (calibration: the home card)
+from . import calibration, editor, generate, page_helpers, tablet   # their pages register on import (calibration: the home card)
 from .common import open_once, settings_button
 from .modelsetup import comfortable_size, gpu_memory_gb, setup_dialog
 from .theme import BLUE, ORANGE, TEAL
@@ -79,7 +79,7 @@ def home_page() -> None:
         stop = "(e) => e.stopPropagation()"   # a button in the title doesn't fold the card
         with ui.card().classes("w-full").style(f"border-left: 6px solid {TEAL if cfg else 'orange'}"), \
                 ui.expansion(value=A.CTX.settings["calibration_card_open"],
-                             on_value_change=lambda e: A.remember("calibration_card_open", e.value)) \
+                             on_value_change=lambda e: page_helpers.remember("calibration_card_open", e.value)) \
                 .classes("w-full").props("dense header-class='px-0'") as fold:
             with fold.add_slot("header"), ui.row().classes("items-center gap-3 w-full no-wrap"):   # shown folded too
                 ui.icon("tune", size="md").style(f"color: {TEAL}")
@@ -147,7 +147,7 @@ def local_models_card() -> None:
     yellow when it can't be reached (checked after the page shows: never delays it)."""
     with ui.card().classes("w-full").style("border-left: 6px solid #9e9e9e") as card, \
             ui.expansion(value=A.CTX.settings["models_card_open"],
-                         on_value_change=lambda e: A.remember("models_card_open", e.value)).classes("w-full") \
+                         on_value_change=lambda e: page_helpers.remember("models_card_open", e.value)).classes("w-full") \
             .props("dense header-class='px-0'") as fold:
         with fold.add_slot("header"), ui.row().classes("items-center gap-3 w-full no-wrap"):   # shown folded too
             ui.icon("memory", size="md", color="grey-8")

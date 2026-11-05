@@ -137,3 +137,4 @@
 2026-11-05 16:40 — Variants and randomization moved to the low-priority TODO (postponed to after the first release)
 2026-11-05 16:55 — Compact header moved after the preliminary tests (in 2-3 weeks)
 2026-11-05 17:05 — Project rename moved to just before the first release
+2026-11-05 18:00 — Refactoring stage 1: gui/app.py (4901 lines) split into app.py (shared base, 440) and one module per page (overview_page, ident_page, flags_page, grade_page, results_page, export_page, settings_page) plus page_helpers, answer_views, grading_scale; tests updated

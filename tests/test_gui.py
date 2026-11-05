@@ -507,9 +507,9 @@ def test_grading_tablet_tools(work):
         await user.should_see(marker="hide-confirmed")
         await user.should_see(marker="zero")             # icons only, still there
         await user.should_see(marker="confirm")
-        from omr.gui import app as gui_app
+        from omr.gui import grade_page
         icons = {tuple(o.get("icon") for o in t.props["options"]) for t in user.find(ui.toggle).elements}
-        assert icons == {(None, None, "gesture", "comment", gui_app.NOTE_ICON, "draw", "sym_o_ink_eraser"), ("touch_app", "zoom_in")}
+        assert icons == {(None, None, "gesture", "comment", grade_page.NOTE_ICON, "draw", "sym_o_ink_eraser"), ("touch_app", "zoom_in")}
         set_tool(user, "finger")                          # a tap does nothing
         click_image(user, 500, 60)
         set_tool(user, "pen")                             # one image (a fill the gaps' text block): the dialog at once
@@ -1197,7 +1197,7 @@ def test_grade_scale_and_export_tab(work):
         letters[0].set_value("A+")
         assert config(folder)["grade_scale"].startswith("A+=90 B=80") and config(folder)["grade_method"] == "scale"
         # a boundary of the scale dragged on the plot and released (drag_plot.js's event): B from 89.5
-        from omr.gui.app import DragPlot
+        from omr.gui.grading_scale import DragPlot
         plot = user.find(kind=DragPlot).elements.pop()
         UserInteraction(user, {plot}, None).trigger("moved", {"key": "scale:1", "value": 89.5})
         assert "B=89.5" in config(folder)["grade_scale"]
@@ -1393,7 +1393,8 @@ def test_scan_page_class_list_choice(work, tmp_path):
 def test_handwriting_address_changes_with_its_png():
     """SQLite gives a deleted row's id to the next one: the address carries the PNG's checksum, so
     the browser never shows a cached old handwriting in place of a new one."""
-    from omr.gui.app import View, svg_overlay
+    from omr.gui.answer_views import View
+    from omr.gui.grade_page import svg_overlay
     view = View(Path("crop.png"), 1, 0, 0, 50, 20, 1)
     old, new = ({"id": 1, "page": 1, "x": 5, "y": 5, "w": 10, "h": 5, "png": png} for png in (b"first", b"second"))
     assert 'href="/grade/handwriting/1.png?v=' in svg_overlay(view, [], [], [old])
@@ -1403,7 +1404,7 @@ def test_handwriting_address_changes_with_its_png():
 def test_grade_override(work):
     """Results' Override column: a letter chosen for a sheet is saved in the store and is the letter
     exported (the Grade column keeps the computed one); "—" removes it."""
-    from omr.gui.app import exam_grading, final_letters, sheet_letters
+    from omr.gui.grading_scale import exam_grading, final_letters, sheet_letters
     store = Store(work)
     copy = store.copies()[0]
 
@@ -2519,7 +2520,7 @@ def test_exam_editor(tmp_path):
 
 def test_stamp_kind():
     """The Stamp pen: one stroke a ~, two an X; a speck, a huge writing or three strokes nothing."""
-    from omr.gui.app import stamp_kind
+    from omr.gui.grade_page import stamp_kind
     assert stamp_kind(1, 6, 4) == "~"
     assert stamp_kind(2, 6, 6) == "X"
     assert stamp_kind(3, 6, 6) is None
@@ -2557,7 +2558,7 @@ def test_home_screen_entry(work):
 
 def test_life_hearts():
     """The hearts life bar: always 10 hearts, one per error point (grey past the budget), lost from the right, by halves."""
-    from omr.gui.app import life_hearts
+    from omr.gui.grade_page import life_hearts
     red = lambda h: h.count("#C10015")
     assert life_hearts(0, 3, 3).count("<svg") == 10 and red(life_hearts(0, 3, 3)) == 0   # 7 grey
     assert life_hearts(0, 3, 3).count("#D1D5DB") == 7 * 40
@@ -2729,7 +2730,8 @@ def test_zero_overlay():
     """0 points on screen: an answer of one line struck through, of several lines crossed out like
     a sketch; a fill the gaps each gap struck (its text block is several lines tall); the bubbles
     of a multiple choice: "0 points" written."""
-    from omr.gui.app import View, zero_overlay
+    from omr.gui.answer_views import View
+    from omr.gui.grade_page import zero_overlay
     one = View(Path("a.png"), 1, 20, 50, 150, 13.5, 1)   # one line, with the crop's margins
     many = View(Path("a.png"), 1, 20, 50, 150, 36, 1)
     assert zero_overlay(one).count("<line") == 1 and "<path" not in zero_overlay(one)

@@ -23,13 +23,27 @@ import omr.gui.modelsetup as gui_modelsetup  # noqa: E402
 from omr.examfolder import results_db  # noqa: E402
 
 gui_app = importlib.reload(gui_app)
+# the pages after the app (they import its names), the helpers they share first
+import omr.gui.answer_views as gui_answer_views  # noqa: E402
+import omr.gui.export_page as gui_export_page  # noqa: E402
+import omr.gui.flags_page as gui_flags_page  # noqa: E402
+import omr.gui.grade_page as gui_grade_page  # noqa: E402
+import omr.gui.grading_scale as gui_grading_scale  # noqa: E402
+import omr.gui.ident_page as gui_ident_page  # noqa: E402
+import omr.gui.overview_page as gui_overview_page  # noqa: E402
+import omr.gui.page_helpers as gui_page_helpers  # noqa: E402
+import omr.gui.results_page as gui_results_page  # noqa: E402
+import omr.gui.settings_page as gui_settings_page  # noqa: E402
+for module in (gui_answer_views, gui_grading_scale, gui_page_helpers, gui_overview_page, gui_ident_page, gui_flags_page,
+               gui_grade_page, gui_results_page, gui_export_page, gui_settings_page):
+    importlib.reload(module)
 # modelsetup too: a test may have imported it with an earlier app module (its `A`, without the fakes)
 for module in (gui_calibration, gui_importexam, gui_generate, gui_editor, gui_main, gui_modelsetup):
     importlib.reload(module)
 if os.environ.get("OMR_GUI_TEST_FAKE_MODEL"):   # fixed answers instead of the local model
-    gui_app.transcribe = lambda *a, **k: ("x = input()", 0.1, "test")
-    gui_app.suggest_comment = lambda ollama, model, item, answer: (f"Comment on: {answer}", 0.1, False)
-    gui_app.suggest_sketch_comment = lambda ollama, model, item, image, scale: (
+    gui_page_helpers.transcribe = lambda *a, **k: ("x = input()", 0.1, "test")
+    gui_page_helpers.suggest_comment = lambda ollama, model, item, answer: (f"Comment on: {answer}", 0.1, False)
+    gui_page_helpers.suggest_sketch_comment = lambda ollama, model, item, image, scale: (
         f"Sketch comment by {model}, image {image.shape[1]}x{image.shape[0]}", 0.1, None)
 if os.environ.get("OMR_GUI_TEST_FAKE_OLLAMA"):   # the model setup dialog: a running Ollama, one model or none
 
