@@ -58,8 +58,7 @@ def read_now(copy: int | None) -> None:
     the bubble thresholds of the print calibration recorded in the snapshot, as Read does."""
     if copy is None:
         return
-    snap = snapshot.current(exam_folder_of(CTX.work))
-    thresholds = snapshot.info(snap).get("print", {}).get("bubbles") if snap else None
+    thresholds = snapshot.info(snapshot.current(exam_folder_of(CTX.work))).get("print", {}).get("bubbles")
     read_copy(db(), CTX.layout, copy, thresholds)
 
 

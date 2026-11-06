@@ -57,8 +57,7 @@ DEFAULTS = {"display": "normal", "quality": "original",
             # shown in the app
             "conversion_model": "", "conversion_timeout": 600, "conversion_tokens": 8192,
             "negative_crops": True,   # dark theme only: the answer crops shown as a negative (Grading footer switch)
-            "dark_theme": False,   # the app in a dark theme (Settings, GUI settings); the page colour below is for the light one
-            "page_color": "#e6e6e6",   # the background of every page of the app (Settings, GUI settings)
+            "dark_theme": False,   # the app in a dark theme (Settings, GUI settings)
             "init_dialog": True,   # Initialize: the dialog telling to go to the Exam editor tab, shown each time
             "conversion_discard": True,   # Convert, offline model: the solutions it writes emptied
             "conversion_solutions": False,   # Import, chat: the prompt asks the model to write the solutions

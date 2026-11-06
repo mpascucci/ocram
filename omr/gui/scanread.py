@@ -26,7 +26,7 @@ from .. import grading as g, snapshot, stats
 from .common import (ROSTER_EXT, check_folder, class_list_dialog, open_once, open_path, pick_path, process_rows,
                      run_step, scan_files, step_dialog)
 from ..export import FORMATS, export_state
-from ..examfolder import CLASS_LIST, EXPORT, config as exam_config, copies_file, exam_source, items_file, layout_file, \
+from ..examfolder import CLASS_LIST, EXPORT, config as exam_config, exam_source, items_file, \
     read_dir, results_db, roster_path, save_config
 from ..items import heading
 from ..layout import load_layout
@@ -125,8 +125,6 @@ def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | str | 
     if snap:
         d = snapshot.info(snap)
         steps.append((0, "Exam data file", "done", f"{snap.name}: {d['copies']} copies", None))
-    elif layout_options(folder):
-        steps.append((0, "Exam data file", "none", "none: the layout file of the folder is used", None))
     else:
         steps.append((0, "Exam data file", "todo", "none: make the exam copies PDF in Generation", "/generate"))
     files = scan_files(folder / "scans")
@@ -228,15 +226,6 @@ def process_panel(active: str):
     return drawer
 
 
-def layout_options(folder: Path) -> dict[str, str]:
-    """Without a snapshot (older folders): the layout files of the working folder (build/,
-    or next to the source), its exam's first."""
-    source = exam_source(folder)
-    first = [layout_file(source)] if source and layout_file(source).exists() else []
-    found = sorted(folder.glob("*.omr.csv")) + sorted((folder / "build").glob("*.omr.csv"))
-    return {str(p): p.relative_to(folder).as_posix() for p in dict.fromkeys(first + found)}
-
-
 def import_scans(source: Path, folder: Path) -> tuple[int, int]:
     """Copy the scan files of `source` (and its subfolders) into the scans folder, keeping
     their relative paths; a file already there with the same size is skipped.
@@ -254,10 +243,9 @@ def import_scans(source: Path, folder: Path) -> tuple[int, int]:
     return copied, skipped
 
 
-def scan_and_read(layout_path: Path | None, folder: Path, roster: Path | None, identify: bool):
+def scan_and_read(folder: Path, roster: Path | None, identify: bool):
     """Part 2 (only the new scan files) then part 3 (`scan.run_scan`, `read.run_read`), with
-    the exam of the snapshot (`layout_path` None) or, without one, that layout file;
-    identification with the models of the settings."""
+    the exam of the snapshot (the exam as printed); identification with the models of the settings."""
     s = A.CTX.settings
 
     def work(log, progress) -> None:
@@ -266,32 +254,28 @@ def scan_and_read(layout_path: Path | None, folder: Path, roster: Path | None, i
         check_data_location(w, "read folder", False, log)
         if snapshot.restore_results(folder):
             log("results store restored from the snapshot (last export)")
-        snap = snapshot.current(folder) if layout_path is None else None
-        texts = thresholds = None
-        if snap:
-            path = snapshot.extract(snap, folder)
-            info = snapshot.info(snap)
-            texts = snapshot.item_texts(info)
-            thresholds = info.get("print", {}).get("bubbles")
-            if thresholds:
-                log("bubble thresholds from the print calibration")
-            log(f"exam as printed: {snap.name}")
-        else:
-            path = layout_path
+        snap = snapshot.current(folder)
+        if snap is None:
+            raise ValueError("no snapshot of the exam: make the exam copies PDF in Generation")
+        path = snapshot.extract(snap, folder)
+        info = snapshot.info(snap)
+        texts = snapshot.item_texts(info)
+        thresholds = info.get("print", {}).get("bubbles")
+        if thresholds:
+            log("bubble thresholds from the print calibration")
+        log(f"exam as printed: {snap.name}")
         layout = load_layout(path)
         log(f"{layout.exam} v{layout.version}, {layout.n_pages} pages; read folder {w}")
         summary = run_scan(layout, w, [folder / "scans"], log=log, progress=progress, drop_missing=True)
         store = Store(w)
         try:
-            if snap:
-                with store.db:
-                    store.db.execute("INSERT OR REPLACE INTO meta VALUES ('snapshot', ?)", (snap.name,))
+            with store.db:
+                store.db.execute("INSERT OR REPLACE INTO meta VALUES ('snapshot', ?)", (snap.name,))
             report(summary, store, layout.n_pages, log=log)
         finally:
             store.close()
         students = load_roster(roster, warn=log) if roster else None
-        source = exam_source(folder)
-        printed = read_copies(path.parent / "copies.csv" if snap else copies_file(source) if source else folder / "copies.csv")
+        printed = read_copies(path.parent / "copies.csv")
         source = path.with_name(path.name.removesuffix(".omr.csv") + ".typ")
         if not source.exists() and path.parent.name == "build":
             source = path.parent.parent / source.name
@@ -426,8 +410,6 @@ def register() -> None:
                     ui.label(info["contents"]).classes("text-sm")
                 elif not info["heading"]:
                     theme.status("error", "No exam source (.typ): create it in Generation (home screen).")
-                elif layout_options(folder):
-                    theme.status("info", "Not printed from this folder: Read uses the folder's layout file.")
                 else:
                     theme.status("warning", "Not printed yet: make the exam copies PDF in Generation (home screen).")
             if folder:
@@ -495,17 +477,14 @@ def register() -> None:
                         "otherwise from their handwriting with the local model (about 10-30 s per sheet on "
                         "CPU). Safe to run again: what is done is kept, and new scans are added."):
             snap = snapshot.current(folder)
-            layouts = {} if snap else layout_options(folder)
-            if not snap and not layouts:
+            if not snap:
                 theme.status("error", "No exam to read with: make the exam copies PDF in Generation (home screen).")
                 return
             roster = read_class_list(folder)
             with ui.row().classes("items-center gap-4"):
                 buttons.append(ui.button("Read", icon="visibility", on_click=lambda: read(
-                    Path(layout.value) if layout else None, roster, identify.value)))
+                    roster, identify.value)))
                 step_dialog(buttons)   # the progress, in a dialog with Stop
-                layout = None if snap else ui.select(layouts, value=next(iter(layouts)),
-                                                     label="Exam layout (no snapshot)").classes("w-80")
                 # without a class list: the model's readings, to type in under Identification
                 identify = ui.switch("Identify students", value=bool(roster))
                 s = A.CTX.settings
@@ -523,9 +502,9 @@ def register() -> None:
                     next_link.refresh()
             ui.timer(2.0, check)
 
-        def read(layout_path: Path | None, roster: Path | None, identify: bool) -> None:
+        def read(roster: Path | None, identify: bool) -> None:
             if identify and A.model_busy():   # identification uses the model: one request at a time
                 ui.notify("The model is busy: wait for it, or cancel it (top right)", type="warning")
                 return
-            run_step("Read", scan_and_read(layout_path, folder, roster, identify),
+            run_step("Read", scan_and_read(folder, roster, identify),
                      lambda: A.load_work(read_dir(folder)))

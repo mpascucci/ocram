@@ -107,7 +107,7 @@ def test_new_snapshot_keeps_the_previous(tmp_path):
 def test_refused_after_read(tmp_path, read_run):
     _, work, *_ = read_run
     folder = exam_folder(tmp_path)
-    shutil.copytree(work, folder / "build" / "read")   # scans read without a snapshot (older folder)
+    shutil.copytree(work, folder / "build" / "read")   # scans already read (the store)
     assert snapshot.read_with(folder) == ""
     with pytest.raises(RuntimeError, match="already read"):
         make(folder)
@@ -124,7 +124,7 @@ def test_read_with_snapshot(tmp_path, read_run):
     built.write_text(built.read_text(encoding="utf-8").replace("list", "Edited"), encoding="utf-8")
     shutil.copytree(work.parent / "scans", folder / "scans")
     A.CTX.settings = dict(A.CTX.settings)
-    scan_and_read(None, folder, None, False)(lambda _: None, lambda *_: None)
+    scan_and_read(folder, None, False)(lambda _: None, lambda *_: None)
     assert (folder / "build" / "read" / "results.sqlite").exists()
     store = Store(folder / "build" / "read")
     try:
@@ -176,7 +176,7 @@ def test_export_completes_the_snapshot(tmp_path, read_run):
         printed = {e.filename: z.read(e.filename) for e in z.infolist()}
     shutil.copytree(work.parent / "scans", folder / "scans")
     A.CTX.settings = dict(A.CTX.settings)
-    read = scan_and_read(None, folder, None, False)
+    read = scan_and_read(folder, None, False)
     read(lambda _: None, lambda *_: None)
     store = Store(folder / "build" / "read")
     with store.db:

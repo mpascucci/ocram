@@ -96,3 +96,19 @@ def test_exam_with_a_snapshot_has_its_own_icon(tmp_path):
         icons = [e.props.get("name") for e in user.find(kind=ui.icon).elements]
         assert "folder_zip" in icons and "snippet_folder" in icons and "folder" in icons
     run(tmp_path, out, scenario)
+
+
+def test_graded_exam_has_a_green_icon(tmp_path):
+    from omr.gui.common import is_graded
+    (tmp_path / "plain").mkdir()
+    (tmp_path / "graded" / "export").mkdir(parents=True)
+    (tmp_path / "graded" / "export" / "CP1_Midterm_scores.csv").write_text("first,last\n")
+    (tmp_path / "graded" / "midterm_snapshot_2026-11-02_10-00.zip").write_bytes(b"PK")   # graded wins over the snapshot icon
+    assert is_graded(tmp_path / "graded") and not is_graded(tmp_path / "plain")
+    out = tmp_path / "out.txt"
+
+    async def scenario(user):
+        await user.should_see("A+")
+        icons = [e.props.get("name") for e in user.find(kind=ui.icon).elements]
+        assert "folder_zip" not in icons
+    run(tmp_path, out, scenario)

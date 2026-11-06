@@ -205,6 +205,8 @@ def identify(store: Store, layout: Layout, students: list[Student], transcribe: 
                  datetime.now().isoformat(timespec="seconds")))
 
     # pass 1: fast model, low resolution, then full resolution if needed
+    if progress:
+        progress("identification, pass 1", 0, len(with_page1))
     for n, copy in enumerate(with_page1, 1):
         if _done(store, copy, students):
             continue
@@ -221,6 +223,8 @@ def identify(store: Store, layout: Layout, students: list[Student], transcribe: 
     if failed and strong and strong != fast:
         log(f"  identification, pass 2 ({strong}): {len(failed)} sheets")
         unload(fast)
+        if progress:
+            progress("identification, pass 2", 0, len(failed))
         for n, copy in enumerate(failed, 1):
             attempt(copy, strong, full_dpi)
             if progress:

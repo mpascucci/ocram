@@ -55,8 +55,8 @@ def export_page() -> None:
                                  scores=scores, options=options)
             # the results also go into the snapshot, next to the exam as printed (never changed)
             snap = snapshot.add_results(folder, CTX.work, summary.scores, summary.pdfs if pdfs else None,
-                                        exam=grading_config(folder)) if snapshot.current(folder) else None
-            if snap and PENDING.get("folder") == folder:
+                                        exam=grading_config(folder))
+            if PENDING.get("folder") == folder:
                 PENDING.clear()   # now in the snapshot
             return summary, snap
         try:
@@ -73,8 +73,7 @@ def export_page() -> None:
             done = ([summary.scores.name] if scores else []) + \
                 ([f"{len(summary.pdfs)} annotated PDFs (folder {CORRECTION_PDF})"] if pdfs else [])
             ui.label(" and ".join(done))
-            ui.label(f"Results added to {snap.name} (archive it with the scans)" if snap else
-                     "No snapshot of the exam in this folder: the results are only in export/").classes("text-sm")
+            ui.label(f"Results added to {snap.name} (archive it with the scans)").classes("text-sm")
             if summary.warnings:
                 ui.label(f"Warnings ({len(summary.warnings)}):").classes("text-orange-9 mt-2")
                 with ui.scroll_area().classes("h-64 w-full"):

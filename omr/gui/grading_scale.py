@@ -12,7 +12,7 @@ from nicegui import ui
 from nicegui.element import Element
 
 from .. import grades, grading as g, snapshot
-from ..examfolder import config, exam_folder_of, save_config
+from ..examfolder import exam_folder_of
 from ..export import EXPORT_KEYS
 from ..store import Store
 from .app import CTX
@@ -23,11 +23,10 @@ PENDING: dict = {}   # {"folder": Path, "config": dict}: grading edits not expor
 
 def grading_config(folder: Path) -> dict:
     """The exam.toml the correction side reads: the snapshot's copy (grading only reads the snapshot and
-    scans/), with the grading edits made since the last export; a folder without a snapshot (older
-    ones): its own exam.toml."""
+    scans/), with the grading edits made since the last export."""
     if PENDING.get("folder") == folder:
         return PENDING["config"]
-    return snapshot.exam_config(folder) if snapshot.current(folder) else config(folder)
+    return snapshot.exam_config(folder)
 
 
 def exam_grading() -> tuple[dict, bool]:
@@ -45,14 +44,11 @@ def export_options(folder: Path) -> dict:
 def save_exam_grading(spec: dict | None) -> None:
     """The exam's own grading; None: back to the default of Settings. With a snapshot it is kept in
     memory until an Export puts it in the snapshot's exam.toml (a grading never exported is not
-    remembered); without one, in the folder's exam.toml."""
+    remembered)."""
     folder = exam_folder_of(CTX.work)
     values = {k: v for k, v in grading_config(folder).items() if k not in grades.SPEC_KEYS} | (spec or {})
-    if snapshot.current(folder):
-        PENDING.clear()
-        PENDING.update(folder=folder, config=values)
-    else:
-        save_config(folder, values)
+    PENDING.clear()
+    PENDING.update(folder=folder, config=values)
 
 
 # the letter grades in the Sheets table, by the letter without its + or - (others: the text colour):

@@ -22,11 +22,34 @@ GUI_MAIN = Path(__file__).with_name("gui_main.py")
 
 @pytest.fixture(scope="module")
 def work(read_run, tmp_path_factory):
-    """A copy of the scenario's work folder, so the GUI can change it freely."""
+    """A copy of the scenario's work folder, so the GUI can change it freely, in an exam folder
+    with its snapshot (the correction side reads only from it)."""
+    from test_snapshot import exam_folder, make
     _, src, *_ = read_run
-    dst = tmp_path_factory.mktemp("gui") / "build" / "read"
+    folder = exam_folder(tmp_path_factory.mktemp("gui"))
+    make(folder)
+    dst = folder / "build" / "read"
     shutil.copytree(src, dst)
     return dst
+
+
+def confirm_students(folder: Path) -> None:
+    """Every sheet with a proposed student confirmed (Grading stays closed until then)."""
+    s = Store(folder)
+    for r in s.db.execute("SELECT copy, identifier FROM sheets WHERE status = 'proposed'").fetchall():
+        if r["identifier"]:
+            g.confirm_student(s, r["copy"], r["identifier"])
+    s.close()
+
+
+def copy_exam(work: Path, dest: Path) -> Path:
+    """A copy of the exam folder of `work` (its snapshot too) in `dest`; returns its work folder,
+    with the students confirmed, so that a test grading it doesn't depend on test_confirm_clear_proposals
+    having run before."""
+    shutil.copytree(work.parent.parent, dest, dirs_exist_ok=True)
+    folder = dest / "build" / "read"
+    confirm_students(folder)
+    return folder
 
 
 class _Errors(logging.Handler):
@@ -208,18 +231,13 @@ def test_confirm_clear_proposals(work):
     assert all(r["status"] == ("confirmed" if is_perfect(r) else "proposed") for r in rows)   # Confirm all: perfect only
     assert any(r["status"] == "confirmed" for r in rows)
     # the later tests grade this folder: every student confirmed (the good and unclear matches by hand)
-    s = Store(work)
-    for r in rows:
-        if r["status"] == "proposed" and r["identifier"]:
-            g.confirm_student(s, r["copy"], r["identifier"])
-    s.close()
+    confirm_students(work)
 
 
 def test_typed_students_without_class_list(work, tmp_path):
     """No class list: the Identification tab has fields filled with the model's reading; a
     student is confirmed with or without an ID."""
-    typed = tmp_path / "build" / "read"
-    shutil.copytree(work, typed)
+    typed = copy_exam(work, tmp_path)
     s = Store(typed)
     with s.db:
         s.db.execute("DELETE FROM students")
@@ -285,8 +303,7 @@ def test_grading_clicks(work):
 def test_grading_statistics_recorded(work, tmp_path):
     """The exam's statistics switch on: the pages shown and the grading actions are recorded with
     their page and device (omr/stats.py); the answer shown first, then its mark and Confirm."""
-    folder = tmp_path / "build" / "read"
-    shutil.copytree(work, folder)
+    folder = copy_exam(work, tmp_path)
     store = Store(folder)
     with store.db:   # nothing confirmed or marked by hand yet (test_grading_clicks did both on copy 2)
         store.db.execute("DELETE FROM answers_done")
@@ -320,8 +337,7 @@ KEY = {"action": "keydown", "repeat": False, "altKey": False, "ctrlKey": False, 
 def test_statistics_pause(work, tmp_path):
     """Pause (header, statistics on): the overlay; a key resumes it without reaching Grading's
     shortcuts (c would confirm); pause and resume recorded. Off: no Pause button."""
-    folder = tmp_path / "build" / "read"
-    shutil.copytree(work, folder)
+    folder = copy_exam(work, tmp_path)
     store = Store(folder)
     with store.db:
         store.db.execute("DELETE FROM answers_done")
@@ -353,8 +369,7 @@ def test_statistics_pause(work, tmp_path):
 def test_statistics_export_and_delete(work, tmp_path):
     """Export: the statistics card (switch on), its dialog writes the CSV named from the neutral
     codes, with a student left out; Delete empties the record, the grading kept."""
-    folder = tmp_path / "build" / "read"
-    shutil.copytree(work, folder)
+    folder = copy_exam(work, tmp_path)
     stats.set_on(tmp_path, True)
 
     async def unfinished(user):   # answers left to grade: the export waits
@@ -396,8 +411,7 @@ def test_statistics_export_and_delete(work, tmp_path):
 def test_grading_separate_sheet(work, tmp_path):
     """An item answered on a separate sheet: no image, no 0 points, Confirm disabled until the score is
     typed (its panel's button opens the manual score dialog); then confirmed; Compare shows no image."""
-    folder = tmp_path / "build" / "read"
-    shutil.copytree(work, folder)
+    folder = copy_exam(work, tmp_path)
     store = Store(folder)
     with store.db:
         store.db.execute("UPDATE items SET separate = 1 WHERE question = '10'")
@@ -429,8 +443,7 @@ def test_grading_separate_sheet(work, tmp_path):
 def test_grading_manual_score(work, tmp_path):
     """The manual score button: its dialog sets the score (the lock in place of the bar, 0 points
     off), X marks are refused meanwhile; clicked again, the score is removed."""
-    folder = tmp_path / "build" / "read"
-    shutil.copytree(work, folder)
+    folder = copy_exam(work, tmp_path)
     sql = "SELECT * FROM marks WHERE copy = 2 AND question = '2' AND source = 'manual'"
     before = len(query(folder, sql))
 
@@ -726,8 +739,7 @@ def test_comment_button_fills_the_transcription(work, tmp_path, monkeypatch):
     """Comment: with the transcription box empty, the model transcribes the answer, then
     comments; both boxes filled. With text in the box, the comment is on that text, with no
     new transcription (fixed answers of tests/gui_main.py)."""
-    own = tmp_path / "build" / "read"
-    shutil.copytree(work, own)
+    own = copy_exam(work, tmp_path)
     s = Store(own)
     with s.db:
         s.db.execute("DELETE FROM transcriptions WHERE copy = 1 AND question = '10'")
@@ -762,8 +774,7 @@ def test_comment_button_fills_the_transcription(work, tmp_path, monkeypatch):
 def test_fill_gaps_comment_on_every_gap(work, tmp_path, monkeypatch):
     """A fill the gaps (Q2, 8 gaps): Auto comment transcribes every gap missing (one model call
     each, on the gap's crop) and comments on them all, one line per gap; the gap list shows them."""
-    own = tmp_path / "build" / "read"
-    shutil.copytree(work, own)
+    own = copy_exam(work, tmp_path)
     s = Store(own)
     with s.db:
         s.db.execute("DELETE FROM transcriptions WHERE copy = 1 AND question = '2'")
@@ -794,8 +805,7 @@ def test_fill_gaps_comment_on_every_gap(work, tmp_path, monkeypatch):
 def test_sketch_comment_from_the_image(work, tmp_path, monkeypatch):
     """A sketch area: no transcription box; Comment sends its image to the transcription
     model (fixed answer of tests/gui_main.py)."""
-    own = tmp_path / "build" / "read"
-    shutil.copytree(work, own)
+    own = copy_exam(work, tmp_path)
     s = Store(own)
     with s.db:
         s.db.execute("UPDATE crops SET sketch = 1 WHERE question = '10'")
@@ -990,8 +1000,7 @@ def test_assign_unrecognised_page(work):
 def test_resolve_duplicate_and_scan_problem(work, tmp_path):
     """Flags tab: a duplicate resolved by confirming the scan suggested (it stays listed,
     resolved); a scan problem is a warning, with no Resolve."""
-    own = tmp_path / "build" / "read"
-    shutil.copytree(work, own)
+    own = copy_exam(work, tmp_path)
     s = Store(own)
     with s.db:
         s.db.execute("UPDATE pages SET scan_problem = 'only corner markers 0, 1 found: aligned approximately' "
@@ -1030,8 +1039,7 @@ def test_resolve_duplicate_and_scan_problem(work, tmp_path):
 
 def test_grading_reads_a_scanned_page_on_demand(work, tmp_path):
     """A scanned page not read (yet): Grading shows the copy anyway, reading it on the spot."""
-    own = tmp_path / "build" / "read"
-    shutil.copytree(work, own)
+    own = copy_exam(work, tmp_path)
     s = Store(own)
     s.invalidate(2, 3)            # what was read from copy 2 page 3 is gone
     s.close()
@@ -1048,8 +1056,7 @@ def test_grading_reads_a_scanned_page_on_demand(work, tmp_path):
 
 def test_grading_a_missing_page(work, tmp_path):
     """The page with the answer is missing from the scan: the copy is shown, with nothing to grade."""
-    own = tmp_path / "build" / "read"
-    shutil.copytree(work, own)
+    own = copy_exam(work, tmp_path)
     s = Store(own)
     (page_id,) = s.db.execute("SELECT id FROM pages WHERE copy = 2 AND page = 3").fetchone()
     s.ignore_page(page_id)
@@ -1127,8 +1134,7 @@ def test_grading_answer_pages(paged_work, tmp_path):
 
 def test_next_item_to_grade(work, tmp_path):
     """Confirmed answers hidden, an item fully confirmed: a button opens the next item with answers to confirm."""
-    own = tmp_path / "build" / "read"
-    shutil.copytree(work, own)
+    own = copy_exam(work, tmp_path)
     s = Store(own)
     for item in g.items(s):   # every answer confirmed (multiple choice too), but one of 5b
         for c in s.copies():
@@ -1150,8 +1156,7 @@ def test_next_item_to_grade(work, tmp_path):
 def test_compare_view(work, tmp_path):
     """Compare shows the item in every copy, graded there: a tap places the tool's mark, the Confirm
     switch confirms (only that copy redrawn); its open button opens it alone in the grading view."""
-    own = tmp_path / "build" / "read"
-    shutil.copytree(work, own)
+    own = copy_exam(work, tmp_path)
     copies = Store(own).copies()
     sql = "SELECT * FROM marks WHERE copy = 2 AND question = '10' AND source = 'manual'"
     before = len(query(own, sql))
@@ -1183,10 +1188,13 @@ def test_compare_view(work, tmp_path):
 
 
 def test_grade_scale_and_export_tab(work):
-    """Results: the grade scale (the default of Settings), a change saved in the exam's exam.toml and
-    shown in the Grade column; Export: the choices, remembered in the user settings."""
-    from omr.examfolder import config, exam_folder_of
+    """Results: the grade scale (the default of Settings), a change kept for the next Export (the
+    snapshot's exam.toml) and shown in the Grade column; Export: the choices, remembered in the user settings."""
+    from omr.examfolder import exam_folder_of
+    from omr.gui.grading_scale import PENDING, grading_config as config
     folder = exam_folder_of(work)
+    confirm_students(work)
+    PENDING.clear()
 
     async def scenario(user):
         await user.open("/results")

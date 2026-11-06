@@ -219,7 +219,8 @@ def parse_item_list(spec: str, layout: Layout) -> set[tuple[str, str]]:
 
 
 def transcribe_answers(store: Store, items: set[tuple[str, str]], ollama: Ollama, model: str,
-                       summary: ReadSummary, log: Callable[[str], None]) -> None:
+                       summary: ReadSummary, log: Callable[[str], None],
+                       progress: Callable[[str, int, int], None] | None = None) -> None:
     rows = store.db.execute(
         """SELECT c.* FROM crops c LEFT JOIN transcriptions t
                ON t.copy = c.copy AND t.question = c.question AND t.part = c.part AND t.n = c.n
@@ -228,6 +229,8 @@ def transcribe_answers(store: Store, items: set[tuple[str, str]], ollama: Ollama
     if rows:
         log(f"  transcribing {len(rows)} answers with {model} (resumable: Ctrl+C and re-run)")
     for n, r in enumerate(rows, 1):
+        if progress:
+            progress("transcription", n - 1, len(rows))
         text, seconds = ollama.chat_image(model, TRANSCRIBE_PROMPT, read_png(store.work / r["image"]))
         text = clean_transcription(text)
         with store.db:
@@ -277,6 +280,8 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, sour
         footers = has_footer(layout) and bool(unread(store))
         if identify_students or to_transcribe or footers:
             ollama = ollama or Ollama()
+            if progress:
+                progress("local model", 0, 0)   # the bar was full from the crops: indeterminate until the next phase
             try:
                 available = ollama.models()
             except OllamaError as e:
@@ -287,6 +292,8 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, sour
                 raise ValueError(f"Ollama models not installed: {', '.join(missing)} (ollama pull <model>)")
             if footers:
                 log("  footers of the pages not recognised...")
+                if progress:
+                    progress("footers of the pages not recognised", 0, 0)
                 summary.footers = read_footers(
                     store, layout, footer_reader or (
                         lambda image: ollama.chat_image(fast, FOOTER_PROMPT, image, FOOTER_SCHEMA)[0]), log)
@@ -301,7 +308,7 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, sour
                 summary.id_csv = work / "identification.csv"
                 summary.id_to_check = export_identification(store, summary.id_csv)
             if to_transcribe:
-                transcribe_answers(store, to_transcribe, ollama, fast, summary, log)
+                transcribe_answers(store, to_transcribe, ollama, fast, summary, log, progress)
         return summary
     finally:
         store.close()

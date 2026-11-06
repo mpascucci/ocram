@@ -114,6 +114,14 @@ def has_snapshot(folder: Path) -> bool:
         return False
 
 
+def is_graded(folder: Path) -> bool:
+    """A working folder whose grades were exported at least once: the scores file is in its export/."""
+    try:
+        return any((folder / "export").glob("*_scores.*"))
+    except OSError:
+        return False
+
+
 def is_exam_folder(folder: Path) -> bool:
     """A working folder initialized with an exam (its build/exam.toml, or an older folder's), copies made or not."""
     try:
@@ -191,7 +199,14 @@ def pick_path(start: str, on_pick: Callable[[str], None], files: set[str] | None
                     for sub in subdirs:
                         with ui.item(on_click=lambda sub=sub: select(sub)).props("clickable dense") \
                                 .mark(f"entry-{sub.name}") as row:
-                            if has_snapshot(sub):   # a working folder with exam copies made
+                            if is_graded(sub):   # grades exported at least once: a green folder marked A+
+                                with ui.element("div").classes("relative mr-2").style("width: 24px; height: 24px") \
+                                        .tooltip("Graded (the grades were exported)"):
+                                    ui.icon("folder", size="24px").classes("text-green-7")
+                                    ui.label("A+").style("position: absolute; left: 0; right: 0; top: 7px; "
+                                                         "text-align: center; font-size: 9px; font-weight: 900; "
+                                                         "line-height: 1; color: white")
+                            elif has_snapshot(sub):   # a working folder with exam copies made
                                 ui.icon("folder_zip", size="24px").classes("mr-2 text-blue-8") \
                                     .tooltip("An exam with its copies made (it has a snapshot)")
                             elif is_exam_folder(sub):   # an exam being written, no copies made yet

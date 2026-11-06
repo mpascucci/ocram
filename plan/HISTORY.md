@@ -141,3 +141,11 @@
 2026-11-05 20:00 — Refactoring stage 2: omr/editor.py (2075 lines) split into the package omr/editor/ (scan, question, args, text, cards, reader, header, ops, syntax; __init__ re-exports every name); placeholder.svg path adjusted
 2026-11-05 22:00 — Refactoring stage 2 (rest): omr/grading.py split into the package omr/grading/ (item_model, marks, notes, identity, pages, model_reading) and omr/export.py into omr/export/ (common, sheets, pdfs, bundle); __init__ re-exports every name; store.py left whole
 2026-11-05 22:30 — Refactoring: omr/export/layout.py renamed common.py (clash with omr/layout.py); regrouping of the root modules and the project rename added to the refactoring plan
+2026-11-06 12:00 — Correction side reads only from the snapshot: the no-snapshot fallbacks (folder layout file in Read, the folder's exam.toml for grading, export without snapshot) removed; folder chooser: a green A+ folder icon for a working folder whose grades were exported
+2026-11-06 21:30 — Read progress bar: each model phase (local model, footers, identification pass 1 and 2, transcription) now reports 0 at its start, so the bar no longer stays full from the answer crops while Read still runs
+2026-11-06 22:00 — tests/test_gui.py: the tests grading a copy of the work folder no longer depend on test_confirm_clear_proposals having run first (copy_exam confirms the students)
+2026-11-06 22:30 — Settings page: each card (Exams root folder, GUI settings, Offline AI features, Identification matches, Grading scales) is now a tab instead of a foldable card in two columns
+2026-11-06 22:45 — Settings page: maximum width increased by 20% (56 to 67.2 rem)
+2026-11-06 23:00 — Settings page, GUI settings tab: the settings in two columns (a grid, one column on a narrow window)
+2026-11-06 23:15 — Settings page, GUI settings tab: the tablet settings (stamp pen, swipe help) regrouped under a Tablet heading
+2026-11-06 23:30 — Settings: the page background colour setting removed (the page is always the light grey; gui.toml's page_color is ignored)

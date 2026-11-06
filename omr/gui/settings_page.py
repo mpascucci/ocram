@@ -1,7 +1,7 @@
 """Settings page (/settings), shared by the sections: the local models, their timeouts and answer lengths,
 the display and the grading scale."""
 
-import re
+from contextlib import contextmanager
 from pathlib import Path
 
 from nicegui import ui
@@ -78,18 +78,19 @@ def settings_page() -> None:
         settings.save(CTX.settings)
         ui.notify(f"Exams root folder: {value or Path.home()}")
 
-    folds = {"Exams root folder": "settings_root_open", "Grading scales": "settings_scales_open",
-             "GUI settings": "settings_gui_open", "Offline AI features": "settings_ai_open",
-             "Identification matches": "settings_ident_open"}
+    tabs_spec = (("Exams root folder", "folder"), ("GUI settings", "tune"), ("Offline AI features", "auto_awesome"),
+                 ("Identification matches", "badge"), ("Grading scales", "workspace_premium"))
 
-    def fold(title: str, icon: str, hint: str | None = None):
-        """A card of the page, folded by a click on its title; its state remembered (`folds`)."""
-        key = folds[title]
-        return theme.fold_card(title, icon, CTX.settings[key], lambda v: (CTX.settings.__setitem__(key, v),
-                                                                           settings.save(CTX.settings)), hint=hint)
+    @contextmanager
+    def panel(tab: ui.tab, hint: str | None = None):
+        """The content of a tab: a card, with the setting's hint as a line under the tab bar."""
+        with ui.tab_panel(tab).classes("p-0"), ui.card().classes("w-full"):
+            if hint:
+                ui.label(hint).classes("text-sm text-grey-7")
+            yield
 
     def entry(title: str, text: str, hint: str = "") -> None:
-        """A setting inside a card: its bold title (and an (i) with `hint`), a short line."""
+        """A setting inside a tab: its bold title (and an (i) with `hint`), a short line."""
         with ui.row().classes("items-center gap-1 no-wrap mt-2"):
             ui.label(title).classes("font-bold")
             if hint:
@@ -97,11 +98,13 @@ def settings_page() -> None:
                     ui.tooltip(hint).classes("text-sm max-w-md")
         ui.label(text).classes("text-sm text-grey-8")
 
-    # two columns on a wide window (general and grading left, the offline AI right), one below
-    with ui.element("div").classes("grid grid-cols-1 xl:grid-cols-2 gap-6 w-full max-w-7xl mx-auto items-start"):
-        with ui.column().classes("gap-4 w-full min-w-0"):
-            with fold("Exams root folder", "folder", hint="Where the file and folder dialogs start when "
-                            "nothing else is known (e.g. the folder that holds your exams' working folders)."):
+    # one tab per group of settings, in a column that stays readable on a wide window
+    with ui.column().classes("w-full mx-auto gap-2").style("max-width: 67.2rem"):   # 56rem (max-w-4xl) + 20%
+        with ui.tabs().props("dense no-caps align=left").classes("w-full") as bar:
+            tab = {title: ui.tab(title, icon=icon) for title, icon in tabs_spec}
+        with ui.tab_panels(bar, value=tab["Exams root folder"]).classes("w-full bg-transparent"):
+            with panel(tab["Exams root folder"], "Where the file and folder dialogs start when "
+                       "nothing else is known (e.g. the folder that holds your exams' working folders)."):
                 ui.label("Empty: your home folder.").classes("text-sm text-grey-8")
                 with ui.row().classes("items-center gap-2 w-full no-wrap"):
                     root = ui.input("Exams root folder", value=CTX.settings["exams_root"],
@@ -110,56 +113,45 @@ def settings_page() -> None:
                         root.value, lambda p: (root.set_value(p), use_root(p)))).props("outline")
                     ui.button("Use", icon="check", on_click=lambda: use_root(root.value))
 
-            with fold("GUI settings", "tune", hint="How the app and Grading look and behave."):
-                entry("Dark theme", "The whole app in a dark theme, the tablet's Grading too.",
-                      "Applies at once here, and on the other pages when they load. The page background colour "
-                      "below is for the light theme only.")
-                ui.switch("Dark theme", value=CTX.settings["dark_theme"],
-                          on_change=lambda e: set_dark(bool(e.value))).mark("dark-theme")
-                ui.separator()
-                entry("Page background", "The colour behind the cards, on every page of the app (light theme).",
-                      "Applies at once here, and on the other pages when they load. Not used by the dark theme.")
-                with ui.row().classes("items-center gap-2"):
-                    def set_dark(on: bool) -> None:
-                        save("dark_theme", on)
-                        theme.sync_dark()   # the pages loaded from now on
-                        # the page drawn again for the new theme: switching it live left Quasar's components
-                        # (the cards' text) in the old one
-                        ui.navigate.reload()
+            with panel(tab["GUI settings"], "How the app and Grading look and behave."):
+                def set_dark(on: bool) -> None:
+                    save("dark_theme", on)
+                    theme.sync_dark()   # the pages loaded from now on
+                    # the page drawn again for the new theme: switching it live left Quasar's components
+                    # (the cards' text) in the old one
+                    ui.navigate.reload()
 
-                    def set_page_color(value: str | None) -> None:
-                        if value and re.fullmatch(r"#[0-9a-fA-F]{6}", value):
-                            save("page_color", value.lower())
-                            if not CTX.settings["dark_theme"]:
-                                ui.query("body").style(f"background: {value} !important")
-                    page_box = ui.color_input("Colour", value=theme.page_color(), on_change=lambda e: set_page_color(e.value))                         .classes("w-40").mark("page-color")
-                    reset_page = ui.button("Reset", icon="restart_alt",
-                                           on_click=lambda: page_box.set_value(theme.PAGE_GREY))                         .props("flat dense no-caps").tooltip("The default light grey")
-                    if CTX.settings["dark_theme"]:   # the colour is for the light theme: disabled in the dark one
-                        page_box.disable()
-                        reset_page.disable()
-                ui.separator()
-                entry("Stamp pen", "On a tablet, the stylus writes an X (two strokes) or a ~ (one stroke) on an answer.",
-                      "A stroke is remembered, and shown in red, for this long after it ended: strokes closer "
-                      "than that make one writing, and the mark is placed when it has passed.")
-                settings_select("stamp_delay", "Stroke memory").classes("w-32")
-                ui.separator()
-                entry("Swipe help", "On a tablet, a dialog explains the two-finger swipes when Grading opens.")
-                ui.switch("Show the swipe help", value=CTX.settings["swipe_help"],
-                          on_change=lambda e: save("swipe_help", e.value))
-                ui.separator()
-                entry("Error life bar", "The errors of an answer as a bar, or as pixel hearts.",
-                      "Hearts: one per error point, at most 10; green while kept, red where lost. "
-                      "Applies when an answer is opened again.")
-                settings_select("life_style", "Style").classes("w-32")
-                ui.separator()
-                entry("Comments on the answers", "Inline comments are drawn on the answer image in lines of "
-                      "at most this many characters.", "Their own line breaks are kept.")
-                number("comment_wrap", "Wrap inline comments at", "characters", 20, 200)
+                # two columns (one on a narrow window): the settings in pairs, row by row
+                with ui.element("div").classes("grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-6 w-full"):
+                    with ui.column().classes("gap-1 min-w-0"):
+                        entry("Dark theme", "The whole app in a dark theme, the tablet's Grading too.",
+                              "Applies at once here, and on the other pages when they load.")
+                        ui.switch("Dark theme", value=CTX.settings["dark_theme"],
+                                  on_change=lambda e: set_dark(bool(e.value))).mark("dark-theme")
+                    with ui.column().classes("gap-1 min-w-0"):
+                        entry("Error life bar", "The errors of an answer as a bar, or as pixel hearts.",
+                              "Hearts: one per error point, at most 10; green while kept, red where lost. "
+                              "Applies when an answer is opened again.")
+                        settings_select("life_style", "Style").classes("w-32")
+                    with ui.column().classes("gap-1 min-w-0"):
+                        entry("Comments on the answers", "Inline comments are drawn on the answer image in lines of "
+                              "at most this many characters.", "Their own line breaks are kept.")
+                        number("comment_wrap", "Wrap inline comments at", "characters", 20, 200)
+                    with ui.row().classes("md:col-span-2 items-center gap-2 no-wrap border-t pt-4"):
+                        ui.icon("tablet_mac", size="sm", color="primary")
+                        ui.label("Tablet").classes("text-lg font-bold")
+                        ui.label("used by Grading on a paired tablet").classes("text-sm text-grey-7")
+                    with ui.column().classes("gap-1 min-w-0"):
+                        entry("Stamp pen", "On a tablet, the stylus writes an X (two strokes) or a ~ (one stroke) on an answer.",
+                              "A stroke is remembered, and shown in red, for this long after it ended: strokes closer "
+                              "than that make one writing, and the mark is placed when it has passed.")
+                        settings_select("stamp_delay", "Stroke memory").classes("w-32")
+                    with ui.column().classes("gap-1 min-w-0"):
+                        entry("Swipe help", "On a tablet, a dialog explains the two-finger swipes when Grading opens.")
+                        ui.switch("Show the swipe help", value=CTX.settings["swipe_help"],
+                                  on_change=lambda e: save("swipe_help", e.value))
 
-        with ui.column().classes("gap-4 w-full min-w-0"):
-            with fold("Offline AI features", "auto_awesome",
-                            hint="The models run in Ollama, on this computer: no data leaves it."):
+            with panel(tab["Offline AI features"], "The models run in Ollama, on this computer: no data leaves it."):
                 if problem:
                     theme.status("warning", f"{problem}. The model lists are empty until Ollama runs.")
                 with ui.row().classes("items-center gap-2"):   # the dialog of the home screen's card (gui/modelsetup.py)
@@ -200,8 +192,8 @@ def settings_page() -> None:
                         number(f"{use}_timeout", "Timeout", "s", 1, 3600)
                         number(f"{use}_tokens", "Max answer length", "tokens", 16, 32768)
 
-            with fold("Identification matches", "badge",
-                      hint="How a proposed student is judged against what the model read on the sheet."):
+            with panel(tab["Identification matches"],
+                       "How a proposed student is judged against what the model read on the sheet."):
                 ui.label("A student proposed for a sheet is a perfect match (the only one with Confirm all) or a good match "
                          "from these matches, when the next best student is far enough behind; otherwise the match "
                          "is unclear.").classes("text-sm text-grey-8")
@@ -212,10 +204,7 @@ def settings_page() -> None:
                     number("ident_good_min", "Good from", "%", 1, 100, "w-28")
                     number("ident_margin_min", "Next student behind by", "points", 1, 100, "w-36")
 
-        # the grading scales: a card over both columns (below them), one column on a narrow window
-        with ui.element("div").classes("xl:col-span-2 w-full min-w-0"):
-            with fold("Grading scales", "workspace_premium",
-                      hint="An exam can have its own grading, set in its Results tab."):
+            with panel(tab["Grading scales"], "An exam can have its own grading, set in its Results tab."):
                 ui.label("The default letter grades of new exams.").classes("text-sm text-grey-8")
                 grading_editor({k: CTX.settings[k] for k in grades.SPEC_KEYS},
                                lambda spec: [save(k, v) for k, v in spec.items()])

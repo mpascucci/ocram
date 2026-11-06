@@ -8,7 +8,6 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import json
-import re
 
 from nicegui import app, ui
 from starlette.responses import Response
@@ -37,13 +36,7 @@ PAGE_GREY = "#e6e6e6"   # the default page background: a light grey, solid
 PAGE_CSS = "/omr-page.css"   # the same background on every page (a style sheet linked from each, read at each load)
 
 
-def page_color() -> str:
-    """The page background chosen in the user settings (a #rrggbb colour), else PAGE_GREY."""
-    value = str(settings.load().get("page_color", ""))
-    return value if re.fullmatch(r"#[0-9a-fA-F]{6}", value) else PAGE_GREY
-
-
-DARK_PAGE = "#121212"   # the page background of the dark theme (the user's page colour is for the light one)
+DARK_PAGE = "#121212"   # the page background of the dark theme
 DARK_LABEL = "#b3b3b3"  # every grey text of the cards (text-grey-6 to 9): 70% white
 DARK_CARD = "#343434"   # the cards and panels there (Quasar's #1d1d1d, 10% towards white)
 
@@ -124,10 +117,10 @@ NEGATIVE_CSS = ("body.body--dark .omr-answer-image img, body.body--dark .omr-cro
 
 
 def theme_css(negative: bool = False) -> str:
-    """The style sheet of the theme: the user's page colour (light), the dark rules; `negative`: also the
+    """The style sheet of the theme: the page colour (light), the dark rules; `negative`: also the
     negative crops when the setting is on (only in the style put into the page, so that the Grading
     footer's switch can change it without a reload)."""
-    css = f"body:not(.body--dark) {{ background: {page_color()} !important; }}" + DARK_CSS
+    css = f"body:not(.body--dark) {{ background: {PAGE_GREY} !important; }}" + DARK_CSS
     if negative and settings.load().get("negative_crops"):
         css += NEGATIVE_CSS
     if dark_theme():   # also without Quasar's class: the colours must not depend on its dark mode being on
