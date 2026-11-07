@@ -149,3 +149,4 @@
 2026-11-06 23:00 — Settings page, GUI settings tab: the settings in two columns (a grid, one column on a narrow window)
 2026-11-06 23:15 — Settings page, GUI settings tab: the tablet settings (stamp pen, swipe help) regrouped under a Tablet heading
 2026-11-06 23:30 — Settings: the page background colour setting removed (the page is always the light grey; gui.toml's page_color is ignored)
+2026-11-07 12:00 — Refactoring stage 2 (rest): omr/store.py became the package omr/store/ (schema.py: SQL tables and flag names; __init__.py: the Store class, re-exporting them); moves only, tables and columns untouched
