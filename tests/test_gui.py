@@ -134,7 +134,7 @@ def test_settings(work):
         await user.should_see("Student identification")
         timeouts = sorted((n for n in user.find(ui.number).elements if n.props.get("label") == "Timeout"),
                           key=lambda e: e.id)
-        assert [t.value for t in timeouts] == [120, 10, 10]
+        assert [t.value for t in timeouts] == [120, 10]   # transcription, comments (identification has its own)
         timeouts[1].set_value(25)                    # comment timeout
         (variety,) = user.find(ui.slider).elements   # comment variety: the model's temperature
         assert variety.value == 0.7

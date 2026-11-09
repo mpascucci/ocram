@@ -52,7 +52,11 @@ DEFAULTS = {"display": "normal", "quality": "original",
                                       # (transcription and identification stay at 0)
             "ident_model": "", "ident_model2": "",   # "": none chosen (the wizard or Settings sets them)
             "ident_use_model2": False,   # identification: the second model reads again the sheets the first can't match
-            "ident_timeout": 10, "ident_tokens": 200,
+            # identification requests: the timeout of the fast model's first reading (downscaled crop) and of the
+            # full-size readings; with the automatic one, the timeouts serve for the first readings only
+            # (ident.estimate_timeout); the answer length in tokens
+            "ident_auto_timeout": True, "ident_timeout_downscaled": 10, "ident_timeout_full_sized": 20,
+            "ident_tokens": 150,
             # converting an exam (the Exam editor's Convert dialog): the model chosen there ("": the
             # largest qwen3.5 the memory allows, convert.default_model); timeout and answer length not
             # shown in the app
@@ -131,6 +135,13 @@ FRACTIONS = {k for k, v in DEFAULTS.items() if isinstance(v, float)} - set(GAP_R
 
 
 NO_IDENT_MODEL = "No identification model is chosen: choose one in Settings, Offline AI features."
+
+
+def ident_timeouts(s: dict):
+    """The identification's request timeouts (ident.IdTimeouts) from the settings."""
+    from ..ident import IdTimeouts
+    return IdTimeouts(float(s["ident_timeout_downscaled"]), float(s["ident_timeout_full_sized"]),
+                      bool(s["ident_auto_timeout"]))
 
 
 def ident_fallback(s: dict) -> str:

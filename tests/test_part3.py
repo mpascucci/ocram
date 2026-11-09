@@ -393,6 +393,45 @@ def test_identification_timeout_leaves_the_sheet(read_run, tmp_path):
     assert "timed out" in notes[1]
 
 
+def test_estimate_timeout():
+    from omr.ident import AUTO_TIMEOUT_MIN, estimate_timeout
+    assert AUTO_TIMEOUT_MIN == 3
+    assert estimate_timeout([], 10) == 10 and estimate_timeout([2.0, 2.0], 10) == 10   # fewer than 3: configured
+    assert estimate_timeout([2.0, 2.0, 2.0], 10) == 4.0                  # steady times: the floor, twice the mean
+    assert estimate_timeout([1.0, 3.0, 5.0], 10) == pytest.approx(3.0 + 3 * 2.0)   # spread: mean + 3 std
+
+
+def test_identification_request_timeouts(read_run, tmp_path, monkeypatch):
+    """Each request gets its timeout: the downscaled one for the fast model's first reading, the full-size
+    one for the others; with the automatic timeout, the estimate once a model has enough readings."""
+    from omr import ident
+    from omr.ident import IdTimeouts, identify
+    layout, work, students, *_ = read_run
+
+    def run(timeouts, folder):
+        shutil.copytree(work, tmp_path / folder)
+        store = Store(tmp_path / folder)
+        with store.db:
+            store.db.execute("DELETE FROM id_readings")
+            store.db.execute("DELETE FROM sheets")
+        calls = []
+
+        def set_timeout(seconds):
+            calls.append(seconds)
+        try:
+            identify(store, layout, students, FakeModel(), read_png, FAST, STRONG, 150, log=lambda _: None,
+                     timeouts=timeouts, set_timeout=set_timeout)
+        finally:
+            store.close()
+        return calls
+    # the six requests: copy 1 fast low; 2 fast low, fast full; 3 fast low, fast full, strong full
+    assert run(IdTimeouts(10, 20), "plain") == [10, 10, 20, 10, 20, 20]
+    assert run(IdTimeouts(10, 20, auto=False), "off") == [10, 10, 20, 10, 20, 20]
+    monkeypatch.setattr(ident, "AUTO_TIMEOUT_MIN", 2)   # the fake model answers in 1 s: two readings are enough
+    # the fast model's third low-resolution reading (copy 3) has two before it: 2 x mean = 2 s
+    assert run(IdTimeouts(10, 20, auto=True), "auto") == [10, 10, 20, 2.0, 20, 20]
+
+
 def test_identification_without_class_list(read_run, tmp_path):
     """No class list: Read proposes what the model read; the corrector types the student in,
     the ID optional (then the sheet is keyed by its copy, and the ID cell stays empty)."""

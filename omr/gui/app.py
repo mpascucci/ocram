@@ -161,8 +161,9 @@ def media(path: Path | str) -> str:
 def ollama(use: str = "") -> Ollama:
     """Client of the local model; for a `use` ("transcribe", "comment", "ident"), with
     the timeout and max answer length of its settings (comments: also their variety)."""
-    if use:
-        return Ollama(CTX.ollama_url, timeout=float(CTX.settings[f"{use}_timeout"]),
+    if use:   # (identification: the timeout of its first reading; Read sets each request's, ident.identify)
+        key = "ident_timeout_downscaled" if use == "ident" else f"{use}_timeout"
+        return Ollama(CTX.ollama_url, timeout=float(CTX.settings[key]),
                       num_predict=CTX.settings[f"{use}_tokens"],
                       temperature=CTX.settings["comment_variety"] if use == "comment" else 0)
     return Ollama(CTX.ollama_url)

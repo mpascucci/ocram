@@ -13,9 +13,11 @@ any_page = false              # true: every aligned page is taken for a first pa
 # the models
 fast = "qwen3.5:2b"
 strong = ""                   # "": no second model
-timeout = 10                  # seconds per request, once the model is loaded
-strong_timeout = 30           # passes 2 and 3, full size (default: the same as timeout)
-tokens = 200                  # longest answer
+timeout_downscaled = 10       # seconds per request of pass 1 (downscaled images), once the model is loaded
+timeout_full_sized = 20       # passes 2 and 3, full size
+auto_timeout = true           # after the first 3 readings of a model at a downscaling, the timeout is estimated from its
+                              # answers so far (ident.estimate_timeout); timeout_downscaled / timeout_full_sized serve before
+tokens = 150                  # longest answer
 temperature = 0
 # num_ctx = 4096              # context size (Ollama's default if absent)
 # prompt = "my-prompt.txt"    # replaces the identification prompt
@@ -26,3 +28,4 @@ downscaling_factors = [3, 2]  # pass 1: the fast model tries these in turn until
 # a proposal is clear if its distance is at most clear_max and the runner-up is clear_margin further
 clear_max = 0.25              # distance of a clear proposal at most ...
 clear_margin = 0.15           # ... and the runner-up this much further
+mismatch_full_size = 0.40               # passes 2 and 3 (full size) only on sheets whose best distance is above this

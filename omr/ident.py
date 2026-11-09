@@ -11,6 +11,7 @@ confirmed by the instructor in the GUI.
 import csv
 import re
 import json
+import statistics
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -28,7 +29,7 @@ from .store import Store
 FIELDS = ["first_name", "last_name", "identifier"]
 ID_KINDS = ("firstname", "lastname", "identifier")
 
-MISMATCH = 0.35     # best distance above this: the reading matches nobody, read again
+MISMATCH = 0.40     # best distance above this: the reading matches nobody, read again
 CLEAR_MAX = 0.25    # proposal is clear if its distance is at most this...
 CLEAR_MARGIN = 0.15 # ...and the second candidate is at least this much further
 # the same in percent, the defaults of the app settings (a good match: at least GOOD_MIN % match, the
@@ -36,6 +37,8 @@ CLEAR_MARGIN = 0.15 # ...and the second candidate is at least this much further
 GOOD_MIN = round((1 - CLEAR_MAX) * 100)
 MARGIN_MIN = round(CLEAR_MARGIN * 100)
 PERFECT_MIN = 95   # a perfect match (the only one confirmed all at once): at least this match (%), the runner-up far enough
+
+AUTO_TIMEOUT_MIN = 3   # automatic timeout: readings made with the configured timeout before the times are trusted
 
 PROMPT = PROMPTS["identification"]["text"]
 SCHEMA = {"type": "object", "properties": {f: {"type": "string"} for f in FIELDS}, "required": FIELDS}
@@ -126,6 +129,26 @@ def parse_reading(raw: str) -> dict | None:
 # -- passes ----------------------------------------------------------------------
 
 @dataclass
+class IdTimeouts:
+    """The timeouts of the identification's requests, seconds: `downscaled` for the fast model's first reading (the
+    reduced-resolution crop), `full_sized` for the full-resolution readings; with `auto`, once a model has made
+    AUTO_TIMEOUT_MIN readings at a resolution they are replaced by `estimate_timeout` of its times so far."""
+    downscaled: float
+    full_sized: float
+    auto: bool = False
+
+
+def estimate_timeout(times: list[float], configured: float) -> float:
+    """The timeout of the next request from the seconds of the successful ones so far (timeouts left out): the
+    mean plus three standard deviations, never below twice the mean; `configured` until there are
+    AUTO_TIMEOUT_MIN of them."""
+    if len(times) < max(AUTO_TIMEOUT_MIN, 2):   # (a standard deviation needs two)
+        return configured
+    mean = statistics.mean(times)
+    return max(mean + 3 * statistics.stdev(times), 2 * mean)
+
+
+@dataclass
 class IdSummary:
     sheets: int = 0
     calls: int = 0
@@ -172,10 +195,14 @@ def identify(store: Store, layout: Layout, students: list[Student], transcribe: 
              fast: str, strong: str, low_dpi: int, full_dpi: int = REF_DPI,
              unload: Callable[[str], None] = lambda model: None,
              log: Callable[[str], None] = print,
-             progress: Callable[[str, int, int], None] | None = None) -> IdSummary:
+             progress: Callable[[str, int, int], None] | None = None,
+             timeouts: IdTimeouts | None = None,
+             set_timeout: Callable[[float], None] | None = None) -> IdSummary:
     """Run the two passes, then write proposals, candidates and flags. Without a class list
     (`students` empty) the proposal is what the model read, to be typed in the GUI.
-    `progress(phase, done, total)` is called after each sheet (GUI progress bar)."""
+    `progress(phase, done, total)` is called after each sheet (GUI progress bar).
+    `timeouts` with `set_timeout(seconds)` (sets the model client's timeout) give each request its timeout
+    (without them the client keeps its own)."""
     summary = IdSummary()
     images = store.page_images()
     confirmed = {r["copy"] for r in store.db.execute("SELECT copy FROM sheets WHERE status = 'confirmed'")}
@@ -191,6 +218,7 @@ def identify(store: Store, layout: Layout, students: list[Student], transcribe: 
         return aligned_cache[copy]
 
     timed_out: set[tuple[int, str]] = set()   # (copy, model)
+    times: dict[tuple[str, int], list[float]] = {}   # (model, dpi) -> seconds of its successful readings in this run
 
     def attempt(copy: int, model: str, dpi: int) -> None:
         """One reading of the sheet. A timeout is not stored (the next Read tries again) and the sheet is
@@ -199,6 +227,9 @@ def identify(store: Store, layout: Layout, students: list[Student], transcribe: 
         if (copy, model) in timed_out or store.db.execute("SELECT 1 FROM id_readings WHERE copy = ? AND model = ? AND dpi = ?",
                                                  (copy, model, dpi)).fetchone():
             return
+        if timeouts and set_timeout:
+            configured = timeouts.downscaled if dpi == low_dpi else timeouts.full_sized
+            set_timeout(estimate_timeout(times.get((model, dpi), []), configured) if timeouts.auto else configured)
         try:
             raw, seconds = transcribe(copy, id_crop(page1(copy), layout, dpi), model)
         except OllamaTimeout as e:
@@ -206,6 +237,7 @@ def identify(store: Store, layout: Layout, students: list[Student], transcribe: 
             summary.timeouts += 1
             log(f"  copy {copy}: {e}; left for now")
             return
+        times.setdefault((model, dpi), []).append(seconds)
         reading = parse_reading(raw)
         summary.calls += 1
         summary.seconds += seconds

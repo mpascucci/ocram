@@ -65,9 +65,9 @@ def settings_page() -> None:
             options = {"": "(none)"} | options
         return ui.select(options, value=current, label=label, on_change=lambda e: save(key, e.value)).classes("w-80")
 
-    def number(key: str, label: str, suffix: str, low: int, high: int, width: str = "w-48") -> None:
-        ui.number(label, value=CTX.settings[key], min=low, max=high, step=1, format="%d", suffix=suffix,
-                  on_change=lambda e: e.value and save(key, max(low, min(high, int(e.value))))).classes(width)
+    def number(key: str, label: str, suffix: str, low: int, high: int, width: str = "w-48"):
+        return ui.number(label, value=CTX.settings[key], min=low, max=high, step=1, format="%d", suffix=suffix,
+                         on_change=lambda e: e.value and save(key, max(low, min(high, int(e.value))))).classes(width)
 
     def use_root(value: str) -> None:
         value = (value or "").strip()
@@ -194,7 +194,24 @@ def settings_page() -> None:
                                           ).props("label")
                                 ui.label("0 = none · 0.7 = some · 1 = more").classes("text-xs text-grey-7")
                     with ui.row().classes("items-center gap-4"):
-                        number(f"{use}_timeout", "Timeout", "s", 1, 3600)
+                        if use == "ident":
+                            # the automatic timeout (ident.estimate_timeout) takes over after the first readings of a
+                            # model at an image size; the two timeouts, greyed out while it is on, serve until then
+                            fields: list = []
+                            with ui.switch("Automatic timeout", value=CTX.settings["ident_auto_timeout"],
+                                           on_change=lambda e: (save("ident_auto_timeout", bool(e.value)),
+                                                                [f.set_enabled(not e.value) for f in fields])
+                                           ).mark("ident-auto-timeout"):
+                                ui.tooltip("The timeouts at the right are used for the first 3 readings of a model at "
+                                           "each image size; then the timeout of each request is estimated from the "
+                                           "answer times so far (mean + 3 standard deviations, at least twice the "
+                                           "mean).").classes("text-sm max-w-md")
+                            fields += [number("ident_timeout_downscaled", "Timeout, downscaled image", "s", 1, 3600, "w-56"),
+                                       number("ident_timeout_full_sized", "Timeout, full-size image", "s", 1, 3600, "w-56")]
+                            for field in fields:
+                                field.set_enabled(not CTX.settings["ident_auto_timeout"])
+                        else:
+                            number(f"{use}_timeout", "Timeout", "s", 1, 3600)
                         number(f"{use}_tokens", "Max answer length", "tokens", 16, 32768)
 
             with panel(tab["Identification matches"],

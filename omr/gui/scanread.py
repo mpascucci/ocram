@@ -22,7 +22,7 @@ from pathlib import Path
 from nicegui import run, ui
 
 from . import app as A, grading_scale, page_helpers, theme
-from .settings import NO_IDENT_MODEL, ident_fallback
+from .settings import NO_IDENT_MODEL, ident_fallback, ident_timeouts
 from .. import grading as g, snapshot, stats
 from .common import (ROSTER_EXT, check_folder, class_list_dialog, open_once, open_path, pick_path, process_rows,
                      run_step, scan_files, step_dialog)
@@ -281,7 +281,8 @@ def scan_and_read(folder: Path, roster: Path | None, identify: bool):
         if not source.exists() and path.parent.name == "build":
             source = path.parent.parent / source.name
         summary = run_read(layout, w, students, source=source, identify_students=identify,
-                           ollama=A.ollama("ident"), fast=s["ident_model"], strong=ident_fallback(s), log=log,
+                           ollama=A.ollama("ident"), fast=s["ident_model"], strong=ident_fallback(s),
+                           id_timeouts=ident_timeouts(s), log=log,
                            progress=progress, printed=printed, texts=texts, thresholds=thresholds)
         report_read(summary, Store(w), log=log)
         if stats.is_on(w):   # grading statistics: the reading's duration, machine time (unattended)
@@ -496,7 +497,6 @@ def register() -> None:
                 with ui.row().classes("items-center gap-1"):
                     ui.label(f"Models: {s['ident_model'] or 'none chosen'}" + (f", then {ident_fallback(s)}" if ident_fallback(s) else "")
                              ).classes("text-sm text-grey-8")
-                    ui.link("(Settings)", "/settings").classes("text-sm")
             next_link(folder)
             seen = {"signature": process_signature(folder)}
 

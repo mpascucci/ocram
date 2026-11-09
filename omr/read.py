@@ -10,6 +10,7 @@ Steps, all safe to re-run (manual decisions are kept):
 
 import json
 from collections.abc import Callable
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -17,7 +18,7 @@ from pathlib import Path
 from .bubbles import auto_marks, read_sheet
 from .crops import SEPARATE, answer_crops, cut
 from .footer import PROMPT as FOOTER_PROMPT, SCHEMA as FOOTER_SCHEMA, has_footer, read_footers, unread
-from .ident import PROMPT as IDENT_PROMPT, SCHEMA as IDENT_SCHEMA, IdSummary, Transcriber, \
+from .ident import PROMPT as IDENT_PROMPT, SCHEMA as IDENT_SCHEMA, IdSummary, IdTimeouts, Transcriber, \
     export_identification, identify
 from .examfolder import items_file, results_db
 from .items import parse_items
@@ -243,10 +244,25 @@ def transcribe_answers(store: Store, items: set[tuple[str, str]], ollama: Ollama
             log(f"  {n}/{len(rows)} answers transcribed")
 
 
+@contextmanager
+def _id_timeouts(ollama: Ollama | None, id_timeouts: IdTimeouts | None):
+    """The arguments of `identify` that give each request its timeout (`id_timeouts`); the client's own timeout
+    comes back at the end, since the same client goes on to other requests."""
+    if ollama is None or id_timeouts is None:
+        yield {}
+        return
+    original = ollama.timeout
+    try:
+        yield {"timeouts": id_timeouts, "set_timeout": lambda seconds: setattr(ollama, "timeout", seconds)}
+    finally:
+        ollama.timeout = original
+
+
 def run_read(layout: Layout, work: Path, students: list[Student] | None, *, source: Path | None = None,
              identify_students: bool = True, transcribe: str = "none",
              ollama: Ollama | None = None, fast: str = "qwen3.5:4b", strong: str = "qwen3.5:9b",
              id_dpi: int = 150, ident_transcriber: Transcriber | None = None,
+             id_timeouts: IdTimeouts | None = None,
              footer_reader: Callable | None = None,
              log: Callable[[str], None] = print,
              progress: Callable[[str, int, int], None] | None = None,
@@ -302,12 +318,13 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, sour
                         lambda image: ollama.chat_image(fast, FOOTER_PROMPT, image, FOOTER_SCHEMA)[0]), log)
             if identify_students:
                 log("  identification..." + ("" if students else " (no class list: the readings, to type in)"))
-                summary.ident = identify(
-                    store, layout, students or [],
-                    transcribe=ident_transcriber or (
-                        lambda copy, image, model: ollama.chat_image(model, IDENT_PROMPT, image, IDENT_SCHEMA)),
-                    read_image=read_png, fast=fast, strong=strong,
-                    low_dpi=id_dpi, unload=ollama.unload, log=log, progress=progress)
+                with _id_timeouts(ollama, id_timeouts) as timeout_args:
+                    summary.ident = identify(
+                        store, layout, students or [],
+                        transcribe=ident_transcriber or (
+                            lambda copy, image, model: ollama.chat_image(model, IDENT_PROMPT, image, IDENT_SCHEMA)),
+                        read_image=read_png, fast=fast, strong=strong,
+                        low_dpi=id_dpi, unload=ollama.unload, log=log, progress=progress, **timeout_args)
                 summary.id_csv = work / "identification.csv"
                 summary.id_to_check = export_identification(store, summary.id_csv)
             if to_transcribe:
@@ -318,7 +335,8 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, sour
 
 
 def identify_again(store: Store, layout: Layout, copies: list[int], ollama: Ollama | None, fast: str, strong: str,
-                   id_dpi: int = 150, ident_transcriber: Transcriber | None = None) -> IdSummary:
+                   id_dpi: int = 150, ident_transcriber: Transcriber | None = None,
+                   id_timeouts: IdTimeouts | None = None) -> IdSummary:
     """The identification alone, with the class list of the last Read (the students table), after a
     first page was filed or chosen in Flags: the readings of `copies` are forgotten (another scan
     of their first page), the other sheets keep theirs (no model call)."""
@@ -326,11 +344,13 @@ def identify_again(store: Store, layout: Layout, copies: list[int], ollama: Olla
         store.db.executemany("DELETE FROM id_readings WHERE copy = ?", [(c,) for c in copies])
     students = [Student(r["first_name"], r["last_name"], r["identifier"], r["row"]) for r in store.db.execute(
         "SELECT * FROM students WHERE row IS NOT NULL ORDER BY row")]
-    summary = identify(store, layout, students,
-                       transcribe=ident_transcriber or (
-                           lambda copy, image, model: ollama.chat_image(model, IDENT_PROMPT, image, IDENT_SCHEMA)),
-                       read_image=read_png, fast=fast, strong=strong, low_dpi=id_dpi,
-                       unload=ollama.unload if ollama else lambda model: None, log=lambda message: None)
+    with _id_timeouts(ollama, id_timeouts) as timeout_args:
+        summary = identify(store, layout, students,
+                           transcribe=ident_transcriber or (
+                               lambda copy, image, model: ollama.chat_image(model, IDENT_PROMPT, image, IDENT_SCHEMA)),
+                           read_image=read_png, fast=fast, strong=strong, low_dpi=id_dpi,
+                           unload=ollama.unload if ollama else lambda model: None, log=lambda message: None,
+                           **timeout_args)
     export_identification(store, store.work / "identification.csv")
     return summary
 

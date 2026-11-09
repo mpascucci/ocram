@@ -11,9 +11,16 @@ The models, the timeout, the longest answer and the second model's switch are th
 (`gui.toml`, or the file named by OMR_CONFIG). The strategy, a sheet being "uncertain" until its proposal is
 clear (a good match, the runner-up far enough behind; without a class list, any reading):
   pass 1  fast model on every sheet, the image shrunk by each downscaling factor in turn (3, then 2),
-          stopping at the first clear proposal; timeout `timeout`
-  pass 2  fast model on the uncertain sheets, full size (no shrinking); timeout `strong_timeout`
-  pass 3  second model on the uncertain sheets, full size; timeout `strong_timeout`
+          stopping at the first clear proposal; timeout `timeout_downscaled`
+  pass 2  fast model on the unmatched sheets, full size (no shrinking); timeout `timeout_full_sized`
+  pass 3  second model on the unmatched sheets, full size; timeout `timeout_full_sized`
+Only the full-size passes use the app's rule: a sheet goes to them only if it is "unmatched", its best distance
+above `mismatch_full_size` (0.40, ident.MISMATCH; without a class list, no reading at all). A sheet matched but not clear
+(between `clear_max` and `mismatch_full_size`) stays as it is, reported "unclear".
+`auto_timeout`: the first ident.AUTO_TIMEOUT_MIN
+readings of a model at a downscaling factor use `timeout_downscaled` / `timeout_full_sized`; the following ones,
+ident.estimate_timeout of the answers so far of that model at that factor (the app's rule; the timeouts are not counted).
+The defaults of the timeouts, the switch and the answer length are those of the user settings.
 Model loading is timed apart from the reading. Only the pages whose QR code says page 1 are read (`any_page`: every aligned page is taken for
 a first page, for scans whose QR code is unreadable).
 
@@ -54,9 +61,9 @@ COLUMNS = ["file", "page_in_file", "copy", "read_first_name", "read_last_name", 
            "attempts", "seconds", "tokens", "note"]
 # the options of the configuration file: name -> its kind (paths are relative to the file)
 CONFIG_KEYS = {"exam": "path", "layout": "path", "scans": "paths", "class_list": "path", "any_page": "bool",
-               "fast": "str", "strong": "str", "timeout": "number", "strong_timeout": "number", "tokens": "int", "temperature": "number",
+               "fast": "str", "strong": "str", "auto_timeout": "bool", "timeout_downscaled": "number", "timeout_full_sized": "number", "tokens": "int", "temperature": "number",
                "num_ctx": "int", "downscaling_factors": "numbers", "prompt": "path",
-               "clear_max": "number", "clear_margin": "number", "csv": "path"}
+               "clear_max": "number", "clear_margin": "number", "mismatch_full_size": "number", "csv": "path"}
 
 
 def say(message: str = "") -> None:
@@ -108,10 +115,13 @@ def main() -> None:
     p.add_argument("--any-page", action="store_true", default=None, help="take every aligned page for a first page")
     p.add_argument("--fast", help="fast model (default: the settings')")
     p.add_argument("--strong", help="second model (default: the settings', if its switch is on); '' for none")
-    p.add_argument("--timeout", type=float, help="seconds per request, once the model is loaded")
-    p.add_argument("--strong-timeout", type=float, help="timeout of passes 2 and 3, at full size (default: the same as --timeout)")
+    p.add_argument("--timeout-downscaled", type=float, help="seconds per request of pass 1 (downscaled images), once the model is loaded")
+    p.add_argument("--timeout-full-sized", type=float, help="timeout of passes 2 and 3, at full size (default: the same as --timeout-downscaled)")
     p.add_argument("--downscaling-factors", type=float, nargs="+", help="pass 1: the factors the fast model "
                    "tries in turn until the proposal is clear; the image is shrunk by each (default 3 2)")
+    p.add_argument("--auto-timeout", action="store_true", default=None, help="experimental: the timeout of a request "
+                   "is the mean plus 3 standard deviations (at least twice the mean) of the answers so far of that model and factor, "
+                   "after the first 3")
     p.add_argument("--csv", type=Path, help="write the results here")
     args = p.parse_args()
     cfg = load_config(args.config)
@@ -124,11 +134,13 @@ def main() -> None:
     s = settings.load()
     fast = opt("fast", s["ident_model"])
     strong = opt("strong", settings.ident_fallback(s))
-    timeout = float(opt("timeout", s["ident_timeout"]))
-    strong_timeout = float(opt("strong_timeout", timeout))
+    timeout_downscaled = float(opt("timeout_downscaled", s["ident_timeout_downscaled"]))
+    timeout_full_sized = float(opt("timeout_full_sized", s["ident_timeout_full_sized"]))
     tokens = opt("tokens", s["ident_tokens"])
     factors = opt("downscaling_factors", [3, 2])
     clear_max, clear_margin = opt("clear_max", ident.CLEAR_MAX), opt("clear_margin", ident.CLEAR_MARGIN)
+    auto_timeout = bool(opt("auto_timeout", s["ident_auto_timeout"]))
+    mismatch_full_size = float(opt("mismatch_full_size", ident.MISMATCH))
     prompt_file = opt("prompt")
     prompt = prompt_file.read_text(encoding="utf-8") if prompt_file else ident.PROMPT
     exam, layout_file, scans, class_list_arg = opt("exam"), opt("layout"), opt("scans"), opt("class_list")
@@ -141,7 +153,7 @@ def main() -> None:
     def client(seconds: float) -> Ollama:
         return Ollama(timeout=seconds, num_predict=tokens, temperature=opt("temperature", 0), num_ctx=opt("num_ctx"))
 
-    ollama, ollama_slow = client(timeout), client(strong_timeout)   # pass 1; passes 2 and 3
+    ollama, ollama_slow = client(timeout_downscaled), client(timeout_full_sized)   # pass 1; passes 2 and 3
     try:
         installed = ollama.models()
     except OllamaError as e:
@@ -162,8 +174,10 @@ def main() -> None:
     students = load_roster(class_list, warn=say) if class_list else []
     say(f"exam {layout.exam} v{layout.version}, {layout.n_pages} pages; "
         + (f"class list {class_list.name}, {len(students)} students" if students else "no class list"))
-    say("  ".join([kv("fast", fast), kv("strong", strong or "none"), kv("timeout", f"{timeout:g} s")]
-                   + [kv("strong_timeout", f"{strong_timeout:g} s")]
+    say("  ".join([kv("fast", fast), kv("strong", strong or "none"), kv("timeout_downscaled", f"{timeout_downscaled:g} s")]
+                   + [kv("timeout_full_sized", f"{timeout_full_sized:g} s")]
+                   + [kv("clear_max", clear_max), kv("clear_margin", clear_margin), kv("mismatch_full_size", mismatch_full_size)]
+                   + ([kv("auto_timeout", "on")] if auto_timeout else [])
                    + [kv("tokens", tokens), kv("downscaling_factors", ", ".join(f"{f:g}" for f in factors))]
                    + ([kv("config", args.config)] if args.config else [])))
 
@@ -193,6 +207,7 @@ def main() -> None:
     stats: dict[tuple[str, float], list[float]] = {}   # (model, factor) -> seconds of each call
     tokens: dict[tuple[str, float], int] = {}          # (model, factor) -> tokens of the answers, in all
     loads: dict[str, float] = {}
+    base_timeouts: dict[int, float] = {}               # client -> its configured timeout (for auto_timeout)
     timeouts = 0
 
     def load(model: str, client_: Ollama) -> None:
@@ -201,9 +216,17 @@ def main() -> None:
         loads[model] = loads.get(model, 0) + time.monotonic() - t
         say(f"model {model}: ready after {time.monotonic() - t:.1f} s")
 
+    def clear_ranking(ranked: list) -> bool:
+        """A clear proposal: the best distance at most clear_max, the runner-up clear_margin further."""
+        return bool(ranked) and ranked[0].distance <= clear_max and (
+            len(ranked) < 2 or ranked[1].distance - ranked[0].distance >= clear_margin)
+
     def attempt(sheet: dict, model: str, factor: float, client_: Ollama) -> bool:
         """One reading of the sheet; True if it timed out."""
         nonlocal timeouts
+        base = base_timeouts.setdefault(id(client_), client_.timeout)
+        if auto_timeout:   # the app's estimate from the answers so far of this model and factor (else the configured one)
+            client_.timeout = ident.estimate_timeout(stats.get((model, factor), []), base)
         t = time.monotonic()
         try:
             raw, seconds = client_.chat_image(model, prompt, ident.id_crop(sheet["image"], layout, REF_DPI / factor),
@@ -225,7 +248,16 @@ def main() -> None:
                 sheet.update(reading=reading, ranked=ranked, model=model, factor=factor,
                              best_distance=ranked[0].distance if ranked else 1.0)
         shown = "  ".join(kv(k, repr(v)) for k, v in (reading or {}).items()) or colored("(no valid reading)", "red")
-        say(f"    {kv('downscaling', f'{factor:g}')}  {kv('time', f'{seconds:.1f} s')}  {kv('tokens', written)}  {shown}")
+        quality = ""
+        if reading and students:   # this trial's own ranking: best distance, margin to the runner-up, verdict
+            ranked_now = ident.rank(reading, students)
+            if ranked_now:
+                margin = f"{ranked_now[1].distance - ranked_now[0].distance:.2f}" if len(ranked_now) > 1 else "-"
+                sure = clear_ranking(ranked_now)
+                quality = (f"  {kv('distance', f'{ranked_now[0].distance:.2f}')}  {kv('margin', margin)}  "
+                           + colored("certain" if sure else "uncertain", "green" if sure else "red"))
+        say(f"    {kv('downscaling', f'{factor:g}')}  {kv('time', f'{seconds:.1f} s')}  {kv('tokens', written)}"
+            f"{quality}  {shown}  {kv('timeout', f'{client_.timeout:.1f} s')}")
         return False
 
     def title(sheet: dict) -> None:
@@ -236,15 +268,21 @@ def main() -> None:
         """A clear proposal (as the Identification page judges it); without a class list, any reading."""
         if not students:
             return "reading" in sheet
+        return clear_ranking(sheet.get("ranked") or [])
+
+    def unmatched(sheet: dict) -> bool:
+        """Matches nobody: the best distance above `mismatch_full_size` (the app's rule for reading again at full size);
+        without a class list, no reading."""
+        if not students:
+            return "reading" not in sheet
         ranked = sheet.get("ranked") or []
-        return bool(ranked) and ranked[0].distance <= clear_max and (
-            len(ranked) < 2 or ranked[1].distance - ranked[0].distance >= clear_margin)
+        return not ranked or ranked[0].distance > mismatch_full_size
 
     for sheet in sheets:
         sheet.update(attempts=[], best_distance=1.0)
     durations: dict[int, float] = {}
 
-    say(f"\npass 1: {fast}, downscaling {', '.join(f'{f:g}' for f in factors)}, timeout {timeout:g} s")
+    say(f"\npass 1: {fast}, downscaling {', '.join(f'{f:g}' for f in factors)}, timeout {timeout_downscaled:g} s")
     load(fast, ollama)
     start = time.monotonic()
     for sheet in sheets:
@@ -254,18 +292,18 @@ def main() -> None:
                 break
     durations[1] = time.monotonic() - start
 
-    uncertain = [sh for sh in sheets if not certain(sh)]
+    uncertain = [sh for sh in sheets if unmatched(sh)]
     if uncertain:
-        say(f"\npass 2: {fast}, full size, timeout {strong_timeout:g} s, on {len(uncertain)} uncertain sheets")
+        say(f"\npass 2: {fast}, full size, timeout {timeout_full_sized:g} s, on {len(uncertain)} unmatched sheets")
         start = time.monotonic()
         for sheet in uncertain:
             title(sheet)
             attempt(sheet, fast, 1, ollama_slow)
         durations[2] = time.monotonic() - start
 
-    uncertain = [sh for sh in sheets if not certain(sh)]
+    uncertain = [sh for sh in sheets if unmatched(sh)]
     if uncertain and strong and strong != fast:
-        say(f"\npass 3: {strong}, full size, timeout {strong_timeout:g} s, on {len(uncertain)} uncertain sheets")
+        say(f"\npass 3: {strong}, full size, timeout {timeout_full_sized:g} s, on {len(uncertain)} unmatched sheets")
         ollama.unload(fast)
         load(strong, ollama_slow)
         start = time.monotonic()

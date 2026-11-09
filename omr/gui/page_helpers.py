@@ -86,7 +86,8 @@ async def identify_now(job: dict, copy: int) -> None:
     def task() -> None:
         store = Store(work)
         try:
-            identify_again(store, layout, [copy], A.ollama("ident"), s["ident_model"], settings.ident_fallback(s))
+            identify_again(store, layout, [copy], A.ollama("ident"), s["ident_model"], settings.ident_fallback(s),
+                           id_timeouts=settings.ident_timeouts(s))
         finally:
             store.close()
     try:
