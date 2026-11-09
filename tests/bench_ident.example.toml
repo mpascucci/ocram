@@ -1,0 +1,28 @@
+# Configuration of tests/bench_ident.py (python tests/bench_ident.py --config this-file.toml).
+# Every line is optional; a flag on the command line wins over this file, this file over the user
+# settings. Relative paths are relative to this file.
+
+# what to read
+exam = "C:/Users/marco.pascucci/Downloads/omr-demo"      # working folder (its snapshot: layout and class list)
+# layout = "demo.omr.csv"                                # or the layout file, without exam
+# class_list = "class_list.csv"                          # default: the snapshot's
+scans = ["C:/Users/marco.pascucci/Downloads/omr-demo/scans"]
+any_page = false              # true: every aligned page is taken for a first page
+# csv = "bench-results.csv"   # write the results
+
+# the models
+fast = "qwen3.5:2b"
+strong = ""                   # "": no second model
+timeout = 10                  # seconds per request, once the model is loaded
+strong_timeout = 30           # passes 2 and 3, full size (default: the same as timeout)
+tokens = 200                  # longest answer
+temperature = 0
+# num_ctx = 4096              # context size (Ollama's default if absent)
+# prompt = "my-prompt.txt"    # replaces the identification prompt
+
+# the crops and the matching
+downscaling_factors = [3, 2]  # pass 1: the fast model tries these in turn until the proposal is clear (the image
+                              # shrunk by each: 3 = 300 -> 100 dpi); passes 2 and 3 read the image full size
+# a proposal is clear if its distance is at most clear_max and the runner-up is clear_margin further
+clear_max = 0.25              # distance of a clear proposal at most ...
+clear_margin = 0.15           # ... and the runner-up this much further
