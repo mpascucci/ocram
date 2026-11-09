@@ -138,6 +138,17 @@ MARKUP_ROWS = [("*bold*", "bold  (Ctrl+B)", "font-bold"), ("_italic_", "italic  
                ("`code`", "code", "font-mono"), ("$x^2$", "x²  (math)", "italic"),
                ("== Section", "Section", "font-bold"), ("=== Subsection", "Subsection", "font-bold"),
                ("\\*  \\_  \\$", "*  _  $  (the characters)", "")]
+# Math between $ $ is Typst's, not LaTeX: what you type, what it makes (the LaTeX way, for those who know it)
+MATH_ROWS = [("frac(a, b)   a/b", "fraction  (LaTeX \\frac{a}{b})", ""),
+             ("sqrt(x)", "root  (LaTeX \\sqrt{x})", ""),
+             ("x^2   x_i   x^(n+1)", "power, index; parentheses for more than one character", ""),
+             ("sum_(i=1)^n", "sum  (LaTeX \\sum_{i=1}^{n})", ""),
+             ("alpha   pi", "Greek letters  (LaTeX \\alpha: no backslash)", ""),
+             ("dot   times", "·  ×  (LaTeX \\cdot \\times)", ""),
+             ("<=   >=   ->", "≤  ≥  →  (LaTeX \\leq \\geq \\rightarrow)", ""),
+             ("\"text\"", "words in a formula  (LaTeX \\text{...})", ""),
+             ("a b", "letters apart: ab is read as one name", ""),
+             ("$ x^2 $", "spaces inside the $: the formula on its own line", "")]
 MARKUP_HELP = ("Text", MARKUP_ROWS, [("-  +", "at the start of a line: a bulleted or numbered list")], False)
 TABLE_HELP = ("Table", [], [("Ctrl+V", "in a cell: paste cells from a spreadsheet"),
                             ("↑ ↓ ← → Enter", "move between cells"),
@@ -176,6 +187,9 @@ def formatting_dialog() -> None:
         ui.label("Text formatting").classes("font-medium")
         markup_table(MARKUP_ROWS)
         ui.label("Anything else prints as typed.").classes("text-xs text-grey-7")
+        ui.label("Math").classes("font-medium mt-2")
+        ui.label("Between $ $: Typst's math, not LaTeX (no backslashes).").classes("text-xs text-grey-7")
+        markup_table(MATH_ROWS)
     dialog.on("hide", dialog.delete)
     dialog.open()
 
@@ -200,7 +214,7 @@ def info_button(help: tuple, mark: str | None = None, hover: str = "Help") -> ui
                     ui.label(key).classes("font-mono text-xs whitespace-nowrap bg-grey-2 px-1 rounded")
                     ui.label(text).classes("text-grey-8")
         if formatting:
-            more = ui.button("Text formatting", icon="format_bold", on_click=lambda: (menu.close(), formatting_dialog())) \
+            more = ui.button("Text formatting and Math", icon="format_bold", on_click=lambda: (menu.close(), formatting_dialog())) \
                 .props("flat dense no-caps size=sm").classes("self-start")
             if mark:
                 more.mark(f"{mark}-formatting")

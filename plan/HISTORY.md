@@ -160,3 +160,21 @@
 2026-11-09 12:07 — Scan and read, card 3 (Scans): Refresh button (reloads the page, recounting the scans) left of Open scans folder
 2026-11-09 12:08 — Scan and read, card 4: importing a class list shows a warning to read the copies again (the page reloads after 4 s)
 2026-11-09 12:17 — Read: read_timing.log in the read folder (duration of each phase and the log with elapsed seconds), written by run_step(timing_file=) when the step ends
+2026-11-09 12:25 — Exam editor: Text formatting dialog gets a Math section (Typst math, not LaTeX) with the usual formulas and their LaTeX equivalents
+2026-11-09 12:27 — Exam editor: the (i) panels button and its dialog title read "Text formatting and Math"
+2026-11-09 12:31 — Settings, Student identification: "Use a second model" switch (ident_use_model2, off by default) greys out the second model; Read and re-reads of one sheet use ident_fallback()
+2026-11-09 12:33 — Identification defaults: no model chosen (ident_model, ident_model2 empty), timeout 10 s; Read skips identification and footers with a note when no model is chosen
+2026-11-09 12:35 — No identification model chosen: a warning notification instead of Read (Identify students on), the footer re-read in Flags; a note for a re-read sheet
+2026-11-09 12:46 — Models: the timeout is for the request only (Ollama.ensure_loaded loads a model that is not in memory first, up to 600 s); identification no longer unloads the second model at the end (only the first, between the passes)
+2026-11-09 12:56 — Identification: a model timeout on a sheet no longer ends the Read: not stored, no more attempts at that sheet with that model, the sheet is noted "the model timed out: read again" (test added)
+2026-11-09 13:33 — tests/bench_ident.py: command-line benchmark of the handwritten identification (settings models, class list, timings per model/resolution, results and CSV; no store, no GUI)
+2026-11-09 13:43 — tests/bench_ident.py: --config (TOML) for its parameters, more of them (tokens, temperature, num_ctx, prompt, thresholds), tests/bench_ident.example.toml
+2026-11-09 13:48 — tests/bench_ident.py: strong_timeout / --strong-timeout, the second model's own timeout
+2026-11-09 13:54 — Ollama.last_usage (tokens read/written of the last chat answer); tests/bench_ident.py reports tokens read and written per call, sheet, model/resolution, total and in the CSV
+2026-11-09 13:55 — tests/bench_ident.py: only the tokens of the answers are reported (not those read)
+2026-11-09 13:57 — tests/bench_ident.py: the readings grouped under each scan, indented (model, dpi, time, tokens, output)
+2026-11-09 13:58 — tests/bench_ident.py: the model is not repeated on each reading line (it is in the pass title)
+2026-11-09 13:59 — tests/bench_ident.py: parameters printed as name=value, names in cyan and values in yellow with termcolor (optional: plain without it)
+2026-11-09 14:03 — tests/bench_ident.py: dpi and full_dpi replaced by downscaling_factor (first attempt: image shrunk by it; the following attempts use the image as it is)
+2026-11-09 14:07 — tests/bench_ident.py: downscaling_factors, a list tried in turn by the fast model (default 3, 2, 1) until the reading matches; replaces downscaling_factor
+2026-11-09 14:29 — tests/bench_ident.py: strategy in three passes (fast model with downscaling 3 then 2; fast model full size and strong_timeout; second model full size and strong_timeout) on the sheets whose proposal is not clear

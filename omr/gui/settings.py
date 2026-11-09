@@ -50,8 +50,9 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "comment_model": "qwen2.5-coder:3b", "comment_timeout": 10, "comment_tokens": 200,
             "comment_variety": 0.7,   # the model's temperature, 0-1: 0 the same comment at each click
                                       # (transcription and identification stay at 0)
-            "ident_model": "qwen3.5:2b", "ident_model2": "qwen3.5:4b",   # second model: "" for none
-            "ident_timeout": 120, "ident_tokens": 200,
+            "ident_model": "", "ident_model2": "",   # "": none chosen (the wizard or Settings sets them)
+            "ident_use_model2": False,   # identification: the second model reads again the sheets the first can't match
+            "ident_timeout": 10, "ident_tokens": 200,
             # converting an exam (the Exam editor's Convert dialog): the model chosen there ("": the
             # largest qwen3.5 the memory allows, convert.default_model); timeout and answer length not
             # shown in the app
@@ -127,6 +128,14 @@ GAP_RANGES = {"gap_char": (2.0, 15.0, 0.5), "gap_min": (0.5, 5.0, 0.5), "gap_rou
 BOOLS = {k for k, v in DEFAULTS.items() if isinstance(v, bool)}
 NUMBERS = {k for k, v in DEFAULTS.items() if isinstance(v, int)} - BOOLS
 FRACTIONS = {k for k, v in DEFAULTS.items() if isinstance(v, float)} - set(GAP_RANGES)   # from 0 to 1
+
+
+NO_IDENT_MODEL = "No identification model is chosen: choose one in Settings, Offline AI features."
+
+
+def ident_fallback(s: dict) -> str:
+    """The identification's second model, "" when its switch is off (or none is chosen)."""
+    return s["ident_model2"] if s["ident_use_model2"] else ""
 
 
 def light_color(color: str) -> bool:

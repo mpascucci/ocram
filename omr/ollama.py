@@ -88,6 +88,9 @@ def abort_all() -> int:
     return len(calls)
 
 
+LOAD_TIMEOUT = 600   # longest wait for a model to load into memory, seconds (not part of a request's timeout)
+
+
 class Ollama:
     def __init__(self, url: str = DEFAULT_URL, timeout: float = 600, num_predict: int | None = None,
                  temperature: float = 0, num_ctx: int | None = None):
@@ -104,6 +107,7 @@ class Ollama:
         self.num_predict = num_predict
         self.temperature = temperature
         self.num_ctx = num_ctx
+        self.last_usage = (0, 0)   # tokens of the last chat answer: (read = prompt and image, written = answer)
 
     def _options(self) -> dict:
         options = {"temperature": self.temperature}
@@ -113,22 +117,33 @@ class Ollama:
             options["num_ctx"] = self.num_ctx
         return options
 
-    def _post(self, path: str, payload: dict) -> dict:
+    def _post(self, path: str, payload: dict, timeout: float | None = None) -> dict:
+        return self._request("POST", path, payload, timeout)
+
+    def _request(self, method: str, path: str, payload: dict | None, timeout: float | None = None) -> dict:
+        timeout = timeout or self.timeout
+        payload = payload or {}
         u = urlparse(self.url)
-        conn = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=self.timeout)
+        conn = http.client.HTTPConnection(u.hostname, u.port or 80, timeout=timeout)
         call = _Call(conn)
         with _LOCK:
             _ACTIVE.add(call)
         try:
-            conn.request("POST", path, body=json.dumps(payload).encode(),
-                         headers={"Content-Type": "application/json"})
+            conn.connect()
+            if call.cancelled:   # Cancel came while connecting: there was no socket to close yet
+                raise OllamaCancelled("stopped")
+            if method == "POST":
+                conn.request("POST", path, body=json.dumps(payload).encode(),
+                             headers={"Content-Type": "application/json"})
+            else:
+                conn.request("GET", path)
             r = conn.getresponse()
             status, data = r.status, r.read()
         except Exception as e:
             if call.cancelled:
                 raise OllamaCancelled("stopped") from e
             if isinstance(e, TimeoutError):
-                raise OllamaTimeout(f"no answer from the model within {self.timeout:g} s") from e
+                raise OllamaTimeout(f"no answer from the model within {timeout:g} s") from e
             if isinstance(e, ConnectionRefusedError):
                 raise OllamaError(f"cannot reach Ollama at {self.url}: {e}") from e
             if isinstance(e, (http.client.HTTPException, OSError)):   # e.g. the connection dropped
@@ -147,6 +162,21 @@ class Ollama:
         if status >= 400:
             raise OllamaError(f"Ollama at {self.url} refused the request: HTTP {status}")
         return json.loads(data)
+
+    def ensure_loaded(self, model: str) -> None:
+        """Load `model` into memory if it isn't (Ollama's /api/ps lists the loaded ones), waiting up to
+        LOAD_TIMEOUT: the timeout of a request is then only the model's reading, not its loading.
+        If Ollama doesn't say what is loaded, nothing is done (the request loads it)."""
+        try:   # (a request like the others, so that Cancel reaches it)
+            info = self._request("GET", "/api/ps", None, timeout=min(10, self.timeout))
+            running = {name for m in info.get("models", []) for name in (m.get("name"), m.get("model"))}
+        except OllamaCancelled:
+            raise
+        except (OllamaError, ValueError):
+            return
+        if model not in running:
+            self._post("/api/generate", {"model": model, "keep_alive": "15m", "options": self._options()},
+                       timeout=LOAD_TIMEOUT)
 
     def models(self) -> set[str]:
         try:
@@ -169,8 +199,10 @@ class Ollama:
         }
         if schema:
             payload["format"] = schema
+        self.ensure_loaded(model)
         t = time.time()
         answer = self._post("/api/chat", payload)
+        self.last_usage = (answer.get("prompt_eval_count") or 0, answer.get("eval_count") or 0)
         return answer.get("message", {}).get("content", ""), time.time() - t
 
     def chat(self, model: str, prompt: str, schema: dict | None = None) -> tuple[str, float]:
@@ -179,8 +211,10 @@ class Ollama:
                    "think": False, "options": self._options(), "keep_alive": "15m"}
         if schema:
             payload["format"] = schema
+        self.ensure_loaded(model)
         t = time.time()
         answer = self._post("/api/chat", payload)
+        self.last_usage = (answer.get("prompt_eval_count") or 0, answer.get("eval_count") or 0)
         return answer.get("message", {}).get("content", ""), time.time() - t
 
     def capabilities(self, model: str) -> set[str]:

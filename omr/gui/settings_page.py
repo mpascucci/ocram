@@ -43,7 +43,7 @@ def settings_page() -> None:
         installed, problem = [], str(e)
 
     def save(key: str, value) -> None:
-        if value is None or (value == "" and key != "ident_model2") or CTX.settings[key] == value:
+        if value is None or (value == "" and key not in ("ident_model", "ident_model2")) or CTX.settings[key] == value:
             return
         CTX.settings[key] = value
         settings.save(CTX.settings)
@@ -63,7 +63,7 @@ def settings_page() -> None:
             options[current] = f"{current} (not installed)"
         if none:
             options = {"": "(none)"} | options
-        ui.select(options, value=current, label=label, on_change=lambda e: save(key, e.value)).classes("w-80")
+        return ui.select(options, value=current, label=label, on_change=lambda e: save(key, e.value)).classes("w-80")
 
     def number(key: str, label: str, suffix: str, low: int, high: int, width: str = "w-48") -> None:
         ui.number(label, value=CTX.settings[key], min=low, max=high, step=1, format="%d", suffix=suffix,
@@ -173,8 +173,13 @@ def settings_page() -> None:
                     entry(title, text, hint)
                     with ui.row().classes("items-center gap-4"):
                         if use == "ident":
-                            model("ident_model", "Model", vision=True)
-                            model("ident_model2", "Second model", none=True, vision=True)
+                            model("ident_model", "Model", none=True, vision=True)
+                            second = model("ident_model2", "Second model", none=True, vision=True)
+                            second.set_enabled(bool(CTX.settings["ident_use_model2"]))   # greyed out while off
+                            ui.switch("Use a second model", value=CTX.settings["ident_use_model2"],
+                                      on_change=lambda e: (save("ident_use_model2", bool(e.value)),
+                                                           second.set_enabled(bool(e.value)))
+                                      ).mark("ident-use-model2")
                         else:
                             model(f"{use}_model", "Model", vision=use == "transcribe")
                         if use == "transcribe":

@@ -363,6 +363,36 @@ def test_identify_again(read_run, tmp_path):
     assert after == before
 
 
+def test_identification_timeout_leaves_the_sheet(read_run, tmp_path):
+    """A model call that times out is not stored and ends no Read: the sheet is left for this
+    Read (the strong model still tries), the other sheets go on."""
+    from omr.ident import identify
+    from omr.ollama import OllamaTimeout
+    layout, work, students, *_ = read_run
+    shutil.copytree(work, tmp_path / "work")
+    store = Store(tmp_path / "work")
+    with store.db:   # nothing read, nothing confirmed
+        store.db.execute("DELETE FROM id_readings")
+        store.db.execute("DELETE FROM sheets")
+    calls = []
+
+    def slow_for_copy_1(copy, image, model):
+        calls.append((copy, model))
+        if copy == 1:
+            raise OllamaTimeout("no answer from the model within 10 s")
+        return FakeModel()(copy, image, model)
+    try:
+        summary = identify(store, layout, students, slow_for_copy_1, read_png, FAST, STRONG, 150,
+                           log=lambda _: None)
+        notes = {r["copy"]: r["note"] for r in store.db.execute("SELECT copy, note FROM sheets")}
+        stored = {r["copy"] for r in store.db.execute("SELECT copy FROM id_readings")}
+    finally:
+        store.close()
+    assert calls.count((1, FAST)) == 1 and (1, STRONG) in calls   # no second attempt with the same model
+    assert summary.timeouts == 2 and 1 not in stored and {2, 3} <= stored
+    assert "timed out" in notes[1]
+
+
 def test_identification_without_class_list(read_run, tmp_path):
     """No class list: Read proposes what the model read; the corrector types the student in,
     the ID optional (then the sheet is keyed by its copy, and the ID cell stays empty)."""

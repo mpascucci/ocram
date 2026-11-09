@@ -287,6 +287,9 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, sour
             except OllamaError as e:
                 summary.notes.append(f"{e}; identification, footers and transcription skipped")
                 return summary
+            if not fast:
+                summary.notes.append("no identification model chosen (Settings); identification and footers skipped")
+                return summary
             missing = [m for m in (fast, strong) if m and m not in available]
             if missing:
                 raise ValueError(f"Ollama models not installed: {', '.join(missing)} (ollama pull <model>)")
@@ -344,7 +347,8 @@ def report_read(summary: ReadSummary, store: Store, log: Callable[[str], None] =
     if summary.ident:
         s = summary.ident
         log(f"identification: {s.clear} clear proposals, {s.unclear} unclear, {s.failed} unreadable "
-            f"({s.calls} model calls, {s.seconds / 60:.1f} min); all to be confirmed in the GUI")
+            + (f"({s.timeouts} timed out: Read again) " if s.timeouts else "")
+            + f"({s.calls} model calls, {s.seconds / 60:.1f} min); all to be confirmed in the GUI")
         if s.absent:
             log(f"roster students with no sheet ({len(s.absent)}): "
                 + ", ".join(st.name for st in s.absent[:15]) + (" ..." if len(s.absent) > 15 else ""))

@@ -20,6 +20,7 @@ import numpy as np
 
 from .align import REF_DPI, crop_mm
 from .layout import Layout
+from .ollama import OllamaTimeout
 from .prompts import PROMPTS
 from .roster import Student, identifier_key, normalize_name
 from .store import Store
@@ -132,6 +133,7 @@ class IdSummary:
     clear: int = 0
     unclear: int = 0
     failed: int = 0
+    timeouts: int = 0   # model calls that timed out (the sheet is left, to be read again by the next Read)
     absent: list[Student] | None = None
 
 
@@ -188,11 +190,22 @@ def identify(store: Store, layout: Layout, students: list[Student], transcribe: 
             aligned_cache[copy] = read_image(images[(copy, 1)])
         return aligned_cache[copy]
 
+    timed_out: set[tuple[int, str]] = set()   # (copy, model)
+
     def attempt(copy: int, model: str, dpi: int) -> None:
-        if store.db.execute("SELECT 1 FROM id_readings WHERE copy = ? AND model = ? AND dpi = ?",
-                            (copy, model, dpi)).fetchone():
+        """One reading of the sheet. A timeout is not stored (the next Read tries again) and the sheet is
+        left for this Read: no more attempts at it
+        with that model (the strong model still tries it)."""
+        if (copy, model) in timed_out or store.db.execute("SELECT 1 FROM id_readings WHERE copy = ? AND model = ? AND dpi = ?",
+                                                 (copy, model, dpi)).fetchone():
             return
-        raw, seconds = transcribe(copy, id_crop(page1(copy), layout, dpi), model)
+        try:
+            raw, seconds = transcribe(copy, id_crop(page1(copy), layout, dpi), model)
+        except OllamaTimeout as e:
+            timed_out.add((copy, model))
+            summary.timeouts += 1
+            log(f"  copy {copy}: {e}; left for now")
+            return
         reading = parse_reading(raw)
         summary.calls += 1
         summary.seconds += seconds
@@ -229,7 +242,6 @@ def identify(store: Store, layout: Layout, students: list[Student], transcribe: 
             attempt(copy, strong, full_dpi)
             if progress:
                 progress("identification, pass 2", n, len(failed))
-        unload(strong)
 
     # proposals, each sheet with a note when it needs a look (shown in the Identification tab)
     with store.db:
@@ -251,7 +263,8 @@ def identify(store: Store, layout: Layout, students: list[Student], transcribe: 
             if not ranked:
                 summary.failed += 1
                 store.db.execute("INSERT OR REPLACE INTO sheets (copy, status, note) VALUES (?, 'unidentified', ?)",
-                                 (copy, "the name couldn't be read"))
+                                 (copy, "the model timed out: read again" if any(c == copy for c, _ in timed_out)
+                                  else "the name couldn't be read"))
                 continue
             store.db.executemany(
                 "INSERT INTO candidates VALUES (?, ?, ?, ?, ?, ?, ?)",

@@ -20,7 +20,7 @@ from ..scanio import read_png, write_png
 from ..store import Store
 from . import settings
 from .common import open_once, open_path
-from .settings import QUALITY
+from .settings import NO_IDENT_MODEL, QUALITY
 from .app import claim_model, CTX, db, media
 from .answer_views import gaps_answer, page_mode, row_mode, View, views_of
 from . import app as A
@@ -69,6 +69,8 @@ def read_note(copy: int, page: int) -> str:
         return f"Copy {copy} read again."
     if g.sheet(db(), copy) and g.sheet(db(), copy)["status"] == "confirmed":
         return f"Copy {copy} read again (its student was already confirmed)."
+    if not CTX.settings["ident_model"]:
+        return f"Copy {copy} read again. No identification model is chosen (Settings): its student is not identified."
     job = claim_model("ident", f"copy {copy}", 1)
     if not job:
         return f"Copy {copy} read again. Its student is identified at the next Read (Scan and read)."
@@ -84,7 +86,7 @@ async def identify_now(job: dict, copy: int) -> None:
     def task() -> None:
         store = Store(work)
         try:
-            identify_again(store, layout, [copy], A.ollama("ident"), s["ident_model"], s["ident_model2"])
+            identify_again(store, layout, [copy], A.ollama("ident"), s["ident_model"], settings.ident_fallback(s))
         finally:
             store.close()
     try:
@@ -134,6 +136,9 @@ def assign_dialog(page_id: int, done) -> None:
 
         async def read_again() -> None:
             """The model reads the footer again; what it finds goes into Copy and Page."""
+            if not CTX.settings["ident_model"]:
+                ui.notify(NO_IDENT_MODEL, type="warning")
+                return
             job = claim_model("footer", f"page {row['idx'] + 1} of {file.name}", 1)
             if not job:
                 return

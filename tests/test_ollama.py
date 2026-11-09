@@ -9,19 +9,20 @@ from omr.ollama import Ollama, OllamaError, OllamaTimeout, vision_models
 
 
 def fake_server(answer: bool) -> tuple[int, list]:
-    """A local server that accepts one connection and then stays silent (answer=False)
-    or closes it at once (answer=True)."""
+    """A local server that accepts connections and then stays silent (answer=False)
+    or closes them at once (answer=True)."""
     srv = socket.socket()
     srv.bind(("127.0.0.1", 0))
-    srv.listen(1)
+    srv.listen(5)
     held: list = []
 
     def run():
-        conn, _ = srv.accept()
-        if answer:
-            conn.close()
-        else:
-            held.append(conn)   # keep it open, never answer
+        while True:   # the client first asks what is loaded (/api/ps), then sends the request
+            conn, _ = srv.accept()
+            if answer:
+                conn.close()
+            else:
+                held.append(conn)   # keep it open, never answer
     threading.Thread(target=run, daemon=True).start()
     return srv.getsockname()[1], held
 
