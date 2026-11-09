@@ -7,6 +7,7 @@ system's applications, building the exam (Typst).
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -425,21 +426,48 @@ class Stopped(Exception):
     """The user stopped the step (Stop): raised at its next progress report."""
 
 
-def run_step(name: str, work: Callable[[Callable, Callable], None], after: Callable[[], None] | None = None) -> None:
+def write_timing(path: Path, name: str, outcome: str, phases: list[list], lines: list[tuple[float, str]],
+                 total: float) -> None:
+    """The timing file of a step: the duration of each phase (as the step reported it), then its log with the
+    elapsed time. Counts and seconds only, no student data."""
+    out = [f"{name}: {outcome}, {total:.1f} s", "",
+           "phases (seconds from its first report to the next phase's, items done/total):"]
+    ends = [p[1] for p in phases[1:]] + [total]
+    for (ph, start, done, n), end in zip(phases, ends):
+        out.append(f"  {end - start:8.1f}  {done}/{n}  {ph}")
+    out += ["", "log (elapsed seconds):"] + [f"  {t:8.1f}  {m}" for t, m in lines]
+    try:
+        path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    except OSError:
+        pass   # a log must never break the step
+
+
+def run_step(name: str, work: Callable[[Callable, Callable], None], after: Callable[[], None] | None = None,
+             timing_file: Path | None = None) -> None:
     """Run `work(log, progress)` in a thread; `after` runs in the app when it succeeds.
     Stop (STEP["stop"]) takes effect at the next progress report: the steps keep what is done
-    (Read resumes from there)."""
+    (Read resumes from there). `timing_file`: where to write the phases' durations and the timed log
+    when the step ends (success, error or stop)."""
     if STEP["running"]:
         ui.notify("Another step is running", type="warning")
         return
     STEP.update(name=name, running=True, phase="", done=0, total=0, log=[], error="", stop=False, stopped=False)
+    t0 = time.monotonic()
+    phases: list[list] = []          # [phase, start, done, total]
+    timed: list[tuple[float, str]] = []
 
     def log(msg: str) -> None:
         STEP["log"].append(msg)
+        timed.append((time.monotonic() - t0, msg))
 
     def progress(phase: str, done: int, total: int) -> None:
         if STEP["stop"]:
             raise Stopped
+        now = time.monotonic() - t0
+        if phases and phases[-1][0] == phase:
+            phases[-1][2:] = [done, total]
+        else:
+            phases.append([phase, now, done, total])
         STEP.update(phase=phase, done=done, total=total)
 
     slot, client = context.slot, context.client   # `after` builds UI: in the page that started the step
@@ -463,6 +491,8 @@ def run_step(name: str, work: Callable[[Callable, Callable], None], after: Calla
             STEP["error"] = str(e) or type(e).__name__
             log(f"error: {STEP['error']}")
         finally:
+            if timing_file:
+                write_timing(timing_file, name, step_state(), phases, timed, time.monotonic() - t0)
             STEP["running"] = False
     background_tasks.create(task())
 

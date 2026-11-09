@@ -346,7 +346,9 @@ def class_list_choice(folder: Path) -> None:
             write_roster(students, folder / CLASS_LIST)
             save_config(folder, exam_config(folder) | {"read_class_list": "folder"})
             ui.notify(f"Class list saved: {len(students)} students")
-            ui.navigate.to("/scan")
+            ui.notify("New class list: read the copies again (Read) to match the students to it.",
+                      type="warning", timeout=4000)
+            ui.timer(4, lambda: ui.navigate.to("/scan"), once=True)   # the page reload would hide the messages
 
         if not own:
             apply()
@@ -438,6 +440,8 @@ def register() -> None:
                 else:
                     theme.status("info", "No scans yet: put the copier files in the scans folder, or add them.")
                 with ui.row().classes("w-full justify-end items-center gap-4 mt-auto"):   # the card's buttons: bottom right
+                    ui.button("Refresh", icon="refresh",
+                              on_click=lambda: ui.navigate.to("/scan")).props("flat dense")
                     ui.button("Open scans folder", icon="folder_open",
                               on_click=lambda: open_path(folder / "scans")).props("flat dense")
                     # pick_path calls back synchronously: the copy (async) runs from a timer
@@ -507,4 +511,5 @@ def register() -> None:
                 ui.notify("The model is busy: wait for it, or cancel it (top right)", type="warning")
                 return
             run_step("Read", scan_and_read(folder, roster, identify),
-                     lambda: A.load_work(read_dir(folder)))
+                     lambda: A.load_work(read_dir(folder)),
+                     timing_file=read_dir(folder) / "read_timing.log")

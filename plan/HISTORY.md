@@ -157,3 +157,6 @@
 2026-11-09 13:30 — Grading, blue-line bar: X and ~ are placed at the middle of the blue line (below the text), not the middle of the gap
 2026-11-09 14:00 — Grading, blue-line bar: erasing (or undoing) the X or ~ placed from the bar brings the gap's blue line back (gap_reviews.mark_id; delete_mark removes the review)
 2026-11-09 14:30 — Grading, blue-line bar: X and ~ labels red and bold; the rubber replaced by a green tick standing in for the blue line (screen only: a gap_reviews row without a mark; the Erase tool or undo brings the line back)
+2026-11-09 12:07 — Scan and read, card 3 (Scans): Refresh button (reloads the page, recounting the scans) left of Open scans folder
+2026-11-09 12:08 — Scan and read, card 4: importing a class list shows a warning to read the copies again (the page reloads after 4 s)
+2026-11-09 12:17 — Read: read_timing.log in the read folder (duration of each phase and the log with elapsed seconds), written by run_step(timing_file=) when the step ends
