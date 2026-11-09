@@ -95,6 +95,7 @@ def delete_mark(store: Store, mark_id: int) -> None:
         return
     with store.db:
         store.db.execute("DELETE FROM marks WHERE id = ?", (mark_id,))
+        store.db.execute("DELETE FROM gap_reviews WHERE mark_id = ?", (mark_id,))   # its gap's blue zigzag comes back
         if row["source"] == "auto":
             store.db.execute("UPDATE marks SET source = 'manual' WHERE copy = ? AND question = ? AND part = ?",
                              (row["copy"], row["question"], row["part"]))

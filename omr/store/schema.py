@@ -189,6 +189,13 @@ CREATE TABLE IF NOT EXISTS manual_scores (  -- a score typed by the corrector (t
     score    REAL NOT NULL,              -- weighted points, 0 to the item's weight
     PRIMARY KEY (copy, question, part)
 );
+CREATE TABLE IF NOT EXISTS gap_reviews (  -- a gap whose blue zigzag the corrector dealt with (marked or removed): never shown again
+    copy     INTEGER NOT NULL,
+    question TEXT NOT NULL, part TEXT NOT NULL,
+    n        INTEGER NOT NULL,           -- gap number
+    mark_id  INTEGER,                    -- the X or ~ the corrector placed from the bar; NULL: the green tick. Erasing either brings the zigzag back
+    PRIMARY KEY (copy, question, part, n)
+);
 CREATE TABLE IF NOT EXISTS grade_overrides (  -- a letter grade chosen by the corrector (Results), over the computed one
     copy   INTEGER PRIMARY KEY,
     letter TEXT NOT NULL

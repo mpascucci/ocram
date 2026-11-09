@@ -35,6 +35,7 @@ class View:
     # crops of its gaps (what the model transcribes, one by one)
     gaps: list["View"] = field(default_factory=list)
     wrong: set[int] = field(default_factory=set)   # the gaps shown with a zigzag (g.wrong_gaps): a visual help
+    ticked: set[int] = field(default_factory=set)   # the gaps shown with a green tick instead (g.gap_ticks)
 
     def __post_init__(self) -> None:
         if self.shown is None:
@@ -71,7 +72,8 @@ def gaps_view(store, copy: int, item: g.Item, crops: list) -> View | None:
         write_png(path, crop_mm(read_png(aligned), x0, y0, x1 - x0, y1 - y0))
     gaps = [View(CTX.work / c["image"], c["page"], c["x"], c["y"], c["w"], c["h"], c["n"]) for c in crops]
     wrong = g.wrong_gaps(store, copy, item, [gap.n for gap in gaps])
-    return shown_taller(store, View(path, block.page, x0, y0, x1 - x0, y1 - y0, 1, gaps=gaps, wrong=wrong),
+    return shown_taller(store, View(path, block.page, x0, y0, x1 - x0, y1 - y0, 1, gaps=gaps, wrong=wrong,
+                                  ticked=g.gap_ticks(store, copy, item)),
                         copy, item)
 
 

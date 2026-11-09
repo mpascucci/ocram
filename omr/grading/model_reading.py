@@ -30,12 +30,39 @@ def wrong_gaps(store: Store, copy: int, item: Item, gaps: list[int]) -> set[int]
     """The gaps (by number) whose transcription is empty or differs from the solution: a visual help
     for the corrector only, never a mark. A gap not transcribed yet is not judged."""
     wrong = set()
+    reviewed = {r["n"] for r in store.db.execute(
+        "SELECT n FROM gap_reviews WHERE copy = ? AND question = ? AND part = ?", (copy, item.question, item.part))}
     for n in gaps:
+        if n in reviewed:   # the corrector dealt with it (review_gap): no zigzag, whatever is transcribed later
+            continue
         text = transcription(store, copy, item, n)
         solution = item.areas[n - 1][1] if n <= len(item.areas) else ""
         if text is not None and solution and not _same_answer(text, solution):
             wrong.add(n)
     return wrong
+
+
+def review_gap(store: Store, copy: int, item: Item, n: int, mark_id: int | None = None) -> None:
+    """The corrector dealt with a gap's blue zigzag: it is not shown again. `mark_id`: the mark placed
+    for it (delete_mark then brings the zigzag back); None when the line was only removed."""
+    with store.db:
+        store.db.execute("INSERT OR IGNORE INTO gap_reviews VALUES (?, ?, ?, ?, ?)",
+                         (copy, item.question, item.part, n, mark_id))
+
+
+def gap_ticks(store: Store, copy: int, item: Item) -> set[int]:
+    """The gaps (by number) the corrector ticked in the blue-line bar: a green tick on screen in place of the
+    zigzag (never printed, never counted), until it is erased."""
+    return {r["n"] for r in store.db.execute(
+        "SELECT n FROM gap_reviews WHERE copy = ? AND question = ? AND part = ? AND mark_id IS NULL",
+        (copy, item.question, item.part))}
+
+
+def unreview_gap(store: Store, copy: int, item: Item, n: int) -> None:
+    """A gap's tick erased: its blue zigzag comes back (if the transcription still differs)."""
+    with store.db:
+        store.db.execute("DELETE FROM gap_reviews WHERE copy = ? AND question = ? AND part = ? AND n = ?",
+                         (copy, item.question, item.part, n))
 
 
 def model_progress(store: Store, item: Item) -> tuple[int, int, int]:

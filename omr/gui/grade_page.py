@@ -197,6 +197,14 @@ def zero_overlay(view: View) -> str:
     return f'<line x1="0" y1="{top + h / 2:.0f}" x2="{w}" y2="{top + h / 2:.0f}" {stroke} />'   # one line: struck
 
 
+TICK_GREEN = "#2e7d32"   # the corrector's tick on a gap (screen only)
+
+
+def zigzag_y(y: float, h: float) -> float:
+    """The page height (mm) of the middle of a gap's blue zigzag, under its text (the gap's top and height)."""
+    return y + h - GAP_PAD_Y_MM + (6 + 2.5) / PX_PER_MM   # zigzag(): 6 px below, amplitude 5 px
+
+
 def zigzag(view: View, gap: View) -> str:
     """A blue zigzag under the whole length of a gap, like a spelling checker's."""
     (x0, y), (x1, _) = view.to_px(gap.x + CTX.layout.gap_pad_mm, gap.y + gap.h - GAP_PAD_Y_MM), \
@@ -205,7 +213,12 @@ def zigzag(view: View, gap: View) -> str:
     step, amp = 12, 5
     points = [(x0 + k * step, y + (amp if k % 2 else 0)) for k in range(int((x1 - x0) / step) + 1)]
     points.append((x1, y + (amp if len(points) % 2 == 0 else 0)))
-    return (f'<polyline fill="none" stroke="{SCREEN_ONLY}" stroke-width="3" stroke-linejoin="round" points="'
+    (bx0, by0), (bx1, by1) = view.to_px(gap.x, gap.y), view.to_px(gap.x + gap.w, gap.y + gap.h)
+    box = ",".join(f"{v:.4f}" for v in (bx0 / (view.w * PX_PER_MM), by0 / (view.sh * PX_PER_MM),
+                                       bx1 / (view.w * PX_PER_MM), by1 / (view.sh * PX_PER_MM)))
+    # (class and data-box: the page's script thickens the line and shows a hand under the mouse)
+    return (f'<polyline class="omr-zigzag" data-box="{box}" fill="none" stroke="{SCREEN_ONLY}" stroke-width="3" '
+            f'stroke-linejoin="round" points="'
             + " ".join(f"{px:.0f},{py:.0f}" for px, py in points) + '" />')
 
 
@@ -224,6 +237,12 @@ def svg_overlay(view: View, marks: list, comments: list, hands: list = ()) -> st
         for gap in view.gaps:   # a zigzag under a gap whose transcription differs from the solution
             if gap.n in view.wrong:
                 out.append(zigzag(view, gap))
+            elif gap.n in view.ticked:   # the corrector's tick, in place of the zigzag: on screen only
+                cx, cy = view.to_px(gap.x + gap.w / 2, zigzag_y(gap.y, gap.h))
+                d = 1.8 * PX_PER_MM
+                out.append(f'<path d="M{cx - 0.8 * d:.0f},{cy:.0f} L{cx - 0.2 * d:.0f},{cy + 0.7 * d:.0f} '
+                           f'L{cx + 0.9 * d:.0f},{cy - 0.8 * d:.0f}" fill="none" stroke="{TICK_GREEN}" stroke-width="8" '
+                           'stroke-linecap="round" stroke-linejoin="round" />')
     ink = "#1565c0" if any(m["kind"] == g.MANUAL for m in marks) else "#d00"   # blue: shown, not counted
     for m in marks:
         if m["page"] != view.page or m["kind"] == g.ZERO:   # 0 points: drawn above, over the whole answer
@@ -940,7 +959,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     # (the wrapper is as large as the image: the live comment box is placed in it, in %)
                     with ui.element("div").classes("relative").style(f"width: {view.w * px_per_mm:.0f}px; max-width: 100%"):
                         image = ui.interactive_image(media(view.shown), content=svg_overlay(view, marks, comments, hands),
-                                                     on_mouse=on_click, events=["click"], cross="red", sanitize=False
+                                                     on_mouse=on_click, events=["click"], sanitize=False
                                                      ).classes("omr-answer-image border cursor-crosshair").style(
                                                          f"width: {view.w * px_per_mm:.0f}px; max-width: 100%")
                     stampable(image, copy, it, view)
@@ -1064,7 +1083,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             with ui.element("div").classes("min-w-0").style("max-width: 100%; overflow: auto; max-height: calc(100vh - 16rem)"):
                 with ui.element("div").classes("relative").style(f"width: {view.w * px_per_mm:.0f}px; max-width: 100%"):
                     image = ui.interactive_image(media(view.shown), content=svg_overlay(view, marks, comments, hands),
-                                                 on_mouse=on_click, events=["click"], cross="red", sanitize=False
+                                                 on_mouse=on_click, events=["click"], sanitize=False
                                                  ).classes("omr-answer-image border cursor-crosshair").style(
                                                      f"width: {view.w * px_per_mm:.0f}px; max-width: 100%")
                 stampable(image, copy, it, view)
@@ -1139,7 +1158,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     with ui.element("div").classes("relative").style(
                             f"width: {min(view.w, column_mm) * px_per_mm:.0f}px; max-width: 100%"):
                         stampable(ui.interactive_image(media(view.shown), content=svg_overlay(view, marks, comments, hands),
-                                             on_mouse=on_click, events=["click"], cross="red", sanitize=False
+                                             on_mouse=on_click, events=["click"], sanitize=False
                                              ).classes("omr-answer-image border cursor-crosshair").style(
                                                  f"width: {min(view.w, column_mm) * px_per_mm:.0f}px; max-width: 100%"),
                                   copy, it, view)
@@ -1203,6 +1222,13 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         """A tap on an answer at (px, py) of its image, in Grading or Compare: the chosen tool.
         `host` is the element holding the image (the live comment box goes in it)."""
         x, y = view.to_page(px, py)
+        close_gap_bar()   # a bar left open by an earlier click: any click closes it
+        zero = g.is_zero(db(), copy, it)
+        gap = next((gp for gp in view.gaps if gp.n in view.wrong and not zero
+                    and gp.x <= x <= gp.x + gp.w and gp.y <= y <= gp.y + gp.h), None)
+        if gap is not None and host is not None:   # a click on a blue zigzag's gap: what to do with it
+            gap_bar(copy, it, view, gap, px, py, host)
+            return
         if state["tool"] in ("X", "~"):
             if g.manual_score(db(), copy, it) is not None:
                 ui.notify("Manual score: no marks (turn it off to mark)", timeout=1500)
@@ -1232,6 +1258,45 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         elif state["tool"] == "erase":
             erase_near(copy, it, view.page, x, y)
         # the finger: nothing
+
+    def close_gap_bar() -> None:
+        bar = state.pop("gap_bar", None)
+        if bar is not None and not bar.is_deleted:
+            bar.delete()
+
+    def gap_bar(copy: int, it: g.Item, view: View, gap: View, px: float, py: float, host) -> None:
+        """A small bar of buttons at the click on a gap's blue zigzag: X or ~ mark the gap (at the
+        middle of its blue line) and the zigzag goes; the green tick replaces it with a tick (on screen
+        only, never printed or counted). Either way the gap is remembered (g.review_gap) and a new
+        transcription doesn't bring the zigzag back; erasing the mark or the tick brings it back. Marks
+        are added even with a manual score (they are shown, not counted)."""
+        def choose(kind: str | None) -> None:
+            close_gap_bar()
+            mark_id = None
+            if kind:
+                state["copy"] = copy
+                mark_id = g.add_mark(db(), copy, it, view.page, gap.x + gap.w / 2, zigzag_y(gap.y, gap.h), kind)
+                done(("mark", mark_id))
+            g.review_gap(db(), copy, it, gap.n, mark_id)
+            if not kind:
+                state["copy"] = copy
+                done(("tick", gap.n))
+            redraw(copy)
+        left = min(max(100 * px / (view.w * PX_PER_MM), 0), 100)
+        top = min(max(100 * py / (view.sh * PX_PER_MM), 0), 95)
+        with host:
+            with ui.row().classes("absolute no-wrap gap-1 bg-white shadow-2 rounded-borders p-1").style(
+                    f"left: {left:.2f}%; top: {top:.2f}%; z-index: 20").mark("gap-bar") as bar:
+                outline = "outline dense no-caps color=grey-7"
+                for label, kind, tip, mark in (("X", "X", "1 error", "gap-bar-X"), ("~", "~", "½ error", "gap-bar-tilde")):
+                    with ui.button(on_click=lambda kind=kind: choose(kind)).props(outline).classes("w-12") \
+                            .tooltip(tip).mark(mark):
+                        ui.label(label).style("color: #d00; font-weight: bold; font-size: 1rem")
+                with ui.button(on_click=lambda: choose(None)).props(outline).classes("w-12") \
+                        .tooltip("Tick: replaces the blue line (on screen only; erase the tick to bring it back)") \
+                        .mark("gap-bar-tick"):
+                    ui.icon("check").style(f"color: {TICK_GREEN}; font-size: 1.4rem; font-weight: bold")
+        state["gap_bar"] = bar
 
     def redraw(copy: int) -> None:
         """After a change on `copy`: in Compare only its row, else the answer and its header."""
@@ -1548,10 +1613,14 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         # (with a manual score the marks stay shown but don't count: none undone by the history)
         marks = set() if g.manual_score(db(), copy, it) is not None else {m["id"] for m in g.marks_of(db(), copy, it)}
         hands = {h["id"] for h in g.handwriting_of(db(), copy, it)}
+        ticks = g.gap_ticks(db(), copy, it)
         while actions:   # skipping those erased meanwhile
             kind, ident = actions.pop()
-            if ident in (marks if kind == "mark" else hands):
-                (g.delete_mark if kind == "mark" else g.delete_handwriting)(db(), ident)
+            if ident in {"mark": marks, "tick": ticks}.get(kind, hands):
+                if kind == "tick":
+                    g.unreview_gap(db(), copy, it, ident)
+                else:
+                    (g.delete_mark if kind == "mark" else g.delete_handwriting)(db(), ident)
                 redraw(copy)
                 return
         made = [m for m in g.shown_marks(db(), copy, it) if m["kind"] in ("X", "~")]
@@ -1567,6 +1636,9 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 if m["page"] == page and m["kind"] != g.MANUAL]
         near += [(math.hypot(c["x"] - x, c["y"] - y), "comment", c["id"]) for c in g.comments_of(store, copy, it)
                  if c["page"] == page]
+        ticks = g.gap_ticks(store, copy, it)   # the green ticks of the gaps: erased like a mark
+        near += [(math.hypot(c["x"] + c["w"] / 2 - x, zigzag_y(c["y"], c["h"]) - y), "tick", c["n"])
+                 for c in g.crops_of(store, copy, it) if c["n"] in ticks and c["page"] == page]
         near = [n for n in near if n[0] < ERASE_RADIUS_MM]   # the disk the eraser shows under the pointer
         if not near:   # a handwriting goes whole, when the tap touches its ink
             hand = g.handwriting_at(store, copy, it, page, x, y)
@@ -1577,7 +1649,10 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 redraw(copy)
             return
         _, kind, ident = min(near)
-        (g.delete_mark if kind == "mark" else g.delete_comment)(store, ident)
+        if kind == "tick":
+            g.unreview_gap(store, copy, it, ident)
+        else:
+            (g.delete_mark if kind == "mark" else g.delete_comment)(store, ident)
         redraw(copy)
 
     def place_comment(copy: int, it: g.Item, view: View, text: str) -> None:
@@ -1899,8 +1974,28 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         }},
         // a note: its number in an orange disk
         'note': '<circle r="22" fill="#f90" stroke="#d00" stroke-width="3" /><text y="11" font-size="32" text-anchor="middle">n</text>'}};
+      // a gap with a blue zigzag under the mouse: the line thicker and a hand (a click opens the X / ~ / rubber bar,
+      // whatever the tool), no preview of the tool
+      const overGap = e => {{
+        const box = e.target.closest && e.target.closest('.omr-answer-image');
+        let hit = false;
+        if (box) {{
+          const r = box.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+          box.querySelectorAll('.omr-zigzag').forEach(z => {{
+            const [x0, y0, x1, y1] = z.dataset.box.split(',').map(Number);
+            const on = fx >= x0 && fx <= x1 && fy >= y0 && fy <= y1;
+            z.setAttribute('stroke-width', on ? 8 : 3);
+            hit = hit || on;
+          }});
+          box.style.cursor = hit ? 'pointer' : '';
+        }} else {{
+          document.querySelectorAll('.omr-zigzag').forEach(z => z.setAttribute('stroke-width', 3));
+        }}
+        return hit;
+      }};
       document.addEventListener('pointermove', e => {{
-        const area = e.pointerType != 'touch' && e.buttons == 0 && shapes[window.omrTool]
+        const hit = overGap(e);
+        const area = !hit && e.pointerType != 'touch' && e.buttons == 0 && shapes[window.omrTool]
                      && e.target.closest && e.target.closest('.omr-answer-image');
         const img = area && area.querySelector('img');
         if (!img || !img.naturalWidth) {{ ghost.style.display = 'none'; return; }}

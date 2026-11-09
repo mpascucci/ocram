@@ -150,3 +150,10 @@
 2026-11-06 23:15 — Settings page, GUI settings tab: the tablet settings (stamp pen, swipe help) regrouped under a Tablet heading
 2026-11-06 23:30 — Settings: the page background colour setting removed (the page is always the light grey; gui.toml's page_color is ignored)
 2026-11-07 12:00 — Refactoring stage 2 (rest): omr/store.py became the package omr/store/ (schema.py: SQL tables and flag names; __init__.py: the Store class, re-exporting them); moves only, tables and columns untouched
+2026-11-09 12:00 — Grading, fill the gaps: a click on a blue zigzag opens a bar (X, ~, eraser); X and ~ mark the gap (also with a manual score, not counted), the eraser only removes the line; either way the gap is remembered (new table gap_reviews) and a new transcription doesn't bring the line back
+2026-11-09 12:30 — Grading, blue zigzag: under the mouse the line is thicker and the pointer a hand, whatever the tool, with no tool preview
+2026-11-09 13:00 — Grading: the red aiming lines (vertical and horizontal) of the X and ~ tools removed from the answer images
+2026-11-09 13:15 — Grading, blue-line bar: the three buttons the same width and outlined
+2026-11-09 13:30 — Grading, blue-line bar: X and ~ are placed at the middle of the blue line (below the text), not the middle of the gap
+2026-11-09 14:00 — Grading, blue-line bar: erasing (or undoing) the X or ~ placed from the bar brings the gap's blue line back (gap_reviews.mark_id; delete_mark removes the review)
+2026-11-09 14:30 — Grading, blue-line bar: X and ~ labels red and bold; the rubber replaced by a green tick standing in for the blue line (screen only: a gap_reviews row without a mark; the Erase tool or undo brings the line back)
