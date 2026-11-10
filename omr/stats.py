@@ -198,7 +198,7 @@ def summary(store: Store, layout=None, context: dict | None = None, exclude=froz
     `exclude` (students who asked to be left out); never an identifier, a copy number, a name or a
     text. `context`: the CONTEXT_KEYS typed by the corrector; `layout` tells fill the gaps apart."""
     out: list[dict] = []
-    keep = {c for c in store.copies() if c not in exclude}
+    keep = {c for c in store.graded_copies() if c not in exclude}
     n_all = len(keep)
 
     def add(section, measure, value=None, *, qtype="", device="", n_copies=n_all, values=None):

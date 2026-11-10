@@ -401,7 +401,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     def item_copies() -> list[int]:
         # every copy is shown, even with the page missing from the scan (nothing to grade there)
         store = db()
-        return [c for c in store.copies() if not state["only_todo"] or to_grade(store, c, state["item"])]
+        return [c for c in store.graded_copies() if not state["only_todo"] or to_grade(store, c, state["item"])]
 
     def next_to_grade() -> g.Item | None:
         """The next item in exam order (after the current one, then from the start) with an answer
@@ -409,7 +409,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         store = db()
         its = g.items(store)
         k = next(n for n, i in enumerate(its) if i.key == state["item"].key)
-        return next((i for i in its[k + 1:] + its[:k] if any(to_grade(store, c, i) for c in store.copies())),
+        return next((i for i in its[k + 1:] + its[:k] if any(to_grade(store, c, i) for c in store.graded_copies())),
                     None)
 
     def jump(it: g.Item) -> None:
@@ -598,7 +598,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         those that can be graded (not on a page missing from the scan)."""
         store = db()
         it = state["item"]
-        statuses = [st for c in store.copies()
+        statuses = [st for c in store.graded_copies()
                     if (st := g.answer_status(store, c, it)) != "absent" or scanned(store, c, it)]
         graded = sum(st == "done" for st in statuses)
         complete = bool(statuses) and graded == len(statuses)
@@ -615,7 +615,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         """The grid's table: every item (a row) of every copy (a column), a square each: green
         confirmed, red not, grey on a page missing from the scan; `here` (item key, copy) outlined."""
         store = db()
-        copies = store.copies()
+        copies = store.graded_copies()
         colour = {"done": "#21ba45", "missing": "#d1d5db"}
         rows = []
         for it in items:
@@ -700,7 +700,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     def copy_nav(copy: int) -> None:
         """The left of the answer header: previous / next copy, which copy of how many."""
         ui.button(icon="arrow_back", on_click=lambda: arrow(go, -1)).props("flat dense" + big)
-        ui.label(f"Copy {copy}/{len(db().copies())}").classes("text-lg font-bold")
+        ui.label(f"Copy {copy}/{len(db().graded_copies())}").classes("text-lg font-bold")
         ui.button(icon="arrow_forward", on_click=lambda: arrow(go, 1)).props("flat dense" + big)
 
     @ui.refreshable
@@ -887,7 +887,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             stats.record(store, "shown", None if state["compare"] else copy, it)
         state["next_item"] = None   # offered below (Enter) once the item is fully confirmed
         if state["compare"]:   # every copy, whatever Hide confirmed says
-            compare_view(store, it, store.copies())
+            compare_view(store, it, store.graded_copies())
             return
         if copy is None and not state["only_todo"]:
             ui.label("No answers to show for this item.")

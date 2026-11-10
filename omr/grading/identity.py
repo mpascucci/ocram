@@ -137,7 +137,18 @@ def confirm_typed_student(store: Store, copy: int, first_name: str, last_name: s
     return key
 
 
+def assign_none(store: Store, copy: int) -> None:
+    """The corrector marks a sheet as blank / not assigned: it belongs to no student and is left
+    out of grading, results and export (`Store.graded_copies`)."""
+    with store.db:
+        store.db.execute("""INSERT INTO sheets (copy, identifier, status) VALUES (?, NULL, 'unassigned')
+                            ON CONFLICT (copy) DO UPDATE SET identifier = NULL, status = 'unassigned'""", (copy,))
+    stats.record(store, "unassign", copy)
+
+
 def unconfirm_student(store: Store, copy: int) -> None:
+    """Undo a confirmation or an 'unassigned': back to the proposal, or to unidentified."""
     with store.db:
         store.db.execute("UPDATE sheets SET status = 'proposed' WHERE copy = ? AND identifier IS NOT NULL", (copy,))
+        store.db.execute("UPDATE sheets SET status = 'unidentified' WHERE copy = ? AND status = 'unassigned'", (copy,))
     stats.record(store, "unconfirm", copy)

@@ -41,7 +41,7 @@ def export_page() -> None:
         stats.record(db(), "export", scores=scores, pdfs=pdfs)
         s = CTX.settings
         items = g.items(db())
-        letters = final_letters(db(), exam_grading()[0], {c: g.sheet_score(db(), c, items) for c in db().copies()})
+        letters = final_letters(db(), exam_grading()[0], {c: g.sheet_score(db(), c, items) for c in db().graded_copies()})
 
         book = s["export_format"] != "csv"   # the letter grades and the plots in sheets: workbooks only
         options = export_options(folder)

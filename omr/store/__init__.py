@@ -310,6 +310,13 @@ class Store:
         return [r[0] for r in self.db.execute(
             f"SELECT DISTINCT copy FROM pages WHERE copy IS NOT NULL AND {USED} ORDER BY copy")]
 
+    def graded_copies(self) -> list[int]:
+        """The copies that count (grading, results, export, statistics): `copies()` without the
+        sheets the corrector marked unassigned (blank, or belonging to nobody), which are left out
+        as if they did not exist."""
+        out = {r[0] for r in self.db.execute("SELECT copy FROM sheets WHERE status = 'unassigned'")}
+        return [c for c in self.copies() if c not in out]
+
     def flags(self) -> list[sqlite3.Row]:
         """All the flags and warnings, open first."""
         return self.db.execute(

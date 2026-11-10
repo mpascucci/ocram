@@ -26,11 +26,13 @@ def export_scores(store: Store, path: Path, id_label: str = DEFAULT_LABEL, lette
     column = letters is not None and not excel
     items = g.items(store)
     warnings = []
+    graded = set(store.graded_copies())
+    warnings += [f"copy {c}: unassigned, left out" for c in store.copies() if c not in graded]
     rows = []
     taken = set()
     percents = {}
     per_item: dict[str, list[float]] = {i.key: [] for i in items}   # each answer's points, % of its weight
-    for copy in store.copies():
+    for copy in store.graded_copies():
         sh = g.sheet(store, copy)
         st = g.student(store, sh["identifier"]) if sh else None
         taken.add(sh["identifier"] if sh else None)

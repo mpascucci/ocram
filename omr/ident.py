@@ -205,7 +205,7 @@ def identify(store: Store, layout: Layout, students: list[Student], transcribe: 
     (without them the client keeps its own)."""
     summary = IdSummary()
     images = store.page_images()
-    confirmed = {r["copy"] for r in store.db.execute("SELECT copy FROM sheets WHERE status = 'confirmed'")}
+    confirmed = {r["copy"] for r in store.db.execute("SELECT copy FROM sheets WHERE status IN ('confirmed', 'unassigned')")}
     copies = [c for c in store.copies() if c not in confirmed]
     with_page1 = [c for c in copies if (c, 1) in images]
     summary.sheets = len(with_page1)
@@ -348,7 +348,7 @@ def is_perfect(sheet, perfect_min: float = PERFECT_MIN, margin_min: float = MARG
 
 def sheet_note(store: Store, sheet, good_min: float = GOOD_MIN, margin_min: float = MARGIN_MIN) -> str:
     """Why a sheet not yet confirmed needs a look ("" if it doesn't); the thresholds as `is_clear`."""
-    if sheet is None or sheet["status"] == "confirmed":
+    if sheet is None or sheet["status"] in ("confirmed", "unassigned"):
         return ""
     others = same_student(store).get(sheet["copy"])
     if others:

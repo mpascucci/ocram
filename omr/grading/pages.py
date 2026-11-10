@@ -55,8 +55,8 @@ def suggest_assignment(store: Store, page_id: int, n_pages: int) -> tuple[int, i
 
 
 def unconfirmed(store: Store) -> list[int]:
-    """Copies whose student isn't confirmed yet (Identification)."""
-    confirmed = {r[0] for r in store.db.execute("SELECT copy FROM sheets WHERE status = 'confirmed'")}
+    """Copies whose student isn't confirmed yet (Identification); a sheet marked unassigned is settled."""
+    confirmed = {r[0] for r in store.db.execute("SELECT copy FROM sheets WHERE status IN ('confirmed', 'unassigned')")}
     return [c for c in store.copies() if c not in confirmed]
 
 
@@ -81,7 +81,7 @@ def export_blocked(store: Store) -> str:
     if why:
         return why
     all_items = items(store)
-    n = sum(sheet_score(store, c, all_items).to_grade for c in store.copies())
+    n = sum(sheet_score(store, c, all_items).to_grade for c in store.graded_copies())
     return f"Finish grading first (Grading: {n} answer{'s' * (n > 1)} to grade)" if n else ""
 
 

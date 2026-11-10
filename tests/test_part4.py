@@ -396,6 +396,30 @@ def test_confirm_student(store):
     assert g.sheet(store, 1)["status"] == "proposed"
 
 
+def test_unassigned_sheet_is_left_out(store, tmp_path):
+    """A sheet marked blank / not assigned counts as settled and disappears from grading and export."""
+    from omr.export import export_scores
+    from omr.ident import sheet_note
+    copies = store.copies()
+    for c in copies[:-1]:
+        g.confirm_student(store, c, ROSTER[c - 1][2])
+    last = copies[-1]
+    assert last in g.unconfirmed(store) and g.ident_blocked(store)
+    g.assign_none(store, last)
+    assert g.sheet(store, last)["status"] == "unassigned" and g.sheet(store, last)["identifier"] is None
+    assert last not in g.unconfirmed(store) and not g.ident_blocked(store)
+    assert store.graded_copies() == copies[:-1] and store.copies() == copies   # Read keeps every sheet
+    assert sheet_note(store, g.sheet(store, last)) == ""
+    csv_path = tmp_path / "scores.csv"
+    warnings = export_scores(store, csv_path)
+    assert f"copy {last}: unassigned, left out" in warnings
+    assert not any(f"copy {last}:" in w for w in warnings if "unassigned" not in w)
+    assert len(csv_path.read_text(encoding="utf-8").splitlines()) - 1 >= len(copies) - 1
+    g.unconfirm_student(store, last)       # Undo: back to undecided, blocking again
+    assert g.sheet(store, last)["status"] == "unidentified" and g.ident_blocked(store)
+    assert store.graded_copies() == copies
+
+
 def test_page_pdf(store, tmp_path):
     out = g.page_pdf(store, 1, 1, tmp_path / "p.pdf")
     doc = pymupdf.open(out)

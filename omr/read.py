@@ -106,7 +106,7 @@ def apply_printed(store: Store, printed: dict[int, str], students: list[Student]
             if not identifier:
                 continue
             row = store.db.execute("SELECT status FROM sheets WHERE copy = ?", (copy,)).fetchone()
-            if row and row["status"] == "confirmed":
+            if row and row["status"] in ("confirmed", "unassigned"):
                 continue
             store.db.execute("""INSERT INTO sheets (copy, identifier, status, clear) VALUES (?, ?, 'confirmed', 1)
                                 ON CONFLICT (copy) DO UPDATE SET identifier = excluded.identifier, status = 'confirmed'""",

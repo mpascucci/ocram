@@ -217,7 +217,7 @@ def results_page() -> None:
         return
     stats.record(store, "shown")
     items = g.items(store)
-    copies = store.copies()
+    copies = store.graded_copies()
     scores = {c: g.sheet_score(store, c, items) for c in copies}
     sheets = {c: g.sheet(store, c) for c in copies}
 

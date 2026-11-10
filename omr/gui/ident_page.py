@@ -11,7 +11,7 @@ from .app import CTX, db, header, media, need_work, on_job_end
 from .page_helpers import remember
 
 
-ID_COLOR = {"confirmed": "positive", "proposed": "orange", "unidentified": "negative"}
+ID_COLOR = {"confirmed": "positive", "proposed": "orange", "unidentified": "negative", "unassigned": "grey-7"}
 
 
 def id_image(copy: int) -> str | None:
@@ -66,7 +66,7 @@ def ident_page() -> None:
     def match_stars(store, copy: int, s, short: bool = False) -> None:
         """A read-only star bar, 0 to 5 in half stars: how well the sheet's student (the selected one, else the
         best candidate) matches what the model read: 5 identical, 0 nothing in common. With a class list only."""
-        cands = g.candidates(store, copy) if listed else []
+        cands = g.candidates(store, copy) if listed and not (s and s["status"] == "unassigned") else []
         if not cands:
             return
         chosen = s["identifier"] if s and s["identifier"] else None
@@ -82,10 +82,11 @@ def ident_page() -> None:
     def confirmed_row(store, copy: int, s) -> None:
         """A confirmed sheet in one line: the student, Show (the full card) and Undo."""
         who = g.student(store, s["identifier"]) if s["identifier"] else None
-        name = f"{who['first_name']} {who['last_name']}" if who else "?"
+        unassigned = s["status"] == "unassigned"
+        name = "Blank / not assigned (left out)" if unassigned else f"{who['first_name']} {who['last_name']}" if who else "?"
         with ui.card().classes("w-full py-1"):
             with ui.row().classes("w-full items-center gap-3 no-wrap"):
-                ui.icon("check_circle", color="positive", size="sm")
+                ui.icon("block" if unassigned else "check_circle", color="grey-7" if unassigned else "positive", size="sm")
                 ui.label(str(copy)).classes("font-bold")
                 match_stars(store, copy, s, short=True)
                 ui.label(name).classes("grow")
@@ -99,6 +100,8 @@ def ident_page() -> None:
         status = s["status"] if s else "unidentified"
         if status in ("confirmed", "unidentified"):
             return status
+        if status == "unassigned":
+            return "confirmed"   # settled: listed with the confirmed sheets
         if listed and not note and is_clear(s, *thresholds()):
             return "perfect" if perfect(s) else "good"
         return "unclear"
@@ -173,7 +176,8 @@ def ident_page() -> None:
         sheet: one line, unless opened with Show)."""
         s = g.sheet(store, copy)
         status = s["status"] if s else "unidentified"
-        if status == "confirmed" and copy not in shown:
+        settled = status in ("confirmed", "unassigned")
+        if settled and copy not in shown:
             confirmed_row(store, copy, s)
             return
         # the name crop on top, what to check and confirm below it
@@ -182,7 +186,7 @@ def ident_page() -> None:
                 ui.label(f"Copy {copy}").classes("text-lg font-bold")
                 ui.badge(status, color=ID_COLOR.get(status, "grey"))
                 match_stars(store, copy, s)
-                if status == "confirmed":
+                if settled:
                     ui.space()
                     ui.button("Hide", icon="expand_less", on_click=lambda copy=copy: (
                         shown.discard(copy), sheet_list.refresh())).props("flat dense")
@@ -209,15 +213,18 @@ def ident_page() -> None:
             current = s["identifier"] if s and s["identifier"] else None
             if current and current not in cand_opts and current not in options:
                 current = None
+            blank = ui.switch("Blank / not assigned", value=status == "unassigned") \
+                .tooltip("The sheet belongs to no student: it is left out of grading, results and export")
             with ui.row().classes("w-full items-center gap-2 no-wrap"):
                 select = ui.select({**cand_opts, **{k: v for k, v in options.items()
                                                     if k not in cand_opts and free(k)}},
                                    value=current if current and free(current) else None, with_input=True,
                                    label="Best Matching student").classes("grow font-bold")
-                if status == "confirmed":
+                if settled:
                     ui.button("Undo", on_click=lambda copy=copy: undo(copy)).props("flat")
-                ui.button("Confirm", icon="check", on_click=lambda copy=copy, select=select:
-                          confirm(copy, select.value)).props("color=positive")
+                select.bind_enabled_from(blank, "value", backward=lambda v: not v)
+                ui.button("Confirm", icon="check", on_click=lambda copy=copy, select=select, blank=blank:
+                          assign(copy) if blank.value else confirm(copy, select.value)).props("color=positive")
 
     def typed_student(store, copy: int, s, reading, status: str) -> None:
         """Without a class list: first name, last name and ID to type, filled with the confirmed
@@ -242,11 +249,15 @@ def ident_page() -> None:
                 ui.button(f"Use: {values['first_name']} {values['last_name']} · {values['identifier']}",
                           on_click=lambda values=values: [fields[f].set_value(v) for f, v in values.items()]) \
                     .props("flat dense no-caps").classes("text-sm")
-        with ui.row():
-            ui.button("Confirm", icon="check", on_click=lambda: confirm_typed(
+        with ui.row().classes("items-center"):
+            blank = ui.switch("Blank / not assigned", value=status == "unassigned") \
+                .tooltip("The sheet belongs to no student: it is left out of grading, results and export")
+            for f in fields.values():
+                f.bind_enabled_from(blank, "value", backward=lambda v: not v)
+            ui.button("Confirm", icon="check", on_click=lambda: assign(copy) if blank.value else confirm_typed(
                 copy, *(fields[f].value or "" for f in ("first_name", "last_name", "identifier")))) \
                 .props("color=positive")
-            if status == "confirmed":
+            if status in ("confirmed", "unassigned"):
                 ui.button("Undo", on_click=lambda: undo(copy)).props("flat")
 
     def confirm_typed(copy: int, first_name: str, last_name: str, identifier: str) -> None:
@@ -263,6 +274,11 @@ def ident_page() -> None:
             ui.notify("Choose a student first")
             return
         g.confirm_student(db(), copy, identifier)
+        shown.discard(copy)   # back to one line
+        sheet_list.refresh()
+
+    def assign(copy: int) -> None:
+        g.assign_none(db(), copy)
         shown.discard(copy)   # back to one line
         sheet_list.refresh()
 

@@ -141,13 +141,13 @@ def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | str | 
         new = sum(1 for f in files if f.resolve() not in read)
         copies = len(store.copies())
         try:
-            confirmed = store.db.execute("SELECT COUNT(*) FROM sheets WHERE status = 'confirmed'").fetchone()[0]
+            confirmed = store.db.execute("SELECT COUNT(*) FROM sheets WHERE status IN ('confirmed', 'unassigned')").fetchone()[0]
         except Exception:   # scanned, not read yet
             confirmed = 0
         flags, warnings = len(store.open_flags()), len(store.warnings())
         try:
             items = g.items(store)
-            status = [s for c in store.copies() for s in g.sheet_score(store, c, items).status.values()]
+            status = [s for c in store.graded_copies() for s in g.sheet_score(store, c, items).status.values()]
             exported = export_state(store, grading_scale.export_options(folder))
         except Exception:   # scanned, not read yet
             status, exported = [], "none"

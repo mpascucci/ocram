@@ -25,7 +25,7 @@ def overview_page() -> None:
     store = db()
     stats.record(store, "shown")
     items = g.items(store)
-    copies = store.copies()
+    copies = store.graded_copies()
     scores = {c: g.sheet_score(store, c, items) for c in copies}
     why = g.grading_blocked(store)
 

@@ -324,7 +324,7 @@ def start_job(what: str, items: list[g.Item], label: str) -> None:
         store = db()
         out = []
         for it in items:
-            for c in store.copies():
+            for c in store.graded_copies():
                 if not g.crops_of(store, c, it):     # multiple choice, missing page
                     continue
                 if what == "comment" and g.is_commented(store, c, it):

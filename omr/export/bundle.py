@@ -86,7 +86,7 @@ def export_all(store: Store, out_dir: Path, layout: Layout | None = None, id_lab
         summary.warnings = export_scores(store, summary.scores, id_label, letters if grade_in_scores else None,
                                          plots=plots)
     items = g.items(store)
-    for copy in store.copies() if pdfs else []:
+    for copy in store.graded_copies() if pdfs else []:
         sh = g.sheet(store, copy)
         st = g.student(store, sh["identifier"]) if sh else None
         name = f"{_safe(st['last_name'])}_{_safe(st['first_name'])}_c{copy:03d}" if st else f"copy{copy:03d}"

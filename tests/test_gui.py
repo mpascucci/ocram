@@ -203,6 +203,29 @@ def test_benchmark_results(work):
             printconfig.save(old)
 
 
+def test_ident_blank_not_assigned(work):
+    """The switch above Confirm marks a sheet unassigned: it is settled, shown on one line, and Undo undoes it."""
+    before = query(work, "SELECT copy, status, identifier FROM sheets WHERE copy = (SELECT MAX(copy) FROM sheets)")
+
+    async def scenario(user):
+        await user.open("/ident")
+        await user.should_see("Blank / not assigned")
+        s = Store(work)
+        g.assign_none(s, s.copies()[-1])   # what Confirm does with the switch on (backend: test_part4)
+        s.close()
+        await user.open("/ident")
+        await user.should_see("Blank / not assigned (left out)")
+    run_gui(work, scenario)
+    unassigned = [r["copy"] for r in query(work, "SELECT copy FROM sheets WHERE status = 'unassigned'")]
+    assert unassigned
+    s = Store(work)   # the working folder is shared by the tests: put the sheet back as it was
+    with s.db:
+        for row in before:
+            s.db.execute("UPDATE sheets SET status = ?, identifier = ? WHERE copy = ?",
+                         (row["status"], row["identifier"], row["copy"]))
+    s.close()
+
+
 def test_confirm_clear_proposals(work):
     async def scenario(user):
         await user.open("/ident")
