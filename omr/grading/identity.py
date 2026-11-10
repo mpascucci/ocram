@@ -141,14 +141,36 @@ def assign_none(store: Store, copy: int) -> None:
     """The corrector marks a sheet as blank / not assigned: it belongs to no student and is left
     out of grading, results and export (`Store.graded_copies`)."""
     with store.db:
+        store.db.execute("DELETE FROM absent_sheets WHERE copy = ?", (copy,))
         store.db.execute("""INSERT INTO sheets (copy, identifier, status) VALUES (?, NULL, 'unassigned')
                             ON CONFLICT (copy) DO UPDATE SET identifier = NULL, status = 'unassigned'""", (copy,))
     stats.record(store, "unassign", copy)
 
 
+def set_absent(store: Store, copy: int, absent: bool) -> None:
+    """The student of a (confirmed) sheet was absent, or no longer: the sheet is left out of grading and
+    scores 0% (`absent_score`). Nothing graded is changed or deleted, so switching it off restores the sheet."""
+    with store.db:
+        if absent:
+            store.db.execute("INSERT OR IGNORE INTO absent_sheets VALUES (?)", (copy,))
+        else:
+            store.db.execute("DELETE FROM absent_sheets WHERE copy = ?", (copy,))
+    stats.record(store, "absent", copy, on=absent)
+
+
+def absent_score(store: Store, copy: int, all_items: list[Item] | None = None) -> SheetScore:
+    """The score of an absent student's sheet: 0 on every question, 0%, nothing left to grade."""
+    all_items = all_items if all_items is not None else items(store)
+    score = SheetScore(copy, total_weight=sum(i.weight for i in all_items if not i.bonus))
+    for item in all_items:
+        score.items[item.key], score.errors[item.key], score.status[item.key] = 0.0, 0.0, "absent"
+    return score
+
+
 def unconfirm_student(store: Store, copy: int) -> None:
     """Undo a confirmation or an 'unassigned': back to the proposal, or to unidentified."""
     with store.db:
+        store.db.execute("DELETE FROM absent_sheets WHERE copy = ?", (copy,))
         store.db.execute("UPDATE sheets SET status = 'proposed' WHERE copy = ? AND identifier IS NOT NULL", (copy,))
         store.db.execute("UPDATE sheets SET status = 'unidentified' WHERE copy = ? AND status = 'unassigned'", (copy,))
     stats.record(store, "unconfirm", copy)

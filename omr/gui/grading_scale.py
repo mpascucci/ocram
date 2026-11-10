@@ -69,9 +69,18 @@ def grading_letters(spec: dict) -> list[str]:
     return [name for name, _ in grades.parse(spec["grade_scale"])]
 
 
+def absent_letter(spec: dict) -> str:
+    """The letter of an absent student's 0%: the scale's, or F on a curve (they are outside the curve)."""
+    if spec["grade_method"] == "distribution":
+        return grades.FAIL
+    return grades.letter(0.0, grades.parse(spec["grade_scale"]))
+
+
 def final_letters(store: Store, spec: dict, scores: dict) -> dict:
-    """{copy: letter} as exported: the letter chosen in Results' Override column, else the computed one."""
-    return sheet_letters(spec, scores) | {c: m for c, m in g.grade_overrides(store).items() if c in scores}
+    """{copy: letter} as exported: the letter chosen in Results' Override column, else the computed one;
+    `scores` are the graded sheets, the absent students' sheets are added (`absent_letter`)."""
+    absent = {c: absent_letter(spec) for c in store.absent_copies()}
+    return sheet_letters(spec, scores) | absent |         {c: m for c, m in g.grade_overrides(store).items() if c in scores or c in absent}
 
 
 def pairs_editor(text: str, on_change: Callable[[str], None], shares: bool) -> None:

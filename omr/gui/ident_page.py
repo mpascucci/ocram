@@ -6,7 +6,7 @@ from .. import grading as g, stats
 from ..ident import id_crop, is_clear, is_perfect, match_percent, sheet_note
 from ..scanio import read_png, write_png
 from . import theme
-from .common import open_once
+from .common import open_once, open_path
 from .app import CTX, db, header, media, need_work, on_job_end
 from .page_helpers import remember
 
@@ -23,6 +23,31 @@ def id_image(copy: int) -> str | None:
             return None
         write_png(path, id_crop(read_png(page1), CTX.layout, 150))
     return media(path)
+
+
+def open_copy(copy: int) -> None:
+    """The copy's first page (the name boxes), as scanned, in the system's viewer."""
+    from .grade_page import page_pdf_file
+    pdf = page_pdf_file(copy, 1)
+    if pdf is None:
+        ui.notify(f"Copy {copy} page 1 wasn't scanned", type="warning")
+    else:
+        open_path(pdf)
+
+
+def status_switches(copy: int, status: str, absent: bool):
+    """At the right of the card: the "Absent" switch (the student did not come: 0%, left out of grading and
+    of the statistics), the "Blank / not assigned" switch and a small button that opens the copy in the
+    system's viewer (Preview); returns the two switches."""
+    with ui.row().classes("self-end items-center gap-1 no-wrap"):
+        absent_switch = ui.switch("Absent", value=absent).tooltip(
+            "The student was absent: the sheet is left out of grading and of the statistics, and scores 0%. "
+            "Nothing graded is lost: switch it off to grade the sheet again")
+        blank = ui.switch("Blank / not assigned", value=status == "unassigned").tooltip(
+            "The sheet belongs to no student: it is left out of grading, results and export")
+        ui.button(icon="open_in_new", on_click=lambda: open_copy(copy)).props("flat dense round size=sm").tooltip(
+            "Open the copy in the viewer (to check the sheet)").mark(f"open-copy-{copy}")
+    return absent_switch, blank
 
 
 @ui.page("/ident")
@@ -89,7 +114,10 @@ def ident_page() -> None:
                 ui.icon("block" if unassigned else "check_circle", color="grey-7" if unassigned else "positive", size="sm")
                 ui.label(str(copy)).classes("font-bold")
                 match_stars(store, copy, s, short=True)
-                ui.label(name).classes("grow")
+                ui.label(name)
+                if copy in store.absent_copies():   # right of the student's name
+                    ui.icon("person_off", color="negative", size="sm").tooltip("Absent: scores 0%").mark(f"absent-icon-{copy}")
+                ui.space()
                 ui.button("Show", icon="expand_more",
                           on_click=lambda: (shown.add(copy), sheet_list.refresh())).props("flat dense")
 
@@ -138,6 +166,16 @@ def ident_page() -> None:
             ui.toggle({"to_confirm": f"To confirm ({n_open})", "confirmed": f"Confirmed ({n_confirmed})",
                        "all": "All"}, value=shown_filter, on_change=lambda e: set_filter(e.value)) \
                 .props("no-caps dense")
+        if listed:   # the class list's students without a confirmed sheet yet
+            unassigned = [s for s in g.students(store) if s["identifier"] not in taken]
+            with ui.row().classes("w-full items-center gap-2"):
+                ui.icon("group_off" if unassigned else "groups", size="sm", color="orange-9" if unassigned else "positive")
+                if unassigned:
+                    ui.button(f"{len(unassigned)} student{'s' * (len(unassigned) > 1)} not yet assigned to a copy",
+                              on_click=lambda: unassigned_dialog(unassigned)).props("flat dense no-caps") \
+                        .mark("unassigned-students")
+                else:
+                    ui.label("Every student of the class list is assigned to a copy.").classes("text-sm text-grey-8")
         if shown_filter == "to_confirm" and not n_open:
             ui.label("Every student is confirmed.").classes("text-positive mt-3")
         elif shown_filter == "confirmed" and not n_confirmed:
@@ -162,6 +200,19 @@ def ident_page() -> None:
                         for copy in column:
                             sheet_card(store, copy, notes[copy], taken)
 
+    def unassigned_dialog(students: list) -> None:
+        """The class list's students that no confirmed sheet belongs to (yet)."""
+        with ui.dialog() as dialog, ui.card().classes("gap-2").style("min-width: 22rem; max-width: 92vw"):
+            ui.label(f"{len(students)} student{'s' * (len(students) > 1)} not yet assigned to a copy").classes("text-lg font-bold")
+            with ui.column().classes("gap-0 max-h-[60vh] overflow-auto w-full"):
+                for s in students:
+                    ui.label(f"{s['last_name']} {s['first_name']}".strip().upper() + (
+                        f"  ({g.shown_identifier(s['identifier'])})" if g.shown_identifier(s["identifier"]) else "")) \
+                        .classes("text-sm")
+            with ui.row().classes("w-full justify-end"):
+                ui.button("Close", on_click=dialog.close).props("flat")
+        open_once(dialog)
+
     def big_crop(src: str, copy: int) -> None:
         """The name crop larger, in a dialog (Close or Escape)."""
         with ui.dialog() as dialog, ui.card().classes("gap-2").style("width: 1100px; max-width: 92vw"):
@@ -185,6 +236,8 @@ def ident_page() -> None:
             with ui.row().classes("w-full items-center gap-2 no-wrap"):
                 ui.label(f"Copy {copy}").classes("text-lg font-bold")
                 ui.badge(status, color=ID_COLOR.get(status, "grey"))
+                if copy in store.absent_copies():
+                    ui.icon("person_off", color="negative", size="sm").tooltip("Absent: scores 0%").mark(f"absent-icon-{copy}")
                 match_stars(store, copy, s)
                 if settled:
                     ui.space()
@@ -213,8 +266,9 @@ def ident_page() -> None:
             current = s["identifier"] if s and s["identifier"] else None
             if current and current not in cand_opts and current not in options:
                 current = None
-            blank = ui.switch("Blank / not assigned", value=status == "unassigned") \
-                .tooltip("The sheet belongs to no student: it is left out of grading, results and export")
+            absent_switch, blank = status_switches(copy, status, copy in store.absent_copies())
+            # the switch confirms at once: the sheet is blank (its student is freed for the other cards), or back
+            blank.on_value_change(lambda e, copy=copy: assign(copy) if e.value else undo(copy))
             with ui.row().classes("w-full items-center gap-2 no-wrap"):
                 select = ui.select({**cand_opts, **{k: v for k, v in options.items()
                                                     if k not in cand_opts and free(k)}},
@@ -223,6 +277,8 @@ def ident_page() -> None:
                 if settled:
                     ui.button("Undo", on_click=lambda copy=copy: undo(copy)).props("flat")
                 select.bind_enabled_from(blank, "value", backward=lambda v: not v)
+                absent_switch.on_value_change(lambda e, copy=copy, select=select, status=status, sw=absent_switch:
+                                              absent(copy, e.value, sw, status != "confirmed", select.value))
                 ui.button("Confirm", icon="check", on_click=lambda copy=copy, select=select, blank=blank:
                           assign(copy) if blank.value else confirm(copy, select.value)).props("color=positive")
 
@@ -249,11 +305,15 @@ def ident_page() -> None:
                 ui.button(f"Use: {values['first_name']} {values['last_name']} · {values['identifier']}",
                           on_click=lambda values=values: [fields[f].set_value(v) for f, v in values.items()]) \
                     .props("flat dense no-caps").classes("text-sm")
+        absent_switch, blank = status_switches(copy, status, copy in store.absent_copies())
+        absent_switch.on_value_change(lambda e, copy=copy, status=status, sw=absent_switch: absent(
+            copy, e.value, sw, status != "confirmed", None,
+            lambda: g.confirm_typed_student(db(), copy, *(fields[f].value or "" for f in ("first_name", "last_name", "identifier")))))
+        # the switch confirms at once: the sheet is blank (its student is freed for the other cards), or back
+        blank.on_value_change(lambda e, copy=copy: assign(copy) if e.value else undo(copy))
+        for f in fields.values():
+            f.bind_enabled_from(blank, "value", backward=lambda v: not v)
         with ui.row().classes("items-center"):
-            blank = ui.switch("Blank / not assigned", value=status == "unassigned") \
-                .tooltip("The sheet belongs to no student: it is left out of grading, results and export")
-            for f in fields.values():
-                f.bind_enabled_from(blank, "value", backward=lambda v: not v)
             ui.button("Confirm", icon="check", on_click=lambda: assign(copy) if blank.value else confirm_typed(
                 copy, *(fields[f].value or "" for f in ("first_name", "last_name", "identifier")))) \
                 .props("color=positive")
@@ -275,6 +335,26 @@ def ident_page() -> None:
             return
         g.confirm_student(db(), copy, identifier)
         shown.discard(copy)   # back to one line
+        sheet_list.refresh()
+
+    def absent(copy: int, on: bool, switch, needs_student: bool, chosen: str | None, typed=None) -> None:
+        """The Absent switch: the student of the sheet did not come. A sheet not confirmed yet is confirmed first
+        with the student of its card (selected, or typed); without one the switch goes back off."""
+        if on and needs_student:
+            try:
+                if typed is not None:
+                    typed()
+                elif chosen:
+                    g.confirm_student(db(), copy, chosen)
+                else:
+                    raise ValueError("Choose a student first")
+            except ValueError as e:
+                ui.notify(str(e), type="warning")
+                switch.set_value(False)
+                return
+        g.set_absent(db(), copy, on)
+        if on:
+            shown.discard(copy)   # back to one line
         sheet_list.refresh()
 
     def assign(copy: int) -> None:

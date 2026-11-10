@@ -140,6 +140,14 @@ class ToggleButton(ui.button):
         self._on_change(SimpleNamespace(value=value))
 
 
+def ai_tools() -> bool:
+    """The model's buttons and transcription boxes are shown (Settings, Offline AI features)."""
+    return bool(CTX.settings["ai_comment_tools"])
+
+
+INFO_DONE = "background-color: hsl(125, 50%, 88%)"   # the question and solution box while the answer is confirmed
+
+
 def one_line(text: str) -> str:
     """A text on one line: its lines joined by "; " (blank lines and code fences left out)."""
     return "; ".join(line.strip() for line in text.splitlines()
@@ -362,12 +370,6 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                       .q-tooltip { display: none !important; }
                       .omr-tools { gap: 8px; box-shadow: none; }
                       .omr-tools .q-btn { border-radius: 4px !important; box-shadow: 0 1px 3px rgba(0,0,0,.25); }""")
-    # a textarea filling its column's height (the transcription box)
-    ui.add_css(""".omr-fill { display: flex; flex-direction: column; min-height: 3rem; }
-                  .omr-fill .q-field__inner, .omr-fill .q-field__control,
-                  .omr-fill .q-field__control-container { display: flex; flex-direction: column;
-                                                          flex: 1 1 auto; height: auto; }
-                  .omr-fill .q-field__native { flex: 1 1 auto; height: auto; min-height: 0; resize: none; }""")
     # the answer header never squeezed: nothing shrinks or wraps, the page scrolls sideways instead
     ui.add_css(""".omr-answer-head { min-width: max-content; }
                   .omr-answer-head > * { flex-shrink: 0; white-space: nowrap; }""")
@@ -549,6 +551,17 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         """The Confirm button: filled green once the answer is confirmed (done), outlined before."""
         button.props(remove="outline unelevated").props("unelevated" if done else "outline")
 
+    def info_look(done: bool) -> None:
+        """The question and solution box: a faint green (50% saturation) while this answer is confirmed.
+        (Quasar's bg-white is !important: it is taken off while the box is green.)"""
+        box = state.get("info_box")
+        if box is None:
+            return
+        if done:
+            box.classes(remove="bg-white").style(INFO_DONE)
+        else:
+            box.classes("bg-white").style(remove=INFO_DONE)
+
     async def set_done(done: bool) -> None:
         """The Confirm button (or Enter or `c`): marked done, the next answer opens if the footer's
         setting says so, after a short pause that shows the button filled."""
@@ -565,6 +578,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             return
         # not redrawn during the pause: the button (the element this handler runs in) shows done at once
         done_look(state["done_button"], True)
+        info_look(True)
         shown = (state["copy"], state["item"].key)
         await asyncio.sleep(settings.DONE_DELAY[CTX.settings["done_delay"]])
         # meanwhile another answer was opened, or Done switched off again: stay
@@ -777,6 +791,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 .tooltip("Confirm the score typed (Enter or c)" if it.separate else
                          "This answer is checked: confirm its marks (Enter or c)")
             done_look(state["done_button"], done)
+            info_look(done)
         if st:   # the student, on a line of their own below
             ui.label(f"{st['first_name']} {st['last_name']}").classes("text-xl font-bold text-grey-9 px-2")
 
@@ -840,6 +855,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         it = state["item"]
         with ui.expansion(f"{it.label}: question and solution   (points {it.error_budget:g}, weight {it.weight:g})",
                           value=False).classes("w-full bg-white").props("switch-toggle-side") as box:   # arrow first
+            state["info_box"] = box   # green while the answer is confirmed (info_look)
+            info_look(state["copy"] is not None and g.answer_status(db(), state["copy"], it) == "done")
             # the item's error budget and weight, for every copy (as in Overview), in place of the
             # label's figures; a click or key in a box doesn't fold the card
             with box.add_slot("header"), ui.row().classes("items-center gap-4 w-full no-wrap"):
@@ -869,8 +886,9 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     buttons.append(ui.button("Transcribe", icon="subject",
                                              on_click=lambda: start_job("transcribe", [it], it.label)
                                              ).props("outline dense"))
-                buttons.append(ui.button("Comment", icon="auto_awesome",
-                                         on_click=lambda: start_job("comment", [it], it.label)).props("outline dense"))
+                if ai_tools():
+                    buttons.append(ui.button("Comment", icon="auto_awesome",
+                                             on_click=lambda: start_job("comment", [it], it.label)).props("outline dense"))
                 model_buttons(buttons)
 
     on_job_end(lambda: refresh_answer())
@@ -952,16 +970,16 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             if rows:
                 blank_row(view, on_click, buttons, column_mm, prompt_w)
                 continue
-            # on a tablet, the transcription and comment boxes go below the image when it is wide
-            # (a fill the gaps' text block is the page's width: its gaps and comment below it)
-            with ui.row().classes("w-full items-start gap-4" + ("" if mode or view.gaps else " no-wrap")):
-                with ui.element("div").classes("min-w-0").style("max-width: 100%"):
+            # the image at a fixed size (whatever the window); the transcription and comment boxes
+            # beside it as a pair, or the whole pair below it when there is no room
+            with ui.row().classes("w-full items-start gap-4"):
+                with ui.element("div").classes("shrink-0"):
                     # (the wrapper is as large as the image: the live comment box is placed in it, in %)
-                    with ui.element("div").classes("relative").style(f"width: {view.w * px_per_mm:.0f}px; max-width: 100%"):
+                    with ui.element("div").classes("relative").style(f"width: {view.w * px_per_mm:.0f}px"):
                         image = ui.interactive_image(media(view.shown), content=svg_overlay(view, marks, comments, hands),
                                                      on_mouse=on_click, events=["click"], sanitize=False
                                                      ).classes("omr-answer-image border cursor-crosshair").style(
-                                                         f"width: {view.w * px_per_mm:.0f}px; max-width: 100%")
+                                                         f"width: {view.w * px_per_mm:.0f}px")
                     stampable(image, copy, it, view)
 
                     def retouch(view=view, image=image) -> None:
@@ -970,10 +988,11 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                         image.set_content(svg_overlay(view, marks, comments, hands))
                 if view.n:
                     tbox = None
-                    # transcription and comment in a row of their own: the transcription column as tall
-                    # as the comment column (not the image), its box filling it, Transcribe level with Auto comment
+                    # transcription and comment as a pair: each box grows with its content; the pair is one
+                    # item of the wrapping row (it goes below the image as a whole), its columns stacking
+                    # only when the window is narrower than both
                     side = "w-72" if mode else "w-[27rem]"   # the text columns: wider on the desktop
-                    with ui.row().classes("no-wrap gap-4 items-stretch shrink-0"):
+                    with ui.row().classes("gap-4 items-start"):
                         if view.gaps:   # a fill the gaps: each gap's transcription beside its solution
                             gap_list(copy, it, view, buttons, retouch)
                         elif not view.sketch:   # a drawing: commented from its image, not transcribed
@@ -983,25 +1002,26 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                                 tbox = ui.textarea(value=g.transcription(store, copy, it, view.n) or "",
                                                    on_change=lambda e, view=view: g.edit_transcription(
                                                        db(), copy, it, view.n, e.value or "")
-                                                   ).classes("w-full grow omr-fill text-sm font-mono") \
-                                    .props("outlined dense rows=1")
+                                                   ).classes("w-full text-sm font-mono") \
+                                    .props("outlined dense autogrow")
                                 buttons.append(ui.button("Transcribe", icon="subject",
                                                          on_click=lambda view=view: transcribe_one(copy, it, view)
                                                          ).props("flat dense"))
-                        with ui.column().classes(f"{side} gap-1"):
-                            ui.label("Comment (placed with the Comment tool)").classes("text-xs text-grey-7")
-                            with ui.row().classes("w-full no-wrap items-start gap-1"):
-                                box = ui.textarea(value=g.draft(store, copy, it, view.n)["text"],
-                                                  on_change=lambda e, view=view: comment_edited(e.value, copy, it, view, box)
-                                                  ).classes("grow text-sm").props("outlined dense autogrow")
-                                show_verdict(box, copy, it, view)
-                                ui.button(icon="add_comment", on_click=lambda view=view, box=box:
-                                          place_comment(copy, it, view, box.value)
-                                          ).props("flat dense round").tooltip("Place this comment: then click on the answer")
-                            gen = ui.button("Auto comment", icon="auto_awesome").props("flat dense")
-                            buttons.append(gen)
-                    gen.on_click(lambda view=view, box=box, tbox=tbox, gen=gen:
-                                 auto_generate(copy, it, view, box, tbox, gen, refresh=bool(view.gaps)))
+                        if ai_tools():   # the comment box and its buttons: shown by the AI comment tools switch
+                            with ui.column().classes(f"{side} gap-1"):
+                                ui.label("Comment (placed with the Comment tool)").classes("text-xs text-grey-7")
+                                with ui.row().classes("w-full no-wrap items-start gap-1"):
+                                    box = ui.textarea(value=g.draft(store, copy, it, view.n)["text"],
+                                                      on_change=lambda e, view=view: comment_edited(e.value, copy, it, view, box)
+                                                      ).classes("grow text-sm").props("outlined dense autogrow")
+                                    show_verdict(box, copy, it, view)
+                                    ui.button(icon="add_comment", on_click=lambda view=view, box=box:
+                                              place_comment(copy, it, view, box.value)
+                                              ).props("flat dense round").tooltip("Place this comment: then click on the answer")
+                                gen = ui.button("Auto comment", icon="auto_awesome").props("flat dense")
+                                buttons.append(gen)
+                                gen.on_click(lambda view=view, box=box, tbox=tbox, gen=gen:
+                                             auto_generate(copy, it, view, box, tbox, gen, refresh=bool(view.gaps)))
         model_buttons(buttons)
 
     def separate_panel(store, copy: int, it: g.Item) -> None:
@@ -1115,9 +1135,9 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                                     .props('outlined dense autogrow input-style="min-height: 12rem; max-height: 40vh"')
                                 buttons.append(ui.button("Transcribe", icon="subject",
                                                          on_click=lambda: transcribe_one(copy, it, view)).props("flat dense"))
-                if not last:
+                if not last and ai_tools():
                     ui.label("The comment is on the last page.").classes("text-xs text-grey-7")
-                if last:
+                if last and ai_tools():   # the comment: shown by the AI comment tools switch
                     with ui.card().classes("w-full p-0").props("flat bordered").mark("page-comment"):
                         with ui.expansion("Comment (placed with the Comment tool)", icon="comment",
                                           value=folds["comment"],
@@ -1135,7 +1155,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                                 gen = ui.button("Auto comment", icon="auto_awesome").props("flat dense") \
                                     .tooltip("Written from the transcription of every page")
                                 buttons.append(gen)
-                    gen.on_click(lambda: auto_generate_pages(copy, it, views, box, gen))
+                                gen.on_click(lambda: auto_generate_pages(copy, it, views, box, gen))
 
     def blank_row(view: View, on_click, buttons: list, column_mm: float, prompt_w: str) -> None:
         """One blank of a list of them (row_mode), compact: the prompt, its solution in green
@@ -1168,18 +1188,19 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                         .tooltip("The transcription (made if missing; used by Auto comment)")
                     shown.on_click(lambda: transcription_dialog(copy, it, view, shown))
                     buttons.append(shown)
-                gen = ui.button(icon="auto_awesome").props("flat dense round" + big).tooltip("Auto comment")
-                buttons.append(gen)
-                # the draft on one line, or in a dialog for a longer one; g.set_draft as the comment box does
-                box = ui.input(value=g.draft(store, copy, it, view.n)["text"], placeholder="Comment",
-                               on_change=lambda e: comment_edited(e.value, copy, it, view, box)) \
-                    .classes("text-sm").style("flex: 1 1 0; min-width: 0").props("outlined dense")
-                show_verdict(box, copy, it, view)
-                ui.button(icon="edit", on_click=lambda: comment_text_dialog(it, box)) \
-                    .props("flat dense round" + big).tooltip("Edit the comment in a larger box")
-                ui.button(icon="add_comment", on_click=lambda: place_comment(copy, it, view, box.value)) \
-                    .props("flat dense round" + big).tooltip("Place this comment: then click on the answer")
-                gen.on_click(lambda: auto_generate(copy, it, view, box, None, gen))
+                if ai_tools():   # the comment line and its buttons: shown by the AI comment tools switch
+                    gen = ui.button(icon="auto_awesome").props("flat dense round" + big).tooltip("Auto comment")
+                    buttons.append(gen)
+                    gen.on_click(lambda: auto_generate(copy, it, view, box, None, gen))
+                    # the draft on one line, or in a dialog for a longer one; g.set_draft as the comment box does
+                    box = ui.input(value=g.draft(store, copy, it, view.n)["text"], placeholder="Comment",
+                                   on_change=lambda e: comment_edited(e.value, copy, it, view, box)) \
+                        .classes("text-sm").style("flex: 1 1 0; min-width: 0").props("outlined dense")
+                    show_verdict(box, copy, it, view)
+                    ui.button(icon="edit", on_click=lambda: comment_text_dialog(it, box)) \
+                        .props("flat dense round" + big).tooltip("Edit the comment in a larger box")
+                    ui.button(icon="add_comment", on_click=lambda: place_comment(copy, it, view, box.value)) \
+                        .props("flat dense round" + big).tooltip("Place this comment: then click on the answer")
 
     async def transcription_dialog(copy: int, it: g.Item, view: View, button) -> None:
         """A blank's transcription in a dialog, editable (Auto comment comments on it), made first

@@ -310,12 +310,24 @@ class Store:
         return [r[0] for r in self.db.execute(
             f"SELECT DISTINCT copy FROM pages WHERE copy IS NOT NULL AND {USED} ORDER BY copy")]
 
+    def absent_copies(self) -> list[int]:
+        """The confirmed sheets whose student the corrector marked absent: not graded, 0% in Results and
+        export, outside the statistics (their grading, if any, is kept untouched)."""
+        return [r[0] for r in self.db.execute(
+            """SELECT a.copy FROM absent_sheets a JOIN sheets s ON s.copy = a.copy
+               WHERE s.status = 'confirmed' ORDER BY a.copy""")]
+
     def graded_copies(self) -> list[int]:
-        """The copies that count (grading, results, export, statistics): `copies()` without the
-        sheets the corrector marked unassigned (blank, or belonging to nobody), which are left out
-        as if they did not exist."""
-        out = {r[0] for r in self.db.execute("SELECT copy FROM sheets WHERE status = 'unassigned'")}
+        """The copies that count (grading, statistics): `copies()` without the sheets the corrector
+        marked unassigned (blank, or belonging to nobody), which are left out as if they did not
+        exist, and without the absent students' sheets (`absent_copies`)."""
+        out = {r[0] for r in self.db.execute("SELECT copy FROM sheets WHERE status = 'unassigned'")}             | set(self.absent_copies())
         return [c for c in self.copies() if c not in out]
+
+    def listed_copies(self) -> list[int]:
+        """The copies listed in Results and the export: the graded ones and the absent students' (0%)."""
+        absent = set(self.absent_copies())
+        return [c for c in self.copies() if c in absent or c in set(self.graded_copies())]
 
     def flags(self) -> list[sqlite3.Row]:
         """All the flags and warnings, open first."""

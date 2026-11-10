@@ -420,6 +420,35 @@ def test_unassigned_sheet_is_left_out(store, tmp_path):
     assert store.graded_copies() == copies
 
 
+def test_absent_sheet_scores_zero_and_is_kept(store, tmp_path):
+    """An absent student's sheet is left out of grading, listed with 0% in the export, and nothing graded is lost."""
+    import csv
+    from omr.export import export_scores
+    copies = store.copies()
+    for c in copies:
+        g.confirm_student(store, c, ROSTER[c - 1][2])
+    last = copies[-1]
+    marks_before = store.db.execute("SELECT COUNT(*) FROM marks").fetchone()[0]
+    g.set_absent(store, last, True)
+    assert store.absent_copies() == [last] and last not in store.graded_copies()
+    assert store.listed_copies() == copies
+    score = g.absent_score(store, last)
+    assert score.percent == 0 and score.to_grade == 0 and all(v == 0 for v in score.items.values())
+    out = tmp_path / "scores.csv"
+    export_scores(store, out)
+    rows = list(csv.DictReader(out.open(encoding="utf-8-sig")))
+    (row,) = [r for r in rows if r["copy"] == str(last)]
+    assert row["identification"] == "absent" and float(row["percent"]) == 0
+    assert store.db.execute("SELECT COUNT(*) FROM marks").fetchone()[0] == marks_before   # nothing deleted
+    g.set_absent(store, last, False)
+    assert store.graded_copies() == copies
+    g.set_absent(store, last, True)
+    g.assign_none(store, last)   # blank replaces absent
+    assert store.absent_copies() == []
+    g.unconfirm_student(store, copies[0])
+    g.confirm_student(store, copies[0], ROSTER[0][2])
+
+
 def test_page_pdf(store, tmp_path):
     out = g.page_pdf(store, 1, 1, tmp_path / "p.pdf")
     doc = pymupdf.open(out)

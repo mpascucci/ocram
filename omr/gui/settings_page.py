@@ -171,6 +171,12 @@ def settings_page() -> None:
                 for title, text, hint, use in groups:
                     ui.separator()
                     entry(title, text, hint)
+                    if use == "comment":   # shows / hides the model's buttons and boxes in Grading
+                        ui.switch("Enable AI comment tools", value=CTX.settings["ai_comment_tools"],
+                                  on_change=lambda e: save("ai_comment_tools", bool(e.value))
+                                  ).mark("ai-comment-tools").tooltip(
+                            "Off: Grading shows no comment box and no Comment or Auto comment button (Transcribe stays). "
+                            "Applies when Grading is opened again.")
                     with ui.row().classes("items-center gap-4"):
                         if use == "ident":
                             model("ident_model", "Model", none=True, vision=True)

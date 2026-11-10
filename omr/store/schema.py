@@ -196,6 +196,9 @@ CREATE TABLE IF NOT EXISTS gap_reviews (  -- a gap whose blue zigzag the correct
     mark_id  INTEGER,                    -- the X or ~ the corrector placed from the bar; NULL: the green tick. Erasing either brings the zigzag back
     PRIMARY KEY (copy, question, part, n)
 );
+CREATE TABLE IF NOT EXISTS absent_sheets (  -- a sheet whose student was absent (Identification): left out of grading, 0% in Results and export; nothing graded is changed
+    copy INTEGER PRIMARY KEY
+);
 CREATE TABLE IF NOT EXISTS grade_overrides (  -- a letter grade chosen by the corrector (Results), over the computed one
     copy   INTEGER PRIMARY KEY,
     letter TEXT NOT NULL

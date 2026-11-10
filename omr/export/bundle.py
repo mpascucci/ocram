@@ -105,7 +105,7 @@ def export_all(store: Store, out_dir: Path, layout: Layout | None = None, id_lab
 EXPORTED = ("SELECT * FROM items", "SELECT * FROM students", "SELECT * FROM sheets", "SELECT * FROM marks",
             "SELECT * FROM comments", "SELECT * FROM answers_done", "SELECT * FROM bubbles",
             "SELECT DISTINCT copy, question, part FROM crops", "SELECT * FROM handwriting",
-            "SELECT * FROM grade_overrides", "SELECT * FROM manual_scores")
+            "SELECT * FROM grade_overrides", "SELECT * FROM manual_scores", "SELECT * FROM absent_sheets")
 
 
 # the Export tab's choices (gui.toml), in the fingerprint's options with the grading (grades.SPEC_KEYS)

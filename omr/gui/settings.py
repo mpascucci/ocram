@@ -15,8 +15,9 @@ from pathlib import Path
 
 from .. import grades
 
-# image display size: pixels per mm of the page
-DISPLAY = {"small": 4.0, "normal": 5.5, "big": 7.5}
+# image display size: CSS pixels per mm of the page. real = the printed size (96 dpi: 96 / 25.4),
+# small 70% of it, big 130%
+DISPLAY = {"small": round(96 / 25.4 * 0.7, 2), "real": round(96 / 25.4, 2), "big": round(96 / 25.4 * 1.3, 2)}
 # image quality for the model: scale applied before sending the image
 QUALITY = {"original": 1.0, "1/2": 1 / 2, "1/3": 1 / 3}
 # grading: seconds the Done button is seen filled before the next answer opens
@@ -44,7 +45,7 @@ EXAM_COLORS = {
 EXPORT_FORMATS = {"ods": "OpenOffice", "xlsx": "Excel", "csv": "CSV"}   # the summary table (export.FORMATS)
 # identification: the sheets listed
 IDENT_FILTERS = {"to_confirm": "To confirm", "confirmed": "Confirmed", "all": "All"}
-DEFAULTS = {"display": "normal", "quality": "original",
+DEFAULTS = {"display": "real", "quality": "original",
             "stats_grader": "", "stats_hardware": "",   # the grading statistics' export dialog: remembered
             "transcribe_model": "qwen3.5:4b", "transcribe_timeout": 120, "transcribe_tokens": 1024,
             "comment_model": "qwen2.5-coder:3b", "comment_timeout": 10, "comment_tokens": 200,
@@ -95,6 +96,7 @@ DEFAULTS = {"display": "normal", "quality": "original",
             "shown_pad": True,  # grading: answers shown with half a line of the page more above and below
             "swipe_help": True,        # grading on a tablet: the two-finger swipe help dialog at each opening
             "quarter_points": False,   # grading: the manual score's Quarter points switch (steps of 0.25)
+            "ai_comment_tools": False,   # grading: the model's buttons and transcription boxes (Transcribe, Auto comment) shown
             "comment_wrap": 60,   # grading: the characters per line of an inline comment drawn on the answer
             "stamp_delay": "0.5 s",   # grading, Stamp pen: how long a stroke is remembered and shown (STAMP_DELAY)
             "life_style": "Hearts",   # grading: the error life bar (LIFE_STYLES)

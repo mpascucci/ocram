@@ -133,8 +133,10 @@ def overview_page() -> None:
         with ui.row().classes("items-center gap-3"):
             buttons = [ui.button("Transcribe all", icon="subject",
                                  on_click=lambda: start_job("transcribe", g.items(db()), "all items")).props("outline"),
-                       ui.button("Comment all", icon="auto_awesome",
-                                 on_click=lambda: start_job("comment", g.items(db()), "all items")).props("outline")]
+                       ]
+            if CTX.settings["ai_comment_tools"]:   # Settings, Offline AI features
+                buttons.append(ui.button("Comment all", icon="auto_awesome",
+                                         on_click=lambda: start_job("comment", g.items(db()), "all items")).props("outline"))
             model_buttons(buttons)
     on_job_end(lambda: update_progress())
     update_progress()

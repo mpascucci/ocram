@@ -27,7 +27,8 @@ def export_scores(store: Store, path: Path, id_label: str = DEFAULT_LABEL, lette
     items = g.items(store)
     warnings = []
     graded = set(store.graded_copies())
-    warnings += [f"copy {c}: unassigned, left out" for c in store.copies() if c not in graded]
+    warnings += [f"copy {c}: unassigned, left out" for c in store.copies()
+                 if c not in graded and c not in store.absent_copies()]
     rows = []
     taken = set()
     percents = {}
@@ -50,6 +51,16 @@ def export_scores(store: Store, path: Path, id_label: str = DEFAULT_LABEL, lette
                      g.shown_identifier(st["identifier"]) if st else ""] + [_fmt(score.items[i.key]) for i in items]
                     + [_fmt(score.raw), _fmt(score.total_weight), f"{score.percent:.2f}"]
                     + ([letters.get(copy, "")] if column else []) + [score.to_grade])
+    # the absent students' sheets: 0 on every question, 0%, nothing to grade; not in the statistics
+    for copy in store.absent_copies():
+        sh = g.sheet(store, copy)
+        st = g.student(store, sh["identifier"]) if sh else None
+        taken.add(sh["identifier"] if sh else None)
+        score = g.absent_score(store, copy, items)
+        rows.append([copy, "absent", st["first_name"] if st else "", st["last_name"] if st else "",
+                     g.shown_identifier(st["identifier"]) if st else ""] + [_fmt(0.0) for _ in items]
+                    + [_fmt(score.raw), _fmt(score.total_weight), f"{score.percent:.2f}"]
+                    + ([letters.get(copy, "")] if column else []) + [0])
     rows.sort(key=lambda r: (r[3] == "", r[3].lower(), r[2].lower(), r[0]))
     for st in g.students(store):
         if st["identifier"] not in taken:

@@ -10,7 +10,7 @@ from .. import grades, grading as g, stats
 from . import settings, theme
 from .app import blocked_card, CTX, db, header, need_work
 from .grading_scale import (
-    exam_grading, grading_editor, grading_letters, LETTER_COLORS, PLOT_BAR, PLOT_MUTED, save_exam_grading,
+    absent_letter, exam_grading, grading_editor, grading_letters, LETTER_COLORS, PLOT_BAR, PLOT_MUTED, save_exam_grading,
     sheet_letters
 )
 from .page_helpers import remember
@@ -217,9 +217,11 @@ def results_page() -> None:
         return
     stats.record(store, "shown")
     items = g.items(store)
-    copies = store.graded_copies()
+    copies = store.graded_copies()   # the statistics and the curve: without the absent students
+    absent = store.absent_copies()   # listed with 0%
     scores = {c: g.sheet_score(store, c, items) for c in copies}
-    sheets = {c: g.sheet(store, c) for c in copies}
+    absent_scores = {c: g.absent_score(store, c, items) for c in absent}
+    sheets = {c: g.sheet(store, c) for c in copies + absent}
 
     # two columns: the sheets on the left, the score distribution and the grading on the right
     # (one under the other when the window is narrow)
@@ -261,21 +263,25 @@ def results_page() -> None:
     @ui.refreshable
     def sheet_table() -> None:
         spec = exam_grading()[0]
-        letters = sheet_letters(spec, scores)
+        letters = sheet_letters(spec, scores) | {c: absent_letter(spec) for c in absent}
         chosen = g.grade_overrides(store)
         choices = [{"label": "no", "value": ""}] + [{"label": n, "value": n} for n in grading_letters(spec)]
         known = {c["value"] for c in choices}
 
         rows = []
-        for c in copies:
+        for c in copies + absent:
             s = sheets[c]
             st = g.student(store, s["identifier"]) if s else None
-            answers = sum(1 for status in scores[c].status.values() if status != "absent")   # pages scanned
-            graded = answers - scores[c].to_grade
+            if c in absent_scores:   # absent: 0%, not graded
+                graded, incomplete, graded_text, percent = 0, False, "absent", 0.0
+            else:
+                answers = sum(1 for status in scores[c].status.values() if status != "absent")   # pages scanned
+                graded = answers - scores[c].to_grade
+                incomplete, graded_text, percent = graded != len(items), f"{graded}/{len(items)}", scores[c].graded_percent
             rows.append({"copy": c, "name": st["last_name"] if st else "", "first_name": st["first_name"] if st else "",
-                         "graded": f"{graded}/{len(items)}",   # of the exam's questions
-                         "incomplete": graded != len(items),
-                         "score": round(scores[c].graded_percent, 1), "grade": letters.get(c, ""),
+                         "graded": graded_text,   # of the exam's questions
+                         "incomplete": incomplete,
+                         "score": round(percent, 1), "grade": letters.get(c, ""),
                          "color": LETTER_COLORS.get(letters.get(c, "").rstrip("+-"), ""),
                          # the letter chosen over the computed one ("" none); one the grading no longer has: kept, grey
                          "override": chosen.get(c, ""), "stale": chosen.get(c, "") not in known,
