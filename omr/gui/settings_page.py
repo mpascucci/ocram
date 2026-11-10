@@ -134,9 +134,24 @@ def settings_page() -> None:
                               "Applies when an answer is opened again.")
                         settings_select("life_style", "Style").classes("w-32")
                     with ui.column().classes("gap-1 min-w-0"):
+                        entry("Error line", "The line traced when an error mark (X or ~) is placed by dragging.",
+                              "Applies on the image when an answer is opened again, and on the annotated PDFs "
+                              "when exported.")
+                        with ui.row().classes("items-center gap-3"):
+                            settings_select("error_line_style", "Line type").classes("w-36")
+                            low, high, step = settings.GAP_RANGES["error_line_width"]
+                            ui.number("Thickness", value=CTX.settings["error_line_width"], min=low, max=high, step=step,
+                                      format="%.1f", suffix="mm",
+                                      on_change=lambda e: e.value and save("error_line_width",
+                                                                          round(max(low, min(high, float(e.value))), 1))
+                                      ).classes("w-28").mark("error-line-width")
+                    with ui.column().classes("gap-1 min-w-0"):
                         entry("Comments on the answers", "Inline comments are drawn on the answer image in lines of "
                               "at most this many characters.", "Their own line breaks are kept.")
                         number("comment_wrap", "Wrap inline comments at", "characters", 20, 200)
+                        settings_select("comment_font", "Font size").classes("w-32").tooltip(
+                            "In points of the printed page: the same size on the annotated PDFs. On the answer "
+                            "images (300 dpi) 1 pt is 4.2 px; Grading shows them at the display size.")
                     with ui.row().classes("md:col-span-2 items-center gap-2 no-wrap border-t pt-4"):
                         ui.icon("tablet_mac", size="sm", color="primary")
                         ui.label("Tablet").classes("text-lg font-bold")

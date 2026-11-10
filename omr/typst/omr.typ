@@ -459,7 +459,7 @@
 // comes before it in its sub-question and the free content and heading kept with it (what
 // follows is not counted: omr build warns if it runs past the bottom margin). Their heights
 // are added up wherever they are, so that the blocks fit on one page and move there together.
-#let drawing-area(height, grid: false) = layout(size => context {
+#let drawing-area(height, grid: false, picture: none) = layout(size => context {
   let pos = here().position()
   let marks = query(selector(<omr-start>).before(here()))
   // its sub-question's start (last), then the runs of free content and the heading before it
@@ -477,6 +477,7 @@
   let h = calc.max(calc.min(height.to-absolute(), page-body - before - 1mm), 0pt)
   block(breakable: false, width: 100%, height: h, stroke: 0.5pt + box-gray, {
     record("answer-area", size.width, h, label: "sketch")
+    if picture != none { place(top + left, dx: 2mm, dy: 2mm, image("../" + picture, width: size.width - 4mm, height: h - 4mm, fit: "contain")) }
     if grid { grid-overlay(size.width, h) }
   })
 })
@@ -742,12 +743,12 @@
 
 // #drawing[question][solution]: an empty frame to draw in, height: high (default 6cm, at most
 // a page), or pages: full empty pages (only in a #question-block of its own); grid: true draws a
-// thin gray 5 mm grid in it. Not transcribed. separate-sheet: true, drawn on another sheet (a
+// thin gray 5 mm grid in it; image: "images/x.png" shows an image in it (fitted, centred: a background to draw on). Not transcribed. separate-sheet: true, drawn on another sheet (a
 // one-line note, no frame).
 #let drawing(error-budget: 1, weight: 1, bonus: false, skip: false, height: auto, pages: none, grid: false,
-             separate-sheet: false, ..args) = {
+             image: none, separate-sheet: false, ..args) = {
   let name = "#drawing"
-  check-args(name, ("error-budget", "weight", "bonus", "skip", "height", "pages", "grid", "separate-sheet"), args, 2, 2,
+  check-args(name, ("error-budget", "weight", "bonus", "skip", "height", "pages", "grid", "image", "separate-sheet"), args, 2, 2,
     "[question text][solution]")
   if skip { return skipped }
   let (txt, sol) = args.pos()
@@ -757,20 +758,24 @@
   if type(grid) != bool { panic("#drawing: grid: is true or false, not " + repr(grid)) }
   if type(separate-sheet) != bool { panic("#drawing: separate-sheet: is true or false, not " + repr(separate-sheet)) }
   if height != auto and pages != none { panic("#drawing takes height: or pages:, not both") }
+  if image != none {
+    if type(image) != str { panic("#drawing: image: is a file path in quotes, e.g. \"images/tree.png\", not " + repr(image)) }
+    if pages != none { panic("#drawing: image: goes in the frame, so it can't be used with pages:") }
+  }
   if height != auto and type(height) != length { panic("#drawing: height: is a length, e.g. 6cm, not " + repr(height)) }
   for (c, w) in ((txt, "in the question text"), (sol, "in the solution")) {
     check-raw(c); no-blank(c, w + " of #drawing"); no-correct(c, w + " of #drawing")
   }
   let answer = plain(sol).trim()
   if separate-sheet {
-    check-separate(name, (("height", height != auto), ("pages", pages != none), ("grid", grid)))
+    check-separate(name, (("height", height != auto), ("pages", pages != none), ("grid", grid), ("image", image != none)))
     return sub-question(name, (pages: false), error-budget, weight, bonus, txt + separate-mark(answer),
       { txt; if solutions { solution-block(sol) } else { separate-note } })
   }
   let marks = range(if pages == none { 1 } else { pages }).map(i => text-mark(text: "\n" + area-mark + "\n",
     solution: if i == 0 { answer } else { "(continued)" }, sketch: true)).join()
   let space = if solutions { solution-block(sol) } else if pages == none {
-    drawing-area(if height == auto { 6cm } else { height }, grid: grid)
+    drawing-area(if height == auto { 6cm } else { height }, grid: grid, picture: image)
   }
   sub-question(name, (pages: pages != none), error-budget, weight, bonus, txt + marks, { txt; space },
     after: full-pages(pages, sketch: true, grid: grid), measured: false)

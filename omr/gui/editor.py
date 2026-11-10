@@ -1867,10 +1867,6 @@ def edit_page() -> None:
                         .classes("w-24").mark(f"{nm}-lines-style"):
                     ui.tooltip("The answer space's style. Ruled: lines. Grid: a thin gray 5 mm grid. Empty: the frame alone.\n"
                                "The height from Lines; always transcribed.").classes("whitespace-pre-line")
-            if sub.func == "drawing":
-                ui.checkbox("Grid", value=sub.arg("grid") == "true",
-                            on_change=lambda e: set_arg("grid", "true" if e.value else None)).props("dense size=sm") \
-                    .mark(f"{nm}-grid").tooltip("A thin gray grid (5 mm) in the frame")
 
     def sub_form(sub: E.Sub, nm: str, write, relabel=lambda: None) -> None:
         """A sub-question's blocks as fields: its text, then the options and a comment (multiple
@@ -1912,6 +1908,45 @@ def edit_page() -> None:
             return
         field_label("Question text")
         markup_area(sub.blocks[0], lambda v: set_block(0, v), "", (f"{nm}-text", f"{nm}-text-typst"))
+        if sub.func == "drawing" and sub.arg("separate-sheet") != "true":   # its Grid and Image, below the question text
+            def set_arg(key: str, value: str | None, redraw: bool = False) -> None:
+                sub.set_arg(key, value)
+                write()
+                if redraw:
+                    block_list.refresh()
+
+            with ui.row().classes("items-center gap-3"):
+                ui.checkbox("Grid", value=sub.arg("grid") == "true",
+                            on_change=lambda e: set_arg("grid", "true" if e.value else None)).props("dense size=sm") \
+                    .mark(f"{nm}-grid").tooltip("A thin gray grid (5 mm) in the frame")
+                picture = (sub.arg("image") or "").strip('"')
+
+                async def upload_picture(e) -> None:
+                    name = e.file.name
+                    if Path(name).suffix.lower() not in IMAGE_TYPES:
+                        ui.notify(f"{name}: not an image Typst reads ({', '.join(IMAGE_TYPES)})", type="warning")
+                        return
+                    path = store_image(source.parent, name, await e.file.read())
+                    set_arg("image", f'"{path}"', redraw=True)
+                    picture_dialog.close()
+
+                with ui.dialog() as picture_dialog, ui.card().classes("w-96"):
+                    ui.label("Choose the image").classes("font-bold")
+                    ui.label("Copied to the images folder of the exam; shown fitted in the frame.") \
+                        .classes("text-xs text-grey-7")
+                    ui.upload(on_upload=upload_picture, auto_upload=True, max_files=1) \
+                        .props(f'accept="{",".join(IMAGE_TYPES)}" flat bordered').classes("w-full") \
+                        .mark(f"{nm}-image-upload")
+                    with ui.row().classes("w-full"):
+                        ui.space()
+                        ui.button("Cancel", on_click=picture_dialog.close).props("flat")
+                ui.button("Image", icon="image", on_click=picture_dialog.open) \
+                    .props("outline dense no-caps size=sm").mark(f"{nm}-image") \
+                    .tooltip("An image in the frame, as a background to draw on (fitted, centred). Not with pages.")
+                if picture:
+                    ui.label(picture).classes("text-xs font-mono text-grey-7 truncate")
+                    ui.button(icon="close", on_click=lambda: set_arg("image", None, redraw=True)) \
+                        .props("flat dense round size=xs").mark(f"{nm}-image-clear").tooltip("Remove the image")
         if sub.func == "multiple-choice":
             options = E.options_form(sub.blocks[1])
             if options is None:

@@ -1,8 +1,13 @@
 """Marks of an answer: X and ~ marks, zero, manual score, done/confirmed status and warnings."""
 
+import math
+
 from .. import stats
 from ..store import Store
 from .item_model import Item, MANUAL, MARK_KINDS, ZERO
+
+MARK_RADIUS_MM = 1.8   # an X is drawn this far from its centre to each side (svg_overlay, _draw_mark)
+SEGMENT_GAP_MM = 1.0   # the space between a dragged mark and the start of its line
 
 
 def answer_status(store: Store, copy: int, item: Item) -> str:
@@ -71,18 +76,48 @@ def crops_of(store: Store, copy: int, item: Item) -> list:
                             (copy, item.question, item.part)).fetchall()
 
 
+def wave_points(x1: float, y1: float, x2: float, y2: float, amplitude: float, length: float,
+                step: float | None = None) -> list[tuple[float, float]]:
+    """The points of a sine wave from (x1, y1) to (x2, y2): `amplitude` each side of the segment, one period
+    per `length` (same unit as the coordinates); a point every `step` (default length / 8)."""
+    import math
+    dist = math.hypot(x2 - x1, y2 - y1)
+    if dist == 0:
+        return [(x1, y1)]
+    step = step or length / 8
+    n = max(2, round(dist / step))
+    ux, uy = (x2 - x1) / dist, (y2 - y1) / dist
+    out = []
+    for i in range(n + 1):
+        t = dist * i / n
+        off = amplitude * math.sin(2 * math.pi * t / length)
+        out.append((x1 + ux * t - uy * off, y1 + uy * t + ux * off))
+    return out
+
+
 def marks_of(store: Store, copy: int, item: Item) -> list:
     return store.db.execute("SELECT * FROM marks WHERE copy = ? AND question = ? AND part = ? ORDER BY id",
                             (copy, item.question, item.part)).fetchall()
 
 
-def add_mark(store: Store, copy: int, item: Item, page: int, x: float, y: float, kind: str) -> int:
+def add_mark(store: Store, copy: int, item: Item, page: int, x: float, y: float, kind: str,
+             segment: tuple[float, float, float, float] | None = None) -> int:
+    """A mark at (x, y). `segment` (x1, y1, x2, y2): a dragged mark, a line drawn with it; the mark is placed
+    at the line's beginning, with SEGMENT_GAP_MM between them (the line goes with the mark: erasing the mark
+    removes it)."""
     if kind not in MARK_KINDS:
         raise ValueError(f"unknown mark {kind!r}")
+    if segment is not None:   # the mark before the line's start, 1 mm of space between them
+        dx, dy = segment[2] - segment[0], segment[3] - segment[1]
+        dist = math.hypot(dx, dy) or 1.0
+        back = MARK_RADIUS_MM + SEGMENT_GAP_MM
+        x, y = segment[0] - dx / dist * back, segment[1] - dy / dist * back
+    ends = tuple(round(v, 2) for v in segment) if segment is not None else (None,) * 4
     with store.db:
         mark_id = store.db.execute(
-            "INSERT INTO marks (copy, question, part, page, x, y, kind, source) VALUES (?, ?, ?, ?, ?, ?, ?, 'manual')",
-            (copy, item.question, item.part, page, round(x, 2), round(y, 2), kind)).lastrowid
+            "INSERT INTO marks (copy, question, part, page, x, y, kind, source, x1, y1, x2, y2) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, 'manual', ?, ?, ?, ?)",
+            (copy, item.question, item.part, page, round(x, 2), round(y, 2), kind, *ends)).lastrowid
     stats.record(store, "mark", copy, item, kind=kind)
     return mark_id
 

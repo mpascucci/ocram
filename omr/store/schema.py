@@ -117,7 +117,8 @@ CREATE TABLE IF NOT EXISTS marks (
     x REAL, y REAL,                      -- page coordinates (mm)
     kind     TEXT NOT NULL,              -- X (1 error) | ~ (0.5)
     source   TEXT NOT NULL,              -- auto | manual
-    comment  TEXT
+    comment  TEXT,
+    x1 REAL, y1 REAL, x2 REAL, y2 REAL   -- a dragged mark's dashed segment (its ends, mm); the mark is at its middle
 );
 CREATE TABLE IF NOT EXISTS handwriting (  -- ink written over an answer with a stylus (Grading's pen tool)
     id       INTEGER PRIMARY KEY,

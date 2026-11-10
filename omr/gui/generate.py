@@ -602,23 +602,40 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
     with two:
         with theme.card("4. Exam copies PDF", "print",
                         "Numbered copies, each page with a QR code carrying its copy number"
-                        + (", one per student with the name printed, then copies without name." if students else ".")
+                        + (", with the students' names printed if you choose so." if students else ".")
                         + " Saved in export/."):
             ui.label("Print this file, not the proof-reading exam PDF.").classes("text-sm text-grey-8")
+            named = None
+            if students:
+                def set_named(e) -> None:
+                    A.CTX.settings["print_named_copies"] = bool(e.value)
+                    settings.save(A.CTX.settings)
+                    show_mode()
+                named = ui.switch("Print named copies", value=bool(A.CTX.settings.get("print_named_copies", False)),
+                                  on_change=set_named).mark("print-named")
             with ui.row().classes("items-center gap-4"):
-                if students:
-                    blank = ui.number("Copies without name", value=1, min=0, step=1, format="%d").classes("w-44")
-                    ui.label(f"+ {len(students)} with name")
-                else:
-                    blank = ui.number("Copies", value=30, min=1, step=1, format="%d").classes("w-28")
+                blank = ui.number("Copies", value=30, min=1, step=1, format="%d").classes("w-28")
+                plus_named = ui.label(f"+ {len(students)} with name")
                 if source is None:
                     blank.disable()
+
+            def show_mode() -> None:
+                """The copies field: with names, the copies without name after the named ones; else all the
+                copies (by default one per student and a spare)."""
+                with_names = bool(named is not None and named.value)
+                plus_named.set_visibility(with_names)
+                blank.props(f'label="{"Copies without name" if with_names else "Copies"}"')
+                blank.classes(replace="w-44" if with_names else "w-28")
+                blank.props(f"min={0 if with_names else 1}")
+                blank.value = 1 if with_names else (len(students) + 1 if students else 30)
+            show_mode()
             if source is not None:
                 snapshot_status(folder)
             with ui.row().classes("items-center gap-2 no-wrap mt-auto w-full justify-end"):   # bottom right: Make, then Open
                 def make_copies() -> None:
                     def go() -> None:
-                        run_step("Print", print_pdf(source, print_name(source), students,
+                        run_step("Print", print_pdf(source, print_name(source),
+                                                    students if named is not None and named.value else [],
                                                     int(blank.value or 0), current_roster), refresh_files)
                     if source is None or snapshot.current(folder) is None or snapshot.read_with(folder) is not None:
                         go()   # the first copies; or scans were read: refused with its own message

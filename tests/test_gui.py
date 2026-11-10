@@ -475,7 +475,7 @@ def test_grading_manual_score(work, tmp_path):
         await user.should_see("Copy 2")
         user.find(marker="manual").click()
         await user.should_see("Manual score: Q2, copy 2")
-        user.find(kind=ui.switch, content="Quarter points").click()   # steps of 0.25
+        user.find(marker="manual-precision").elements.pop().set_value("0.25")   # steps of 0.25
         user.find(marker="manual-slider").elements.pop().set_value(5.25)
         user.find(kind=ui.button, content="OK").click()
         await user.should_see("5.25 / 8 w.pts")
@@ -507,6 +507,45 @@ def test_grading_tablet_view(work):
         click_image(user, 500, 60)                          # a tap places a mark as a click does
         user.find(kind=ui.button, content="Leave tablet view").click()
         await user.should_see(marker="shortcuts")
+    run_gui(work, scenario)
+    assert len(query(work, sql)) == before + 1
+
+
+def test_drag_places_a_mark_with_a_segment(work):
+    """Press, drag and release with the X tool: one mark before the segment's start (and the click that follows a
+    drag places nothing more); a press and release at the same place is a plain click."""
+    sql = "SELECT x1, y1, x2, y2 FROM marks WHERE copy = 2 AND question = '2' AND source = 'manual'"
+    before = len(query(work, sql))
+
+    async def scenario(user):
+        await user.open("/grade?item=2&copy=2")
+        set_tool(user, "X")
+        image = sorted(user.find(ui.interactive_image).elements, key=lambda e: e.id)[0]
+        act = UserInteraction(user, {image}, None)
+        for kind, x in (("mousedown", 300), ("mouseup", 500), ("click", 500)):
+            act.trigger("mouse", {"mouse_event_type": kind, "image_x": x, "image_y": 60})
+        await asyncio.sleep(0.6)   # the click that follows a drag is ignored for half a second
+        image = sorted(user.find(ui.interactive_image).elements, key=lambda e: e.id)[0]   # the answer was drawn again
+        act = UserInteraction(user, {image}, None)
+        for kind in ("mousedown", "mouseup", "click"):   # no move: a click
+            act.trigger("mouse", {"mouse_event_type": kind, "image_x": 300, "image_y": 60})
+    run_gui(work, scenario)
+    rows = query(work, sql)
+    assert len(rows) >= before + 2, rows   # the drag, then the plain click
+    assert rows[-2]["x1"] is not None and rows[-1]["x1"] is None, rows[-3:]
+
+
+def test_finger_is_no_tool(work):
+    """The finger button (right of Erase): a tap on the answer does nothing, no mark is placed."""
+    sql = "SELECT * FROM marks WHERE copy = 2 AND question = '2' AND source = 'manual'"
+    before = len(query(work, sql))
+
+    async def scenario(user):
+        await user.open("/grade?item=2&copy=2")
+        set_tool(user, "finger")
+        click_image(user, 500, 60)
+        set_tool(user, "X")
+        click_image(user, 520, 60)                              # the X tool again places one
     run_gui(work, scenario)
     assert len(query(work, sql)) == before + 1
 
@@ -706,6 +745,13 @@ def test_live_comment_offers_used_comments(work):
         await user.should_see("Old remark")
         click_image(user, 300, 250)                                 # a second one: the first is offered
         await user.should_see(marker="live-comment-used")
+        user.find(marker="live-comment").type("remark old")           # typed: the matches show below the box
+        await user.should_see(marker="live-comment-hint")
+        user.find(marker="live-comment").trigger("keydown", "Tab")      # Tab takes the first match
+        assert user.find(marker="live-comment").elements.pop().value == "Old remark"
+        await user.should_not_see(marker="live-comment-hint")
+        user.find(marker="live-comment").elements.pop().set_value("Fresh")
+        await user.should_not_see(marker="live-comment-hint")         # nothing used matches
         user.find(marker="live-comment").type("Fresh remark").trigger("keydown.enter")
         await user.should_see("Fresh remark")
     run_gui(work, scenario)
@@ -869,7 +915,7 @@ def test_overview_edits_flags_and_export(work):
         await user.open("/grade?item=1&copy=3")
         await user.should_see("2 answers marked (B, C) where one is asked")
         await user.open("/grade?item=1&copy=1")
-        await user.should_see("Also to check:")
+        await user.should_not_see("Also to check:")
         await user.open("/results")
         await user.should_see(kind=ui.table)           # the sheets table
         await user.open("/export")

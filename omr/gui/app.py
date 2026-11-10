@@ -11,6 +11,7 @@ imports them when it runs).
 
 import asyncio
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -359,6 +360,10 @@ def model_indicator() -> None:
             what = f"Read: {STEP['phase']}"
         elif job:
             what = f"{VERBS[job['what']]} {job['label']}"
+        # a job that ended well ("Done"): hidden 1 s later (a stopped or cancelled one stays until hidden)
+        if job is CTX.job and job is not None and not job["running"] and not job["error"] and not job["cancel"]:
+            if time.monotonic() - job.setdefault("ended", time.monotonic()) >= 1.0:
+                CTX.job = job = None
         row.set_visibility(job is not None)
         if job is None:
             return

@@ -165,6 +165,21 @@ def test_annotated_pdf_shows_marks_of_a_manual_score_in_blue(store, tmp_path):
     assert blue not in before and blue in after
 
 
+def test_dragged_mark_has_a_dashed_segment(store, tmp_path):
+    """A mark with a segment is before its start (1 mm from the line), the annotated PDF draws the segment dashed,
+    and it goes with the mark."""
+    from omr.export import annotated_pdf, layout_of
+    q = next(i for i in g.items(store) if any(m["kind"] == "X" for m in g.marks_of(store, 3, i)))
+    mid = g.add_mark(store, 3, q, 1, 0, 0, "X", segment=(40, 100, 60, 100))
+    row = next(m for m in g.marks_of(store, 3, q) if m["id"] == mid)
+    assert (row["x"], row["y"], row["x1"], row["x2"]) == (37.2, 100, 40, 60)   # 1.8 mm (the X) + 1 mm behind the start
+    annotated_pdf(store, layout_of(store), 3, tmp_path / "s.pdf", items=[q])
+    dashed = [d for page in pymupdf.open(tmp_path / "s.pdf") for d in page.get_drawings() if d.get("dashes") not in (None, "", "[] 0")]
+    assert dashed
+    g.delete_mark(store, mid)
+    assert all(m["id"] != mid for m in g.marks_of(store, 3, q))
+
+
 def test_comments_and_library(store):
     q = item(store, "4a")
     c1 = g.add_comment(store, 2, q, 2, 60, 80, "Slicing excludes the end index.", "inline")

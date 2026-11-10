@@ -62,7 +62,8 @@ def remove_old_pdfs(folder: Path) -> None:
 def export_all(store: Store, out_dir: Path, layout: Layout | None = None, id_label: str = DEFAULT_LABEL,
                letters: dict | None = None, grade_in_scores: bool = True, pdfs: bool = True,
                grade_in_pdfs: bool = False, fmt: str = ".csv", plots: bool = False, percent_in_pdfs: bool = True,
-               scores: bool = True, options: dict | None = None) -> ExportSummary:
+               scores: bool = True, options: dict | None = None,
+               line: tuple[str, float] = ("dashed", 0.3), comment_pt: float = 8) -> ExportSummary:
     """The scores, a CSV or a workbook (`fmt`, one of FORMATS: .xlsx Excel, .ods OpenDocument; the
     letter grades given `letters`, {copy: letter grade}, and `grade_in_scores`: a column of the CSV,
     a sheet of the workbook; with `plots` a workbook's sheet of statistics and charts), and, with
@@ -92,7 +93,7 @@ def export_all(store: Store, out_dir: Path, layout: Layout | None = None, id_lab
         name = f"{_safe(st['last_name'])}_{_safe(st['first_name'])}_c{copy:03d}" if st else f"copy{copy:03d}"
         path = out_dir / CORRECTION_PDF / f"{name}.pdf"
         annotated_pdf(store, layout, copy, path, items, (letters or {}).get(copy, "") if grade_in_pdfs else "",
-                      percent_in_pdfs)
+                      percent_in_pdfs, line, comment_pt)
         summary.pdfs.append(path)
     with store.db:
         store.db.execute("INSERT OR REPLACE INTO meta VALUES ('export_hash', ?)", (results_hash(store, options),))
@@ -109,7 +110,8 @@ EXPORTED = ("SELECT * FROM items", "SELECT * FROM students", "SELECT * FROM shee
 
 
 # the Export tab's choices (gui.toml), in the fingerprint's options with the grading (grades.SPEC_KEYS)
-EXPORT_KEYS = ("export_format", "export_grade_sheet", "export_plots", "export_percent_pdfs", "export_grade_pdfs")
+EXPORT_KEYS = ("export_format", "export_grade_sheet", "export_plots", "export_percent_pdfs", "export_grade_pdfs",
+               "error_line_style", "error_line_width", "comment_font")
 
 
 def results_hash(store: Store, options: dict | None = None) -> str:

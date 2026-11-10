@@ -26,9 +26,9 @@ TYPES = {"multiple-choice": "Multiple choice", "fill-gaps": "Fill the gaps", "op
 POINTS = ("error-budget", "weight", "bonus", "skip")
 OWN_ARGS = {"multiple-choice": ("columns", "size"), "fill-gaps": ("gap-delimiters",),
             "open-question": ("lines", "ruled", "pages", "grid", "separate-sheet"),
-            "drawing": ("height", "pages", "grid", "separate-sheet")}
+            "drawing": ("height", "pages", "grid", "image", "separate-sheet")}
 # the arguments of the answer space, refused with separate-sheet: true (cleared when it is ticked)
-SPACE_ARGS = {"open-question": ("lines", "ruled", "pages", "grid"), "drawing": ("height", "pages", "grid")}
+SPACE_ARGS = {"open-question": ("lines", "ruled", "pages", "grid"), "drawing": ("height", "pages", "grid", "image")}
 BLOCKS = {"multiple-choice": (2, 3), "fill-gaps": (1, 2), "open-question": (2, 2), "drawing": (2, 2)}
 SUB_LINE = re.compile(r"([ \t]*)#(multiple-choice|fill-gaps|open-question|drawing)(?=[(\[])")
 FREE = {"text": "Text", "typst": "Typst", "table": "Table", "image": "Image", "listing": "Code", "space": "Space"}

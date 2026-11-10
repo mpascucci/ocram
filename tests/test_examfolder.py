@@ -704,3 +704,29 @@ def test_clear_folder(tmp_path):
     with pytest.raises(ValueError):
         clear_folder(tmp_path / "g")
     assert clear_problem(tmp_path.anchor and __import__("pathlib").Path(tmp_path.anchor))
+
+
+def test_drawing_image(tmp_path):
+    """#drawing(image: "images/x.svg"): the image is drawn in the frame (from the exam's folder), the recorded
+    area is the same; refused with pages: and with separate-sheet: true."""
+    import pymupdf
+    source = init_exam(tmp_path, "exam.typ", QUIZ, empty=True)
+    base = source.read_text(encoding="utf-8")
+    (tmp_path / "images").mkdir()
+    (tmp_path / "images" / "x.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+                                               '<path d="M0 0L10 10" stroke="red"/></svg>', encoding="utf-8")
+
+    def made(args: str):
+        source.write_text(base + f'\n#question-block(title: "Draw")[#drawing(height: 8cm{args})[Draw it.][A tree.]]\n',
+                          encoding="utf-8")
+        return build(source)
+
+    made("")
+    plain = sum(len(p.get_drawings()) for p in pymupdf.open(tmp_path / "exam.pdf"))
+    made(', image: "images/x.svg"')
+    assert sum(len(p.get_drawings()) for p in pymupdf.open(tmp_path / "exam.pdf")) > plain
+    for bad in (', pages: 1', ', separate-sheet: true'):
+        source.write_text(base + '\n#question-block(title: "Draw")[#drawing(image: "images/x.svg"' + bad
+                          + ')[Draw it.][A tree.]]\n', encoding="utf-8")
+        with pytest.raises(Exception):
+            build(source)

@@ -27,6 +27,13 @@ DONE_DELAY = {"0 s": 0.0, "0.2 s": 0.2, "0.4 s": 0.4, "0.7 s": 0.7, "1 s": 1.0, 
 STAMP_DELAY = {"0.3 s": 0.3, "0.5 s": 0.5, "0.7 s": 0.7, "1 s": 1.0}
 # grading: how the points of an answer are drawn, a bar or pixel hearts (one per error point)
 LIFE_STYLES = {"Bar": "bar", "Hearts": "hearts"}
+# grading: the steps of the manual score's slider
+MANUAL_PRECISION = {"1": 1.0, "0.5": 0.5, "0.25": 0.25}
+# grading: the font size of the inline comments, in points of the printed page (the annotated PDFs use it too;
+# the answer images are 300 dpi: 1 pt = 300 / 72 = 4.17 px there)
+COMMENT_FONTS = {f"{pt} pt": pt for pt in (6, 7, 8, 9, 10, 11, 12, 14)}
+# grading: the line traced by dragging an error mark (X, ~), on the image and in the annotated PDFs
+ERROR_LINES = {"Dashed": "dashed", "Continuous": "continuous", "Wave": "wave"}
 # the main colour of the exam PDFs (titles, numbers, the heading band), a light and a dark version
 # of each; the style writes in a darker shade of a light colour, and in black on it (white on a dark one)
 EXAM_COLORS = {
@@ -87,6 +94,7 @@ DEFAULTS = {"display": "real", "quality": "original",
             "editor_solutions": False,   # exam editor: the preview shows the solutions PDF (else the proof-reading exam PDF)
             "editor_split": 0.55,     # exam editor: the cards' share of the width, the rest the preview
             "exam_color": "#1E40AF",   # the main colour of the exam PDFs (EXAM_COLORS)
+            "print_named_copies": False,   # Generate, card 4 (with a class list): print the students' names on the copies
             # the note printed in place of the answer space of separate-sheet: true ("": this default)
             "separate_note": "Answer on a separate sheet",
             # the instructions box: the user's own rules (after the default ones, one per line) and
@@ -95,11 +103,14 @@ DEFAULTS = {"display": "real", "quality": "original",
             "auto_next": True,  # grading: the next answer opens when one is marked done
             "shown_pad": True,  # grading: answers shown with half a line of the page more above and below
             "swipe_help": True,        # grading on a tablet: the two-finger swipe help dialog at each opening
-            "quarter_points": False,   # grading: the manual score's Quarter points switch (steps of 0.25)
+            "manual_precision": "0.5",   # grading: the manual score's steps, in weighted points (MANUAL_PRECISION)
             "ai_comment_tools": False,   # grading: the model's buttons and transcription boxes (Transcribe, Auto comment) shown
+            "comment_font": "8 pt",   # grading: the font size of the inline comments (COMMENT_FONTS)
             "comment_wrap": 60,   # grading: the characters per line of an inline comment drawn on the answer
             "stamp_delay": "0.5 s",   # grading, Stamp pen: how long a stroke is remembered and shown (STAMP_DELAY)
             "life_style": "Hearts",   # grading: the error life bar (LIFE_STYLES)
+            "error_line_style": "Dashed",   # grading: the line of a dragged error mark (ERROR_LINES)
+            "error_line_width": 0.3,        # grading: its thickness, in mm (in GAP_RANGES: its bounds)
             "done_delay": "0.4 s",   # grading: after Done, before the next answer opens (DONE_DELAY)
             "scan_advice_open": True,  # scan and read: the How to scan card unfolded
             "ident_perfect_min": 95,  # identification: a perfect match (Confirm all) from this match (%) ...
@@ -125,12 +136,13 @@ DEFAULTS = {"display": "real", "quality": "original",
             "export_grade_pdfs": False}  # export: the grade on the annotated PDFs
 
 
-CHOICES = {"display": DISPLAY, "quality": QUALITY, "done_delay": DONE_DELAY, "stamp_delay": STAMP_DELAY, "life_style": LIFE_STYLES, "exam_color": EXAM_COLORS,
+CHOICES = {"display": DISPLAY, "quality": QUALITY, "done_delay": DONE_DELAY, "stamp_delay": STAMP_DELAY, "life_style": LIFE_STYLES, "manual_precision": MANUAL_PRECISION,"error_line_style": ERROR_LINES, "comment_font": COMMENT_FONTS, "exam_color": EXAM_COLORS,
            "grade_method": grades.METHODS, "export_format": EXPORT_FORMATS,
            "ident_filter": IDENT_FILTERS}
 # numbers with their own bounds (the editor's settings dialog): (lowest, highest, step)
 GAP_RANGES = {"gap_char": (2.0, 15.0, 0.5), "gap_min": (0.5, 5.0, 0.5), "gap_round": (1.0, 10.0, 1.0), "gap_pad": (0.0, 10.0, 0.5),
-              "gap_height": (5.0, 15.0, 0.5)}
+              "gap_height": (5.0, 15.0, 0.5),
+              "error_line_width": (0.1, 1.0, 0.1)}
 BOOLS = {k for k, v in DEFAULTS.items() if isinstance(v, bool)}
 NUMBERS = {k for k, v in DEFAULTS.items() if isinstance(v, int)} - BOOLS
 FRACTIONS = {k for k, v in DEFAULTS.items() if isinstance(v, float)} - set(GAP_RANGES)   # from 0 to 1

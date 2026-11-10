@@ -20,8 +20,20 @@ def _anchor(layout: Layout, item: g.Item):
     return None
 
 
-def _draw_mark(page: pymupdf.Page, kind: str, x: float, y: float, color=RED) -> None:
+def _draw_mark(page: pymupdf.Page, kind: str, x: float, y: float, color=RED, segment=None,
+               line: tuple[str, float] = ("dashed", 0.3)) -> None:
+    """A mark at (x, y); `segment` (x1, y1, x2, y2, in mm): the line of a dragged mark, `line` its type
+    (dashed, continuous or wave) and thickness (mm)."""
     px, py = x * PT, y * PT
+    if segment is not None and None not in segment:
+        style, width = line
+        x1, y1, x2, y2 = (v * PT for v in segment)
+        w = width * PT
+        if style == "wave":
+            page.draw_polyline(g.wave_points(x1, y1, x2, y2, 2 * w, 16 * w), color=color, width=w)
+        else:
+            page.draw_line((x1, y1), (x2, y2), color=color, width=w,
+                           dashes=f"[{10 * w:.2f} {7 * w:.2f}] 0" if style == "dashed" else None)
     if kind == "X":
         d = 1.8 * PT
         for s in (1, -1):
@@ -55,12 +67,14 @@ def _draw_zero(doc: pymupdf.Document, layout: Layout, item: g.Item) -> None:
                                          align=pymupdf.TEXT_ALIGN_RIGHT)
 
 
-def _note_rect(layout: Layout, x: float, y: float, text: str) -> pymupdf.Rect:
+def _note_rect(layout: Layout, x: float, y: float, text: str, pt: float = 8) -> pymupdf.Rect:
+    """The box of an inline comment in `pt` points (the box was sized for 8 pt: 1.55 mm a character, 3.6 mm a line)."""
+    k = pt / 8
     width = min(70.0, max(30.0, layout.width - 12 - x))
     x = min(x, layout.width - 12 - width)
-    chars_per_line = width / 1.55
+    chars_per_line = width / (1.55 * k)
     lines = sum(max(1, math.ceil(len(line) / chars_per_line)) for line in text.split("\n"))
-    height = lines * 3.6 + 2.5
+    height = lines * 3.6 * k + 2.5
     y = min(y, layout.height - 22 - height)
     return pymupdf.Rect(x * PT, y * PT, (x + width) * PT, (y + height) * PT)
 
@@ -74,7 +88,8 @@ def score_line(score: g.SheetScore, grade_letter: str = "", percent: bool = True
 
 
 def annotated_pdf(store: Store, layout: Layout, copy: int, out: Path, items: list[g.Item] | None = None,
-                  grade_letter: str = "", percent: bool = True) -> None:
+                  grade_letter: str = "", percent: bool = True, line: tuple[str, float] = ("dashed", 0.3),
+                  comment_pt: float = 8) -> None:
     """The scanned pages with the handwriting and the marks, the points of each item, the total (with the
     percent if `percent`, and the letter grade, if given) and the comments."""
     items = items if items is not None else g.items(store)
@@ -105,7 +120,8 @@ def annotated_pdf(store: Store, layout: Layout, copy: int, out: Path, items: lis
                 if not manual:
                     _draw_zero(doc, layout, item)
             else:
-                _draw_mark(doc[m["page"] - 1], m["kind"], m["x"], m["y"], BLUE if manual else RED)
+                _draw_mark(doc[m["page"] - 1], m["kind"], m["x"], m["y"], BLUE if manual else RED,
+                           (m["x1"], m["y1"], m["x2"], m["y2"]), line)
 
     # item scores in the right margin
     for item in items:
@@ -138,7 +154,8 @@ def annotated_pdf(store: Store, layout: Layout, copy: int, out: Path, items: lis
             numbered.append((number[c["id"]], by_item.get((c["question"], c["part"])), c["text"]))
             page.insert_text((c["x"] * PT, c["y"] * PT), f"[{number[c['id']]}]", fontsize=10, fontname="hebo", color=RED)
         else:
-            annot = page.add_freetext_annot(_note_rect(layout, c["x"], c["y"], c["text"]), c["text"], fontsize=8,
+            annot = page.add_freetext_annot(_note_rect(layout, c["x"], c["y"], c["text"], comment_pt), c["text"],
+                                            fontsize=comment_pt,
                                             fontname="helv", text_color=RED, fill_color=NOTE_FILL, border_width=0.5)
             annot.set_flags(pymupdf.PDF_ANNOT_IS_PRINT)
             annot.update()

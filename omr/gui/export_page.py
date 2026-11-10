@@ -52,7 +52,9 @@ def export_page() -> None:
                                  grade_in_scores=book and s["export_grade_sheet"], pdfs=pdfs,
                                  grade_in_pdfs=s["export_grade_pdfs"], fmt="." + s["export_format"],
                                  plots=book and s["export_plots"], percent_in_pdfs=s["export_percent_pdfs"],
-                                 scores=scores, options=options)
+                                 scores=scores, options=options,
+                                 line=(settings.ERROR_LINES[s["error_line_style"]], s["error_line_width"]),
+                                 comment_pt=settings.COMMENT_FONTS[s["comment_font"]])
             # the results also go into the snapshot, next to the exam as printed (never changed)
             snap = snapshot.add_results(folder, CTX.work, summary.scores, summary.pdfs if pdfs else None,
                                         exam=grading_config(folder))

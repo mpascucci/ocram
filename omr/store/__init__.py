@@ -36,7 +36,10 @@ class Store:
                                         ("pages", "scan_problem", "TEXT"), ("pages", "ignored_by", "TEXT"),
                                         ("sheets", "note", "TEXT"),
                                         ("crops", "sketch", "INTEGER NOT NULL DEFAULT 0"),
-                                        ("items", "separate", "INTEGER NOT NULL DEFAULT 0")):
+                                        ("items", "separate", "INTEGER NOT NULL DEFAULT 0"),
+                                        # TEMPORARY (2026-11-10): marks of folders made before the dashed segments
+                                        ("marks", "x1", "REAL"), ("marks", "y1", "REAL"),
+                                        ("marks", "x2", "REAL"), ("marks", "y2", "REAL")):
             if column not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
                 if (table, column) == ("pages", "problem"):

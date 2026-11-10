@@ -111,7 +111,7 @@ Every answer space comes from these four functions, so that the proof-reading ex
 | `#multiple-choice` | `[question][options][comment, optional]` | round bubbles (one right option) or square boxes (two or more: "mark all that apply") | the right ones filled; the comment in red |
 | `#fill-gaps` | `[text with #blank[answer] gaps][comment, optional]` | a line per gap | the answers in place of the gaps; the comment in red |
 | `#open-question` | `[question][solution]` | `lines:` ruled lines in a frame (default 2), or `pages:` full answer pages; `grid: true` a thin gray 5 mm grid in place of the lines | the solution, with a red rule on its left |
-| `#drawing` | `[question][solution]` | an empty frame to draw in, `height:` high (default 6cm), or `pages:` full empty pages; `grid: true` draws a thin gray 5 mm grid in it | the solution, with a red rule on its left |
+| `#drawing` | `[question][solution]` | an empty frame to draw in, `height:` high (default 6cm), or `pages:` full empty pages; `grid: true` draws a thin gray 5 mm grid in it; `image: "images/x.png"` shows an image in it, fitted, as a background to draw on (a pale one; not with `pages:`) | the solution, with a red rule on its left |
 
 The last block is the solution of an open question or a drawing. For multiple choice and fill the gaps the solution is already written in the question (`#correct[...]`, the answers inside `#blank[...]`): their last block is only a comment, shown in the solutions PDF, and optional. The build counts the blocks of each sub-question and stops with an error naming the expected ones.
 
