@@ -1,6 +1,7 @@
-"""The app: one local web app (NiceGUI) on 127.0.0.1 with three sections (plan/GUI_REDESIGN.md):
+"""The app: one local web app (NiceGUI) on 127.0.0.1 with four sections (plan/GUI_REDESIGN.md):
 exam generation (generate.py, orange, /generate), exam correction (app.py, the *_page.py modules and scanread.py, blue,
-/scan, /flags, /overview, /ident, /grade, /results, /export), and printer and scanner calibration in
+/scan, /flags, /overview, /ident, /grade, /results, /export), aggregation of graded exams (aggregate_page.py,
+green, /aggregate), and printer and scanner calibration in
 a card of the home screen (calibration.py, teal); the models and display in /settings. The home
 screen (/) leads to them. omr gui, or a section directly: omr generate-gui, correct-gui.
 """
@@ -17,10 +18,10 @@ from .. import printconfig
 from ..convert import ram_gb
 from .. import ollamasetup
 from . import app as A
-from . import calibration, editor, generate, page_helpers, tablet   # their pages register on import (calibration: the home card)
+from . import aggregate_page, calibration, editor, generate, page_helpers, tablet   # their pages register on import (calibration: the home card)
 from .common import open_once, settings_button
 from .modelsetup import comfortable_size, gpu_memory_gb, setup_dialog
-from .theme import BLUE, ORANGE, TEAL
+from .theme import BLUE, GREEN, ORANGE, TEAL
 
 
 def section(title: str, text: str, icon: str, color: str, button: str, target: str) -> None:
@@ -73,6 +74,9 @@ def home_page() -> None:
                     ORANGE, "Generate", "/generate")
             section("Correct an exam", "Scan and read, confirm the students, review the flags, grade, export "
                     "the scores and annotated PDFs.", "fact_check", BLUE, "Correct", "/scan")
+            with ui.element("div").classes("md:col-span-2"):   # full width, under the two
+                section("Aggregate", "Join the percent scores of several graded exams in one table: students "
+                        "in rows, exams in columns.", "table_chart", GREEN, "Aggregate", "/aggregate")
 
         # done rarely: smaller, but first while nothing is saved
         cfg = printconfig.load()

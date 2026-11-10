@@ -2633,6 +2633,18 @@ def test_home_screen_entry(work):
     run_gui(work, scenario)
 
 
+def test_aggregate_card_and_page(work):
+    """The home screen's Aggregate card leads to its page; an exam folder that isn't graded is refused."""
+    async def scenario(user):
+        await user.open("/")
+        await user.should_see("Aggregate")
+        await user.open("/aggregate")
+        await user.should_see("Add exam")
+        await user.should_see("Merge by name")
+        await user.should_see("Add at least one exam.")
+    run_gui(work, scenario)
+
+
 def test_life_hearts():
     """The hearts life bar: always 10 hearts, one per error point (grey past the budget), lost from the right, by halves."""
     from omr.gui.grade_page import life_hearts

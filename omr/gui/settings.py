@@ -121,6 +121,12 @@ DEFAULTS = {"display": "real", "quality": "original",
             "distribution_open": True,   # results: the Score distribution card unfolded
             "averages_open": True,       # results: its Average score per question unfolded
             "calibration_card_open": False,   # home: the Printer and scanner calibration card unfolded
+            "aggregate_exams": "",   # aggregate: the exams in the list, one per line: weight, a tab, the working folder
+            "aggregate_exams_open": True, "aggregate_scores_open": True,   # aggregate: its cards unfolded
+            "aggregate_grading": "",   # aggregate: its grading (grades.SPEC_KEYS as JSON); empty: the default grading
+            "aggregate_overrides": "",   # aggregate: the letters chosen by hand, one per line: letter, a tab, the student
+            "aggregate_grading_open": False,   # aggregate: the Grading scale card unfolded
+            "aggregate_by_name": True,   # aggregate: students matched by name (off: by identifier)
             "models_card_open": False,   # home: the Offline AI features card unfolded (folded by default)
             # the settings page: its cards unfolded
             "settings_root_open": True, "settings_scales_open": True, "settings_gui_open": True,

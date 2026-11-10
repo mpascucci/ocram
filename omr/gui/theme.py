@@ -18,9 +18,10 @@ from .common import home_button, open_path
 ORANGE = "#ea580c"   # generation
 BLUE = "#1565c0"     # correction (bg-blue-8)
 TEAL = "#0d9488"     # calibration
+GREEN = "#2e7d32"    # aggregation
 NARROW = "max-w-3xl"   # the width of `card(narrow=True)`
 
-SECTIONS = {"generate": ORANGE, "correct": BLUE, "calibration": TEAL, "home": "#212121",
+SECTIONS = {"generate": ORANGE, "correct": BLUE, "calibration": TEAL, "aggregate": GREEN, "home": "#212121",
             "settings": "#616161"}   # settings: grey (its header is the home screen's, bg-grey-9)
 
 # status lines: icon, its colour, the text's colour class

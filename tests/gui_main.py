@@ -24,6 +24,7 @@ from omr.examfolder import results_db  # noqa: E402
 
 gui_app = importlib.reload(gui_app)
 # the pages after the app (they import its names), the helpers they share first
+import omr.gui.aggregate_page as gui_aggregate_page  # noqa: E402
 import omr.gui.answer_views as gui_answer_views  # noqa: E402
 import omr.gui.export_page as gui_export_page  # noqa: E402
 import omr.gui.flags_page as gui_flags_page  # noqa: E402
@@ -35,7 +36,7 @@ import omr.gui.page_helpers as gui_page_helpers  # noqa: E402
 import omr.gui.results_page as gui_results_page  # noqa: E402
 import omr.gui.settings_page as gui_settings_page  # noqa: E402
 for module in (gui_answer_views, gui_grading_scale, gui_page_helpers, gui_overview_page, gui_ident_page, gui_flags_page,
-               gui_grade_page, gui_results_page, gui_export_page, gui_settings_page):
+               gui_grade_page, gui_results_page, gui_export_page, gui_settings_page, gui_aggregate_page):
     importlib.reload(module)
 # modelsetup too: a test may have imported it with an earlier app module (its `A`, without the fakes)
 for module in (gui_calibration, gui_importexam, gui_generate, gui_editor, gui_main, gui_modelsetup):
