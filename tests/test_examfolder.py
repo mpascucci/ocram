@@ -130,7 +130,7 @@ def test_initialized_exam_builds(tmp_path):
     assert (sk.question, sk.part) == ("7", "") and abs(sk.h - 70) < 0.01
     # question texts and solutions (omr/items.py)
     import pymupdf
-    assert heading(items_file(source)) == ("CS999 – Test", "Quiz 2 · Spring 2027")
+    assert heading(items_file(source)) == ("Test", "Quiz 2 · Spring 2027")
     items = parse_items(source)
     assert items[("1", "")].text.startswith("Multiple choice. What is the capital") and \
         items[("1", "")].solution.startswith("Correct: C (Canberra)")
@@ -210,7 +210,7 @@ def test_build_checks_structure(tmp_path):
     source.write_text(head + q("#open-question[x][y]"), encoding="utf-8")
     assert build(source).warnings == []
     data = json.loads(items_file(source).read_text(encoding="utf-8"))
-    assert data["course"] == "CS999 – Test" and data["print"] == {}
+    assert data["course"] == "Test" and data["print"] == {}
 
 
 def test_points_defaults(tmp_path):
@@ -730,3 +730,52 @@ def test_drawing_image(tmp_path):
                           + ')[Draw it.][A tree.]]\n', encoding="utf-8")
         with pytest.raises(Exception):
             build(source)
+
+
+def test_session_in_header(tmp_path, monkeypatch):
+    """The optional session, a whole number: written after the exam code by Initialize (only when given), set by
+    the editor's header functions, accepted by the style (not printed), refused when it isn't a whole number."""
+    import pytest
+    from omr import editor as E
+    from omr.build import build
+    from omr.examfolder import ExamInfo, init_exam
+    plain = init_exam(tmp_path / "a", "a.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027), empty=True)
+    assert "session" not in plain.read_text(encoding="utf-8")
+    source = init_exam(tmp_path / "b", "b.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027, session=2), empty=True)
+    text = source.read_text(encoding="utf-8")
+    assert 'exam-code: "Q",\n  session: 2,\n' in text
+    assert E.header_args(text)["session"].written == "2"
+    assert "session" not in E.set_header_arg(text, "session", None)
+    added = E.set_header_arg(plain.read_text(encoding="utf-8"), "session", "3")
+    assert 'exam-code: "Q",\n  session: 3,' in added
+    with pytest.raises(ValueError):
+        ExamInfo("CS999", "Test", "Quiz", "Spring", 2027, session=0)
+    assert ExamInfo("CS999", "Test", "Quiz", "Spring", 2027, session=2).exam_id == "CS999-2-S27-Q"
+    assert E.exam_identifier(text) == "CS999-2-S27-Q" and E.exam_identifier(plain.read_text(encoding="utf-8")) == "CS999-S27-Q"
+    assert E.exam_identifier('#show: exam.with(course: "x")') == "" and E.exam_identifier('#show: exam.with()', "?") == "?-?-?"
+    from omr.examfolder import layout_file
+    build(source)
+    build(plain)
+    assert "CS999-2-S27-Q/1" in layout_file(source).read_text(encoding="utf-8")   # the session follows the course code in the QR text
+    layout = layout_file(plain).read_text(encoding="utf-8")
+    assert "CS999-S27-Q/1" in layout and "CS999-2" not in layout
+    import pymupdf
+    from omr.gui import settings
+
+    def title_of(exam, code_in_title: bool) -> str:   # the big title of page 1, built with the user setting
+        monkeypatch.setattr(settings, "load", lambda: settings.DEFAULTS | {"code_in_title": code_in_title})
+        build(exam)
+        with pymupdf.open(exam.with_suffix(".pdf")) as pdf:
+            return pdf[0].get_text()
+    assert "CS999-2 — Test" in title_of(source, True) and "CS999 — Test" in title_of(plain, True)
+    off = title_of(source, False) + title_of(plain, False)   # the course as written: no code in front of it
+    assert "Test" in off and "CS999 — Test" not in off and "CS999-2 — Test" not in off
+
+
+def test_code_problem_and_capitals():
+    """The code boxes (Initialize, the editor's header): letters become capitals, anything else but digits is named."""
+    from omr.gui.common import code_problem
+    assert code_problem("cs1") is None and code_problem("ABC1") is None and code_problem(" F26 ") is None
+    assert code_problem("") == "Capitals and digits only"
+    assert code_problem("a b-c") == "Not allowed: space, '-'. Capitals A-Z and digits only"
+    assert code_problem("é1") == "Not allowed: 'É'. Capitals A-Z and digits only"

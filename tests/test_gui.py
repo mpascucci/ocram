@@ -995,7 +995,7 @@ def test_initialize_form(tmp_path):
     run_gui(tmp_path, scenario)
     source = tmp_path / "quiz-3_CS101-S27.typ"
     text = source.read_text(encoding="utf-8")
-    assert 'course: "CS101 – Data Science"' in text and 'title: "Quiz 3 · Spring 2027"' in text
+    assert 'course: "Data Science"' in text and 'title: "Quiz 3 · Spring 2027"' in text
     assert config(tmp_path) == {"source": source.name}
 
 
@@ -2412,11 +2412,16 @@ def test_exam_editor_header(tmp_path):
         await user.should_see("CS999-S27-Q")                     # the summary, folded
         user.find(marker="header-fold").elements.pop().value = True
         user.find(marker="header-title").elements.pop().value = "Final"
+        assert user.find(marker="header-code-in-title").elements.pop().value is True   # the user setting, on by default
+        user.find(marker="header-code-in-title").elements.pop().value = False
+        from omr.gui import settings
+        assert settings.load()["code_in_title"] is False   # remembered
+        user.find(marker="header-code-in-title").elements.pop().value = True
         user.find(marker="header-date").elements.pop().value = "2026-12"      # not whole: not written
         user.find(marker="header-date").elements.pop().value = "2026-12-15"
         user.find(marker="header-code-language").elements.pop().value = "java"   # the exam's code language
-        user.find(marker="header-exam-code").elements.pop().value = "f1"   # refused: not written
-        user.find(marker="header-course-code").elements.pop().value = "CS998"
+        user.find(marker="header-exam-code").elements.pop().value = "f-1"   # a symbol: refused, not written
+        user.find(marker="header-course-code").elements.pop().value = "cs998"   # capitalised, then written
         await user.should_see("CS998-S27-Q")
         user.find(marker="header-instructions").elements.pop().value = "extra"
         await user.should_see(marker="header-rules")
@@ -2530,7 +2535,7 @@ def test_exam_editor(tmp_path):
     async def scenario(user: UserInteraction):
         await user.open("/generate")
         await user.should_see(marker="open-editor")   # card 2: building is done in the editor
-        await user.should_see("CS999 – Test · Quiz · Spring 2027")   # the exam's details, below the file name
+        await user.should_see("Test · Quiz · Spring 2027")   # the exam's details, below the file name
         await user.should_see("Exam identifier: CS999-S27-Q")
         await user.should_not_see("Build proof-reading and solutions PDFs")
         user.find("Exam editor").click()
@@ -2835,3 +2840,106 @@ def test_zero_overlay():
         assert zero_overlay(block).count("<line") == 2 and "<path" not in zero_overlay(block)
     finally:
         A.CTX.layout = saved
+
+
+def test_aggregate_exam_rows_are_draggable(work, monkeypatch):
+    """The exams of the Aggregate page: a row has a drag handle, dropped on another row it moves there and the
+    order is remembered (the exams are faked: no graded folders needed)."""
+    from omr import aggregate as agg
+    from omr.gui import settings
+    a, b = work / "exam-a", work / "exam-b"
+    fake = lambda folders, by_name=True: agg.Aggregate([f.name for f in folders], ["first_name", "last_name", "identifier"]
+                                                      + [f.name for f in folders], [], folders=list(folders))
+    monkeypatch.setattr(agg, "aggregate", fake)
+    monkeypatch.setattr(agg, "exam_details", lambda folder: agg.ExamDetails(code=folder.name))
+    settings.save(settings.DEFAULTS | {"aggregate_exams": f"50\t{a}\n50\t{b}"})
+
+    async def scenario(user):
+        await user.open("/aggregate")
+        await user.should_see("exam-a")
+        by_id = lambda marker: sorted(user.find(marker=marker).elements, key=lambda e: e.id)
+        handles, rows = by_id("aggregate-drag"), by_id("aggregate-row")
+        assert len(handles) == len(rows) == 2
+        UserInteraction(user, {handles[0]}, None).trigger("dragstart")
+        UserInteraction(user, {rows[1]}, None).trigger("drop")
+        await asyncio.sleep(1)
+        assert [line.split("\t")[1] for line in settings.load()["aggregate_exams"].splitlines()] == [str(b), str(a)]
+    try:
+        run_gui(work, scenario)
+    finally:
+        settings.save(settings.DEFAULTS)
+
+
+def test_aggregate_weighted_item(work, monkeypatch):
+    """Add item: a dialog with a name, a default score and a weight adds a column with the default for every
+    student; a score typed for one student changes their w.sum. (The exams are faked.)"""
+    from omr import aggregate as agg
+    from omr.gui import settings
+    a = work / "exam-a"
+    table = agg.Aggregate(["exam-a"], ["first_name", "last_name", "identifier", "exam-a"],
+                          [["Ann", "Lee", "x", "80.00"], ["Bo", "Kim", "y", "60.00"]], percents=[[80.0], [60.0]],
+                          keys=["k1", "k2"], folders=[a])
+    monkeypatch.setattr(agg, "aggregate", lambda folders, by_name=True: table)
+    monkeypatch.setattr(agg, "exam_details", lambda folder: agg.ExamDetails(code=folder.name))
+    settings.save(settings.DEFAULTS | {"aggregate_exams": f"50\t{a}"})
+
+    async def scenario(user):
+        await user.open("/aggregate")
+        await user.should_see("exam-a")
+        user.find(marker="aggregate-add-item").click()
+        await user.should_see("Add a weighted item")
+        user.find(marker="aggregate-item-name").elements.pop().value = "Participation"
+        user.find(marker="aggregate-item-add").click()
+        await user.should_see(marker="aggregate-item-score")   # the item's row, with its default score to edit
+        assert settings.load()["aggregate_items"] == "10\t100\tParticipation\t0"   # not shown in the charts
+        await user.should_see(marker="aggregate-table")
+
+        def sums():   # the w.sum column of the table (its cells aren't elements of the page)
+            return [r["c5"] for r in user.find(marker="aggregate-table").elements.pop().rows]
+        assert sums() == ["50.00", "40.00"]   # (50 * 80 + 10 * 100) / 100, (50 * 60 + 10 * 100) / 100
+        grid = user.find(marker="aggregate-table").elements.pop()
+        UserInteraction(user, {grid}, None).trigger("item_value", {"key": "k1", "index": 0, "value": "50"})
+        await asyncio.sleep(0.5)
+        assert sums() == ["45.00", "40.00"]   # (50 * 80 + 10 * 50) / 100
+        assert settings.load()["aggregate_values"] == "Participation\tk1\t50"
+        user.find(marker="aggregate-item-score").elements.pop().value = 20   # the default: Bo follows, Ann keeps her 50
+        await asyncio.sleep(0.5)
+        assert sums() == ["45.00", "32.00"] and settings.load()["aggregate_items"] == "10\t20\tParticipation\t0"
+        user.find(marker="aggregate-item-charts").elements.pop().value = True   # shown in the charts now
+        await asyncio.sleep(0.3)
+        assert settings.load()["aggregate_items"] == "10\t20\tParticipation\t1"
+    try:
+        run_gui(work, scenario)
+    finally:
+        settings.save(settings.DEFAULTS)
+
+
+def test_aggregate_add_several_exams(work, monkeypatch):
+    """Add exam: the folder dialog takes several folders (a click adds or takes off), Choose adds them all."""
+    from omr import aggregate as agg
+    from omr.gui import settings
+    for name in ("ex-a", "ex-b", "ex-c"):
+        (work / name).mkdir()
+    monkeypatch.setattr(agg, "exam_problem", lambda folder: "")
+    monkeypatch.setattr(agg, "exam_details", lambda folder: agg.ExamDetails(code=folder.name))
+    monkeypatch.setattr(agg, "aggregate", lambda folders, by_name=True: agg.Aggregate(
+        [f.name for f in folders], ["first_name", "last_name", "identifier"] + [f.name for f in folders], [],
+        folders=list(folders)))
+    settings.save(settings.DEFAULTS | {"exams_root": str(work)})
+
+    async def scenario(user):
+        await user.open("/aggregate")
+        await user.should_see("Add exam")
+        user.find("Add exam").click()
+        await user.should_see("Click folders to select several")
+        for name in ("ex-a", "ex-b", "ex-c", "ex-c"):   # the last click takes ex-c off again
+            user.find(marker=f"entry-{name}").click()
+        await user.should_see("Choose 2")
+        user.find("Choose 2").click()
+        await asyncio.sleep(1)
+        lines = settings.load()["aggregate_exams"].splitlines()
+        assert [line.split("\t")[1] for line in lines] == [str(work / "ex-a"), str(work / "ex-b")]
+    try:
+        run_gui(work, scenario)
+    finally:
+        settings.save(settings.DEFAULTS)

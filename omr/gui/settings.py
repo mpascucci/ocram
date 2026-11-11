@@ -93,6 +93,7 @@ DEFAULTS = {"display": "real", "quality": "original",
                for what in ("budget", "weight")},
             "editor_solutions": False,   # exam editor: the preview shows the solutions PDF (else the proof-reading exam PDF)
             "editor_split": 0.55,     # exam editor: the cards' share of the width, the rest the preview
+            "code_in_title": True,   # the exam PDFs' big title starts with the course code (and session): CP1-2 – Title
             "exam_color": "#1E40AF",   # the main colour of the exam PDFs (EXAM_COLORS)
             "print_named_copies": False,   # Generate, card 4 (with a class list): print the students' names on the copies
             # the note printed in place of the answer space of separate-sheet: true ("": this default)
@@ -122,6 +123,9 @@ DEFAULTS = {"display": "real", "quality": "original",
             "averages_open": True,       # results: its Average score per question unfolded
             "calibration_card_open": False,   # home: the Printer and scanner calibration card unfolded
             "aggregate_exams": "",   # aggregate: the exams in the list, one per line: weight, a tab, the working folder
+            # aggregate: the weighted items that aren't exams, one per line: weight, default score, name (tab separated),
+            # and the scores typed for students instead of the default: item, student, score (tab separated)
+            "aggregate_items": "", "aggregate_values": "",
             "aggregate_exams_open": True, "aggregate_scores_open": True,   # aggregate: its cards unfolded
             "aggregate_grading": "",   # aggregate: its grading (grades.SPEC_KEYS as JSON); empty: the default grading
             "aggregate_overrides": "",   # aggregate: the letters chosen by hand, one per line: letter, a tab, the student

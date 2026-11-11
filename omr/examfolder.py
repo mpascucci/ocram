@@ -33,6 +33,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from .exam_codes import EXAM_KINDS, TERMS, exam_code, term_code
 from .roster import DEFAULT_LABEL, FILE_NAME as CLASS_LIST, Student, write_roster
 
 PACKAGE_DIR = Path(__file__).resolve().parent
@@ -62,11 +63,6 @@ def init_problem(folder: Path) -> str:
     return ""
 
 
-# Kinds of exam and terms, with their codes in the exam identifier of the page QR codes
-EXAM_KINDS = {"Midterm": "M", "Final": "F", "Partial": "P", "Quiz": "Q", "In-class assignment": "A"}
-TERMS = {"Fall": "F", "Spring": "S", "Summer": "U"}
-
-
 @dataclass(frozen=True)
 class ExamInfo:
     """What the Initialize form asks: course code and title, kind of exam (with a number
@@ -80,6 +76,7 @@ class ExamInfo:
     year: int             # 2026
     number: int | None = None
     date: str | None = None   # the exam's date, 2026-12-15 (optional; printed after the title)
+    session: int | None = None   # the course session (optional; follows the course code in the exam identifier: CP1-2-F26-Q2)
 
     def __post_init__(self) -> None:
         if not re.fullmatch(r"[A-Z0-9]+", self.course_code):
@@ -92,6 +89,8 @@ class ExamInfo:
             raise ValueError(f"year {self.year}: four digits, e.g. 2026")
         if self.number is not None and self.number < 1:
             raise ValueError(f"exam number {self.number}: 1 or more")
+        if self.session is not None and self.session < 1:
+            raise ValueError(f"session {self.session}: 1 or more")
         if self.date:
             try:
                 datetime.date.fromisoformat(self.date)
@@ -111,17 +110,18 @@ class ExamInfo:
     @property
     def term_code(self) -> str:
         """F26"""
-        return f"{TERMS[self.term]}{self.year % 100:02d}"
+        return term_code(self.term, self.year)
 
     @property
     def exam_code(self) -> str:
         """Q2"""
-        return EXAM_KINDS[self.kind] + (str(self.number) if self.number else "")
+        return exam_code(self.kind, self.number)
 
     @property
     def exam_id(self) -> str:
-        """CP1-F26-Q2"""
-        return f"{self.course_code}-{self.term_code}-{self.exam_code}"
+        """CP1-F26-Q2, or CP1-2-F26-Q2 with session 2"""
+        session = f"-{self.session}" if self.session else ""
+        return f"{self.course_code}{session}-{self.term_code}-{self.exam_code}"
 
     def file_name(self) -> str:
         """Default name of the source: quiz-2_CP1-F26.typ"""
@@ -154,6 +154,9 @@ def init_exam(folder: Path, name: str, info: ExamInfo, instructions: str | None 
             text = text.replace(key, value)
         if out == source and info.date:   # the template's commented example line, made real
             text = text.replace(DATE_LINE, f'  date: "{info.date}",\n', 1)
+        if out == source and info.session:   # after the exam code, as the editor writes it
+            line = f'  exam-code: "{info.exam_code}",\n'
+            text = text.replace(line, line + f"  session: {info.session},\n", 1)
         if out == source and instructions:
             text = text.replace("  instructions: auto,\n", f"  instructions: {instructions},\n", 1)
         out.write_text(text, encoding="utf-8")

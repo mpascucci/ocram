@@ -22,9 +22,10 @@ from nicegui import ui
 from . import app as A, settings, theme
 from .. import convert, editor, items, printconfig, snapshot
 from ..build import exam_color
-from .common import (ROSTER_EXT, build, class_list_dialog, open_once, open_path, pick_path, process_rows, run_step,
+from .common import (ROSTER_EXT, build, capital_code, class_list_dialog, open_once, open_path, pick_path, process_rows, run_step,
                      settings_button, step_status)
-from ..examfolder import (BUILD, clear_folder, clear_problem, EXAM_KINDS, EXPORT, STYLE, STYLE_SOURCE, TERMS, ExamInfo, config as exam_config, copies_file,
+from ..exam_codes import EXAM_KINDS, TERMS
+from ..examfolder import (BUILD, clear_folder, clear_problem, EXPORT, STYLE, STYLE_SOURCE, ExamInfo, config as exam_config, copies_file,
                           exam_source, id_label, import_typ, init_exam, init_problem, items_file, layout_file as layout_file_of,
                           print_pdf as print_name, compiled_copy, roster_path, save_class_list, save_config, typ_files)
 from .importexam import convert_dialog
@@ -201,11 +202,11 @@ def exam_details(source: Path) -> None:
     d = editor.header_fields(source.read_text(encoding="utf-8"))
     if not d:
         return
-    codes = [d.get(k) for k in ("course-code", "term-code", "exam-code")]
+    identifier = editor.exam_identifier(source.read_text(encoding="utf-8"))
     with ui.column().classes("gap-0").mark("exam-details"):
         ui.label(" · ".join(v for v in (d.get("course"), d.get("title")) if v)).classes("font-medium")
         rest = ([f"Date: {d['date']}"] if d.get("date") else [])             + ([f"Header: {d['short']}"] if d.get("short") else []) \
-            + ([f"Exam identifier: {'-'.join(codes)}"] if all(codes) else [])
+            + ([f"Exam identifier: {identifier}"] if identifier else [])
         if rest:
             ui.label("  ·  ".join(rest)).classes("text-sm text-grey-8")
 
@@ -369,7 +370,12 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
             with ui.tab_panels(how, value="new").classes("w-full"):
                 with ui.tab_panel("new").classes("p-2 gap-2"):
                     with ui.row().classes("items-end gap-3"):
-                        code = ui.input("Course code", value="ABC1").classes("w-28")
+                        code = ui.input("Course code", value="ABC1").classes("w-28 font-mono").mark("init-code")
+                        capital_code(code)
+                        code.props("hide-bottom-space")   # no line kept free for the warning: aligned with the row
+                        session = ui.number("Session (optional)", min=1, step=1, format="%d").classes("w-36") \
+                            .mark("init-session").tooltip("The course session, a whole number: follows the course code in the exam "
+                                              "identifier (CP1-2-F26-M), in every page's QR code")
                         course = ui.input("Course title", value=DUMMY["course_title"]).classes("w-72")
                         kind = ui.select(list(EXAM_KINDS), value=DUMMY["kind"], label="Exam").classes("w-48")
                         number = ui.number("Number (optional)", min=1, step=1, format="%d").classes("w-36")
@@ -388,8 +394,9 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
                         date_touched = {"changed": False}   # the date still today's: warned at Initialize
                         exam_date.on_value_change(lambda: date_touched.update(changed=True))
                         name = ui.input("File name").classes("w-72")
-                    ui.label("The course, term and exam codes make the exam identifier in the page QR codes "
-                             "(e.g. CP1-F26-M): course code in capitals and digits only.") \
+                    ui.label("The course, term and exam codes, and the session if there is one, make the exam "
+                             "identifier in the page QR codes (e.g. CP1-F26-M, or CP1-2-F26-M): course code in "
+                             "capitals and digits only.") \
                         .classes("text-sm text-grey-8")
                     with ui.row().classes("w-full justify-end items-center gap-3"):
                         ui.button("Demo template", icon="science",
@@ -421,7 +428,8 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
                 return ExamInfo(course_code=(code.value or "").strip().upper(), course_title=(course.value or "").strip(),
                                 kind=kind.value, term=term.value, year=int(year.value or 0),
                                 number=int(number.value) if number.value else None,
-                                date=(exam_date.value or "").strip() or None)
+                                date=(exam_date.value or "").strip() or None,
+                                session=int(session.value) if session.value else None)
 
             def default_name() -> None:
                 """The file name follows the fields (midterm_CP1-F26.typ)."""

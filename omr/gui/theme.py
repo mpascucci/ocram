@@ -213,9 +213,11 @@ def card(title: str, icon: str | None = None, hint: str | None = None,
 
 @contextmanager
 def fold_card(title: str, icon: str | None, value: bool, on_change: Callable[[bool], None],
-              narrow: bool = False, hint: str | None = None) -> Iterator[ui.expansion]:
+              narrow: bool = False, hint: str | None = None,
+              extra: Callable[[], None] | None = None) -> Iterator[ui.expansion]:
     """A card as `card` that folds to its title row (a click on it); `on_change` gets the new state,
-    to remember it; `hint` the info icon's tooltip, as in `card`."""
+    to remember it; `hint` the info icon's tooltip, as in `card`; `extra` adds controls to the title row,
+    after the title (they should not fold the card when clicked: stop the click on them)."""
     with ui.card().classes("w-full" + (" " + NARROW if narrow else "")).style("border-left: 4px solid var(--q-primary)"), \
             ui.expansion(value=value, on_value_change=lambda e: on_change(e.value)).classes("w-full") \
             .props("dense header-class='px-0'") as fold:
@@ -226,6 +228,8 @@ def fold_card(title: str, icon: str | None, value: bool, on_change: Callable[[bo
             if hint:
                 with ui.icon("info_outline", size="xs", color="grey-6").classes("cursor-help"):
                     ui.tooltip(hint).classes("text-sm max-w-md whitespace-pre-line")
+            if extra:
+                extra()
         yield fold
 
 

@@ -229,3 +229,20 @@
 2026-11-11 10:21 — Editor: a question text that holds Typst stays in the text field (as typed, not escaped) with a Typst badge, instead of the code editor
 2026-11-11 10:38 — Editor: balanced [brackets] in a card's text are read as text and written escaped (\[ \]), so a bracket removed or typed can no longer unbalance the block; such texts no longer open the Typst field
 2026-11-11 10:51 — Editor: the drag handle of every card (questions too, also when open) is level with the title row, in the same place open or folded
+2026-11-11 11:43 — The kinds of exam and the terms (long form and codes) moved to omr/exam_codes.py, with functions to read a code back; examfolder, the generation app and the CLI use it
+2026-11-11 11:47 — Aggregate: the exams list is a table (Code, Title, Exam, No., Term, Date, Weight) read from the header of the source in each exam's snapshot
+2026-11-11 11:52 — Exam header: optional session field, a whole number (stored in the header, not printed) in the Initialize form and the editor's header card; the style accepts session:
+2026-11-11 12:01 — Exam header: the session follows the course code in the exam identifier of the QR codes when there is one (CP1-2-F26-Q2); locked with the codes once copies are made; an exam without a session keeps its identifier
+2026-11-11 12:04 — Course code boxes (Initialize form, editor header codes): letters are capitalised as typed, and a warning names symbols, spaces or accents (capitals A-Z and digits only)
+2026-11-11 12:11 — Style: with a session, the big title of page 1 is <course code>-<session> – Title (the course code cut off the front of the course); without one, unchanged
+2026-11-11 12:14 — Templates: the exam title (course) no longer starts with the course code (course: "Course Title")
+2026-11-11 12:20 — Aggregate: the exams table shows the session after the course code (CP1-2), and its Title is the header's course as written (the course code is no longer cut off)
+2026-11-11 12:25 — Exam editor, header card: a Code in the title switch beside the exam title (a user setting, on by default): the big title of page 1 starts with the course code and session (CP1-2 — Title); replaces the rule that a session always adds them
+2026-11-11 12:37 — Aggregate: a Show Charts button opening a dialog with a histogram of the final weighted scores and the class trend over the exams (mean line, area of one standard deviation)
+2026-11-11 12:40 — Aggregate: a new exam is added in chronological order when the exams have dates (else last)
+2026-11-11 12:43 — Aggregate: the rows of the exams list are draggable by a handle on the left (the table's columns follow the new order)
+2026-11-11 12:45 — Aggregate: the charts dialog is wider, the two charts side by side; its labels edited (title Summary charts, shorter captions)
+2026-11-11 12:55 — Aggregate: an Add graded item button (right of Add exam): a weighted item with a name, a default score and a weight, shown as a column with a score to type for each student; it counts in w.sum
+2026-11-11 12:58 — Aggregate: the Merge by name switch moved to the Scores card's title row; the graded item's default score is an editable number; no Item label under Exam
+2026-11-11 13:00 — Aggregate: a graded item has a Show in charts switch (off by default): the class trend and a student's scores chart include it only when on
+2026-11-11 13:02 — Aggregate: the folder dialog of Add exam takes several folders (a click adds or takes one off the selection, Choose adds them all); pick_path has a multiple option

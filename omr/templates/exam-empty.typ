@@ -10,7 +10,7 @@
 #import "build/omr.typ": *
 
 #show: exam.with(
-  course: "@CODE@ – @COURSE@",
+  course: "@COURSE@",
   title: "@TITLE@ · @TERM@",
   short: "@SHORT@",                // running header text
   // date: "2026-12-15",           // the exam's date, printed after the title (optional)

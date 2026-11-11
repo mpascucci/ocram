@@ -23,6 +23,26 @@ from ..scanio import list_inputs
 ROSTER_EXT = {".csv", ".xlsx", ".xlsm"}
 
 
+def code_problem(value: str | None) -> str | None:
+    """Why `value` can't be a code of the exam identifier (capitals A-Z and digits only, they go in the QR codes),
+    naming the characters not allowed; None if it is fine. Lower-case letters are not a problem: the box
+    capitalises them (`capital_code`)."""
+    value = (value or "").strip().upper()
+    bad = list(dict.fromkeys(c for c in value if not ("A" <= c <= "Z" or "0" <= c <= "9")))
+    if bad:
+        shown = ", ".join("space" if c.isspace() else f"'{c}'" for c in bad)
+        return f"Not allowed: {shown}. Capitals A-Z and digits only"
+    return None if value else "Capitals and digits only"
+
+
+def capital_code(box: ui.input) -> None:
+    """A code box of the exam identifier: the letters typed become capitals at once, and anything but capitals
+    and digits (symbols, spaces, accents) is warned about under the box."""
+    box.props('input-style="text-transform: uppercase"')
+    box.validation = code_problem
+    box.on_value_change(lambda e: box.set_value(e.value.upper()) if e.value and e.value != e.value.upper() else None)
+
+
 def open_once(dialog: ui.dialog) -> None:
     """Open a dialog that removes itself from the page when closed."""
     dialog.on_value_change(lambda e: None if e.value else dialog.delete())
@@ -131,18 +151,20 @@ def is_exam_folder(folder: Path) -> bool:
         return False
 
 
-def pick_path(start: str, on_pick: Callable[[str], None], files: set[str] | None = None) -> None:
+def pick_path(start: str, on_pick: Callable, files: set[str] | None = None, multiple: bool = False) -> None:
     """Dialog to browse this computer (the apps run locally) and choose a folder, or
     with `files` (extensions) a file. It starts at `start` (or its folder), else at the exams
     root folder of the settings. A click selects a folder or file (highlighted); a double click or
     Open enters a folder (Enter on the selected one too); Choose takes the selection, else the
     folder you are in. The places (Home, Exams, Desktop, Downloads) are on the left, the folder's
-    path above as a trail whose parts can be clicked."""
+    path above as a trail whose parts can be clicked. With `multiple` (folders only) a click adds a
+    folder to the selection or takes it off, Choose takes all of them, and `on_pick` gets the list of
+    their paths (else the path)."""
     from .theme import ORANGE   # (theme imports this module)
     root = settings.exams_root(settings.load())
     first = Path(start).expanduser() if start else root
     here = {"dir": first if first.is_dir() else first.parent if first.parent.is_dir() else root}
-    selected: dict = {"path": None}
+    selected: dict = {"path": None, "paths": []}   # the one selected, or (`multiple`) those selected in this folder
     rows: dict[Path, ui.element] = {}   # the listed entries, to highlight the selected one without redrawing
     places = [(label, icon, path) for label, icon, path in (
         ("Home", "home", Path.home()), ("Exams", "folder_special", root),
@@ -233,20 +255,26 @@ def pick_path(start: str, on_pick: Callable[[str], None], files: set[str] | None
         def show_selection() -> None:
             """The highlight and the buttons follow the selection."""
             sel = selected["path"]
+            chosen = selected["paths"] if multiple else [sel] if sel is not None else []
             for path, row in rows.items():
-                row.classes(add="bg-blue-1" if path == sel else "", remove="" if path == sel else "bg-blue-1")
-            is_dir = sel is not None and sel.is_dir()
-            open_button.set_enabled(is_dir)
+                row.classes(add="bg-blue-1" if path in chosen else "", remove="" if path in chosen else "bg-blue-1")
+            open_button.set_enabled(len(chosen) == 1 and chosen[0].is_dir())
             if files:   # Choose: always this label
                 pick_button.set_enabled(sel is not None and sel.is_file())
+            elif multiple:
+                pick_button.set_text(f"Choose {len(chosen)}" if len(chosen) > 1 else "Choose")
 
         def select(p: Path) -> None:
+            if multiple:   # a click adds it to the selection or takes it off
+                selected["paths"] = [q for q in selected["paths"] if q != p] if p in selected["paths"] \
+                    else selected["paths"] + [p]
             selected["path"] = p
             show_selection()
 
         def go(d: Path) -> None:
             here["dir"] = d
             selected["path"] = None
+            selected["paths"] = []
             listing.refresh()
 
         def create(value: str) -> None:
@@ -265,6 +293,7 @@ def pick_path(start: str, on_pick: Callable[[str], None], files: set[str] | None
                 return
             ui.notify(f"Folder created: {value}")
             selected["path"] = new
+            selected["paths"] = selected["paths"] + [new]
             listing.refresh()   # stays on this folder: the new one in its list, selected
 
         def choose(p: Path) -> None:
@@ -272,11 +301,17 @@ def pick_path(start: str, on_pick: Callable[[str], None], files: set[str] | None
             dialog.close()
 
         def choose_selection() -> None:
+            if multiple:   # the folders selected, else the one you are in
+                on_pick([str(p) for p in selected["paths"] or [here["dir"]]])
+                dialog.close()
+                return
             sel = selected["path"]
             choose(sel if sel is not None else here["dir"])
 
         body = ui.column().classes("w-full gap-1")   # the listing, above the buttons
         with ui.row().classes("w-full items-center no-wrap"):
+            if multiple:
+                ui.label("Click folders to select several").classes("text-sm text-grey-7")
             ui.space()
             ui.button("Cancel", on_click=dialog.close).props("flat")
             open_button = ui.button("Open", icon="folder_open",

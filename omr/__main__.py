@@ -14,7 +14,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from .examfolder import EXAM_KINDS, TERMS, results_db
+from .exam_codes import EXAM_KINDS, TERMS
+from .examfolder import results_db
 
 
 def cmd_init(args: argparse.Namespace) -> None:

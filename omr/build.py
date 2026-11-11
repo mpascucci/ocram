@@ -66,6 +66,7 @@ def inputs(folder: Path, solutions: bool) -> dict[str, str]:
         "accent-light": "1" if settings.light_color(accent) else "0",
         "gap-char": str(user["gap_char"]), "gap-min": str(user["gap_min"]), "gap-round": str(user["gap_round"]), "gap-pad": str(user["gap_pad"]),
         "gap-height": str(user["gap_height"]), "gap-boxed": "1" if user["gap_boxed"] else "0",
+        "code-in-title": "1" if user["code_in_title"] else "0",
         "separate-note": user["separate_note"].strip() or settings.DEFAULTS["separate_note"]}
     return values | ({"solutions": "1"} if solutions else {})
 

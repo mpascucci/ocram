@@ -28,7 +28,7 @@ from nicegui import app, ui
 
 from . import app as A, settings, theme
 from .. import convert, editor as E, snapshot
-from .common import open_once, run_step, settings_button, step_dialog, STEP
+from .common import capital_code, open_once, run_step, settings_button, step_dialog, STEP
 from .generate import build_both, color_select, copies_pdf, guide_dialog, tabs
 from .importexam import convert_dialog
 from ..examfolder import BUILD, TEMPLATE, compiled_copy, exam_source, print_pdf
@@ -342,8 +342,7 @@ def remember_instructions(text: str) -> None:
 def header_summary(text: str) -> str:
     """The header card's folded title: course · title · the exam identifier."""
     d = E.header_fields(text)
-    codes = [d.get(c) for c in E.HEADER_CODES]
-    return "  ·  ".join(v for v in (d.get("course"), d.get("title"), "-".join(codes) if all(codes) else "") if v)
+    return "  ·  ".join(v for v in (d.get("course"), d.get("title"), E.exam_identifier(text)) if v)
 
 
 def start_of(body: str, lines: int = 1) -> str:
@@ -824,6 +823,28 @@ def edit_page() -> None:
                         with ui.menu() as menu:
                             ui.date(mask="YYYY-MM-DD").bind_value(box).on_value_change(lambda: menu.close())
 
+        def session_field(shown) -> None:
+            """The course session (`session: 2`, a whole number), the end of the exam identifier when there is one;
+            empty, none. Locked with the codes once copies were made."""
+            arg = E.header_args(text()).get("session")
+            if arg is not None and not re.fullmatch(r"\d+", arg.written):   # Typst, as written
+                box = ui.input("Session (Typst)", value=arg.written,
+                               on_change=lambda e: (set_arg("session", (e.value or "").strip() or None), shown())) \
+                    .props("outlined dense stack-label").classes("w-32 font-mono").mark("header-session")
+            else:
+                box = ui.number("Session", value=int(arg.written) if arg else None, min=1, step=1, format="%d",
+                                on_change=lambda e: (set_arg("session", str(int(e.value)) if e.value and e.value >= 1
+                                                             else None), shown())) \
+                    .props("outlined dense stack-label").classes("w-28 font-mono").mark("header-session")
+            box.validation = lambda v: None   # nothing to check, but the line under it is kept free like the code boxes'
+            if locked():
+                box.disable()
+            with box:
+                ui.tooltip("Copies were made with this identifier: changing it now, the printed QR codes would "
+                           "no longer match the exam" if locked() else
+                           "Optional, a whole number (e.g. 2): follows the course code in the exam identifier, in every "
+                           "page's QR code")
+
         def language_field() -> None:
             """The exam's code language (`code-language: "python"`): how inline code and code blocks without
             a language are highlighted; a combo box of the languages Typst knows. Python, the style's default, is
@@ -850,14 +871,14 @@ def edit_page() -> None:
             value = E.header_string(E.header_args(text()).get(name))
 
             def changed(e) -> None:
-                v = (e.value or "").strip()
+                v = (e.value or "").strip().upper()   # the box capitalises what is typed
                 if E.CODE.fullmatch(v):
                     set_arg(name, E.quote(v))
                     shown()
-            box = ui.input(label, value=value if value is not None else "", placeholder=example, on_change=changed,
-                           validation={"Capitals and digits only": lambda v: bool(E.CODE.fullmatch((v or "").strip()))}) \
+            box = ui.input(label, value=value if value is not None else "", placeholder=example, on_change=changed) \
                 .props("outlined dense stack-label").classes("w-28 font-mono") \
                 .mark(f"header-{name}")
+            capital_code(box)
             if value is None or locked():
                 box.disable()
             with box:
@@ -879,7 +900,7 @@ def edit_page() -> None:
             with theme.dialog("Unlock the exam identifier?", "md",
                               ("Unlock", "lock_open", unlock, "negative")) as dialog:
                 ui.label(f"Copies were made on {str(made).replace('T', ' ')}. The exam identifier (course, term "
-                         "and exam codes) is printed in the QR code of every page.").classes("text-sm")
+                         "and exam codes, and the session) is printed in the QR code of every page.").classes("text-sm")
                 theme.status("warning", "If a code changes, copies already printed can't be read: their QR codes "
                                         "no longer match the exam. Make the exam copies PDF again and print every "
                                         "copy again; throw away the old ones.")
@@ -887,8 +908,7 @@ def edit_page() -> None:
             open_once(dialog)
 
         def identifier() -> str:
-            d = E.header_fields(text())
-            return "-".join(d.get(c) or "?" for c in E.HEADER_CODES)
+            return E.exam_identifier(text(), "?")
 
         @ui.refreshable
         def fields() -> None:
@@ -896,8 +916,17 @@ def edit_page() -> None:
             if args is None:
                 return
             group_title("Exam")
-            string_field("course", "Exam Title", "w-full", "Printed at the top of page 1",
-                         "Title")
+            with ui.row().classes("w-full gap-3 no-wrap items-center"):
+                string_field("course", "Exam Title", "grow min-w-0", "Printed at the top of page 1",
+                             "Title")
+
+                def code_in_title(e) -> None:
+                    A.CTX.settings["code_in_title"] = bool(e.value)
+                    settings.save(A.CTX.settings)
+                ui.switch("Code in the title", value=A.CTX.settings["code_in_title"], on_change=code_in_title) \
+                    .props("dense").classes("shrink-0 pb-5").mark("header-code-in-title") \
+                    .tooltip("On: the title printed on page 1 starts with the course code (and the session): "
+                             "CP1-2 — Title. A user setting, for every exam, used the next time an exam is built")
             with ui.row().classes("w-full gap-3 no-wrap"):
                 string_field("title", "Subtitle", "grow min-w-0", "Printed under the course, on page 1",
                              "Subtitle above the main title")
@@ -913,6 +942,9 @@ def edit_page() -> None:
                     if i:
                         ui.label("–").classes("text-grey-6 pb-5")
                     code_field(name, label, example, lambda: shown and shown[0].set_text(identifier()))
+                    if not i:   # the session follows the course code in the identifier
+                        ui.label("–").classes("text-grey-6 pb-5")
+                        session_field(lambda: shown and shown[0].set_text(identifier()))
                 shown.append(ui.label(identifier()).classes("font-mono text-base font-medium pl-3 pb-5")
                              .mark("header-identifier"))
                 if locked():

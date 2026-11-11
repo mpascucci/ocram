@@ -31,7 +31,7 @@ def header_fields(text: str) -> dict[str, str]:
 # -- the header's arguments, for the header card's fields -------------------------------------
 
 HEADER_STRINGS = ("course", "title", "short", "date", "code-language", "course-code", "term-code", "exam-code")
-HEADER_ARGS = HEADER_STRINGS + ("instructions",)   # the fields' order
+HEADER_ARGS = HEADER_STRINGS + ("session", "instructions")   # the fields' order
 HEADER_CODES = ("course-code", "term-code", "exam-code")
 CODE = re.compile(r"[A-Z0-9]+")
 
@@ -97,6 +97,21 @@ def header_args(text: str) -> dict[str, HeaderArg] | None:
         last = j
     done()
     return out
+
+
+def exam_identifier(text: str, missing: str = "") -> str:
+    """The exam identifier of the QR codes written in the header, `CP1-F26-Q2` or, with a session, `CP1-2-F26-Q2`.
+    A code that isn't there is shown as `missing` (the editor shows "?"); without `missing`, the identifier is
+    empty as soon as a code is missing."""
+    d = header_fields(text)
+    parts = [d.get(c) or missing for c in HEADER_CODES]
+    if not all(parts):
+        return ""
+    args = header_args(text) or {}
+    session = args.get("session")
+    if session is not None and re.fullmatch(r"\d+", session.written):
+        parts.insert(1, session.written)   # after the course code
+    return "-".join(parts)
 
 
 def header_string(arg: HeaderArg | None) -> str | None:

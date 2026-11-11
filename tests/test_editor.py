@@ -367,7 +367,7 @@ def test_header_args():
     from omr.examfolder import TEMPLATE
     head = E.parse(TEMPLATE.read_text(encoding="utf-8"))[0].text
     args = E.header_args(head)
-    assert list(args) == [a for a in E.HEADER_ARGS if a not in ("date", "code-language")] and args["instructions"].written == "auto"
+    assert list(args) == [a for a in E.HEADER_ARGS if a not in ("date", "code-language", "session")] and args["instructions"].written == "auto"
     dated = E.set_header_arg(head, "date", '"2026-12-15"')   # after the running header, before the date's comment
     assert '  short: "@SHORT@",                // running header text\n  date: "2026-12-15",\n  // date:' in dated
     assert E.header_fields(dated)["date"] == "2026-12-15"

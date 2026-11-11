@@ -1072,11 +1072,26 @@
 }
 
 #let exam(course: "", title: "", short: "", date: none, course-code: "", term-code: "", exam-code: "",
+          session: none,   // the course session, a whole number (optional): follows the course code in the exam identifier, CP1-2-F26-Q2
           id-label: sys.inputs.at("id-label", default: "ID"), instructions: auto, code-language: "python", body) = {
   check-document(body)
   if type(code-language) != str { panic("exam.with(code-language: ...) is the name of a language, e.g. \"python\" (\"txt\": no highlighting), not " + repr(code-language)) }
+  if session != none and type(session) != int { panic("exam.with(session: ...) is a whole number, like 2; not " + repr(session)) }
   let shown-date = exam-date(date)
-  let exam-id = (course-code, term-code, exam-code).join("-")
+  // the big title: the course as written, or, with the user's "code in the title" setting (sys.inputs
+  // code-in-title, "1"), "CP1 — Title" or "CP1-2 — Title" with a session (a course code and dash already at
+  // the front of the course are cut off first)
+  let big-title = course
+  if sys.inputs.at("code-in-title", default: "0") == "1" and course-code != "" {
+    let rest = if course.starts-with(course-code) {
+      course.slice(course-code.len()).trim(regex("^\\s*[-–—:]?\\s*"), at: start)
+    } else { course }
+    let head = course-code + if session == none { "" } else { "-" + str(session) }
+    big-title = if rest == "" { head } else { head + " — " + rest }
+  }
+  // the exam identifier: course, session (if there is one), term and exam codes: CP1-F26-Q2, CP1-2-F26-Q2
+  let exam-id = (course-code,) + (if session == none { () } else { (str(session),) }) + (term-code, exam-code)
+  exam-id = exam-id.join("-")
   set document(title: course + " – " + title)
   if not solutions {
     [#metadata((kind: "exam", course: course, title: title, short: short, exam-id: exam-id,
@@ -1125,7 +1140,7 @@
   block(width: 100%, fill: accent, inset: (x: 12pt, y: 10pt), radius: 3pt, text(fill: on-accent, {
     text(size: 0.85em, upper(if shown-date == none { title } else { title + " · " + shown-date }))
     linebreak()
-    text(size: 1.6em, weight: "bold", course)
+    text(size: 1.6em, weight: "bold", big-title)
   }))
   if solutions { v(0.6em) } else {
     identification(id-label)
