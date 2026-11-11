@@ -32,7 +32,7 @@ from ..examfolder import CLASS_LIST, EXPORT, config as exam_config, exam_source,
 from ..items import heading
 from ..layout import load_layout
 from ..printing import read_copies
-from ..read import report_read, run_read
+from ..read import mcq_marks_to_clear, report_read, run_read
 from ..roster import load_roster, write_roster
 from ..scan import check_data_location, report, run_scan
 from ..scanio import count_images
@@ -514,6 +514,22 @@ def register() -> None:
             if identify and not A.CTX.settings["ident_model"]:   # nothing can read the names
                 ui.notify(NO_IDENT_MODEL + " Or turn off Identify students.", type="warning")
                 return
-            run_step("Read", scan_and_read(folder, roster, identify),
-                     lambda: A.load_work(read_dir(folder)),
-                     timing_file=read_dir(folder) / "read_timing.log")
+            def start() -> None:
+                run_step("Read", scan_and_read(folder, roster, identify),
+                         lambda: A.load_work(read_dir(folder)),
+                         timing_file=read_dir(folder) / "read_timing.log")
+
+            marks = 0   # marks on multiple-choice answers that Read would clear
+            if results_db(read_dir(folder)).exists():
+                store = Store(read_dir(folder))
+                try:
+                    marks = mcq_marks_to_clear(store)
+                finally:
+                    store.close()
+            if not marks:
+                start()
+                return
+            with theme.dialog("Read again?", "md", ("Read", "visibility", start, "negative")) as dialog:
+                ui.label("Re-reading will clear all existing marks on not-confirmed answers "
+                         f"({marks} on multiple-choice answers).").classes("text-sm")
+            open_once(dialog)

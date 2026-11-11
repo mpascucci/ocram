@@ -106,7 +106,11 @@ def export_all(store: Store, out_dir: Path, layout: Layout | None = None, id_lab
 EXPORTED = ("SELECT * FROM items", "SELECT * FROM students", "SELECT * FROM sheets", "SELECT * FROM marks",
             "SELECT * FROM comments", "SELECT * FROM answers_done", "SELECT * FROM bubbles",
             "SELECT DISTINCT copy, question, part FROM crops", "SELECT * FROM handwriting",
-            "SELECT * FROM grade_overrides", "SELECT * FROM manual_scores", "SELECT * FROM absent_sheets")
+            "SELECT * FROM grade_overrides", "SELECT * FROM manual_scores", "SELECT * FROM absent_sheets",
+            "SELECT * FROM score_overrides")
+# a table added after exams were exported: left out of the fingerprint while empty, so an export made before it
+# existed doesn't show as "changed" (it changes with the first score typed)
+LEFT_OUT_EMPTY = ("SELECT * FROM score_overrides",)
 
 
 # the Export tab's choices (gui.toml), in the fingerprint's options with the grading (grades.SPEC_KEYS)
@@ -119,7 +123,10 @@ def results_hash(store: Store, options: dict | None = None) -> str:
     and `options`, made outside the store (the grading and the export choices)."""
     h = hashlib.sha256()
     for sql in EXPORTED:
-        for row in sorted(repr(tuple(r)) for r in store.db.execute(sql)):
+        rows = sorted(repr(tuple(r)) for r in store.db.execute(sql))
+        if sql in LEFT_OUT_EMPTY and not rows:
+            continue
+        for row in rows:
             h.update(row.encode())
         h.update(b"\0")
     h.update(repr(sorted((k, str(v)) for k, v in store.page_images().items())).encode())

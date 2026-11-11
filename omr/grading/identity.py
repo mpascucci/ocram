@@ -16,17 +16,28 @@ class SheetScore:
     status: dict[str, str] = field(default_factory=dict)
     raw: float = 0.0
     total_weight: float = 0.0
+    override: float | None = None   # the score typed by the corrector (%): the final one instead of the calculated
 
     @property
-    def percent(self) -> float:
+    def calculated_percent(self) -> float:
         return self.raw / self.total_weight * 100 if self.total_weight else 0.0
 
     @property
-    def graded_percent(self) -> float:
+    def percent(self) -> float:
+        """The final score: the one typed by the corrector if there is one, else the calculated one."""
+        return self.calculated_percent if self.override is None else self.override
+
+    @property
+    def calculated_graded_percent(self) -> float:
         """The points of the answers graded so far (those to grade count 0) over the exam's total:
-        `percent` once the sheet is fully graded."""
+        `calculated_percent` once the sheet is fully graded."""
         graded = sum(s for k, s in self.items.items() if self.status[k] not in ("todo", "started"))
         return graded / self.total_weight * 100 if self.total_weight else 0.0
+
+    @property
+    def graded_percent(self) -> float:
+        """`calculated_graded_percent`, or the score typed by the corrector."""
+        return self.calculated_graded_percent if self.override is None else self.override
 
     @property
     def to_grade(self) -> int:
@@ -45,7 +56,24 @@ def sheet_score(store: Store, copy: int, all_items: list[Item] | None = None) ->
             else item_score(item, errors)
         score.items[item.key], score.errors[item.key], score.status[item.key] = s, errors, status
         score.raw += s
+    typed = store.db.execute("SELECT percent FROM score_overrides WHERE copy = ?", (copy,)).fetchone()
+    score.override = typed["percent"] if typed else None
     return score
+
+
+def score_overrides(store: Store) -> dict[int, float]:
+    """{copy: percent} the scores typed in Results over the calculated ones."""
+    return {r["copy"]: r["percent"] for r in store.db.execute("SELECT copy, percent FROM score_overrides")}
+
+
+def set_score_override(store: Store, copy: int, percent: float | None) -> None:
+    """A copy's final score (% of the exam) typed by the corrector, never below 0 (above 100 is possible, as with
+    a bonus question); None: the calculated one again."""
+    with store.db:
+        if percent is None:
+            store.db.execute("DELETE FROM score_overrides WHERE copy = ?", (copy,))
+        else:
+            store.db.execute("INSERT OR REPLACE INTO score_overrides VALUES (?, ?)", (copy, max(float(percent), 0.0)))
 
 
 def sheet(store: Store, copy: int):

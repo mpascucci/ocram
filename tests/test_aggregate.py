@@ -193,7 +193,7 @@ def test_weighted_items():
     result = agg.Aggregate(["a"], ["first_name", "last_name", "identifier", "a"],
                            [["Ann", "Lee", "x", "80.00"], ["Bo", "Kim", "y", "60.00"]], percents=[[80.0], [60.0]],
                            keys=["k1", "k2"])
-    assert agg.with_items(result, [], {}) is result
+    assert agg.with_items(result, [], {}).rows == result.rows   # no item: the same table
     item = agg.Item("Participation", 10.0, 100.0)
     table = agg.with_items(result, [item], {("Participation", "k2"): 40.0, ("Other", "k1"): 1.0})
     assert table.head[-1] == "Participation" and table.exams == ["a", "Participation"]
@@ -209,3 +209,105 @@ def test_chart_columns():
     items = [agg.Item("Participation", 10.0, 100.0), agg.Item("Homework", 10.0, 80.0, charted=True)]
     assert agg.chart_columns(["a", "b", "Participation", "Homework"], items) == [0, 1, 3]
     assert agg.chart_columns(["a"], []) == [0]
+
+
+def test_import_values_matches_names_and_id_exactly():
+    from omr import aggregate as agg
+    people = [("Ana", "Lopez", "ana.lopez26@example.edu"), ("Bob", "Marino", "bob.marino26@example.edu"),
+              ("Chiara", "De Santis", "")]
+    keys = [agg.key_text(p) for p in people]
+    cols = {"first_name": 0, "last_name": 1, "identifier": 2, "value": 3}
+    rows = [["first", "last", "id", "att"],
+            ["ana", "LOPEZ", "Ana.Lopez26@other.org", "80%"],   # case, accents, the domain after @ ignored
+            ["Bob", "Marino", "someone.else", "90"],            # same name, other id: no match
+            ["Dario", "Rossi", "dario.rossi26", "70"],          # not in the table
+            ["Eve", "X", "eve", "abc"],                         # not a number: skipped
+            ["Ana", "Lopez", "ana.lopez26", "50"],              # twice: skipped
+            ["", "Y", "y", "10"]]                               # missing first name: skipped
+    got = agg.import_values(rows, 0, cols, people, keys)
+    assert got.read == 3 and got.values == {keys[0]: 80.0}
+    assert got.not_matched == ["Bob Marino (someone.else)", "Dario Rossi (dario.rossi26)"]
+    assert got.without_value == ["Bob Marino", "Chiara De Santis"]
+    assert len(got.errors) == 3
+
+
+def test_attendance_points_found_by_flag_not_by_name():
+    from omr import aggregate as agg
+    result = agg.Aggregate(["a", "Presence"], ["first_name", "last_name", "identifier", "a", "Presence"],
+                           [["Ann", "Lee", "x", "80.00", "50.00"], ["Bo", "Kim", "y", "N/A", "90.00"],
+                            ["Cy", "Poe", "z", "60.00", "100.00"]],
+                           percents=[[80.0, 50.0], [None, 90.0], [60.0, 100.0]], keys=["k1", "k2", "k3"],
+                           sources=["exam:a", "item:Presence"])
+    renamed = [agg.Item("Presence", 20.0, 100.0, attendance=True)]   # renamed by the user: the flag stays
+    points = agg.attendance_points(result, [80.0, 20.0], renamed)
+    assert points == [("Ann Lee", 50.0, 74.0), ("Cy Poe", 100.0, 68.0)]   # Bo has no exam score: left out
+    assert agg.attendance_points(result, [80.0, 20.0], [agg.Item("Attendance", 20.0, 100.0)]) is None   # no flag
+
+
+def test_with_items_follow_the_order_and_attendance_is_last():
+    from pathlib import Path
+    from omr import aggregate as agg
+    result = agg.Aggregate(["a", "b"], ["first_name", "last_name", "identifier", "a", "b"],
+                           [["Ann", "Lee", "x", "80.00", "70.00"]], percents=[[80.0, 70.0]], keys=["k1"],
+                           folders=[Path("A"), Path("B")])
+    items = [agg.Item("Present", 10.0, 90.0, attendance=True), agg.Item("Quiz", 10.0, 50.0)]
+    order = [agg.source_of_exam(Path("A")), agg.source_of_item("Quiz"), agg.source_of_exam(Path("B"))]
+    table = agg.with_items(result, items, {}, order)
+    assert table.exams == ["a", "Quiz", "b", "Present"]   # the item between the exams, attendance last
+    assert table.percents == [[80.0, 50.0, 70.0, 90.0]]
+    assert table.sources == ["exam:A", "item:Quiz", "exam:B", "item:Present"]
+    default = agg.with_items(result, items, {})   # no order: the exams, then the items, attendance last
+    assert default.exams == ["a", "b", "Quiz", "Present"]
+    points = agg.attendance_points(table, [10.0, 10.0, 10.0, 10.0], items)
+    assert points == [("Ann Lee", 90.0, 72.5)]
+
+
+def test_attendance_box_plots_by_ten_percent():
+    from omr.gui.aggregate_page import attendance_svg
+    svg = attendance_svg([("Ann Lee", 100.0, 92.0), ("Bo Kim", 62.5, 40.0), ("Cy Poe", 69.9, 50.0), ("Di", 0.0, 0.0)])
+    assert svg.count("<rect") == 1 and svg.count("<circle") == 2   # a box for the two in 60-70%; Ann and Di alone: dots
+    assert "Attendance 60-70%: 2 students. Final score: min 40.0, Q1 42.5, median 45.0, Q3 47.5, max 50.0" in svg
+    assert "Attendance 90-100%: 1 student, final 92.0%" in svg   # 100 is in the last bin
+    assert attendance_svg([]).count("<rect") == 0
+
+
+def test_grade_counts_use_the_letters_chosen_by_hand():
+    from omr import aggregate as agg
+    from omr.gui.aggregate_page import grades_svg
+    table = agg.Aggregate(["a"], ["first_name", "last_name", "identifier", "a", "grade"],
+                          [["Ann", "Lee", "x", "90.00", "A"], ["Bo", "Kim", "y", "70.00", "C"],
+                           ["Cy", "Poe", "z", "65.00", "C"]], keys=["k1", "k2", "k3"])
+    assert agg.grade_counts(table, {}, ["A", "B", "C"]) == [("A", 1), ("B", 0), ("C", 2)]
+    assert agg.grade_counts(table, {"k2": "B", "k3": "Z"}, ["A", "B", "C"]) == [("A", 1), ("B", 1), ("C", 0), ("Z", 1)]
+    svg = grades_svg([("A", 1), ("B", 1), ("C", 0), ("Z", 1)])
+    assert svg.count("<path") == 3 and "B: 1 student (33%)" in svg and "C: 0 students (0%)" in svg
+
+
+def test_histogram_in_5_percent_bins_with_a_normal_fit():
+    import statistics
+    from omr import aggregate as agg
+    from omr.gui.aggregate_page import histogram_svg
+    scores = [3.0, 4.0, 6.0, 52.0, 55.0, 58.0, 61.0, 62.0, 70.0, 98.0, 100.0]
+    counts = agg.histogram(scores, 20)
+    assert len(counts) == 20 and counts[0] == 2 and counts[1] == 1 and counts[19] == 2   # 100 is in the last bin
+    plain = histogram_svg(counts)
+    fitted = histogram_svg(counts, statistics.fmean(scores), statistics.stdev(scores))
+    assert "<polyline" not in plain and fitted.count("<polyline") == 1   # the normal curve, only when asked
+    assert "0–5%: 2 students" in plain and "95–100% (100 included): 2 students" in plain
+    assert "<polyline" not in histogram_svg(counts, 50.0, 0.0)   # no spread: no curve
+    assert "<polyline" not in histogram_svg([1] + [0] * 19, 50.0, 10.0)   # one student: no curve
+
+
+def test_insights_best_worst_and_most_zeros_across_exams():
+    from omr import aggregate as agg
+    q = lambda exam, label, mean, nonzero, zeros, n: agg.QuestionStat(exam, label, "", mean, nonzero, zeros, n)
+    a = agg.ExamInsights("quiz", [q("quiz", "Q1", 90.0, 90.0, 0, 10), q("quiz", "Q2", 30.0, 60.0, 5, 10)], 600.0)
+    b = agg.ExamInsights("final", [q("final", "Q1", 50.0, 62.5, 2, 10), q("final", "Q2", 0.0, None, 10, 10),
+                                   q("final", "Q3", None, None, 0, 0)], None)
+    found = agg.insights([a, b])
+    assert (found.best.exam, found.best.label) == ("quiz", "Q1")
+    assert (found.worst.exam, found.worst.label) == ("quiz", "Q2")   # 60 over those with points; the all-zero Q2 isn't there
+    assert (found.most_zeros.exam, found.most_zeros.label, found.most_zeros.zeros) == ("final", "Q2", 10)
+    assert found.grading_seconds == 600.0   # only the exam that recorded it
+    empty = agg.insights([agg.ExamInsights("x")])
+    assert empty.best is empty.worst is empty.most_zeros is None and empty.grading_seconds is None

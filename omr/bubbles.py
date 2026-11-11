@@ -10,11 +10,15 @@ from dataclasses import dataclass
 import numpy as np
 
 from .layout import Box, Layout
-from .reference import ring_ink
+from .reference import ring_ink, square_ink
 
 # geometry (mm), bubbles are 4 mm boxes with a 3.6 mm outline (part 1)
 INNER_R = 1.3
 RING = (2.4, 3.4)
+# squares (4 mm box, 3.6 mm outline): half sides of the filled area and of the outer frame
+SQUARE_KINDS = ("multichoice", "cal-square")
+SQUARE_INNER = 1.6
+SQUARE_FRAME = (2.5, 3.5)   # starts 0.5 mm past the box: a covered square may overshoot that much
 
 # thresholds, on fill/outside relative to the sheet's empty bubbles
 FILLED_MIN = 0.40     # fill above this: filled
@@ -36,7 +40,11 @@ class Bubble:
 
 
 def measure(scan: np.ndarray, blank: np.ndarray, box: Box) -> Bubble:
+    """Circles are measured with a disc and a ring, squares with a square and a square frame
+    (students cover a whole square, corners included, and overshoot its edge a little)."""
     cx, cy = box.center()
+    if box.kind in SQUARE_KINDS:
+        return Bubble(box, square_ink(scan, blank, cx, cy, 0, SQUARE_INNER), square_ink(scan, blank, cx, cy, *SQUARE_FRAME))
     return Bubble(box, ring_ink(scan, blank, cx, cy, 0, INNER_R), ring_ink(scan, blank, cx, cy, *RING))
 
 

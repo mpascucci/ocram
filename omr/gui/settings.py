@@ -126,6 +126,7 @@ DEFAULTS = {"display": "real", "quality": "original",
             # aggregate: the weighted items that aren't exams, one per line: weight, default score, name (tab separated),
             # and the scores typed for students instead of the default: item, student, score (tab separated)
             "aggregate_items": "", "aggregate_values": "",
+            "aggregate_order": "",   # aggregate: the columns' order, one per line: exam:<folder> or item:<name>; empty: the exams, then the items
             "aggregate_exams_open": True, "aggregate_scores_open": True,   # aggregate: its cards unfolded
             "aggregate_grading": "",   # aggregate: its grading (grades.SPEC_KEYS as JSON); empty: the default grading
             "aggregate_overrides": "",   # aggregate: the letters chosen by hand, one per line: letter, a tab, the student

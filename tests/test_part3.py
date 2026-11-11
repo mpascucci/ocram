@@ -231,6 +231,45 @@ def test_bubbles_and_automatic_marks(read_run):
                            "'scan-problem')")
 
 
+def test_covered_square_with_overshoot_reads_filled():
+    """A square covered completely, ink a little past its edge: filled (squares are measured as squares)."""
+    from omr.align import PX_PER_MM
+    from omr.bubbles import classify, measure
+    from omr.layout import Box
+    scan, blank = np.full((400, 800), 255, np.uint8), np.full((400, 800), 255, np.uint8)
+    boxes = [Box(1, "1", "", "multichoice", l, 5 + 12 * i, 5, 4, 4) for i, l in enumerate("ABCDE")]
+    cx, cy = boxes[2].center()
+    h = int(2.4 * PX_PER_MM)   # 0.4 mm beyond the 4 mm box, corners included
+    scan[int(cy * PX_PER_MM) - h:int(cy * PX_PER_MM) + h, int(cx * PX_PER_MM) - h:int(cx * PX_PER_MM) + h] = 0
+    bubbles = [measure(scan, blank, b) for b in boxes]
+    classify(bubbles)
+    assert [b.cls for b in bubbles] == ["empty", "empty", "filled", "empty", "empty"]
+
+
+def test_read_again_clears_marks_except_confirmed(read_run, tmp_path):
+    from omr.read import mcq_marks_to_clear, read_bubbles
+    from omr.reference import Reference
+    layout, work, *_ = read_run
+    again = tmp_path / "work"
+    shutil.copytree(work, again)
+    store = Store(again)
+    try:
+        store.db.execute("INSERT INTO marks (copy, question, part, page, x, y, kind, source) "
+                         "VALUES (2, '1', '', 1, 30, 30, 'X', 'manual')")   # a corrector's mark on a read answer
+        store.db.execute("INSERT INTO answers_done VALUES (3, '3', 'a')")    # confirmed: its auto mark stays
+        store.db.commit()
+        before = mcq_marks_to_clear(store)
+        assert before == 10   # 10 automatic + 1 manual, less the confirmed answer's one
+        from omr.read import ReadSummary
+        read_bubbles(store, layout, Reference(layout), ReadSummary(), reset=True)
+        left = sorted((r["copy"], r["question"], r["part"], r["source"]) for r in store.db.execute("SELECT * FROM marks"))
+        assert (2, "1", "", "manual") not in left                    # cleared
+        assert (3, "3", "a", "auto") in left                         # confirmed: kept
+        assert [m for m in left if m[:3] == (2, "3", "a")] == [(2, "3", "a", "auto")]   # recomputed
+    finally:
+        store.close()
+
+
 def test_identification_two_passes(read_run):
     _, work, _, model, _, summary = read_run
     # pass 1 (fast model) on every sheet before pass 2 (strong model) starts
@@ -288,7 +327,7 @@ def test_box_crops_take_one_more_line_below(read_run):
             assert below <= PAD_MM + 1e-6
 
 
-def test_rerun_keeps_manual_work_and_calls_no_model(read_run):
+def test_rerun_keeps_other_work_and_calls_no_model(read_run):
     layout, work, students, _, ollama, _ = read_run
     store = Store(work)
     with store.db:
@@ -302,7 +341,8 @@ def test_rerun_keeps_manual_work_and_calls_no_model(read_run):
                        ident_transcriber=model, log=lambda _: None)
     assert model.calls == [] and ollama.calls == 3 and summary.crops_new == 0
     marks = query(work, "SELECT kind, source FROM marks WHERE copy = 2 AND question = '3'")
-    assert sorted((m["kind"], m["source"]) for m in marks) == [("X", "auto"), ("~", "manual")]
+    # a Read starts the multiple-choice marks from scratch (the confirmed answers apart): the manual ~ is gone
+    assert sorted((m["kind"], m["source"]) for m in marks) == [("X", "auto")]
     assert query(work, "SELECT status FROM sheets WHERE copy = 1")[0]["status"] == "confirmed"
     assert query(work, "SELECT error_budget FROM items WHERE question = '2'")[0]["error_budget"] == 9
 

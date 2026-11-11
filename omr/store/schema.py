@@ -204,6 +204,10 @@ CREATE TABLE IF NOT EXISTS grade_overrides (  -- a letter grade chosen by the co
     copy   INTEGER PRIMARY KEY,
     letter TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS score_overrides (  -- a score (% of the exam) typed by the corrector (Results), final instead of the calculated one
+    copy    INTEGER PRIMARY KEY,
+    percent REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS events (       -- grading statistics (omr/stats.py): what the corrector did, when, where
     id       INTEGER PRIMARY KEY,
     time     TEXT NOT NULL,               -- local, to the second

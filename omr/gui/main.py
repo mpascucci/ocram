@@ -67,14 +67,14 @@ def home_page() -> None:
         settings_button()
 
     # the cards centred vertically in the window (below the header)
-    with ui.column().classes("w-full max-w-4xl mx-auto gap-6 justify-center").style("min-height: calc(100vh - 6rem)"):
-        with ui.element("div").classes("grid grid-cols-1 md:grid-cols-2 gap-6 w-full"):
+    with ui.column().classes("w-full max-w-[67rem] mx-auto gap-6 justify-center").style("min-height: calc(100vh - 6rem)"):
+        with ui.element("div").classes("grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 w-full"):
             section("Generate an exam", "A new exam or an existing working folder: the exam source, the class "
                     "list, the proof-reading and solutions PDFs, the exam copies PDF.", "edit_document",
                     ORANGE, "Generate", "/generate")
             section("Correct an exam", "Scan and read, confirm the students, review the flags, grade, export "
                     "the scores and annotated PDFs.", "fact_check", BLUE, "Correct", "/scan")
-            with ui.element("div").classes("md:col-span-2"):   # full width, under the two
+            with ui.element("div").classes("md:col-span-2 lg:col-span-1"):   # medium: full width under the two; large: third, right of Correct
                 section("Aggregate", "Join the percent scores of several graded exams in one table: students "
                         "in rows, exams in columns.", "table_chart", GREEN, "Aggregate", "/aggregate")
 
@@ -173,8 +173,10 @@ def local_models_card() -> None:
                      "Everything else works without them.")
             with ui.element("div"):
                 ui.label("To turn them on, ").classes("inline")
-                ui.label("run the setup wizard").classes("inline text-primary underline cursor-pointer") \
-                    .on("click", lambda: setup_dialog(ui.navigate.reload))
+                with ui.element("span").classes("text-primary cursor-pointer") \
+                        .on("click", lambda: setup_dialog(ui.navigate.reload)):
+                    ui.icon("auto_fix_high", size="xs").classes("align-middle")
+                    ui.label("run the setup wizard").classes("inline underline")
                 ui.label(" or follow these steps:").classes("inline")
             size, basis = comfortable_size(ram_gb(), gpu_memory_gb())
             number = 0

@@ -48,6 +48,22 @@ def ring_ink(scan: np.ndarray, blank: np.ndarray, cx: float, cy: float, r0: floa
     return float(np.mean(np.clip(a - b, 0, None)) / 255)
 
 
+def square_ink(scan: np.ndarray, blank: np.ndarray, cx: float, cy: float, h0: float, h1: float) -> float:
+    """Darkness added by the student in the square frame h0 <= max(|dx|, |dy|) < h1 (mm: half
+    sides) around (cx, cy) mm; h0 = 0 is the whole square of half side h1."""
+    px, py, r = cx * PX_PER_MM, cy * PX_PER_MM, h1 * PX_PER_MM
+    x0, y0 = max(0, int(px - r) - 1), max(0, int(py - r) - 1)
+    x1, y1 = min(scan.shape[1], int(px + r) + 2), min(scan.shape[0], int(py + r) + 2)
+    yy, xx = np.ogrid[y0:y1, x0:x1]
+    cheb = np.maximum(np.abs(xx - px), np.abs(yy - py))
+    mask = (cheb >= h0 * PX_PER_MM) & (cheb < r)
+    if not mask.any():
+        return 0.0
+    a = 255 - scan[y0:y1, x0:x1][mask].astype(np.float32)
+    b = 255 - blank[y0:y1, x0:x1][mask].astype(np.float32)
+    return float(np.mean(np.clip(a - b, 0, None)) / 255)
+
+
 def ink(scan: np.ndarray, blank: np.ndarray, x: float, y: float, w: float, h: float) -> float:
     """Darkness added to a box (mm) by the student: scan minus blank sheet."""
     x0, y0 = round(x * PX_PER_MM), round(y * PX_PER_MM)

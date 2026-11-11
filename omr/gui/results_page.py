@@ -277,11 +277,14 @@ def results_page() -> None:
             else:
                 answers = sum(1 for status in scores[c].status.values() if status != "absent")   # pages scanned
                 graded = answers - scores[c].to_grade
-                incomplete, graded_text, percent = graded != len(items), f"{graded}/{len(items)}", scores[c].graded_percent
+                incomplete, graded_text, percent = (graded != len(items), f"{graded}/{len(items)}",
+                                                    scores[c].calculated_graded_percent)
             rows.append({"copy": c, "name": st["last_name"] if st else "", "first_name": st["first_name"] if st else "",
                          "graded": graded_text,   # of the exam's questions
-                         "incomplete": incomplete,
-                         "score": round(percent, 1), "grade": letters.get(c, ""),
+                         "incomplete": incomplete, "absent": c in absent_scores,
+                         "score": round(percent, 1),   # the calculated one; the typed one beside it
+                         "score_override": scores[c].override if c in scores and scores[c].override is not None else "",
+                         "grade": letters.get(c, ""),
                          "color": LETTER_COLORS.get(letters.get(c, "").rstrip("+-"), ""),
                          # the letter chosen over the computed one ("" none); one the grading no longer has: kept, grey
                          "override": chosen.get(c, ""), "stale": chosen.get(c, "") not in known,
@@ -291,7 +294,7 @@ def results_page() -> None:
         # (alphabetical: B+ before B)
         table = ui.table(columns=[{"name": k, "label": "Last name" if k == "name" else k.replace("_", " ").capitalize(),
                                    "field": k, "sortable": k not in ("grade", "override"), "align": "right" if k == "graded" else "left"}
-                                  for k in ("copy", "first_name", "name", "graded", "score", "grade", "override")],
+                                  for k in ("copy", "first_name", "name", "graded", "score", "score_override", "grade", "override")],
                  rows=rows, row_key="copy",
                  pagination={"rowsPerPage": 50, "sortBy": "score", "descending": True}) \
             .classes("w-full omr-striped").props("dense flat bordered")
@@ -311,6 +314,25 @@ def results_page() -> None:
             sheet_table.refresh()
 
         table.on("override", override)
+        # the score typed instead of the calculated one: final, so the letters, the distribution, the exports and
+        # the Aggregate follow; the page is drawn again from the store. Absent students have none (0%, not graded)
+        table.add_slot("body-cell-score_override", """<q-td :props="props">
+            <input v-if="!props.row.absent" type="number" min="0" step="0.1" :value="props.value" placeholder="-"
+              :style="{fontWeight: props.value !== '' ? 'bold' : 'normal'}"
+              style="width: 4.5rem; text-align: right; border: 1px solid #ddd; border-radius: 4px; padding: 0 4px; background: transparent"
+              @change="e => $parent.$emit('score_override', {copy: props.row.copy, value: e.target.value})"/></q-td>""")
+
+        def score_override(e) -> None:
+            text = str(e.args["value"]).strip().replace(",", ".")
+            try:
+                value = float(text) if text else None
+            except ValueError:
+                ui.notify("A score is a number, in percent", type="warning")
+                return
+            g.set_score_override(store, int(e.args["copy"]), value)
+            ui.navigate.reload()
+
+        table.on("score_override", score_override)
         # an incomplete grading in red
         table.add_slot("body-cell-graded", """<q-td :props="props" :class="{'text-negative': props.row.incomplete}">
             {{ props.value }}</q-td>""")

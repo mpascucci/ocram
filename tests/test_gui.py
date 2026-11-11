@@ -2863,7 +2863,7 @@ def test_aggregate_exam_rows_are_draggable(work, monkeypatch):
         UserInteraction(user, {handles[0]}, None).trigger("dragstart")
         UserInteraction(user, {rows[1]}, None).trigger("drop")
         await asyncio.sleep(1)
-        assert [line.split("\t")[1] for line in settings.load()["aggregate_exams"].splitlines()] == [str(b), str(a)]
+        assert settings.load()["aggregate_order"].splitlines() == [f"exam:{b}", f"exam:{a}"]   # the columns' order
     try:
         run_gui(work, scenario)
     finally:
@@ -2887,27 +2887,106 @@ def test_aggregate_weighted_item(work, monkeypatch):
         await user.open("/aggregate")
         await user.should_see("exam-a")
         user.find(marker="aggregate-add-item").click()
-        await user.should_see("Add a weighted item")
+        await user.should_see("Add graded item")
         user.find(marker="aggregate-item-name").elements.pop().value = "Participation"
         user.find(marker="aggregate-item-add").click()
         await user.should_see(marker="aggregate-item-score")   # the item's row, with its default score to edit
-        assert settings.load()["aggregate_items"] == "10\t100\tParticipation\t0"   # not shown in the charts
+        assert settings.load()["aggregate_items"] == "10\t100\tParticipation\t0\t0\t"   # not shown in the charts, not attendance, no date
         await user.should_see(marker="aggregate-table")
 
         def sums():   # the w.sum column of the table (its cells aren't elements of the page)
             return [r["c5"] for r in user.find(marker="aggregate-table").elements.pop().rows]
-        assert sums() == ["50.00", "40.00"]   # (50 * 80 + 10 * 100) / 100, (50 * 60 + 10 * 100) / 100
+        assert sums() == ["50.0", "40.0"]   # shown to 0.1; (50 * 80 + 10 * 100) / 100, (50 * 60 + 10 * 100) / 100
         grid = user.find(marker="aggregate-table").elements.pop()
         UserInteraction(user, {grid}, None).trigger("item_value", {"key": "k1", "index": 0, "value": "50"})
         await asyncio.sleep(0.5)
-        assert sums() == ["45.00", "40.00"]   # (50 * 80 + 10 * 50) / 100
+        assert sums() == ["45.0", "40.0"]   # (50 * 80 + 10 * 50) / 100
         assert settings.load()["aggregate_values"] == "Participation\tk1\t50"
         user.find(marker="aggregate-item-score").elements.pop().value = 20   # the default: Bo follows, Ann keeps her 50
         await asyncio.sleep(0.5)
-        assert sums() == ["45.00", "32.00"] and settings.load()["aggregate_items"] == "10\t20\tParticipation\t0"
+        assert sums() == ["45.0", "32.0"] and settings.load()["aggregate_items"] == "10\t20\tParticipation\t0\t0\t"
         user.find(marker="aggregate-item-charts").elements.pop().value = True   # shown in the charts now
         await asyncio.sleep(0.3)
-        assert settings.load()["aggregate_items"] == "10\t20\tParticipation\t1"
+        assert settings.load()["aggregate_items"] == "10\t20\tParticipation\t1\t0\t"
+    try:
+        run_gui(work, scenario)
+    finally:
+        settings.save(settings.DEFAULTS)
+
+
+def test_aggregate_edit_item_loads_values_and_follows_the_rename(work, monkeypatch):
+    """The edit button of an item reopens its dialog with the values loaded; Save changes the item, and the scores
+    typed for students follow a new name."""
+    from omr import aggregate as agg
+    from omr.gui import settings
+    a = work / "exam-a"
+    table = agg.Aggregate(["exam-a"], ["first_name", "last_name", "identifier", "exam-a"],
+                          [["Ann", "Lee", "x", "80.00"]], percents=[[80.0]], keys=["k1"], folders=[a])
+    monkeypatch.setattr(agg, "aggregate", lambda folders, by_name=True: table)
+    monkeypatch.setattr(agg, "exam_details", lambda folder: agg.ExamDetails(code=folder.name))
+    settings.save(settings.DEFAULTS | {"aggregate_exams": f"50\t{a}", "aggregate_items": "10\t70\tQuiz\t0\t0\t2026-02-01",
+                                       "aggregate_values": "Quiz\tk1\t55"})
+
+    async def scenario(user):
+        await user.open("/aggregate")
+        await user.should_see(marker="aggregate-item-edit")
+        await asyncio.sleep(0.5)   # the page's first refresh (the exams read after it shows) is done
+        user.find(marker="aggregate-item-edit").click()
+        await asyncio.sleep(0.5)
+        latest = lambda marker: max(user.find(marker=marker).elements, key=lambda e: e.id)
+        assert latest("aggregate-item-name").value == "Quiz" and latest("aggregate-item-default").value == 70
+        assert latest("aggregate-item-weight").value == 10 and latest("aggregate-item-date").value == "2026-02-01"
+        latest("aggregate-item-name").value = "Quiz 1"
+        latest("aggregate-item-weight").value = 25
+        UserInteraction(user, {latest("aggregate-item-save")}, None).click()
+        await asyncio.sleep(0.5)
+        assert settings.load()["aggregate_items"] == "25\t70\tQuiz 1\t0\t0\t2026-02-01"
+        assert settings.load()["aggregate_values"] == "Quiz 1\tk1\t55"   # the typed score follows the new name
+    try:
+        run_gui(work, scenario)
+    finally:
+        settings.save(settings.DEFAULTS)
+
+
+def test_aggregate_items_among_exams_attendance_last(work, monkeypatch):
+    """A graded item with a date goes among the exams by date, one without goes after them; the attendance item
+    is not in the list but fixed under it, after a line, whatever is added."""
+    from omr import aggregate as agg
+    from omr.gui import settings
+    a, b = work / "exam-a", work / "exam-b"
+    dates = {"exam-a": "2026-01-10", "exam-b": "2026-03-10"}
+    table = agg.Aggregate(["exam-a", "exam-b"], ["first_name", "last_name", "identifier", "exam-a", "exam-b"],
+                          [["Ann", "Lee", "x", "80.00", "70.00"]], percents=[[80.0, 70.0]], keys=["k1"],
+                          folders=[a, b])
+    monkeypatch.setattr(agg, "aggregate", lambda folders, by_name=True: table)
+    monkeypatch.setattr(agg, "exam_details", lambda folder: agg.ExamDetails(code=folder.name, date=dates[folder.name]))
+    settings.save(settings.DEFAULTS | {"aggregate_exams": f"50\t{a}\n50\t{b}"})
+
+    async def scenario(user):
+        await user.open("/aggregate")
+        await user.should_see("exam-a")
+
+        latest = lambda marker: max(user.find(marker=marker).elements, key=lambda e: e.id)   # a closed dialog stays in the page
+
+        async def add(button, name, date=None):
+            user.find(marker=button).click()
+            await asyncio.sleep(0.5)
+            latest("aggregate-item-name").value = name
+            if date:
+                latest("aggregate-item-date").value = date
+            UserInteraction(user, {latest("aggregate-item-add")}, None).click()
+            await asyncio.sleep(0.5)
+        await add("aggregate-add-attendance", "Presence")
+        await add("aggregate-add-item", "Quiz", "2026-02-01")   # between the two exams
+        await add("aggregate-add-item", "Homework")             # no date: after the exams, before the attendance
+        assert settings.load()["aggregate_order"].splitlines() == [
+            f"exam:{a}", "item:Quiz", f"exam:{b}", "item:Homework"]   # the attendance item isn't in the list
+        assert len(user.find(marker="aggregate-drag").elements) == 4   # every row of the list has a handle
+        assert len(user.find(marker="aggregate-item-row").elements) == 2 + 1   # Quiz, Homework and the fixed Presence row
+        assert settings.load()["aggregate_items"].splitlines()[1].endswith("\t2026-02-01")
+        head = user.find(marker="aggregate-table").elements.pop().columns
+        assert [c["label"] for c in head][:8] == ["first name", "last name", "exam-a", "Quiz", "exam-b", "Homework",
+                                                 "Presence", "w.sum"]
     try:
         run_gui(work, scenario)
     finally:
@@ -2943,3 +3022,64 @@ def test_aggregate_add_several_exams(work, monkeypatch):
         run_gui(work, scenario)
     finally:
         settings.save(settings.DEFAULTS)
+
+
+def test_aggregate_insights_dialog(work, monkeypatch):
+    """Insights: the best, worst and most zeroed question across the exams, and the grading time."""
+    from omr import aggregate as agg
+    from omr.gui import settings
+    a = work / "exam-a"
+    table = agg.Aggregate(["exam-a"], ["first_name", "last_name", "identifier", "exam-a"],
+                          [["Ann", "Lee", "x", "80.00"]], percents=[[80.0]], keys=["k1"], folders=[a])
+    monkeypatch.setattr(agg, "aggregate", lambda folders, by_name=True: table)
+    monkeypatch.setattr(agg, "exam_details", lambda folder: agg.ExamDetails(code=folder.name))
+    q = lambda label, mean, nonzero, zeros: agg.QuestionStat("exam-a", label, "", mean, nonzero, zeros, 10,
+                                                             f"What does {label} print?")
+    monkeypatch.setattr(agg, "exam_insights", lambda folder: agg.ExamInsights(
+        "exam-a", [q("Q1", 90.0, 90.0, 0), q("Q2", 20.0, 40.0, 5)], 3900.0))
+    settings.save(settings.DEFAULTS | {"aggregate_exams": f"50\t{a}"})
+
+    async def scenario(user):
+        await user.open("/aggregate")
+        await user.should_see(marker="aggregate-insights")
+        await asyncio.sleep(0.5)
+        user.find(marker="aggregate-insights").click()
+        await user.should_see("Best answered question")
+        await user.should_see("exam-a - Q1")          # the best
+        await user.should_see("40.0% on average over the answers that got points")   # the worst: Q2
+        await user.should_see("5 of 10 answers got 0 points (50%)")
+        await user.should_see("Total: 1 h 05 min")
+        await user.should_see("What does Q1 print?")      # the beginning of each reported question's text
+        await user.should_see("What does Q2 print?")
+    try:
+        run_gui(work, scenario)
+    finally:
+        settings.save(settings.DEFAULTS)
+
+
+def test_score_override_in_results(work):
+    """Results' Score override column, right of the calculated score: a typed score is saved, is the final one
+    (the letter follows it) and the calculated score stays in its column; an empty value clears it."""
+    from omr.gui.grading_scale import exam_grading, final_letters
+    store = Store(work)
+    copy = store.copies()[0]
+
+    async def scenario(user):
+        await user.open("/results")
+        await user.should_see(kind=ui.table, retries=30)
+        find = lambda: next(t for t in user.find(kind=ui.table).elements
+                            if not t.is_deleted and any(c["name"] == "score_override" for c in t.columns))
+        names = [c["name"] for c in find().columns]
+        assert names.index("score_override") == names.index("score") + 1   # just right of the calculated score
+        calculated = next(r for r in find().rows if r["copy"] == copy)["score"]
+        UserInteraction(user, {find()}, None).trigger("score_override", {"copy": copy, "value": "12.5"})
+        assert g.score_overrides(Store(work)) == {copy: 12.5}
+        scores = {c: g.sheet_score(store, c) for c in store.copies()}
+        assert scores[copy].percent == 12.5 and scores[copy].calculated_graded_percent != 12.5
+        assert final_letters(store, exam_grading()[0], scores)[copy]   # a letter, from the typed score
+        await asyncio.sleep(0.5)   # the page is drawn again from the store
+        row = next(r for r in find().rows if r["copy"] == copy)
+        assert row["score"] == calculated and row["score_override"] == 12.5   # the calculated one stays
+        UserInteraction(user, {find()}, None).trigger("score_override", {"copy": copy, "value": ""})
+        assert g.score_overrides(Store(work)) == {}
+    run_gui(work, scenario)

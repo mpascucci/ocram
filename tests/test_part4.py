@@ -514,3 +514,32 @@ def test_empty_transcription_is_cleaned():
     for code in ("[]", "[ ]", '""', "''", "_"):                  # real answers in code
         assert clean_transcription(code) == code
     assert clean_transcription(" x = 1 ") == "x = 1" and clean_transcription('"hi"') == '"hi"'   # real quotes stay
+
+
+def test_score_override_is_the_final_score(store, tmp_path):
+    """A score typed in Results is the final one: sheet_score, the letters' input, the exported percent and the
+    export fingerprint follow it; the calculated one stays and comes back when the override is cleared."""
+    import csv
+    from omr.export import export_all, export_scores, export_state
+    copies = store.copies()
+    for c in copies:
+        g.confirm_student(store, c, ROSTER[c - 1][2])
+    copy = copies[0]
+    items = g.items(store)
+    before = g.sheet_score(store, copy, items)
+    assert before.override is None and before.percent == before.calculated_percent
+    export_all(store, tmp_path / "first")
+    assert export_state(store) == "current"
+    g.set_score_override(store, copy, 63.5)
+    after = g.sheet_score(store, copy, items)
+    assert after.percent == after.graded_percent == 63.5
+    assert after.calculated_percent == before.calculated_percent and after.raw == before.raw   # the points stay
+    assert g.score_overrides(store) == {copy: 63.5}
+    assert export_state(store) == "changed"          # the fingerprint covers the new table
+    out = tmp_path / "scores.csv"
+    export_scores(store, out)
+    (row,) = [r for r in csv.DictReader(out.open(encoding="utf-8-sig")) if r["copy"] == str(copy)]
+    assert float(row["percent"]) == 63.5
+    g.set_score_override(store, copy, None)
+    assert g.sheet_score(store, copy, items).percent == before.calculated_percent and g.score_overrides(store) == {}
+    assert export_state(store) == "current"          # cleared: the export is current again

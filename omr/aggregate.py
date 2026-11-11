@@ -10,7 +10,7 @@ import zipfile
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import grades, grading as g
+from . import grades, grading as g, stats
 from .editor.header import header_args, header_fields
 from .exam_codes import split_exam_code, split_term_code
 from .examfolder import BUILD, READ
@@ -39,6 +39,7 @@ class Aggregate:
     folders: list[Path] = field(default_factory=list)   # the exams' folders, in the columns' order
     percents: list[list] = field(default_factory=list)   # the rows' scores as numbers (None: no score)
     keys: list[str] = field(default_factory=list)   # the rows' students (`key_text`), to keep what is chosen for them
+    sources: list[str] = field(default_factory=list)   # what each score column is, in order: "exam:<folder>" or "item:<name>"
 
 
 @dataclass
@@ -138,6 +139,62 @@ def key_text(person: tuple) -> str:
     return "|".join((*name_key(*person[:2]), identifier_key(person[2])))
 
 
+@dataclass
+class ValuesImport:
+    """What importing one value per student from a table gave (`import_values`)."""
+    read: int = 0                                                  # entries read (rows with a student)
+    values: dict[str, float] = field(default_factory=dict)         # student `key_text` -> percent, for the matched
+    errors: list[str] = field(default_factory=list)                # rows skipped, none of them blocking
+    not_matched: list[str] = field(default_factory=list)           # entries of the file with no student in the table
+    without_value: list[str] = field(default_factory=list)         # students of the table that got no value
+
+
+def parse_percent(text: str) -> float | None:
+    """A percent typed as 85, 85.5, 85,5 or 85%; None if it isn't a number from 0 to 100."""
+    try:
+        value = float(str(text).strip().rstrip("%").strip().replace(",", "."))
+    except ValueError:
+        return None
+    return value if 0 <= value <= 100 else None
+
+
+def import_values(rows: list[list[str]], header: int, columns: dict[str, int], students: list[tuple],
+                  keys: list[str]) -> ValuesImport:
+    """A value per student from a table (`columns`: first_name, last_name, identifier, value). A student matches
+    only if the names and the identifier are all the same (`key_text`) as one of the table's `students` (first
+    name, last name, identifier; `keys` their key texts). A row missing a field, with a value that isn't a percent
+    or repeating a student is skipped and reported; it never stops the import."""
+    out = ValuesImport()
+    known = set(keys)
+    seen: dict[str, int] = {}
+    for r, row in enumerate(rows[header + 1:], start=header + 2):
+        if not any(c.strip() for c in row):
+            continue
+        get = lambda f: row[columns[f]].strip() if columns[f] < len(row) else ""
+        first, last, ident, text = get("first_name"), get("last_name"), get("identifier"), get("value")
+        who = f"{first} {last}".strip() or f"row {r}"
+        if not (first and last and ident):
+            out.errors.append(f"Row {r} skipped: missing first name, last name or id")
+            continue
+        value = parse_percent(text)
+        if value is None:
+            out.errors.append(f"Row {r} ({who}) skipped: {'no value' if not text else repr(text)} is not a "
+                              "percent from 0 to 100")
+            continue
+        key = key_text((first, last, ident))
+        if key in seen:
+            out.errors.append(f"Row {r} ({who}) skipped: already on row {seen[key]}")
+            continue
+        seen[key] = r
+        out.read += 1
+        if key in known:
+            out.values[key] = value
+        else:
+            out.not_matched.append(f"{who} ({ident})")
+    out.without_value = [f"{p[0]} {p[1]}".strip() for p, k in zip(students, keys) if k not in out.values]
+    return out
+
+
 def load_exam(folder: Path, by_name: bool = True) -> ExamScores:
     """The percents of a complete exam; ValueError with the reason if it isn't. A student who appears twice in
     the exam (same person, `same_student`) is left without a score."""
@@ -170,6 +227,87 @@ def load_exam(folder: Path, by_name: bool = True) -> ExamScores:
         exam.clashes.append(f"{exam.name}: {students[i][0]} {students[i][1]} appears twice (left as {NA})")
     exam.students = [s[:3] + (None,) if i in twice else s for i, s in enumerate(students)]
     return exam
+
+
+TEXT_CHARS = 160   # how much of a question's text the insights show
+
+
+@dataclass
+class QuestionStat:
+    """How one question of one exam was answered."""
+    exam: str
+    label: str            # Q3a
+    title: str            # the question's title, "" without one
+    mean: float | None    # the average score, % of its weight, over the answers graded (None: none)
+    mean_nonzero: float | None   # ... leaving out the answers with 0 points (None: every answer got 0)
+    zeros: int            # the answers that got 0 points
+    n: int                # the answers graded
+    text: str = ""        # the beginning of the question's text (without its title), on one line
+
+
+@dataclass
+class ExamInsights:
+    name: str
+    questions: list[QuestionStat] = field(default_factory=list)
+    grading_seconds: float | None = None   # the active time in Grading, from the recorded statistics (None: not recorded)
+
+
+def exam_insights(folder: Path) -> ExamInsights:
+    """The questions of a complete exam, answered how well, and its recorded grading time (`stats`: only if the
+    exam's statistics switch was on while it was graded)."""
+    out = ExamInsights(folder.name)
+    store = Store(folder / BUILD / READ)
+    try:
+        items = g.items(store)
+        copies = store.graded_copies()   # the students who sat the exam (as in Results)
+        scores = {c: g.sheet_score(store, c, items) for c in copies}
+        for it in items:
+            done = [scores[c].items[it.key] / it.weight * 100 for c in copies
+                    if scores[c].status[it.key] not in ("todo", "started", "absent")] if it.weight else []
+            nonzero = [d for d in done if d > 0]
+            title, text = " ".join(it.title.split()), " ".join(it.text.split())
+            if title and text.startswith(title):   # the text starts with the title: shown once
+                text = text[len(title):].lstrip(" .:")
+            out.questions.append(QuestionStat(
+                folder.name, it.label, title,
+                statistics.fmean(done) if done else None, statistics.fmean(nonzero) if nonzero else None,
+                len(done) - len(nonzero), len(done), text[:TEXT_CHARS].rstrip() + ("..." if len(text) > TEXT_CHARS else "")))
+        rows = stats.events(store)
+        if rows:
+            timed = stats.timings(rows)["pages"]
+            out.grading_seconds = sum(s for (_, page), s in timed.items() if page == "grading")
+    except Exception:   # a store without the events table, say: no time, the questions stay
+        pass
+    finally:
+        store.close()
+    return out
+
+
+@dataclass
+class Insights:
+    """What the exams in the list say about the questions and the grading time (`insights`)."""
+    best: QuestionStat | None = None      # the highest average score
+    worst: QuestionStat | None = None     # the lowest average over the answers that got points
+    most_zeros: QuestionStat | None = None   # the most answers with 0 points
+    exams: list[ExamInsights] = field(default_factory=list)
+
+    @property
+    def grading_seconds(self) -> float | None:
+        """The total over the exams that recorded it (None: none did)."""
+        recorded = [e.grading_seconds for e in self.exams if e.grading_seconds is not None]
+        return sum(recorded) if recorded else None
+
+
+def insights(exams: list[ExamInsights]) -> Insights:
+    """The best answered question (highest average), the worst (lowest average, the 0-point answers left out: a
+    question every student got 0 on isn't there) and the one with the most 0-point answers, across all the
+    exams. A tie goes to the first."""
+    questions = [q for e in exams for q in e.questions]
+    answered = [q for q in questions if q.mean is not None]
+    some = [q for q in questions if q.mean_nonzero is not None]
+    zeros = [q for q in questions if q.zeros]
+    return Insights(max(answered, key=lambda q: q.mean, default=None), min(some, key=lambda q: q.mean_nonzero, default=None),
+                    max(zeros, key=lambda q: q.zeros, default=None), exams)
 
 
 def aggregate(folders: list[Path], by_name: bool = True) -> Aggregate:
@@ -220,21 +358,59 @@ class Item:
     weight: float   # % of the final score
     default: float  # the score of every student without one typed, 0 to 100
     charted: bool = False   # shown in the charts of the exams' scores (the class trend, a student's scores)
+    attendance: bool = False   # the item made by Add attendance: its name may be changed, this stays (final vs attendance chart)
+    date: str = ""   # "YYYY-MM-DD" or "": where it goes among the exams when added; it has a place of its own after
 
 
-def with_items(result: Aggregate, items: list[Item], values: dict[tuple[str, str], float]) -> Aggregate:
-    """The table with a column for each item after the exams': the default score of the item, or the one typed
-    for the student (`values`: {(item name, student `key_text`): percent})."""
-    if not items:
-        return result
-    rows, numbers = [list(r) for r in result.rows], [list(p) for p in result.percents]
-    for item in items:
-        for k, key in enumerate(result.keys):
-            score = min(max(values.get((item.name, key), item.default), 0.0), 100.0)
-            numbers[k].append(score)
-            rows[k].append(f"{score:.2f}")
-    names = [item.name for item in items]
-    return replace(result, exams=result.exams + names, head=result.head + names, rows=rows, percents=numbers)
+def source_of_exam(folder: Path) -> str:
+    return f"exam:{folder}"
+
+
+def source_of_item(name: str) -> str:
+    return f"item:{name}"
+
+
+def arranged_sources(order: list[str], exam_sources: list[str], items: list[Item]) -> list[str]:
+    """The columns of the scores in order: the sources of `order` that still exist, then those it doesn't name
+    (the exams, then the items); the attendance items always last."""
+    known = set(exam_sources) | {source_of_item(i.name) for i in items}
+    attendance = {source_of_item(i.name) for i in items if i.attendance}
+    sequence: list[str] = []
+    for source in list(order) + exam_sources + [source_of_item(i.name) for i in items]:
+        if source in known and source not in sequence:
+            sequence.append(source)
+    return sorted(sequence, key=lambda s: s in attendance)   # stable: attendance last
+
+
+def with_items(result: Aggregate, items: list[Item], values: dict[tuple[str, str], float],
+               order: list[str] | None = None) -> Aggregate:
+    """The table with a column for each item: the default score of the item, or the one typed for the student
+    (`values`: {(item name, student `key_text`): percent}). The columns follow `order` (`source_of_exam` and
+    `source_of_item` texts); what it doesn't name comes after, the exams then the items; the attendance
+    items always come last. `sources` of the result names every score column."""
+    first = result.head[:3]
+    exam_sources = [source_of_exam(result.folders[j]) if j < len(result.folders) else f"exam:{name}"
+                    for j, name in enumerate(result.exams)]
+    by_source = {source_of_item(i.name): i for i in items} | {s: None for s in exam_sources}
+    sequence = arranged_sources(order or [], exam_sources, items)
+    rows, numbers, names = [], [], []
+    for k, key in enumerate(result.keys):
+        row, nums = list(result.rows[k][:3]), []
+        for source in sequence:
+            item = by_source[source]
+            if item is None:
+                j = exam_sources.index(source)
+                row.append(result.rows[k][3 + j])
+                nums.append(result.percents[k][j])
+            else:
+                score = min(max(values.get((item.name, key), item.default), 0.0), 100.0)
+                row.append(f"{score:.2f}")
+                nums.append(score)
+        rows.append(row)
+        numbers.append(nums)
+    for source in sequence:
+        names.append(by_source[source].name if by_source[source] else result.exams[exam_sources.index(source)])
+    return replace(result, exams=names, head=first + names, rows=rows, percents=numbers, sources=sequence)
 
 
 def weighted(result: Aggregate, weights: list[float]) -> Aggregate:
@@ -259,6 +435,17 @@ def final_grades(result: Aggregate, overrides: dict[str, str]) -> Aggregate:
     ones, in the grade column (the last)."""
     rows = [r[:-1] + [overrides.get(key) or r[-1]] for r, key in zip(result.rows, result.keys)]
     return replace(result, rows=rows)
+
+
+def grade_counts(result: Aggregate, overrides: dict[str, str], letters: list[str]) -> list[tuple[str, int]]:
+    """How many students have each letter of the grade column (the last), the letters chosen by hand
+    (`overrides`) counting instead of the computed ones. In the order of `letters` (the grading's, best first);
+    a letter that isn't one of them (a stale override) comes after, only if somebody has it."""
+    counts: dict[str, int] = {}
+    for row in final_grades(result, overrides).rows:
+        counts[row[-1]] = counts.get(row[-1], 0) + 1
+    return [(letter, counts.get(letter, 0)) for letter in letters] + [
+        (letter, n) for letter, n in counts.items() if letter not in letters]
 
 
 def chart_columns(names: list[str], items: list[Item]) -> list[int]:
@@ -293,6 +480,21 @@ def class_stats(result: Aggregate, weights: list[float]) -> ClassStats:
     finals = [sum(w * (p or 0.0) for w, p in zip(weights, row)) / total
               for row in result.percents if total and any(p is not None for p in row)]
     return ClassStats(list(result.exams), mean, sd, n, finals)
+
+
+def attendance_points(result: Aggregate, weights: list[float], items: list[Item]) -> list[tuple[str, float, float]] | None:
+    """(student, attendance, final score) of each student with at least one exam score, both in percent (the final
+    score as in `class_stats`), for the first item made by Add attendance; None without such an item. The item is
+    found by its flag, not by its name, which the user may have changed. `result` holds the items' columns
+    (`with_items`) and `weights` one weight for each column."""
+    found = [source_of_item(item.name) for item in items if item.attendance]
+    total = sum(weights)
+    if not found or found[0] not in result.sources or not total:
+        return None
+    column = result.sources.index(found[0])
+    exams = [k for k, s in enumerate(result.sources) if s.startswith("exam:")]
+    return [(f"{row[0]} {row[1]}".strip(), p[column], sum(w * (v or 0.0) for w, v in zip(weights, p)) / total)
+            for row, p in zip(result.rows, result.percents) if any(p[k] is not None for k in exams)]
 
 
 def histogram(values: list[float], bins: int = 10) -> list[int]:

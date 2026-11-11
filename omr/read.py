@@ -124,7 +124,10 @@ def save_roster(store: Store, students: list[Student]) -> None:
 
 def read_bubbles(store: Store, layout: Layout, ref: Reference, summary: ReadSummary,
                  progress: Callable[[str, int, int], None] | None = None, thresholds: dict | None = None,
-                 copies: list[int] | None = None) -> None:
+                 copies: list[int] | None = None, reset: bool = False) -> None:
+    """Read the bubbles and set the automatic error marks. `reset` (a Read): every mark of a
+    multiple-choice answer is cleared and set again, except on the confirmed answers (done);
+    without it (one copy at once), marks of an item with a manual mark are kept."""
     images = store.page_images()
     bubble_pages = sorted({b.page for b in layout.boxes if b.kind in ("choice", "multichoice")})
     if not bubble_pages:
@@ -138,9 +141,18 @@ def read_bubbles(store: Store, layout: Layout, ref: Reference, summary: ReadSumm
         if not pages:
             continue
         bubbles = read_sheet(pages, blanks, layout, thresholds)
+        if reset:   # from scratch, except the confirmed answers (done): their readings and marks stay
+            confirmed = {(r["question"], r["part"]) for r in store.db.execute(
+                "SELECT question, part FROM answers_done WHERE copy = ?", (copy,))}
+            bubbles = [b for b in bubbles if b.item not in confirmed]
+            with store.db:
+                store.db.executemany("DELETE FROM marks WHERE copy = ? AND question = ? AND part = ?",
+                                     [(copy, q, p) for q, p in {b.item for b in bubbles}])
+            manual = set()
+        else:
+            manual = {(r["question"], r["part"]) for r in store.db.execute(
+                "SELECT DISTINCT question, part FROM marks WHERE copy = ? AND source = 'manual'", (copy,))}
         marks = auto_marks(bubbles)
-        manual = {(r["question"], r["part"]) for r in store.db.execute(
-            "SELECT DISTINCT question, part FROM marks WHERE copy = ? AND source = 'manual'", (copy,))}
         with store.db:
             store.db.executemany(
                 "INSERT OR REPLACE INTO bubbles VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -191,6 +203,16 @@ def make_crops(store: Store, layout: Layout, summary: ReadSummary,
         summary.crops_new += len(rows)
     if progress:
         progress("answer crops", len(copies), len(copies))
+
+
+def mcq_marks_to_clear(store: Store) -> int:
+    """How many marks (automatic or by the corrector) a Read would clear: those on
+    multiple-choice answers not confirmed (done)."""
+    return store.db.execute(
+        """SELECT COUNT(*) FROM marks m
+           WHERE EXISTS (SELECT 1 FROM bubbles b WHERE b.copy = m.copy AND b.question = m.question AND b.part = m.part)
+             AND NOT EXISTS (SELECT 1 FROM answers_done d
+                             WHERE d.copy = m.copy AND d.question = m.question AND d.part = m.part)""").fetchone()[0]
 
 
 def read_copy(store: Store, layout: Layout, copy: int, thresholds: dict | None = None) -> None:
@@ -288,7 +310,7 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, sour
             if printed:
                 summary.printed = apply_printed(store, printed, students)
         log("  bubbles...")
-        read_bubbles(store, layout, ref, summary, progress, thresholds)
+        read_bubbles(store, layout, ref, summary, progress, thresholds, reset=True)
         log("  answer crops...")
         make_crops(store, layout, summary, progress)
 
