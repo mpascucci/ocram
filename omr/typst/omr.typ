@@ -341,6 +341,9 @@
     let len = if width != auto { width } else {
       calc.ceil(calc.max(gap-min, gap-char * plain(body).replace("`", "").trim().clusters().len() + 5mm).mm() / gap-round.mm()) * gap-round
     }
+    // a long answer's gap is cut to half a line, so that it stays on the line of its text and never runs past
+    // the right margin (a run-on gap, the last thing of its line, then runs on to the margin)
+    let len = calc.min(len, (page.width - 2 * page-x) / 2)
     if not fill { gap-line(len, layout(size => record("answer-area", size.width, gap-height))); h(gap-pad, weak: true) }
     else {
       // its length, then what is left of the line (1fr), never broken apart (a word joiner): one area

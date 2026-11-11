@@ -1658,7 +1658,7 @@ def test_exam_editor_save_deletes_copies(tmp_path):
 
 
 def test_exam_editor_number_arrows(tmp_path):
-    """The arrows of a sub-question's number fields: the weight up by one, the error budget from its
+    """The arrows of a sub-question's number fields: the weight up by 0.5, the error budget from its
     "default" up from 0, never down to 0."""
     from omr.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
@@ -1667,13 +1667,13 @@ def test_exam_editor_number_arrows(tmp_path):
         await user.open("/generate/edit")
         await user.should_see("Q1")
         user.find(marker="q1-fold").elements.pop().value = True
-        user.find(marker="q1-0-weight-up").click()            # 2 -> 3
+        user.find(marker="q1-0-weight-up").click()            # 2 -> 2.5
         user.find(marker="q1-0-error-budget-up").click()      # "default" -> 1
         user.find(marker="q1-0-error-budget-down").click()    # not to 0: stays 1
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
         head = nth_sub(source, 0).split("[", 1)[0]
-        assert head in ("#multiple-choice(weight: 3, error-budget: 1)", "#multiple-choice(error-budget: 1, weight: 3)")
+        assert head in ("#multiple-choice(weight: 2.5, error-budget: 1)", "#multiple-choice(error-budget: 1, weight: 2.5)")
 
     run_gui(tmp_path, scenario)
 

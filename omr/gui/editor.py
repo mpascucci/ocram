@@ -468,6 +468,10 @@ def edit_page() -> None:
                   .omr-subrows { border: 1px solid #e0e0e0; border-radius: 6px; background: #ffffff; padding: 4px; }
                   .omr-section { background: #e3f2fd; }
                   .omr-qtools .q-btn { padding: 2px; min-height: 0; }
+                  /* cards: the controls never overflow nor wrap, the card's minimum width is what they need;
+                     the title/summary (omr-fill) counts for nothing there and takes the room left */
+                  .omr-minfit { min-width: min-content; }
+                  .omr-fill { flex: 1 1 0; width: 0; min-width: 0; }
                   .omr-drop-after { box-shadow: 0 3px 0 0 var(--q-primary); }
                   .omr-preview-closed > .q-splitter__separator { display: none; }
                   .q-splitter--active iframe { pointer-events: none; }
@@ -658,7 +662,7 @@ def edit_page() -> None:
             with ui.card().classes("w-full gap-1 px-3 py-1.5" + (" omr-skipped" if skip else "")
                                    + ((" omr-broken" if b.reason else " omr-rawcard") if b.kind == "raw" else "")
                                    + (" omr-section" if b.kind == "section" else "")) \
-                    .style(f"border-left: 4px solid {border}") as card, \
+                    .style(f"border-left: 4px solid {border}; min-width: min-content") as card, \
                     ui.row().classes("w-full items-start gap-1 no-wrap"):
                 if b.kind != "header":   # marked q<n>-drag, q<n>-card (questions), skip<k>- (skipped), else block<k>- (tests)
                     name = (f"skip{k}" if skip else f"q{number}") if b.kind == "question" else f"block{k}"
@@ -673,7 +677,6 @@ def edit_page() -> None:
                         pagebreak_block(k, b)
                     elif b.kind == "question":
                         below = question_block(k, b, None if skip else number, name)
-                        handle.bind_visibility_from(state["folds"][-1], "value", backward=lambda opened: not opened)
                     elif b.kind == "free":
                         free_block(k, b, name)
                     else:
@@ -683,7 +686,7 @@ def edit_page() -> None:
                     if error and error[0] == key:
                         theme.status("error", error[1])
             if below:
-                with ui.column().classes("w-full gap-1 pl-10 pr-1 pb-3") as content:
+                with ui.column().classes("w-full gap-1 pl-10 pr-1 pb-3 omr-minfit") as content:
                     below()
                 content.bind_visibility_from(state["folds"][-1], "value")
         with ui.row().classes("items-center gap-2 omr-toolbar"):   # the Add buttons at the bottom
@@ -702,7 +705,8 @@ def edit_page() -> None:
             state["drag"] = k
             for fold in state["folds"]:
                 fold.set_value(False)
-        return ui.icon("drag_indicator", color="grey-6").classes("cursor-grab self-center").props('draggable="true"') \
+        # level with the title row (pt-2 centers it on the header), the same open or folded
+        return ui.icon("drag_indicator", color="grey-6").classes("cursor-grab self-start pt-2").props('draggable="true"') \
             .tooltip("Drag to move").mark(f"{name}-drag") \
             .on("dragstart", start, js_handler=f"""(e) => {{ e.dataTransfer.setData('text/plain', '');
                 e.dataTransfer.effectAllowed = 'move'; window.omrDragFrom = {k};
@@ -983,10 +987,10 @@ def edit_page() -> None:
         with ui.expansion(value=state["header_open"] or not readable,
                           on_value_change=lambda e: state.update(header_open=e.value)) \
                 .classes("w-full").props("dense header-class='px-0'").mark("header-fold") as fold:
-            with fold.add_slot("header"), ui.row().classes("w-full min-w-0 items-center gap-2 no-wrap"):
-                ui.icon("description", size="sm").classes("text-grey-7")
-                ui.label("Exam details").classes("font-medium shrink-0")
-                summary = ui.label(header_summary(b.text)).classes("text-sm text-grey-7 truncate min-w-0") \
+            with fold.add_slot("header"), ui.row().classes("w-full items-center gap-2 no-wrap omr-minfit"):
+                ui.icon("description", size="sm").classes("text-grey-7 shrink-0")
+                ui.label("Exam details").classes("font-medium shrink-0 whitespace-nowrap")
+                summary = ui.label(header_summary(b.text)).classes("text-sm text-grey-7 truncate omr-fill") \
                     .mark("header-summary")
             with ui.column().classes("w-full gap-2 pb-2"):
                 with ui.row().classes("w-full items-center"):
@@ -1032,22 +1036,22 @@ def edit_page() -> None:
             .tooltip("Remove").mark(f"{name}-remove")
 
     def section_block(k: int, b: E.Block) -> None:
-        with ui.row().classes("w-full items-center gap-2 no-wrap"):
-            ui.icon("title", color="blue-7")
+        with ui.row().classes("w-full items-center gap-2 no-wrap omr-minfit"):
+            ui.icon("title", color="blue-7").classes("shrink-0")
             ui.input(value=E.section_title(b),
                      on_change=lambda e: edit(k, E.set_section(state["blocks"][k], e.value or ""))) \
-                .props("dense borderless").classes("grow min-w-0 text-lg font-bold")
+                .props("dense borderless").classes("omr-fill text-lg font-bold")
             tools(k, "section", f"block{k}")
 
     def pagebreak_block(k: int, b: E.Block) -> None:
-        with ui.row().classes("w-full items-center gap-2 no-wrap"):
-            ui.icon("insert_page_break", color="grey-7")
-            ui.label("Page break").classes("font-medium text-grey-8 whitespace-nowrap")
+        with ui.row().classes("w-full items-center gap-2 no-wrap omr-minfit"):
+            ui.icon("insert_page_break", color="grey-7").classes("shrink-0")
+            ui.label("Page break").classes("font-medium text-grey-8 whitespace-nowrap shrink-0")
             ui.checkbox("Also in the solutions PDF", value=E.solutions_too(b),
                         on_change=lambda e: edit(k, E.pagebreak(e.value))) \
-                .classes("min-w-0") \
+                .classes("shrink-0 whitespace-nowrap") \
                 .tooltip("Off: only the proof-reading exam PDF (and the exam copies) break here")
-            ui.space()
+            ui.space().classes("omr-fill")
             tools(k, "pagebreak", f"block{k}")
 
     def free_block(k: int, b: E.Block, name: str) -> None:
@@ -1070,12 +1074,12 @@ def edit_page() -> None:
                 .classes("w-full").props("dense header-class='px-0'").mark(f"{name}-fold") as fold:
             state["folds"].append(fold)
             with fold.add_slot("header"):
-                with ui.row().classes("w-full min-w-0 items-center gap-3 no-wrap"):
+                with ui.row().classes("w-full items-center gap-3 no-wrap omr-minfit"):
                     ui.icon("notes", color="teal-8").classes("shrink-0")
-                    ui.label("Free content").classes("text-sm font-medium text-teal-9 shrink-0")
-                    preview = ui.label(summary(g) or "(empty)").classes("text-sm text-grey-7 truncate min-w-0 grow")
+                    ui.label("Free content").classes("text-sm font-medium text-teal-9 shrink-0 whitespace-nowrap")
+                    preview = ui.label(summary(g) or "(empty)").classes("text-sm text-grey-7 truncate omr-fill")
                     preview.bind_visibility_from(fold, "value", backward=lambda opened: not opened)
-                    ui.label("between the questions: no answer space").classes("grow text-xs text-grey-7") \
+                    ui.label("between the questions: no answer space").classes("omr-fill truncate text-xs text-grey-7") \
                         .bind_visibility_from(fold, "value")
                     with ui.row().classes("items-center gap-0 no-wrap shrink-0 omr-qtools") \
                             .on("click", js_handler="(e) => e.stopPropagation()"):
@@ -1124,26 +1128,32 @@ def edit_page() -> None:
             with fold.add_slot("header"):
                 # shrinks with a narrow panel (the fold's arrow stays in the card): the start of the
                 # body first, then the title, cut with an ellipsis
-                with ui.row().classes("w-full min-w-0 items-center gap-3 no-wrap"):
+                # A grid: the controls' columns are `auto`, the title's `minmax(0, 1fr)`, so the card's
+                # minimum width is what the controls need (the panel then scrolls sideways; the controls
+                # never overflow nor wrap); the title and the body's start shrink to nothing.
+                columns = "2rem auto" + (" auto" if number is None else "") + " minmax(0, 1fr) auto"
+                with ui.row().classes("w-full items-center gap-3 no-wrap").style(
+                        f"display: grid; grid-template-columns: {columns}; min-width: min-content"):
                     ui.label("—" if number is None else f"Q{number}") \
-                        .classes("font-bold w-8 shrink-0 " + ("text-grey-6" if number is None else "text-primary"))
-                    type_badge(E.kind(b)).classes("shrink-0")
+                        .classes("font-bold whitespace-nowrap " + ("text-grey-6" if number is None else "text-primary"))
+                    type_badge(E.kind(b)).classes("whitespace-nowrap")
                     if number is None:
-                        ui.badge("SKIPPED").props("color=grey-6").classes("shrink-0").mark(f"{name}-skipped")
+                        ui.badge("SKIPPED").props("color=grey-6").classes("whitespace-nowrap").mark(f"{name}-skipped")
                     struck = " omr-struck" if number is None else ""
-                    title = ui.label(f["title"] or "").classes("font-medium whitespace-nowrap shrink-0" + struck)   # whole: the text is cut
-                    title.bind_visibility_from(fold, "value", backward=lambda opened: not opened)
-                    # opened, the title is edited in place (clicks and Enter don't fold the card)
-                    ui.input(value=f["title"] or "", placeholder="Title",
-                             on_change=lambda e: title_changed(e.value or "")) \
-                        .props("dense outlined bg-color=white").classes("grow min-w-0 font-medium omr-form") \
-                        .mark(f"{name}-title") \
-                        .on("click", js_handler="(e) => e.stopPropagation()") \
-                        .on("keyup", js_handler="(e) => e.stopPropagation()") \
-                        .bind_visibility_from(fold, "value")
-                    # the start of the body, folded only, cut at the card's width
-                    preview = ui.label(summary(g)).classes("text-sm text-grey-7 truncate min-w-0 grow" + struck)
-                    preview.bind_visibility_from(fold, "value", backward=lambda opened: not opened)
+                    with ui.row().classes("items-center gap-3 no-wrap min-w-0 overflow-hidden"):
+                        title = ui.label(f["title"] or "").classes("font-medium whitespace-nowrap shrink-0" + struck)   # whole: the text is cut
+                        title.bind_visibility_from(fold, "value", backward=lambda opened: not opened)
+                        # opened, the title is edited in place (clicks and Enter don't fold the card)
+                        ui.input(value=f["title"] or "", placeholder="Title",
+                                 on_change=lambda e: title_changed(e.value or "")) \
+                            .props("dense outlined bg-color=white").classes("grow min-w-0 font-medium omr-form") \
+                            .mark(f"{name}-title") \
+                            .on("click", js_handler="(e) => e.stopPropagation()") \
+                            .on("keyup", js_handler="(e) => e.stopPropagation()") \
+                            .bind_visibility_from(fold, "value")
+                        # the start of the body, folded only, cut at the card's width
+                        preview = ui.label(summary(g)).classes("text-sm text-grey-7 truncate min-w-0 grow" + struck)
+                        preview.bind_visibility_from(fold, "value", backward=lambda opened: not opened)
                     # the question's buttons on the title's line, close together: skip, add after and
                     # remove always (in the same place, folded or opened), the others opened only
                     with ui.row().classes("items-center gap-0 no-wrap shrink-0 omr-qtools") \
@@ -1183,8 +1193,8 @@ def edit_page() -> None:
             if redraw:
                 block_list.refresh()
 
-        def add(item) -> None:
-            items.append(item)
+        def add(item, at: int | None = None) -> None:   # at: its place (below a card); else the end
+            items.append(item) if at is None else items.insert(at, item)
             if isinstance(item, E.Sub) or item.kind in ("text", "typst", "table", "image", "listing", "space"):
                 state["open_subs"].add(id(item))   # opened, to fill in (else folded)
             write()
@@ -1195,7 +1205,38 @@ def edit_page() -> None:
             last = E.last_table(state["blocks"])
             return E.Table([[""] * 3 for _ in range(3)], **(last.style() if last else {}))
 
-        def free_box(i: int, el: E.Element, handle: ui.icon) -> None:
+        def plus_button(i: int, nm: str) -> None:
+            """The + of a sub-question: a menu of what the Add buttons under the question add, here
+            added right below this card."""
+            with ui.button(icon="add").props("flat dense round size=sm color=grey-7").classes("shrink-0") \
+                    .mark(f"{nm}-plus").on("click", js_handler="(e) => e.stopPropagation()") \
+                    .tooltip("Add below this sub-question"):
+                with ui.menu():
+                    if not free:   # a free-content block has no sub-question
+                        with ui.menu_item("Sub-question", auto_close=False).mark(f"{nm}-plus-sub"):
+                            with ui.item_section().props("side"):
+                                ui.icon("keyboard_arrow_right")
+                            with ui.menu().props("anchor='top end' self='top start'"):
+                                for kind, label in E.SUB_TYPES.items():
+                                    ui.menu_item(label, on_click=lambda kind=kind: add(E.new_sub(
+                                        kind, A.CTX.settings[f"points_{kind}_budget"],
+                                        A.CTX.settings[f"points_{kind}_weight"]), i + 1)) \
+                                        .mark(f"{nm}-plus-sub-{kind}")
+
+                    def add_image_below() -> None:
+                        E.placeholder_image(source.parent)
+                        add(E.Element("image", E.image_text(E.Image())), i + 1)
+                    for label, kind, make in (
+                            ("Text", "text", lambda: E.Element("text", "")),
+                            ("Image", "image", None),
+                            ("Table", "table", lambda: E.Element("table", E.table_text(new_table()))),
+                            ("Space", "space", lambda: E.Element("space", E.space_text(1.0))),
+                            ("Code", "listing", lambda: E.Element("listing", E.listing_text(E.Listing()))),
+                            ("Typst", "typst", lambda: E.Element("typst", ""))):
+                        ui.menu_item(label, on_click=add_image_below if make is None else
+                                     (lambda make=make: add(make(), i + 1))).mark(f"{nm}-plus-{kind}")
+
+        def free_box(i: int, el: E.Element, handle: ui.icon, remove_button) -> None:
             """Free content: a text field; a table as a grid (a table card); else Typst text.
             Every box folds to its first line (opened when just added) and has an eye (skip)."""
             def first_line(text: str) -> str:
@@ -1244,7 +1285,7 @@ def edit_page() -> None:
                 (state["open_subs"].add if opened else state["open_subs"].discard)(id(el))
             with ui.expansion(value=id(el) in state["open_subs"], on_value_change=lambda e: folded(e.value)) \
                     .classes("grow min-w-0").props("dense header-class='px-0'").mark(f"{name}-{i}-fold") as fold:
-                with fold.add_slot("header"), ui.row().classes("w-full min-w-0 items-center gap-2 no-wrap"):
+                with fold.add_slot("header"), ui.row().classes("w-full items-center gap-2 no-wrap omr-minfit"):
                     type_badge(E.FREE[el.kind]).classes("shrink-0" + (" omr-struck" if el.skipped else "")) \
                         .mark(f"{name}-{i}-type")
                     with ui.row().classes("items-center gap-0 no-wrap shrink-0").bind_visibility_from(fold, "value"):
@@ -1257,11 +1298,15 @@ def edit_page() -> None:
                                         f"{name}-{i}-info", {"text": "Text formatting", "table": "About the table card",
                                                             "image": "About the image card"}[el.kind])
                     head.append(ui.label(first_line(el.text))
-                                .classes("text-sm text-grey-8 truncate min-w-0 grow" + ("" if el.kind in ("text", "table", "image") else " font-mono")
+                                .classes("text-sm text-grey-8 truncate omr-fill" + ("" if el.kind in ("text", "table", "image") else " font-mono")
                                          + (" omr-struck" if el.skipped else ""))
                                 .bind_visibility_from(fold, "value",   # folded only; a table's caption always (its title)
                                                        backward=lambda opened: not opened or el.kind in ("table", "image")))
-                    box_skip_button(el, f"{name}-{i}")   # at the right end (ml-auto)
+                    with ui.row().classes("items-center gap-0 no-wrap shrink-0 ml-auto"):   # right end
+                        plus_button(i, f"{name}-{i}")
+                        move_button(i, el, f"{name}-{i}")
+                        box_skip_button(el, f"{name}-{i}")
+                        remove_button()
                 area()
 
         def typst_examples(nm: str) -> None:
@@ -1547,10 +1592,10 @@ def edit_page() -> None:
                 .tooltip("Put the box back in the exam" if el.skipped else
                          "Skip: leave it out of the PDFs (kept in the source, commented out)")
 
-        def sub_box(i: int, sub: E.Sub, handle: ui.icon) -> None:
+        def sub_box(i: int, sub: E.Sub, handle: ui.icon, remove_button) -> None:
             """A sub-question: its letter, type and points on one line, its fields under them.
             Folded (the start of its text) or opened (remembered); with other items folded at
-            first, the handle only when folded; alone, opened at first, no handle (nothing to reorder)."""
+            first, the handle always (top-aligned); alone, opened at first, no handle (nothing to reorder)."""
             nm = f"{name}-{i}"
             badge = sub.label() + ("" if sub.readable else " (Typst)")
             struck = " omr-struck" if sub.skipped else ""
@@ -1570,7 +1615,7 @@ def edit_page() -> None:
             with ui.expansion(value=opened, on_value_change=lambda e: folded(e.value)) \
                     .classes("grow min-w-0").props("dense header-class='px-0'").mark(f"{nm}-fold") as fold:
                 with fold.add_slot("header"):
-                    with ui.row().classes("w-full min-w-0 items-center gap-2 no-wrap"):
+                    with ui.row().classes("w-full items-center gap-2 no-wrap omr-minfit"):
                         ui.label(letters.get(id(sub), "—" if sub.skipped else "")) \
                             .classes("font-bold shrink-0 " + ("text-grey-6" if sub.skipped else "text-primary"))
                         tag = type_badge(badge).classes("shrink-0" + struck).mark(f"{nm}-type")
@@ -1590,18 +1635,19 @@ def edit_page() -> None:
                                 .on("keyup", js_handler="(e) => e.stopPropagation()") as opened_args:
                             sub_args(sub, nm, write)
                         opened_args.bind_visibility_from(fold, "value")
-                        ui.label(summary([sub])).classes("text-sm text-grey-7 truncate min-w-0 grow" + struck) \
+                        ui.label(summary([sub])).classes("text-sm text-grey-7 truncate omr-fill" + struck) \
                             .bind_visibility_from(fold, "value", backward=lambda opened: not opened)
-                        move_button(i, sub, nm)
-                        skip_button(sub, nm, write)
+                        with ui.row().classes("items-center gap-0 no-wrap shrink-0 ml-auto"):   # right, folded or opened
+                            plus_button(i, nm)
+                            move_button(i, sub, nm)
+                            skip_button(sub, nm, write)
+                            remove_button()
                 sub_form(sub, nm, write, lambda: relabel_badge(tag, sub.label()))
                 sub_flags(sub, nm, write)
             if alone:
                 handle.set_visibility(False)
-            else:
-                handle.bind_visibility_from(fold, "value", backward=lambda opened: not opened)
 
-        def move_button(i: int, sub: E.Sub, nm: str) -> None:
+        def move_button(i: int, sub: E.Sub | E.Element, nm: str) -> None:
             """Move to…: a menu of the exam's other questions; the sub-question goes to the end of the
             chosen one (its free content stays here). A question left empty, or pages: no longer
             alone, is refused by Save, as after a removal."""
@@ -1634,8 +1680,11 @@ def edit_page() -> None:
                     for j, label in others:
                         ui.menu_item(label, on_click=lambda j=j: move(j)).mark(f"{nm}-move-to-{j}")
 
-        def item_box(i: int, item, handle: ui.icon) -> None:
-            (sub_box if isinstance(item, E.Sub) else free_box)(i, item, handle)
+        def item_box(i: int, item, handle: ui.icon, remove_button) -> None:
+            if isinstance(item, E.Sub):
+                sub_box(i, item, handle, remove_button)   # the bin in its header, right of the eye
+            else:
+                free_box(i, item, handle, remove_button)
 
         with ui.column().classes("w-full gap-1"):
             form_rows(holder, "items", item_box, items_changed, name, "item", align="start", with_handle=True,
@@ -1734,6 +1783,11 @@ def edit_page() -> None:
         if not sub.readable:
             return
 
+        def fit(label: str) -> str:
+            """A number field just wide enough for its label and the arrows (about 0.47 em a letter at
+            the label's size, plus the arrows); its placeholder is cut if longer (the tooltip says it)."""
+            return f"width: calc({len(label) * 0.4:.2f}em + 1.5rem)"   # letters + the arrows' fixed room
+
         def set_arg(key: str, value: str | None, redraw: bool = False) -> None:
             sub.set_arg(key, value)
             write()
@@ -1751,7 +1805,7 @@ def edit_page() -> None:
                 return False
             return bool(value)
 
-        def field(key: str, label: str, width: str = "w-20", pattern: str = r"\d+(\.\d+)?", unit: str = "",
+        def field(key: str, label: str, pattern: str = r"\d+(\.\d+)?", unit: str = "",
                   tip: str = "", clears: ui.input | None = None, default: str = "", step: float = 1,
                   zero: bool = False) -> ui.input:
             """`zero`: 0 is a value (the default: written as no argument)."""
@@ -1776,7 +1830,7 @@ def edit_page() -> None:
                     box.value = f"{current + delta:g}"   # its on_change writes it
             # empty: the default in grey (a placeholder, not written to the source), the label kept above it
             box = ui.input(label, value=value, placeholder=default, on_change=changed) \
-                .props("dense" + (" stack-label" if default else "")).classes(width).mark(f"{nm}-{key}")
+                .props("dense" + (" stack-label" if default else "")).style(fit(label)).mark(f"{nm}-{key}")
             with box.add_slot("append"), ui.column().classes("gap-0 omr-step"):   # increment / decrement
                 ui.button(icon="arrow_drop_up", on_click=lambda: bump(step)) \
                     .props("flat dense round size=xs tabindex=-1").mark(f"{nm}-{key}-up")
@@ -1789,16 +1843,16 @@ def edit_page() -> None:
 
         budget_default = {"multiple-choice": ("1 per correct option", "the number of correct options, one point per option"),
                           "fill-gaps": ("1 point per gap", "the number of gaps, one point per gap")}.get(sub.func, ("1", "1"))
-        field("error-budget", "Error budget", "w-40" if sub.func in ("fill-gaps", "multiple-choice") else "w-24", default=budget_default[0],
+        field("error-budget", "Error budget", default=budget_default[0],
               tip="The errors the grader can take away before it scores 0.\n" + f"Empty: {budget_default[1]}.")
-        field("weight", "Weight", "w-16", default="1",
+        field("weight", "Weight", default="1", step=0.5,
               tip="Its weight in the exam's score:\nwhat is left of the error budget, times the weight.\nEmpty: 1.")
         if sub.func == "multiple-choice":
-            def stepper(key: str, label: str, width: str, value: str, placeholder: str, on_change, bump, tip: str,
+            def stepper(key: str, label: str, value: str, placeholder: str, on_change, bump, tip: str,
                         readonly: bool = False) -> ui.input:
                 """An input with the up / down arrows, as the error budget's (marks `<nm>-<key>`)."""
                 box = ui.input(label, value=value, placeholder=placeholder, on_change=on_change) \
-                    .props("dense stack-label" + (" readonly" if readonly else "")).classes(width).mark(f"{nm}-{key}")
+                    .props("dense stack-label" + (" readonly" if readonly else "")).style(fit(label)).mark(f"{nm}-{key}")
                 with box.add_slot("append"), ui.column().classes("gap-0 omr-step"):
                     ui.button(icon="arrow_drop_up", on_click=lambda: bump(1)) \
                         .props("flat dense round size=xs tabindex=-1").mark(f"{nm}-{key}-up")
@@ -1820,7 +1874,7 @@ def edit_page() -> None:
                 current = int(typed) if re.fullmatch(r"[1-4]", typed) else 0
                 new = max(0, min(4, current + delta))
                 columns_box.value = str(new) if new else ""   # 0: auto (its on_change writes it)
-            columns_box = stepper("columns", "Columns", "w-20", sub.arg("columns") if sub.arg("columns") in
+            columns_box = stepper("columns", "Columns", sub.arg("columns") if sub.arg("columns") in
                                   ("1", "2", "3", "4") else "", "auto", columns_changed, columns_bump,
                                   "From 1 to 4. Empty: on one line if they fit, else two columns.")
 
@@ -1846,9 +1900,9 @@ def edit_page() -> None:
             font_buttons = ui.refreshable(font_buttons)
             font_buttons()
         if sub.func in ("open-question", "drawing") and sub.arg("separate-sheet") != "true":
-            space = field("lines", "Lines", "w-16", pattern=r"\d+", default="2", tip="Ruled lines.\nEmpty: 2.") if sub.func == "open-question" \
-                else field("height", "Height (cm)", "w-24", unit="cm", step=0.5, tip="The frame's height (at most one page)")
-            pages = field("pages", "Pages", "w-16", pattern=r"\d+", clears=space, default="0", zero=True,
+            space = field("lines", "Lines", pattern=r"\d+", default="2", tip="Ruled lines.\nEmpty: 2.") if sub.func == "open-question" \
+                else field("height", "Height (cm)", unit="cm", step=0.5, tip="The frame's height (at most one page)")
+            pages = field("pages", "Pages", pattern=r"\d+", clears=space, default="0", zero=True,
                           tip="Full answer pages after the question, only when it is alone in its question.\n"
                               "0 (or empty): none. With pages, the lines (or the height) are off.")
 
@@ -1907,7 +1961,7 @@ def edit_page() -> None:
                         (f"{nm}-comment", f"{nm}-comment-typst"))
             return
         field_label("Question text")
-        markup_area(sub.blocks[0], lambda v: set_block(0, v), "", (f"{nm}-text", f"{nm}-text-typst"))
+        markup_area(sub.blocks[0], lambda v: set_block(0, v), "", (f"{nm}-text", f"{nm}-text-typst"), always_text=True)
         if sub.func == "drawing" and sub.arg("separate-sheet") != "true":   # its Grid and Image, below the question text
             def set_arg(key: str, value: str | None, redraw: bool = False) -> None:
                 sub.set_arg(key, value)
@@ -1979,11 +2033,25 @@ def edit_page() -> None:
         ui.label(text).classes("text-xs text-grey-7 -mb-2")
 
     def markup_area(markup: str, write, placeholder: str, marks: tuple[str, str],
-                    typst: bool | None = None) -> ui.codemirror | None:
+                    typst: bool | None = None, always_text: bool = False) -> ui.codemirror | None:
         """A block as a text field of light markup (escaped when written), or as Typst text if it
         holds more (or `typst`); `write(markup)`; marked `marks` (text, Typst: tests). The Typst
-        field (a code editor) is returned."""
-        text = None if typst else E.unescape(markup, breaks=True)
+        field (a code editor) is returned. `always_text`: a text that holds more than light markup (Typst
+        calls, brackets...) stays in the same field, as written (not escaped), with a "Typst" badge."""
+        # balanced [brackets] are read as text (written back escaped, \[ \]: they print the same and can
+        # never unbalance the block); an unbalanced one, or any other Typst, is not light markup
+        text = None if typst else E.unescape(markup, brackets=True, breaks=True)
+        if text is None and always_text and not typst:
+            with ui.element("div").classes("relative w-full"):
+                text_field(markup, lambda value: write(value), lambda value: [
+                    {"kind": "mark", "from": a, "to": z, "class": "typ-" + c} for a, z, c in E.markup_marks(value)],
+                    placeholder, marks[0])
+                ui.badge("Typst").props("outline color=grey-7").classes("absolute text-xs") \
+                    .style("top: 4px; right: 6px; z-index: 5; background: #ffffff") \
+                    .mark(f"{marks[0]}-typst-badge") \
+                    .tooltip("This text holds Typst (a call, brackets, a comment...): it is written as typed, "
+                             "not escaped")
+            return None
         if text is None:   # Typst: coloured as in Source, with line numbers (the raw cards' editor)
             def typed(value: str) -> None:
                 write(value or "")
@@ -2026,8 +2094,8 @@ def edit_page() -> None:
                   style=None, with_handle: bool = False) -> None:
         """A form's rows (`form[key]`: options, blanks, a question's items), each dragged by a handle (within
         its list) and removed: `cells(i, item)` draws its fields, `write(redraw)` writes the body;
-        `style(item)` its CSS, if any; `with_handle`: `cells(i, item, handle)`; `noun` marks the
-        remove buttons (tests)."""
+        `style(item)` its CSS, if any; `with_handle`: `cells(i, item, handle, remove_button)`, which
+        draws the remove button where it wants; `noun` marks the remove buttons (tests)."""
         drag: dict = {"from": None}
         list_id = f"'{next(KEYS)}'"   # rows land only in their own list (forms inside elements)
 
@@ -2044,7 +2112,7 @@ def edit_page() -> None:
         for i, item in enumerate(form[key]):
             with ui.row().classes(f"w-full items-{align} gap-1 no-wrap rounded omr-form") as row:
                 if style:
-                    row.classes("omr-element").style(style(item))
+                    row.classes("omr-element omr-minfit").style(style(item))
                 handle = ui.icon("drag_indicator", color="grey-6").classes("cursor-grab" + (" pt-2" if align == "start" else "")) \
                     .props('draggable="true"').tooltip("Drag to reorder") \
                     .on("dragstart", lambda i=i: drag.update({"from": i}),
@@ -2054,11 +2122,17 @@ def edit_page() -> None:
                     .on("dragend", js_handler="""() => { window.omrOptionDrag = false;
                             document.querySelectorAll('.omr-drop-before, .omr-drop-after')
                                 .forEach(r => r.classList.remove('omr-drop-before', 'omr-drop-after')); }""")
-                cells(i, item, handle) if with_handle else cells(i, item)
-                ui.button(icon="delete_outline" if noun == "item" else "close",
-                          on_click=lambda i=i: remove(i)) \
-                    .props("flat dense round color=grey-7").tooltip(f"Remove the {noun}") \
-                    .mark(f"{name}-remove-{noun}{i}")
+                def remove_button(i=i) -> None:
+                    ui.button(icon="delete_outline" if noun == "item" else "close",
+                              on_click=lambda: remove(i)) \
+                        .props("flat dense round color=grey-7").classes("shrink-0").tooltip(f"Remove the {noun}") \
+                        .mark(f"{name}-remove-{noun}{i}") \
+                        .on("click", js_handler="(e) => e.stopPropagation()")
+                if with_handle:
+                    cells(i, item, handle, remove_button)
+                else:
+                    cells(i, item)
+                    remove_button()
             # a line where it lands: above it when moving up, below when moving down (as the cards)
             row.on("dragover", js_handler=f"""(e) => {{ if (window.omrOptionDrag !== {list_id}) return;
                     e.preventDefault(); e.stopPropagation(); if (window.omrOptionFrom === {i}) return;

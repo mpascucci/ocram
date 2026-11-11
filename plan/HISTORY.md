@@ -214,3 +214,18 @@
 2026-11-11 14:10 — Aggregate page: the grade column in the colours of Results, an override column (letters chosen by hand over the computed ones, kept per student in setting aggregate_overrides; the saved file has the chosen letter in grade)
 2026-11-11 14:20 — Aggregate: students with the same name but different identifiers are never merged (by name or by identifier); the saved file keeps the identifier column
 2026-11-11 14:40 — Aggregate page: a click on a student opens a dialog with the plot of their scores (unweighted %) in the exams, dots and lines, a gap where there is no score
+2026-11-11 09:27 — Editor: the sub-question's move button stays right, next to the eye, folded or opened
+2026-11-11 09:28 — Editor: the sub-question's bin (remove) moved into its header, right of the eye
+2026-11-11 09:29 — Editor: the bin of text, table, image and other boxes also in their header, right of the eye
+2026-11-11 09:32 — Editor: a question card's controls never overflow or wrap; the card's minimum width is what they need (the title and body start shrink)
+2026-11-11 09:34 — Editor: same for the other cards (exam details, section, page break, free content, sub-questions, boxes): controls never overflow or wrap, title/summary shrink
+2026-11-11 09:34 — Editor: same for the other cards (exam details, section, page break, free content, sub-questions, boxes): controls never overflow or wrap, title/summary shrink
+2026-11-11 09:35 — Editor: a + button in every sub-question card: a menu (sub-question, text, image, table, space, code, Typst) adding below the card
+2026-11-11 09:37 — Editor: free-content boxes get the same right controls as sub-questions (+, move, eye, bin)
+2026-11-11 09:38 — Editor: the drag handle of an opened sub-question is shown (top-aligned)
+2026-11-11 09:40 — Editor: the number fields of a sub-question's first line are as wide as their label needs
+2026-11-11 09:45 — Editor: the weight arrows step by 0.5 (error budget 1), as in Overview and Grading
+2026-11-11 09:57 — Style: a fill-the-gaps gap is at most half a line long (a long answer no longer runs past the right margin; the run-on gap still reaches the margin, on its text's line)
+2026-11-11 10:21 — Editor: a question text that holds Typst stays in the text field (as typed, not escaped) with a Typst badge, instead of the code editor
+2026-11-11 10:38 — Editor: balanced [brackets] in a card's text are read as text and written escaped (\[ \]), so a bracket removed or typed can no longer unbalance the block; such texts no longer open the Typst field
+2026-11-11 10:51 — Editor: the drag handle of every card (questions too, also when open) is level with the title row, in the same place open or folded
