@@ -225,9 +225,13 @@ def results_page() -> None:
 
     # two columns: the sheets on the left, the score distribution and the grading on the right
     # (one under the other when the window is narrow)
-    # (the page's width: the sheets 40%, the right column takes the rest)
-    with ui.row().classes("w-full items-start gap-6"):
-        left = ui.column().classes("w-[40%] shrink-0 min-w-[24rem] gap-2")
+    # (the page's width: the sheets 48%, the right column takes the rest)
+    # when the two columns wrap (the row is under 24 + 24 + the gap = 49.5 rem), the sheets take the full width,
+    # like the cards under them (a container query: the row's own width, not the window's)
+    ui.add_css(".omr-results-row { container-type: inline-size; }"
+               "@container (max-width: 49.5rem) { .omr-results-left { width: 100% !important; } }")
+    with ui.row().classes("w-full items-start gap-6 omr-results-row"):
+        left = ui.column().classes("w-[48%] shrink-0 min-w-[24rem] gap-2 omr-results-left")
         right = ui.column().classes("flex-1 min-w-[24rem] gap-4")
     with right:
         # each question's average, % of its weight, over its answers graded (not to grade, not on a missing page)
@@ -253,6 +257,12 @@ def results_page() -> None:
                          f"sheet{'s' * (sheets_left > 1)}: they count 0 in the scores and letters below.") \
                     .classes("text-sm text-negative")
     ui.add_css(".omr-striped tbody tr:nth-child(even) { background: rgba(0, 0, 0, 0.09); }")   # alternate rows
+    # no horizontal scroll: the names take the room left (max-width 0 + a width lets the cell shrink) and are cut
+    # with an ellipsis; the headers may wrap onto two lines
+    ui.add_css(""".omr-striped .q-table__middle { overflow-x: hidden; }
+                  .omr-striped th { white-space: normal; }
+                  .omr-striped .omr-name-cell { max-width: 0; width: 22%; overflow: hidden; text-overflow: ellipsis;
+                                                white-space: nowrap; }""")
     # the Override drop-down: its value in the colour and weight of the cell (no override grey, an override bold)
     ui.add_css(""".omr-override-none .q-field__native { color: #9e9e9e; }
                   .omr-override-set .q-field__native { color: #000; font-weight: bold; }
@@ -292,13 +302,16 @@ def results_page() -> None:
                                                if chosen.get(c, "") not in known else [])})
         # the score a number (sorted as one, shown with %), the best first; no sorting by the letters
         # (alphabetical: B+ before B)
-        table = ui.table(columns=[{"name": k, "label": "Last name" if k == "name" else k.replace("_", " ").capitalize(),
-                                   "field": k, "sortable": k not in ("grade", "override"), "align": "right" if k == "graded" else "left"}
+        table = ui.table(columns=[{"name": k, "label": {"name": "Last name", "override": "Grade override"}.get(k, k.replace("_", " ").capitalize()),
+                                   "field": k, "sortable": k not in ("grade", "override"), "align": "right" if k == "graded" else "left",
+                                   **({"classes": "omr-name-cell", "headerClasses": "omr-name-cell"} if k in ("name", "first_name") else {})}
                                   for k in ("copy", "first_name", "name", "graded", "score", "score_override", "grade", "override")],
                  rows=rows, row_key="copy",
                  pagination={"rowsPerPage": 50, "sortBy": "score", "descending": True}) \
             .classes("w-full omr-striped").props("dense flat bordered")
-        table.add_slot("body-cell-score", """<q-td :props="props">{{ props.value.toFixed(1) }}%</q-td>""")
+        for k in ("name", "first_name"):   # cut with an ellipsis, the whole name as a tooltip
+            table.add_slot(f"body-cell-{k}", """<q-td :props="props" :title="props.value">{{ props.value }}</q-td>""")
+        table.add_slot("body-cell-score","""<q-td :props="props">{{ props.value.toFixed(1) }}%</q-td>""")
         table.add_slot("body-cell-grade", """<q-td :props="props" class="text-bold" :style="{color: props.row.color}">
             {{ props.value }}</q-td>""")
         # the letter exported instead of the computed one: chosen from the grading's letters
