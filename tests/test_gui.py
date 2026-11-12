@@ -397,6 +397,7 @@ def test_statistics_export_and_delete(work, tmp_path):
 
     async def unfinished(user):   # answers left to grade: the export waits
         await user.open("/export")
+        user.find(kind=ui.tab, content="Statistics").click()
         await user.should_see("Grading statistics")
         assert user.find(marker="statistics").elements.pop().props.get("disable")
     run_gui(folder, unfinished)
@@ -410,6 +411,7 @@ def test_statistics_export_and_delete(work, tmp_path):
 
     async def scenario(user):
         await user.open("/export")
+        user.find(kind=ui.tab, content="Statistics").click()
         await user.should_see("Grading statistics")
         user.find(marker="statistics").click()
         await user.should_see("Export grading statistics")
@@ -941,6 +943,61 @@ def test_overview_edits_flags_and_export(work):
     export = work.parent.parent / "export"           # in the working folder, next to build/
     assert (export / "CP1_Midterm_Exam_Fall_2026_scores.xlsx").exists()   # Excel by default
     assert len(list((export / "correction-pdf").glob("*.pdf"))) == 3
+
+
+def test_html_export_card(work):
+    """Export: the HTML card's choices are remembered and the warning follows them; Export writes the pages
+    (student ID names, passwords) in a step with a progress dialog, then shows the report."""
+    from omr.gui import settings
+    confirm_students(work)
+    s = Store(work)                                  # every answer graded
+    try:
+        for c in s.copies():
+            for it in g.items(s):
+                if g.answer_status(s, c, it) in ("todo", "started"):
+                    g.set_done(s, c, it)
+    finally:
+        s.close()
+
+    async def scenario(user):
+        await user.open("/export")
+        user.find(kind=ui.tab, content="HTML").click()
+        await user.should_see("HTML pages for students")
+        password = user.find(kind=ui.checkbox, content="Protect each page with a password").elements.pop()
+        warning = "Student ID names in a folder anyone can open"          # hidden elements are not found: see/not see
+        assert password.value
+        await user.should_not_see(warning)                                 # ID names with a password: no warning
+        password.set_value(False)
+        assert settings.load()["html_password"] is False
+        await user.should_see(warning)
+        user.find(kind=ui.toggle, marker="html-names").elements.pop().set_value("token")
+        assert settings.load()["html_names"] == "token"
+        await user.should_not_see(warning)
+        user.find(kind=ui.toggle, marker="html-names").elements.pop().set_value("id")
+        password.set_value(True)
+        assert settings.load()["html_password"] is True
+        await user.should_not_see(warning)
+        user.find(marker="export-html").click()
+        await user.should_see("HTML pages exported", retries=200)
+        await user.should_see("Show password")
+        user.find(content="Close").click()
+        # the report again, without exporting: Show password shows the password, then Hide password hides it
+        before = sorted(p.stat().st_mtime_ns for p in (work.parent.parent / "export" / "html").glob("*.html"))
+        user.find(marker="html-report").click()
+        await user.should_see("HTML pages exported")
+        user.find(content="Show password").click()
+        await user.should_see("Hide password")
+        shown = (work.parent.parent / "export" / "html_access" / "passwords.csv").read_text(encoding="utf-8")
+        assert any(line.split(",")[-1] in {e.text for e in user.find(kind=ui.label).elements}
+                   for line in shown.splitlines()[1:])
+        user.find(content="Hide password").click()
+        await user.should_see("Show password")
+        assert before == sorted(p.stat().st_mtime_ns for p in (work.parent.parent / "export" / "html").glob("*.html"))
+    run_gui(work, scenario)
+    export = work.parent.parent / "export"
+    assert len(list((export / "html").glob("*.html"))) == 3
+    lines = (export / "html_access" / "passwords.csv").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 4 and all(len(line.split(",")[-1]) == 6 for line in lines[1:])
 
 
 def test_exam_info(tmp_path):

@@ -14,5 +14,7 @@ openpyxl>=3.1          # Excel rosters, the Excel summary table
 odfpy==1.4.1           # the OpenDocument (.ods) summary table (pure Python, with defusedxml; vetted 2026-11-02)
 nicegui>=3.6           # GUI (local web app on 127.0.0.1)
 typst==0.15.0          # builds the exams (pinned: Typst is 0.x and may break between versions)
+cryptography>=42       # AES-GCM of the password-protected student pages (needs cffi only; no telemetry,
+                       # no network: checked 2026-11-12)
 
 pytest>=8              # tests (tests/)

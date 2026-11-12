@@ -90,8 +90,16 @@ def score_line(score: g.SheetScore, grade_letter: str = "", percent: bool = True
 def annotated_pdf(store: Store, layout: Layout, copy: int, out: Path, items: list[g.Item] | None = None,
                   grade_letter: str = "", percent: bool = True, line: tuple[str, float] = ("dashed", 0.3),
                   comment_pt: float = 8) -> None:
+    """The annotated document of `build_annotated`, saved as a PDF at `out`."""
+    doc = build_annotated(store, layout, copy, items, grade_letter, percent, line, comment_pt)
+    doc.save(out, garbage=3, deflate=True)
+
+
+def build_annotated(store: Store, layout: Layout, copy: int, items: list[g.Item] | None = None,
+                    grade_letter: str = "", percent: bool = True, line: tuple[str, float] = ("dashed", 0.3),
+                    comment_pt: float = 8) -> pymupdf.Document:
     """The scanned pages with the handwriting and the marks, the points of each item, the total (with the
-    percent if `percent`, and the letter grade, if given) and the comments."""
+    percent if `percent`, and the letter grade, if given) and the comments, as a document not yet saved."""
     items = items if items is not None else g.items(store)
     score = g.sheet_score(store, copy, items)
     total = score_line(score, grade_letter, percent)
@@ -162,7 +170,7 @@ def annotated_pdf(store: Store, layout: Layout, copy: int, out: Path, items: lis
 
     if numbered:
         _feedback_sheet(doc, layout, store, copy, numbered, total)
-    doc.save(out, garbage=3, deflate=True)
+    return doc
 
 
 def _feedback_sheet(doc, layout: Layout, store: Store, copy: int, numbered: list[tuple[int, g.Item, str]],

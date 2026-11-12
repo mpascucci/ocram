@@ -50,6 +50,7 @@ EXAM_COLORS = {
     "#9CA3AF": "Grey (light)", "#374151": "Grey (dark)",
 }
 EXPORT_FORMATS = {"ods": "OpenOffice", "xlsx": "Excel", "csv": "CSV"}   # the summary table (export.FORMATS)
+HTML_NAMES = {"id": "Student ID", "token": "Token"}   # the HTML pages' file names (export.htmlexport.NAME_KINDS)
 # identification: the sheets listed
 IDENT_FILTERS = {"to_confirm": "To confirm", "confirmed": "Confirmed", "all": "All"}
 DEFAULTS = {"display": "real", "quality": "original",
@@ -144,11 +145,15 @@ DEFAULTS = {"display": "real", "quality": "original",
             "export_plots": True,        # export: a sheet of statistics and charts in the workbook (not CSV)
             "export_open": False,        # export: the workbook opened when done (not CSV)
             "export_percent_pdfs": True,  # export: the percent score on the annotated PDFs
-            "export_grade_pdfs": False}  # export: the grade on the annotated PDFs
+            "export_grade_pdfs": False,  # export: the grade on the annotated PDFs
+            "html_password": True,       # export: each HTML page encrypted, opened with a password
+            "html_names": "id",          # export: the HTML files named by the student ID or a token (HTML_NAMES)
+            "html_percent": True,        # export: the percent score on the HTML pages
+            "html_letters": False}       # export: the letter grade on the HTML pages
 
 
 CHOICES = {"display": DISPLAY, "quality": QUALITY, "done_delay": DONE_DELAY, "stamp_delay": STAMP_DELAY, "life_style": LIFE_STYLES, "manual_precision": MANUAL_PRECISION,"error_line_style": ERROR_LINES, "comment_font": COMMENT_FONTS, "exam_color": EXAM_COLORS,
-           "grade_method": grades.METHODS, "export_format": EXPORT_FORMATS,
+           "grade_method": grades.METHODS, "export_format": EXPORT_FORMATS, "html_names": HTML_NAMES,
            "ident_filter": IDENT_FILTERS}
 # numbers with their own bounds (the editor's settings dialog): (lowest, highest, step)
 GAP_RANGES = {"gap_char": (2.0, 15.0, 0.5), "gap_min": (0.5, 5.0, 0.5), "gap_round": (1.0, 10.0, 1.0), "gap_pad": (0.0, 10.0, 0.5),

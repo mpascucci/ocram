@@ -264,3 +264,13 @@
 2026-11-12 17:12 — Plan 16: the password switch is on by default and remembered in the user settings; key regeneration left out for now
 2026-11-12 17:18 — Plan 16: delivery by Moodle or a OneDrive folder (students download the page and open it locally); the channel test page updated to the plan's settings
 2026-11-12 17:21 — Plan 16 reviewed again: key safety (confirm before a new key; the HTML export updates the snapshot), html_access/ out of the snapshot with a Show password lookup, password normalisation pinned in Python and JS
+2026-11-12 17:29 — Plan 16: split annotated_pdf into build_annotated and save (stage 1a, no logic change); the Moodle channel test passed on a PC
+2026-11-12 17:41 — Plan 16 stage 1: the student page (omr/export/html.py, page.js, page.css): question bands from the layout, light cards with the annotated scan cut in bands, numbered comments as text, no network reference; tests/test_html_export.py
+2026-11-12 17:46 — Plan 16 stage 1: the first question of the HTML page no longer shows the instructions box (found in the proof-reading exam PDF); the page is 20% wider (1100 px) and the images 1200 px wide
+2026-11-12 17:48 — Plan 16: faint background on the first line of each question card of the HTML page
+2026-11-12 17:54 — Plan 16 stage 2: the password-protected page (omr/export/protect.py, shell.html/js/css): PBKDF2-SHA256 1,000,000 iterations + AES-256-GCM, binary container with the images, new dependency cryptography (checked: cffi only, no telemetry); tests, and a real-browser check in Edge
+2026-11-12 17:57 — Plan 16: the file names of the HTML pages are a token or the student ID, an option at export (shared Moodle folder); plan, TODO and next-session notes updated
+2026-11-12 18:06 — Plan 16 stage 3: the HTML export (omr/export/htmlexport.py): selection with skip reasons, token or student-ID file names (collisions skipped), derived passwords (protect.derive_password), passwords.csv and export_report.csv, key-lost refusal, own fingerprint, progress callback; tests
+2026-11-12 18:59 — Plan 16 stage 4: the Export tab's HTML card (file names Student ID/Token, password, percent and letter switches, warning for ID names without a password, Preview, progress dialog with Stop, report with skipped students and Show password, confirmation before a new key); needs_new_key and preview_html in htmlexport
+2026-11-12 19:02 — Export tab: the report's Show password button becomes Hide password; the four joined lines of the statistics card fixed
+2026-11-12 19:06 — Export tab: three tabs (Documents: one card with summary table, annotated PDFs, all documents; HTML; Statistics when recorded); the HTML report can be reopened with a Passwords button (read_report); tests follow the tabs

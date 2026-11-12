@@ -17,6 +17,8 @@ dependencies = [
     "odfpy==1.4.1",         # the OpenDocument (.ods) summary table (pure Python, with defusedxml; vetted 2026-11-02)
     "nicegui>=3.6",         # the two apps (local web apps on 127.0.0.1)
     "typst==0.15.0",        # builds the exams (pinned: Typst is 0.x and may break between versions)
+    "cryptography>=42",     # AES-GCM of the password-protected student pages (needs cffi only; no telemetry,
+                            # no network: checked 2026-11-12)
 ]
 # Ollama with a vision model, to identify students and transcribe answers.
 
@@ -38,4 +40,4 @@ include = ["omr*"]
 [tool.setuptools.package-data]
 # the Typst style and exam template copied into new working folders, the model prompts, the calibration sheet,
 # the GUI's own browser components, the guide to writing exams (shown in the generation app)
-omr = ["typst/*.typ", "templates/*", "templates/images/*", "prompts.toml", "models.csv", "calibration/*", "gui/*.js", "docs/*.md"]
+omr = ["typst/*.typ", "templates/*", "templates/images/*", "prompts.toml", "models.csv", "calibration/*", "gui/*.js", "docs/*.md", "export/page.js", "export/page.css", "export/shell.*"]

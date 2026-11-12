@@ -1,0 +1,22 @@
+:root { color-scheme: light; --ink: #1f2933; --muted: #5f6c7b; --line: #d9dee5; --paper: #f4f6f9; --accent: #2b5fa8; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--paper); color: var(--ink); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; user-select: none; -webkit-user-select: none; }
+/* the questions scroll inside the page, so that one screenshot takes only a few of them */
+main { height: 100vh; overflow-y: auto; padding: 24px 16px 96px; max-width: 1100px; margin: 0 auto; }
+.summary { margin-bottom: 56px; }
+.course { margin: 0; color: var(--muted); }
+h1 { margin: 4px 0 12px; font-size: 1.6rem; }
+.student { margin: 0; font-size: 1.15rem; font-weight: 600; }
+.total { margin: 4px 0 0; font-size: 1.25rem; color: var(--accent); font-weight: 600; }
+.card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin: 0 0 64px; }
+/* the first line of a card: a faint band across its full width (the card's padding is cancelled on the sides and top) */
+.card header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: -16px -16px 16px; padding: 10px 16px; background: #eef3fa; border-bottom: 1px solid var(--line); border-radius: 9px 9px 0 0; }
+.card h2 { margin: 0; font-size: 1.1rem; }
+.points { white-space: nowrap; font-weight: 600; color: var(--accent); }
+canvas { display: block; width: 100%; height: auto; background: #fafafa; border-radius: 4px; margin-bottom: 8px; pointer-events: none; }
+.none { color: var(--muted); }
+.comments { margin: 12px 0 0; padding-left: 2em; }
+.comments li::marker { content: "[" counter(list-item) "] "; font-weight: 600; color: #b3261e; }
+.comments li { margin-bottom: 4px; }
+@media print { body { display: none; } }

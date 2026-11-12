@@ -1,5 +1,6 @@
 """Export page (/export): the exam's grading scale, the files to export, and the grading statistics card."""
 
+import tempfile
 from pathlib import Path
 
 from nicegui import run, ui
@@ -7,10 +8,11 @@ from nicegui import run, ui
 from .. import grading as g, stats, snapshot
 from ..roster import DEFAULT_LABEL
 from ..examfolder import CORRECTION_PDF, EXPORT, exam_folder_of
-from ..export import FORMATS, export_all
+from ..export import FORMATS, export_all, export_html, html_export_state, needs_new_key, password_of, preview_html, read_report
+from ..export.htmlexport import ACCESS_DIR, HTML_DIR, MAX_BYTES, PASSWORDS
 from ..store import Store
 from . import settings, theme
-from .common import open_once, open_path
+from .common import open_once, open_path, run_step, step_dialog
 from .app import blocked_card, CTX, db, header, need_work
 from .grading_scale import exam_grading, export_options, final_letters, grading_config, PENDING
 from .page_helpers import remember
@@ -88,12 +90,144 @@ def export_page() -> None:
                 ui.button("Close", on_click=dialog.close)
         open_once(dialog)
 
+    html_ui: dict = {}   # the HTML card's warning and state line, once drawn
+
+    def html_letters() -> dict:
+        """The letter grades for the HTML pages: {} unless the card's switch is on."""
+        if not CTX.settings["html_letters"]:
+            return {}
+        items = g.items(db())
+        return final_letters(db(), exam_grading()[0], {c: g.sheet_score(db(), c, items) for c in db().graded_copies()})
+
+    def html_refresh() -> None:
+        """The HTML card's warning (ID names in a folder anyone can open) and whether the pages are current."""
+        s = CTX.settings
+        html_ui["warn"].set_visibility(s["html_names"] == "id" and not s["html_password"])
+        state = html_export_state(db(), export_options(exam_folder_of(CTX.work)), s["html_names"], s["html_password"],
+                                  bool(s["html_letters"]), s["html_percent"])
+        html_ui["state"].set_text({"none": "Not exported yet", "current": "The pages are up to date",
+                                   "changed": "The results or the choices changed since the last export"}[state])
+
+    def html_start(new_key: bool = False) -> None:
+        """Writes the pages in a step (progress dialog with Stop), then shows the report."""
+        folder = exam_folder_of(CTX.work)
+        s = CTX.settings
+        letters, options = html_letters(), export_options(folder)
+        result: dict = {}
+
+        def work(log, progress) -> None:
+            store = Store(CTX.work)
+            try:
+                result["summary"] = export_html(
+                    store, out, CTX.layout, s["html_names"], s["html_password"], letters, s["html_percent"], options,
+                    settings.COMMENT_FONTS[s["comment_font"]], new_key,
+                    progress=lambda done, total, who: progress("Writing the pages", done, total))
+                # the results (and with them the keys) also go into the snapshot
+                result["snap"] = snapshot.add_results(folder, CTX.work, None, None, exam=grading_config(folder))
+            finally:
+                store.close()
+            if PENDING.get("folder") == folder:
+                PENDING.clear()   # now in the snapshot
+
+        def after() -> None:
+            html_refresh()
+            html_report(result["summary"], result["snap"])
+        run_step("HTML export", work, after)
+
+    def html_export() -> None:
+        """Export: a key lost since an earlier export asks first (the passwords given out would stop working)."""
+        if not needs_new_key(db(), out, CTX.settings["html_names"], CTX.settings["html_password"]):
+            html_start()
+            return
+        with card_html, theme.dialog("Make a new secret key?", "md",
+                                     ("Make a new key", "vpn_key", lambda: html_start(True), "negative")) as dialog:
+            ui.label("An earlier HTML export is in the export folder, but the secret key it was made with is no "
+                     "longer in the results (rebuilt or restored without it). A new key gives every student a new "
+                     "password" + (" and a new file name" if CTX.settings["html_names"] == "token" else "") +
+                     ": the ones already given out stop working, and the old pages on a shared folder must be "
+                     "removed by hand.").classes("text-sm")
+        open_once(dialog)
+
+    async def html_preview() -> None:
+        """The first student's page, not encrypted, in the browser: to look at the layout."""
+        n = ui.notification("Making the preview...", spinner=True, timeout=None)
+        s = CTX.settings
+        letters = html_letters()
+        try:
+            made = await run.io_bound(lambda: preview_html(Store(CTX.work), CTX.layout, letters, s["html_percent"],
+                                                           settings.COMMENT_FONTS[s["comment_font"]]))
+        finally:
+            n.dismiss()
+        if made is None:
+            ui.notify("No student to show: none has a confirmed identification", type="warning")
+            return
+        page, who = made
+        path = Path(tempfile.mkdtemp(prefix="omr-preview-")) / "preview.html"
+        path.write_text(page, encoding="utf-8")
+        open_path(path)
+        ui.notify(f"The page of {who}, not encrypted, opened in the browser")
+
+    def password_toggle(row, label, button) -> None:
+        """The report's Show password / Hide password: derived on the spot, nothing is stored."""
+        if label.text:
+            label.set_text("")
+            button.set_text("Show password")
+        else:
+            label.set_text(password_of(db(), row.copy) or "")
+            button.set_text("Hide password")
+
+    def html_last_report() -> None:
+        """The last export's report again, with the passwords on request: no new export."""
+        summary = read_report(out)
+        if summary is None:
+            ui.notify("No HTML pages exported yet")
+        else:
+            html_report(summary, None)
+
+    def html_report(summary, snap) -> None:
+        """The report of an export (`snap`: the snapshot it went into; None when shown again later): what was
+        made, who was left out and why, the passwords on request."""
+        passwords = (out / ACCESS_DIR / PASSWORDS).is_file()   # that export had passwords
+        with card_html, theme.dialog("HTML pages exported", "lg") as dialog:
+            ui.label(f"{len(summary.exported)} pages in {out / HTML_DIR}").classes("font-bold")
+            ui.label(f"Send or upload the pages. Keep {ACCESS_DIR} on this computer: it names the students"
+                     + (" and holds their passwords." if passwords else ".")).classes("text-sm")
+            if snap:
+                ui.label(f"Results added to {snap.name} (archive it with the scans)").classes("text-sm")
+            for r in summary.too_big:
+                ui.label(f"{r.file} is {r.size / 1e6:.1f} MB, over the {MAX_BYTES // 1_000_000} MB some hosts accept"
+                         ).classes("text-sm text-orange-9")
+            if summary.skipped:
+                ui.label(f"Left out ({len(summary.skipped)}):").classes("text-orange-9 mt-2")
+                with ui.scroll_area().classes("h-40 w-full"):
+                    for r in summary.skipped:
+                        ui.label(f"Copy {r.copy}" + (f", {r.student}" if r.student else "") + f": {r.reason}"
+                                 ).classes("text-sm")
+                ui.button("Go to Identification", icon="badge", on_click=lambda: ui.navigate.to("/ident")).props("flat")
+            if passwords and summary.exported:
+                ui.label("Passwords").classes("font-bold mt-2")
+                with ui.scroll_area().classes("h-48 w-full"):
+                    for r in summary.exported:
+                        with ui.row().classes("items-center gap-2 w-full no-wrap"):
+                            ui.label(r.student).classes("text-sm w-56")
+                            shown = ui.label().classes("text-sm font-mono w-20")
+                            toggle = ui.button("Show password").props("flat dense")
+                            toggle.on_click(lambda r=r, shown=shown, toggle=toggle: password_toggle(r, shown, toggle))
+            with ui.row().classes("w-full"):
+                ui.button("Open pages folder", icon="folder_open", on_click=lambda: open_path(out / HTML_DIR)).props("flat")
+                ui.button("Open access folder", icon="lock", on_click=lambda: open_path(out / ACCESS_DIR)).props("flat")
+                ui.space()
+                ui.button("Close", on_click=dialog.close)
+        open_once(dialog)
+
     def option(key: str, value) -> None:
         """An export choice, remembered in the user settings."""
         CTX.settings[key] = value
         settings.save(CTX.settings)
         if key == "export_format":
             book_options.set_visibility(value != "csv")
+        elif key.startswith("html_") and html_ui:
+            html_refresh()
 
     def check(label: str, key: str, tip: str = "") -> ui.checkbox:
         box = ui.checkbox(label, value=CTX.settings[key], on_change=lambda e: option(key, e.value))
@@ -131,40 +265,87 @@ def export_page() -> None:
                 button.disable()
                 button.tooltip(why)
 
-    # the summary table, for the gradebook
-    with ui.card().classes("w-full"):
-        ui.label("Summary table").classes("font-bold") \
-            .tooltip("One row per student: the points of each question, the total, the percent")
-        with ui.row().classes("items-center gap-2"):
-            ui.label("Format").classes("text-sm")
-            ui.toggle(settings.EXPORT_FORMATS, value=CTX.settings["export_format"],
-                      on_change=lambda e: option("export_format", e.value)).props("dense no-caps") \
-                .tooltip("OpenOffice: an OpenDocument spreadsheet (.ods), also for LibreOffice")
-        with ui.column().classes("gap-0") as book_options:   # a workbook's sheets: not with CSV
-            check("Letter grades in a separate sheet", "export_grade_sheet")
-            check("Charts sheet", "export_plots", "The statistics of the scores, the chart of their distribution and "
-                  "the average score of each question")
-            check("Open the file when done", "export_open", "In the spreadsheet program")
-        book_options.set_visibility(CTX.settings["export_format"] != "csv")
-        export_button(True, False)
+    # one tab per kind of output: the documents, the HTML pages, the grading statistics (when recorded)
+    with_stats = bool(stats.is_on(CTX.work) or stats.events(store))
+    with ui.tabs().props("dense no-caps align=left").classes("w-full") as tabs:
+        documents_tab = ui.tab("Documents", icon="description")
+        html_tab = ui.tab("HTML", icon="language")
+        if with_stats:
+            stats_tab = ui.tab("Statistics", icon="query_stats")
+    with ui.tab_panels(tabs, value=documents_tab).classes("w-full bg-transparent"):
+        with ui.tab_panel(documents_tab).classes("p-0 pt-4"):
+            with ui.card().classes("w-full"):   # one card: the summary table, the PDFs, both at once
+                # the summary table, for the gradebook
+                ui.label("Summary table").classes("font-bold") \
+                    .tooltip("One row per student: the points of each question, the total, the percent")
+                with ui.row().classes("items-center gap-2"):
+                    ui.label("Format").classes("text-sm")
+                    ui.toggle(settings.EXPORT_FORMATS, value=CTX.settings["export_format"],
+                              on_change=lambda e: option("export_format", e.value)).props("dense no-caps") \
+                        .tooltip("OpenOffice: an OpenDocument spreadsheet (.ods), also for LibreOffice")
+                with ui.column().classes("gap-0") as book_options:   # a workbook's sheets: not with CSV
+                    check("Letter grades in a separate sheet", "export_grade_sheet")
+                    check("Charts sheet", "export_plots", "The statistics of the scores, the chart of their distribution and "
+                          "the average score of each question")
+                    check("Open the file when done", "export_open", "In the spreadsheet program")
+                book_options.set_visibility(CTX.settings["export_format"] != "csv")
+                export_button(True, False)
 
-    # the annotated PDFs, one per student
-    with ui.card().classes("w-full mt-4"):
-        ui.label("Annotated PDFs for students").classes("font-bold") \
-            .tooltip("One PDF per student: the scanned pages with the marks, the points and the comments")
-        with ui.column().classes("gap-0"):
-            check("Add percent score", "export_percent_pdfs", "The total as a percent beside the points")
-            check("Add letter grades", "export_grade_pdfs")
-        export_button(False, True)
+                # the annotated PDFs, one per student
+                ui.separator()
+                ui.label("Annotated PDFs for students").classes("font-bold") \
+                    .tooltip("One PDF per student: the scanned pages with the marks, the points and the comments")
+                with ui.column().classes("gap-0"):
+                    check("Add percent score", "export_percent_pdfs", "The total as a percent beside the points")
+                    check("Add letter grades", "export_grade_pdfs")
+                export_button(False, True)
 
-    # both at once, with the choices above
-    with ui.card().classes("w-full mt-4"):
-        ui.label("All documents").classes("font-bold")
-        ui.label(f"Documents are exported in {out}").classes("text-sm text-grey-7")
-        export_button(True, True)
-
-    if stats.is_on(CTX.work) or stats.events(store):
-        statistics_card(store, out, why)
+                # both at once, with the choices above
+                ui.separator()
+                ui.label("All documents").classes("font-bold")
+                ui.label(f"Documents are exported in {out}").classes("text-sm text-grey-7")
+                export_button(True, True)
+        with ui.tab_panel(html_tab).classes("p-0 pt-4"):
+            # the HTML pages, one per student: opened in a browser, with or without a password
+            with ui.card().classes("w-full") as card_html:
+                ui.label("HTML pages for students").classes("font-bold") \
+                    .tooltip("One web page per student: the corrected exam question by question, opened from the file")
+                with ui.row().classes("items-center gap-2"):
+                    ui.label("File names").classes("text-sm")
+                    ui.toggle(settings.HTML_NAMES, value=CTX.settings["html_names"],
+                              on_change=lambda e: option("html_names", e.value)).props("dense no-caps").mark("html-names") \
+                        .tooltip("Student ID: each student finds their file by their ID in a shared folder. "
+                                 "Token: a random name that doesn't tell whose page it is")
+                with ui.column().classes("gap-0"):
+                    check("Protect each page with a password", "html_password",
+                          "The page is encrypted: the student types a 6-character password to open it. "
+                          "The passwords are in the access folder").mark("html-password")
+                    check("Add percent score", "html_percent", "The total as a percent beside the points")
+                    check("Add letter grades", "html_letters")
+                with ui.row().classes("items-center gap-2 no-wrap") as warn:
+                    ui.icon("warning", color="orange-9")
+                    ui.label("Student ID names in a folder anyone can open: everyone sees who took the exam and can open "
+                             "any page. Turn the password on, or use tokens.").classes("text-sm text-orange-9")
+                state = ui.label().classes("text-sm text-grey-7")
+                html_ui.update(warn=warn, state=state)
+                html_refresh()
+                with ui.row().classes("w-full items-center"):
+                    ui.space()
+                    ui.button("Preview", icon="visibility", on_click=html_preview).props("outline").mark("html-preview") \
+                        .tooltip("The first student's page, not encrypted, in your browser")
+                    ui.button("Passwords", icon="key", on_click=html_last_report).props("outline").mark("html-report") \
+                        .tooltip("The last export's report: the passwords, and the students left out")
+                    ui.button("Open folder", icon="folder_open",
+                              on_click=lambda: open_path(out / HTML_DIR) if (out / HTML_DIR).is_dir()
+                              else ui.notify("No HTML pages exported yet")).props("outline")
+                    html_button = ui.button("Export", icon="download", on_click=html_export).mark("export-html")
+                    if why:
+                        html_button.disable()
+                        html_button.tooltip(why)
+                step_dialog([] if why else [html_button], show_button=False)   # the progress, in a dialog with Stop
+        if with_stats:
+            with ui.tab_panel(stats_tab).classes("p-0 pt-4"):
+                statistics_card(store, out, why)
     if why:
         with ui.row().classes("items-center gap-2"):
             ui.icon("cancel", color="negative")
@@ -199,12 +380,14 @@ def statistics_card(store: Store, out: Path, why: str) -> None:
                      for s in store.db.execute("""SELECT sh.copy, st.first_name, st.last_name FROM sheets sh
                                                    LEFT JOIN students st ON st.identifier = sh.identifier
                                                    ORDER BY st.last_name, st.first_name""")}
-            leave_out = ui.select(names, multiple=True, label="Students who asked to be left out (not saved)")                 .props("dense use-chips").classes("w-full").mark("leave-out")
+            leave_out = ui.select(names, multiple=True, label="Students who asked to be left out (not saved)") \
+                .props("dense use-chips").classes("w-full").mark("leave-out")
             with ui.row().classes("w-full"):
                 ui.space()
                 ui.button("Cancel", on_click=dialog.close).props("flat")
                 ui.button("Export", icon="download", on_click=lambda: export(
-                    {k: f.value for k, f in fields.items()}, set(leave_out.value or []), dialog))                     .props("color=primary").mark("statistics-export")
+                    {k: f.value for k, f in fields.items()}, set(leave_out.value or []), dialog)) \
+                    .props("color=primary").mark("statistics-export")
         open_once(dialog)
 
     def export(context: dict, exclude: set[int], dialog) -> None:
@@ -224,7 +407,8 @@ def statistics_card(store: Store, out: Path, why: str) -> None:
                 ui.space()
                 ui.button("Later", on_click=done.close).props("flat")
                 ui.button("Delete detailed statistics", icon="delete",
-                          on_click=lambda: (done.close(), confirm_delete())).props("color=negative")                     .mark("statistics-delete-now")
+                          on_click=lambda: (done.close(), confirm_delete())).props("color=negative") \
+                    .mark("statistics-delete-now")
         open_once(done)
 
     def confirm_delete() -> None:
@@ -243,14 +427,15 @@ def statistics_card(store: Store, out: Path, why: str) -> None:
         ui.navigate.to("/export")
 
     # the dialogs belong to the card: one opens as another closes (and is deleted)
-    with ui.card().classes("w-full mt-4") as card:
+    with ui.card().classes("w-full") as card:
         ui.label("Grading statistics").classes("font-bold")
         ui.label("How reading, identification and the model's help went, and the time the correction took: "
                  "aggregates only, one file. Export after the final grades, then delete the detailed record "
                  f"({n_events} recorded actions).").classes("text-sm text-grey-7")
         with ui.row().classes("w-full items-center"):
             ui.space()
-            ui.button("Delete detailed statistics", icon="delete", on_click=confirm_delete)                 .props("outline color=negative").mark("statistics-delete")
+            ui.button("Delete detailed statistics", icon="delete", on_click=confirm_delete) \
+                .props("outline color=negative").mark("statistics-delete")
             button = ui.button("Export", icon="query_stats", on_click=export_dialog).mark("statistics")
             if why:
                 button.disable()
