@@ -300,3 +300,4 @@
 2026-11-13 10:34 — Grading: the status grid (dialog and corner map) marks bookmarked answers with a star
 2026-11-13 10:35 — Dev inspector: the copied identifier is enclosed in {}; Ctrl+Shift+click also appends the element's HTML
 2026-11-13 10:56 — Generation page: five joined lines in gui/generate.py split back into proper chains (no behaviour change)
+2026-11-13 11:07 — Docs: plan 16 stage 5 (HTML export for students in workflow.md, README, COMMANDS, ARCHITECTURE)
