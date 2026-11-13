@@ -825,6 +825,301 @@ def gaps_field(sub: E.Sub, text: str, update, name: str) -> None:
     info.set_visibility(bool(info.text))
 
 
+# -- Sub-question controls: skip, flags, points, form -----------------------------------------
+def skip_button(sub: E.Sub, nm: str, write, block_list) -> None:
+    """The eye at the right end of a sub-question's line (folded or opened), as on the questions."""
+    if not sub.readable:
+        return
+
+    def toggle() -> None:
+        sub.set_arg("skip", None if sub.skipped else "true")
+        write()
+        block_list.refresh()
+    ui.button(icon="visibility_off" if sub.skipped else "visibility", on_click=toggle) \
+        .props("flat dense round").classes("ml-auto shrink-0").mark(f"{nm}-skip") \
+        .on("click", js_handler="(e) => e.stopPropagation()") \
+        .tooltip("Put the sub-question back in the exam" if sub.skipped else
+                 "Skip: leave it out of the PDFs (kept in the source, skip: true); the letters after it shift")
+
+
+def sub_flags(sub: E.Sub, nm: str, write, block_list) -> None:
+    """The bottom of a sub-question's card, on the right: Bonus, and Separate sheet (open question,
+    drawing)."""
+    if not sub.readable:
+        return
+
+    def separate(on: bool) -> None:
+        """Answered on a separate sheet: its answer-space arguments go (the style refuses them)."""
+        for key in E.SPACE_ARGS[sub.func] if on else ():
+            sub.set_arg(key, None)
+        sub.set_arg("separate-sheet", "true" if on else None)
+        write()
+        block_list.refresh()
+
+    def bonus(on: bool) -> None:
+        sub.set_arg("bonus", "true" if on else None)
+        write()
+    with ui.row().classes("w-full justify-end items-center gap-4 omr-args"):
+        if sub.func in ("open-question", "drawing"):
+            with ui.checkbox("Separate sheet", value=sub.arg("separate-sheet") == "true",
+                             on_change=lambda e: separate(e.value)).props("dense size=sm") \
+                    .mark(f"{nm}-separate-sheet"):
+                ui.icon("description", size="xs", color="primary").classes("ml-1")   # as the Grading's separate-sheet icon
+                ui.tooltip("Answered on a separate sheet: a one-line note in the exam, not read.\n"
+                           "Graded with the manual score only.").classes("whitespace-pre-line")
+        with ui.checkbox("Bonus", value=sub.arg("bonus") == "true", on_change=lambda e: bonus(e.value)) \
+                .props("dense size=sm").mark(f"{nm}-bonus"):
+            ui.icon("star", size="xs", color="amber-8").classes("ml-1")   # after the word, as the exam's BONUS tag
+            ui.tooltip("A BONUS tag; its weight is not counted in the total")
+
+
+def sub_args(sub: E.Sub, nm: str, write, block_list) -> None:
+    """A sub-question's points (error budget, weight, bonus) and its type's arguments
+    (columns; lines, ruled, pages; height, pages), as fields; marked `<nm>-<argument>` (tests)."""
+    if not sub.readable:
+        return
+
+    def fit(label: str) -> str:
+        """A number field just wide enough for its label and the arrows (about 0.47 em a letter at
+        the label's size, plus the arrows); its placeholder is cut if longer (the tooltip says it)."""
+        return f"width: calc({len(label) * 0.4:.2f}em + 1.5rem)"   # letters + the arrows' fixed room
+
+    def set_arg(key: str, value: str | None, redraw: bool = False) -> None:
+        sub.set_arg(key, value)
+        write()
+        if redraw:
+            block_list.refresh()
+
+    def number(key: str, value: str, pattern: str = r"\d+(\.\d+)?", unit: str = "", zero: bool = False) -> bool:
+        value = (value or "").strip()
+        if not value or value == "default" or (zero and re.fullmatch(r"0+(\.0*)?", value)):   # as empty
+            set_arg(key, None)
+            return False
+        elif re.fullmatch(pattern, value) and float(value) > 0:
+            set_arg(key, value + unit)
+        else:
+            return False
+        return bool(value)
+
+    def field(key: str, label: str, pattern: str = r"\d+(\.\d+)?", unit: str = "",
+              tip: str = "", clears: ui.input | None = None, default: str = "", step: float = 1,
+              zero: bool = False) -> ui.input:
+        """`zero`: 0 is a value (the default: written as no argument)."""
+        value = sub.arg(key) or ""
+        if unit and value.endswith(unit):
+            value = value[:-len(unit)]
+
+        def changed(e) -> None:   # pages: and lines: (height:) exclude each other
+            if number(key, e.value, pattern, unit, zero) and clears is not None and clears.value:
+                clears.value = ""
+
+        def bump(delta: float) -> None:
+            """The arrows: the value (empty: its default, or 0) plus or minus `step`, kept above 0."""
+            if box.props.get("disable"):
+                return
+            typed = (box.value or "").strip()
+            try:
+                current = float(typed or default or 0)
+            except ValueError:   # "default" (the number of options or gaps): from 0
+                current = 0.0
+            if current + delta > 0 or (zero and current + delta == 0):
+                box.value = f"{current + delta:g}"   # its on_change writes it
+        # empty: the default in grey (a placeholder, not written to the source), the label kept above it
+        box = ui.input(label, value=value, placeholder=default, on_change=changed) \
+            .props("dense" + (" stack-label" if default else "")).style(fit(label)).mark(f"{nm}-{key}")
+        with box.add_slot("append"), ui.column().classes("gap-0 omr-step"):   # increment / decrement
+            ui.button(icon="arrow_drop_up", on_click=lambda: bump(step)) \
+                .props("flat dense round size=xs tabindex=-1").mark(f"{nm}-{key}-up")
+            ui.button(icon="arrow_drop_down", on_click=lambda: bump(-step)) \
+                .props("flat dense round size=xs tabindex=-1").mark(f"{nm}-{key}-down")
+        if tip:   # one line per sentence
+            with box:
+                ui.tooltip(tip).classes("whitespace-pre-line")
+        return box
+
+    budget_default = {"multiple-choice": ("1 per correct option", "the number of correct options, one point per option"),
+                      "fill-gaps": ("1 point per gap", "the number of gaps, one point per gap")}.get(sub.func, ("1", "1"))
+    field("error-budget", "Error budget", default=budget_default[0],
+          tip="The errors the grader can take away before it scores 0.\n" + f"Empty: {budget_default[1]}.")
+    field("weight", "Weight", default="1", step=0.5,
+          tip="Its weight in the exam's score:\nwhat is left of the error budget, times the weight.\nEmpty: 1.")
+    if sub.func == "multiple-choice":
+        def stepper(key: str, label: str, value: str, placeholder: str, on_change, bump, tip: str,
+                    readonly: bool = False) -> ui.input:
+            """An input with the up / down arrows, as the error budget's (marks `<nm>-<key>`)."""
+            box = ui.input(label, value=value, placeholder=placeholder, on_change=on_change) \
+                .props("dense stack-label" + (" readonly" if readonly else "")).style(fit(label)).mark(f"{nm}-{key}")
+            with box.add_slot("append"), ui.column().classes("gap-0 omr-step"):
+                ui.button(icon="arrow_drop_up", on_click=lambda: bump(1)) \
+                    .props("flat dense round size=xs tabindex=-1").mark(f"{nm}-{key}-up")
+                ui.button(icon="arrow_drop_down", on_click=lambda: bump(-1)) \
+                    .props("flat dense round size=xs tabindex=-1").mark(f"{nm}-{key}-down")
+            with box:
+                ui.tooltip(tip).classes("whitespace-pre-line")
+            return box
+
+        def columns_changed(e) -> None:   # empty or "auto": the style decides; else 1 to 4
+            value = (e.value or "").strip()
+            if not value or value == "auto":
+                set_arg("columns", None)
+            elif re.fullmatch(r"[1-4]", value):
+                set_arg("columns", value)
+
+        def columns_bump(delta: int) -> None:
+            typed = (columns_box.value or "").strip()
+            current = int(typed) if re.fullmatch(r"[1-4]", typed) else 0
+            new = max(0, min(4, current + delta))
+            columns_box.value = str(new) if new else ""   # 0: auto (its on_change writes it)
+        columns_box = stepper("columns", "Columns", sub.arg("columns") if sub.arg("columns") in
+                              ("1", "2", "3", "4") else "", "auto", columns_changed, columns_bump,
+                              "From 1 to 4. Empty: on one line if they fit, else two columns.")
+
+        # the options' font: two buttons showing "aA" drawn in SVG, at 8 pt (small, writes size: "small")
+        # and at 11 pt (normal); the chosen one filled
+        def font_buttons() -> None:
+            small = sub.arg("size") == '"small"'
+
+            def choose(value: str) -> None:
+                set_arg("size", '"small"' if value == "small" else None)
+                font_buttons.refresh()
+            with ui.button_group().props("unelevated").classes("bg-white"):
+                for value, pt in (("small", 8), ("normal", 11)):
+                    chosen = (value == "small") == small
+                    with ui.button(on_click=functools.partial(choose, value)) \
+                            .props("dense no-caps " + ("color=primary" if chosen else "color=white text-color=primary")) \
+                            .mark(f"{nm}-size-{value}"):
+                        ui.html(f'<svg xmlns="http://www.w3.org/2000/svg" width="26" height="18" viewBox="0 0 26 18">'
+                                f'<text x="13" y="14" text-anchor="middle" font-size="{pt}pt" fill="currentColor">aA</text></svg>',
+                                sanitize=False)
+                        ui.tooltip("The font of the options (not the question): " +
+                                   ("smaller (80%)" if value == "small" else "normal"))
+        font_buttons = ui.refreshable(font_buttons)
+        font_buttons()
+    if sub.func in ("open-question", "drawing") and sub.arg("separate-sheet") != "true":
+        space = field("lines", "Lines", pattern=r"\d+", default="2", tip="Ruled lines.\nEmpty: 2.") if sub.func == "open-question" \
+            else field("height", "Height (cm)", unit="cm", step=0.5, tip="The frame's height (at most one page)")
+        pages = field("pages", "Pages", pattern=r"\d+", clears=space, default="0", zero=True,
+                      tip="Full answer pages after the question, only when it is alone in its question.\n"
+                          "0 (or empty): none. With pages, the lines (or the height) are off.")
+
+        def pages_on(e=None) -> None:   # pages above 0: the lines (the height) off
+            on = (pages.value or "").strip().isdigit() and int(pages.value) > 0
+            space.props(add="disable") if on else space.props(remove="disable")
+        pages.on_value_change(pages_on)
+        pages_on()
+        if sub.func == "open-question":   # the frame's look: ruled: and grid: exclude each other
+            def look(value: str) -> None:
+                sub.set_arg("grid", "true" if value == "grid" else None)
+                set_arg("ruled", "false" if value == "empty" else None)
+            current = "grid" if sub.arg("grid") == "true" else "empty" if sub.arg("ruled") == "false" else "ruled"
+            with ui.select({"ruled": "Ruled", "grid": "Grid", "empty": "Empty"}, value=current,
+                           on_change=lambda e: look(e.value)).props("dense options-dense") \
+                    .classes("w-24").mark(f"{nm}-lines-style"):
+                ui.tooltip("The answer space's style. Ruled: lines. Grid: a thin gray 5 mm grid. Empty: the frame alone.\n"
+                           "The height from Lines; always transcribed.").classes("whitespace-pre-line")
+
+
+def sub_form(sub: E.Sub, nm: str, write, block_list, source: Path, relabel=lambda: None) -> None:
+    """A sub-question's blocks as fields: its text, then the options and a comment (multiple
+    choice), the gaps and a comment (fill the gaps), the solution (open question, drawing);
+    Typst text where the form can't read them; the whole sub-question as Typst if unreadable.
+    `relabel()` updates its type badge (the shape of a multiple choice follows its correct options)."""
+    if not sub.readable:
+        def typst(value: str) -> None:
+            sub.text = value
+            write()
+        ui.label("Typst: an argument or a block the form doesn't know").classes("text-xs text-grey-7")
+        ui.textarea(value=sub.text, on_change=lambda e: typst(e.value or "")) \
+            .props("outlined rows=1 spellcheck=false").classes("w-full font-mono text-sm omr-fit") \
+            .mark(f"{nm}-typst")
+        return
+
+    def set_block(at: int, value: str) -> None:   # an optional block emptied goes
+        if at >= E.BLOCKS[sub.func][0] and not value.strip():
+            del sub.blocks[at:]
+        else:
+            sub.blocks.extend([""] * (at + 1 - len(sub.blocks)))
+            sub.blocks[at] = value
+        sub.edited = True
+        write()
+
+    def block(at: int) -> str:
+        return sub.blocks[at] if at < len(sub.blocks) else ""
+
+    if sub.func == "fill-gaps":
+        field_label("Question text")
+        text = E.gaps_text(sub.blocks[0])
+        if text is None:   # more than light markup: a #blank with arguments, code...
+            markup_area(sub.blocks[0], lambda v: set_block(0, v), "Text with #blank[answer] gaps",
+                        (f"{nm}-text", f"{nm}-text-typst"), typst=True)
+        else:
+            gaps_field(sub, text, lambda v: set_block(0, v), nm)
+        markup_area(block(1), lambda v: set_block(1, v), "Comment (solutions PDF only, optional)",
+                    (f"{nm}-comment", f"{nm}-comment-typst"))
+        return
+    field_label("Question text")
+    markup_area(sub.blocks[0], lambda v: set_block(0, v), "", (f"{nm}-text", f"{nm}-text-typst"), always_text=True)
+    if sub.func == "drawing" and sub.arg("separate-sheet") != "true":   # its Grid and Image, below the question text
+        def set_arg(key: str, value: str | None, redraw: bool = False) -> None:
+            sub.set_arg(key, value)
+            write()
+            if redraw:
+                block_list.refresh()
+
+        with ui.row().classes("items-center gap-3"):
+            ui.checkbox("Grid", value=sub.arg("grid") == "true",
+                        on_change=lambda e: set_arg("grid", "true" if e.value else None)).props("dense size=sm") \
+                .mark(f"{nm}-grid").tooltip("A thin gray grid (5 mm) in the frame")
+            picture = (sub.arg("image") or "").strip('"')
+
+            async def upload_picture(e) -> None:
+                name = e.file.name
+                if Path(name).suffix.lower() not in IMAGE_TYPES:
+                    ui.notify(f"{name}: not an image Typst reads ({', '.join(IMAGE_TYPES)})", type="warning")
+                    return
+                path = store_image(source.parent, name, await e.file.read())
+                set_arg("image", f'"{path}"', redraw=True)
+                picture_dialog.close()
+
+            with ui.dialog() as picture_dialog, ui.card().classes("w-96"):
+                ui.label("Choose the image").classes("font-bold")
+                ui.label("Copied to the images folder of the exam; shown fitted in the frame.") \
+                    .classes("text-xs text-grey-7")
+                ui.upload(on_upload=upload_picture, auto_upload=True, max_files=1) \
+                    .props(f'accept="{",".join(IMAGE_TYPES)}" flat bordered').classes("w-full") \
+                    .mark(f"{nm}-image-upload")
+                with ui.row().classes("w-full"):
+                    ui.space()
+                    ui.button("Cancel", on_click=picture_dialog.close).props("flat")
+            ui.button("Image", icon="image", on_click=picture_dialog.open) \
+                .props("outline dense no-caps size=sm").mark(f"{nm}-image") \
+                .tooltip("An image in the frame, as a background to draw on (fitted, centred). Not with pages.")
+            if picture:
+                ui.label(picture).classes("text-xs font-mono text-grey-7 truncate")
+                ui.button(icon="close", on_click=lambda: set_arg("image", None, redraw=True)) \
+                    .props("flat dense round size=xs").mark(f"{nm}-image-clear").tooltip("Remove the image")
+    if sub.func == "multiple-choice":
+        options = E.options_form(sub.blocks[1])
+        if options is None:
+            markup_area(sub.blocks[1], lambda v: set_block(1, v), "Options: - text, - #correct[text]",
+                        (f"{nm}-options", f"{nm}-options-typst"), typst=True)
+        else:
+            form = {"options": options}
+
+            def options_changed() -> None:
+                set_block(1, E.options_text(form["options"]))
+                relabel()
+            choice_form(form, options_changed, nm)
+        markup_area(block(2), lambda v: set_block(2, v), "Comment (solutions PDF only, optional)",
+                    (f"{nm}-comment", f"{nm}-comment-typst"))
+    else:
+        hint = "" if sub.func == "open-question" else "Short description of the drawing (optional)"
+        if sub.func == "open-question":
+            field_label("Expected solution (optional, for the solutions PDF)")
+        markup_area(sub.blocks[1], lambda v: set_block(1, v), hint,
+                    (f"{nm}-solution", f"{nm}-solution-typst"))
+
+
 # -- The page -------------------------------------------------------------------------------------
 @ui.page("/generate/edit")
 def edit_page() -> None:
@@ -2037,17 +2332,17 @@ def edit_page() -> None:
                         with ui.row().classes("items-center gap-x-2 no-wrap omr-args") \
                                 .on("click", js_handler="(e) => e.stopPropagation()") \
                                 .on("keyup", js_handler="(e) => e.stopPropagation()") as opened_args:
-                            sub_args(sub, nm, write)
+                            sub_args(sub, nm, write, block_list)
                         opened_args.bind_visibility_from(fold, "value")
                         ui.label(summary([sub])).classes("text-sm text-grey-7 truncate omr-fill" + struck) \
                             .bind_visibility_from(fold, "value", backward=lambda opened: not opened)
                         with ui.row().classes("items-center gap-0 no-wrap shrink-0 ml-auto"):   # right, folded or opened
                             plus_button(i, nm)
                             move_button(i, sub, nm)
-                            skip_button(sub, nm, write)
+                            skip_button(sub, nm, write, block_list)
                             remove_button()
-                sub_form(sub, nm, write, lambda: relabel_badge(tag, sub.label()))
-                sub_flags(sub, nm, write)
+                sub_form(sub, nm, write, block_list, source, lambda: relabel_badge(tag, sub.label()))
+                sub_flags(sub, nm, write, block_list)
             if alone:
                 handle.set_visibility(False)
 
@@ -2134,297 +2429,6 @@ def edit_page() -> None:
                 .props("flat dense no-caps size=sm").mark(f"{name}-add-typst") \
                 .tooltip("Free content as Typst, written as typed: a table, a #listing, #v(1cm), #pagebreak()... "
                          "(no answer space: that comes from the sub-questions)")
-
-    # -- Sub-question controls: skip, flags, points, form -----------------------------------------
-    def skip_button(sub: E.Sub, nm: str, write) -> None:
-        """The eye at the right end of a sub-question's line (folded or opened), as on the questions."""
-        if not sub.readable:
-            return
-
-        def toggle() -> None:
-            sub.set_arg("skip", None if sub.skipped else "true")
-            write()
-            block_list.refresh()
-        ui.button(icon="visibility_off" if sub.skipped else "visibility", on_click=toggle) \
-            .props("flat dense round").classes("ml-auto shrink-0").mark(f"{nm}-skip") \
-            .on("click", js_handler="(e) => e.stopPropagation()") \
-            .tooltip("Put the sub-question back in the exam" if sub.skipped else
-                     "Skip: leave it out of the PDFs (kept in the source, skip: true); the letters after it shift")
-
-    def sub_flags(sub: E.Sub, nm: str, write) -> None:
-        """The bottom of a sub-question's card, on the right: Bonus, and Separate sheet (open question,
-        drawing)."""
-        if not sub.readable:
-            return
-
-        def separate(on: bool) -> None:
-            """Answered on a separate sheet: its answer-space arguments go (the style refuses them)."""
-            for key in E.SPACE_ARGS[sub.func] if on else ():
-                sub.set_arg(key, None)
-            sub.set_arg("separate-sheet", "true" if on else None)
-            write()
-            block_list.refresh()
-
-        def bonus(on: bool) -> None:
-            sub.set_arg("bonus", "true" if on else None)
-            write()
-        with ui.row().classes("w-full justify-end items-center gap-4 omr-args"):
-            if sub.func in ("open-question", "drawing"):
-                with ui.checkbox("Separate sheet", value=sub.arg("separate-sheet") == "true",
-                                 on_change=lambda e: separate(e.value)).props("dense size=sm") \
-                        .mark(f"{nm}-separate-sheet"):
-                    ui.icon("description", size="xs", color="primary").classes("ml-1")   # as the Grading's separate-sheet icon
-                    ui.tooltip("Answered on a separate sheet: a one-line note in the exam, not read.\n"
-                               "Graded with the manual score only.").classes("whitespace-pre-line")
-            with ui.checkbox("Bonus", value=sub.arg("bonus") == "true", on_change=lambda e: bonus(e.value)) \
-                    .props("dense size=sm").mark(f"{nm}-bonus"):
-                ui.icon("star", size="xs", color="amber-8").classes("ml-1")   # after the word, as the exam's BONUS tag
-                ui.tooltip("A BONUS tag; its weight is not counted in the total")
-
-    def sub_args(sub: E.Sub, nm: str, write) -> None:
-        """A sub-question's points (error budget, weight, bonus) and its type's arguments
-        (columns; lines, ruled, pages; height, pages), as fields; marked `<nm>-<argument>` (tests)."""
-        if not sub.readable:
-            return
-
-        def fit(label: str) -> str:
-            """A number field just wide enough for its label and the arrows (about 0.47 em a letter at
-            the label's size, plus the arrows); its placeholder is cut if longer (the tooltip says it)."""
-            return f"width: calc({len(label) * 0.4:.2f}em + 1.5rem)"   # letters + the arrows' fixed room
-
-        def set_arg(key: str, value: str | None, redraw: bool = False) -> None:
-            sub.set_arg(key, value)
-            write()
-            if redraw:
-                block_list.refresh()
-
-        def number(key: str, value: str, pattern: str = r"\d+(\.\d+)?", unit: str = "", zero: bool = False) -> bool:
-            value = (value or "").strip()
-            if not value or value == "default" or (zero and re.fullmatch(r"0+(\.0*)?", value)):   # as empty
-                set_arg(key, None)
-                return False
-            elif re.fullmatch(pattern, value) and float(value) > 0:
-                set_arg(key, value + unit)
-            else:
-                return False
-            return bool(value)
-
-        def field(key: str, label: str, pattern: str = r"\d+(\.\d+)?", unit: str = "",
-                  tip: str = "", clears: ui.input | None = None, default: str = "", step: float = 1,
-                  zero: bool = False) -> ui.input:
-            """`zero`: 0 is a value (the default: written as no argument)."""
-            value = sub.arg(key) or ""
-            if unit and value.endswith(unit):
-                value = value[:-len(unit)]
-
-            def changed(e) -> None:   # pages: and lines: (height:) exclude each other
-                if number(key, e.value, pattern, unit, zero) and clears is not None and clears.value:
-                    clears.value = ""
-
-            def bump(delta: float) -> None:
-                """The arrows: the value (empty: its default, or 0) plus or minus `step`, kept above 0."""
-                if box.props.get("disable"):
-                    return
-                typed = (box.value or "").strip()
-                try:
-                    current = float(typed or default or 0)
-                except ValueError:   # "default" (the number of options or gaps): from 0
-                    current = 0.0
-                if current + delta > 0 or (zero and current + delta == 0):
-                    box.value = f"{current + delta:g}"   # its on_change writes it
-            # empty: the default in grey (a placeholder, not written to the source), the label kept above it
-            box = ui.input(label, value=value, placeholder=default, on_change=changed) \
-                .props("dense" + (" stack-label" if default else "")).style(fit(label)).mark(f"{nm}-{key}")
-            with box.add_slot("append"), ui.column().classes("gap-0 omr-step"):   # increment / decrement
-                ui.button(icon="arrow_drop_up", on_click=lambda: bump(step)) \
-                    .props("flat dense round size=xs tabindex=-1").mark(f"{nm}-{key}-up")
-                ui.button(icon="arrow_drop_down", on_click=lambda: bump(-step)) \
-                    .props("flat dense round size=xs tabindex=-1").mark(f"{nm}-{key}-down")
-            if tip:   # one line per sentence
-                with box:
-                    ui.tooltip(tip).classes("whitespace-pre-line")
-            return box
-
-        budget_default = {"multiple-choice": ("1 per correct option", "the number of correct options, one point per option"),
-                          "fill-gaps": ("1 point per gap", "the number of gaps, one point per gap")}.get(sub.func, ("1", "1"))
-        field("error-budget", "Error budget", default=budget_default[0],
-              tip="The errors the grader can take away before it scores 0.\n" + f"Empty: {budget_default[1]}.")
-        field("weight", "Weight", default="1", step=0.5,
-              tip="Its weight in the exam's score:\nwhat is left of the error budget, times the weight.\nEmpty: 1.")
-        if sub.func == "multiple-choice":
-            def stepper(key: str, label: str, value: str, placeholder: str, on_change, bump, tip: str,
-                        readonly: bool = False) -> ui.input:
-                """An input with the up / down arrows, as the error budget's (marks `<nm>-<key>`)."""
-                box = ui.input(label, value=value, placeholder=placeholder, on_change=on_change) \
-                    .props("dense stack-label" + (" readonly" if readonly else "")).style(fit(label)).mark(f"{nm}-{key}")
-                with box.add_slot("append"), ui.column().classes("gap-0 omr-step"):
-                    ui.button(icon="arrow_drop_up", on_click=lambda: bump(1)) \
-                        .props("flat dense round size=xs tabindex=-1").mark(f"{nm}-{key}-up")
-                    ui.button(icon="arrow_drop_down", on_click=lambda: bump(-1)) \
-                        .props("flat dense round size=xs tabindex=-1").mark(f"{nm}-{key}-down")
-                with box:
-                    ui.tooltip(tip).classes("whitespace-pre-line")
-                return box
-
-            def columns_changed(e) -> None:   # empty or "auto": the style decides; else 1 to 4
-                value = (e.value or "").strip()
-                if not value or value == "auto":
-                    set_arg("columns", None)
-                elif re.fullmatch(r"[1-4]", value):
-                    set_arg("columns", value)
-
-            def columns_bump(delta: int) -> None:
-                typed = (columns_box.value or "").strip()
-                current = int(typed) if re.fullmatch(r"[1-4]", typed) else 0
-                new = max(0, min(4, current + delta))
-                columns_box.value = str(new) if new else ""   # 0: auto (its on_change writes it)
-            columns_box = stepper("columns", "Columns", sub.arg("columns") if sub.arg("columns") in
-                                  ("1", "2", "3", "4") else "", "auto", columns_changed, columns_bump,
-                                  "From 1 to 4. Empty: on one line if they fit, else two columns.")
-
-            # the options' font: two buttons showing "aA" drawn in SVG, at 8 pt (small, writes size: "small")
-            # and at 11 pt (normal); the chosen one filled
-            def font_buttons() -> None:
-                small = sub.arg("size") == '"small"'
-
-                def choose(value: str) -> None:
-                    set_arg("size", '"small"' if value == "small" else None)
-                    font_buttons.refresh()
-                with ui.button_group().props("unelevated").classes("bg-white"):
-                    for value, pt in (("small", 8), ("normal", 11)):
-                        chosen = (value == "small") == small
-                        with ui.button(on_click=functools.partial(choose, value)) \
-                                .props("dense no-caps " + ("color=primary" if chosen else "color=white text-color=primary")) \
-                                .mark(f"{nm}-size-{value}"):
-                            ui.html(f'<svg xmlns="http://www.w3.org/2000/svg" width="26" height="18" viewBox="0 0 26 18">'
-                                    f'<text x="13" y="14" text-anchor="middle" font-size="{pt}pt" fill="currentColor">aA</text></svg>',
-                                    sanitize=False)
-                            ui.tooltip("The font of the options (not the question): " +
-                                       ("smaller (80%)" if value == "small" else "normal"))
-            font_buttons = ui.refreshable(font_buttons)
-            font_buttons()
-        if sub.func in ("open-question", "drawing") and sub.arg("separate-sheet") != "true":
-            space = field("lines", "Lines", pattern=r"\d+", default="2", tip="Ruled lines.\nEmpty: 2.") if sub.func == "open-question" \
-                else field("height", "Height (cm)", unit="cm", step=0.5, tip="The frame's height (at most one page)")
-            pages = field("pages", "Pages", pattern=r"\d+", clears=space, default="0", zero=True,
-                          tip="Full answer pages after the question, only when it is alone in its question.\n"
-                              "0 (or empty): none. With pages, the lines (or the height) are off.")
-
-            def pages_on(e=None) -> None:   # pages above 0: the lines (the height) off
-                on = (pages.value or "").strip().isdigit() and int(pages.value) > 0
-                space.props(add="disable") if on else space.props(remove="disable")
-            pages.on_value_change(pages_on)
-            pages_on()
-            if sub.func == "open-question":   # the frame's look: ruled: and grid: exclude each other
-                def look(value: str) -> None:
-                    sub.set_arg("grid", "true" if value == "grid" else None)
-                    set_arg("ruled", "false" if value == "empty" else None)
-                current = "grid" if sub.arg("grid") == "true" else "empty" if sub.arg("ruled") == "false" else "ruled"
-                with ui.select({"ruled": "Ruled", "grid": "Grid", "empty": "Empty"}, value=current,
-                               on_change=lambda e: look(e.value)).props("dense options-dense") \
-                        .classes("w-24").mark(f"{nm}-lines-style"):
-                    ui.tooltip("The answer space's style. Ruled: lines. Grid: a thin gray 5 mm grid. Empty: the frame alone.\n"
-                               "The height from Lines; always transcribed.").classes("whitespace-pre-line")
-
-    def sub_form(sub: E.Sub, nm: str, write, relabel=lambda: None) -> None:
-        """A sub-question's blocks as fields: its text, then the options and a comment (multiple
-        choice), the gaps and a comment (fill the gaps), the solution (open question, drawing);
-        Typst text where the form can't read them; the whole sub-question as Typst if unreadable.
-        `relabel()` updates its type badge (the shape of a multiple choice follows its correct options)."""
-        if not sub.readable:
-            def typst(value: str) -> None:
-                sub.text = value
-                write()
-            ui.label("Typst: an argument or a block the form doesn't know").classes("text-xs text-grey-7")
-            ui.textarea(value=sub.text, on_change=lambda e: typst(e.value or "")) \
-                .props("outlined rows=1 spellcheck=false").classes("w-full font-mono text-sm omr-fit") \
-                .mark(f"{nm}-typst")
-            return
-
-        def set_block(at: int, value: str) -> None:   # an optional block emptied goes
-            if at >= E.BLOCKS[sub.func][0] and not value.strip():
-                del sub.blocks[at:]
-            else:
-                sub.blocks.extend([""] * (at + 1 - len(sub.blocks)))
-                sub.blocks[at] = value
-            sub.edited = True
-            write()
-
-        def block(at: int) -> str:
-            return sub.blocks[at] if at < len(sub.blocks) else ""
-
-        if sub.func == "fill-gaps":
-            field_label("Question text")
-            text = E.gaps_text(sub.blocks[0])
-            if text is None:   # more than light markup: a #blank with arguments, code...
-                markup_area(sub.blocks[0], lambda v: set_block(0, v), "Text with #blank[answer] gaps",
-                            (f"{nm}-text", f"{nm}-text-typst"), typst=True)
-            else:
-                gaps_field(sub, text, lambda v: set_block(0, v), nm)
-            markup_area(block(1), lambda v: set_block(1, v), "Comment (solutions PDF only, optional)",
-                        (f"{nm}-comment", f"{nm}-comment-typst"))
-            return
-        field_label("Question text")
-        markup_area(sub.blocks[0], lambda v: set_block(0, v), "", (f"{nm}-text", f"{nm}-text-typst"), always_text=True)
-        if sub.func == "drawing" and sub.arg("separate-sheet") != "true":   # its Grid and Image, below the question text
-            def set_arg(key: str, value: str | None, redraw: bool = False) -> None:
-                sub.set_arg(key, value)
-                write()
-                if redraw:
-                    block_list.refresh()
-
-            with ui.row().classes("items-center gap-3"):
-                ui.checkbox("Grid", value=sub.arg("grid") == "true",
-                            on_change=lambda e: set_arg("grid", "true" if e.value else None)).props("dense size=sm") \
-                    .mark(f"{nm}-grid").tooltip("A thin gray grid (5 mm) in the frame")
-                picture = (sub.arg("image") or "").strip('"')
-
-                async def upload_picture(e) -> None:
-                    name = e.file.name
-                    if Path(name).suffix.lower() not in IMAGE_TYPES:
-                        ui.notify(f"{name}: not an image Typst reads ({', '.join(IMAGE_TYPES)})", type="warning")
-                        return
-                    path = store_image(source.parent, name, await e.file.read())
-                    set_arg("image", f'"{path}"', redraw=True)
-                    picture_dialog.close()
-
-                with ui.dialog() as picture_dialog, ui.card().classes("w-96"):
-                    ui.label("Choose the image").classes("font-bold")
-                    ui.label("Copied to the images folder of the exam; shown fitted in the frame.") \
-                        .classes("text-xs text-grey-7")
-                    ui.upload(on_upload=upload_picture, auto_upload=True, max_files=1) \
-                        .props(f'accept="{",".join(IMAGE_TYPES)}" flat bordered').classes("w-full") \
-                        .mark(f"{nm}-image-upload")
-                    with ui.row().classes("w-full"):
-                        ui.space()
-                        ui.button("Cancel", on_click=picture_dialog.close).props("flat")
-                ui.button("Image", icon="image", on_click=picture_dialog.open) \
-                    .props("outline dense no-caps size=sm").mark(f"{nm}-image") \
-                    .tooltip("An image in the frame, as a background to draw on (fitted, centred). Not with pages.")
-                if picture:
-                    ui.label(picture).classes("text-xs font-mono text-grey-7 truncate")
-                    ui.button(icon="close", on_click=lambda: set_arg("image", None, redraw=True)) \
-                        .props("flat dense round size=xs").mark(f"{nm}-image-clear").tooltip("Remove the image")
-        if sub.func == "multiple-choice":
-            options = E.options_form(sub.blocks[1])
-            if options is None:
-                markup_area(sub.blocks[1], lambda v: set_block(1, v), "Options: - text, - #correct[text]",
-                            (f"{nm}-options", f"{nm}-options-typst"), typst=True)
-            else:
-                form = {"options": options}
-
-                def options_changed() -> None:
-                    set_block(1, E.options_text(form["options"]))
-                    relabel()
-                choice_form(form, options_changed, nm)
-            markup_area(block(2), lambda v: set_block(2, v), "Comment (solutions PDF only, optional)",
-                        (f"{nm}-comment", f"{nm}-comment-typst"))
-        else:
-            hint = "" if sub.func == "open-question" else "Short description of the drawing (optional)"
-            if sub.func == "open-question":
-                field_label("Expected solution (optional, for the solutions PDF)")
-            markup_area(sub.blocks[1], lambda v: set_block(1, v), hint,
-                        (f"{nm}-solution", f"{nm}-solution-typst"))
 
     # -- Raw cards (code the editor can't take apart) ---------------------------------------------
     def raw_block(k: int, b: E.Block) -> None:
