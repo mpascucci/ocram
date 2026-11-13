@@ -401,3 +401,4 @@
 2026-11-13 19:58 — Refactoring stage 3, generation page: clear_dialog (Clear folder) lifted out of generate_page to module level, folder as parameter; moves only
 2026-11-13 20:06 — Refactoring stage 3, generation page: update_style (Update the style) lifted out of generate_page to module level, folder and source as parameters; moves only
 2026-11-13 20:07 — Refactoring stage 3, generation page: import_exam (Convert from another format) lifted out of generate_page to module level, folder as parameter; moves only
+2026-11-13 20:07 — Refactoring stage 3, generation page: change_class_list lifted out of generate_page to module level, folder, source and current_roster as parameters (class_list_dialog's callback is now a lambda adding them); moves only

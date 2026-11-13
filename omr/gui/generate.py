@@ -358,6 +358,36 @@ def import_exam(file: str, info: Callable[[], ExamInfo], folder: Path) -> None:
     dialog.on_value_change(lambda e: None if e.value else shutil.rmtree(scratch, ignore_errors=True))
 
 
+def change_class_list(new: list | None, label: str, folder: Path, source: Path | None,
+                      current_roster: Path | None) -> None:
+    """A new class list (or none): the PDFs made with the old one, and its label, are deleted,
+    so that none is printed by mistake (plan/6-identifier-roster.md)."""
+    if snapshot.read_with(folder) is not None:
+        ui.notify("Scans were already read with this exam: change the class list in Correction "
+                  "(Scan and read).", type="negative", multi_line=True)
+        return
+    stale = [p for p in made_pdfs(folder, source) if p.exists()]
+
+    def apply() -> None:
+        reset_pdfs(folder, source, stale)
+        save_class_list(folder, new, label)
+        ui.notify(f"Class list saved: {len(new)} students" if new else "No class list")
+        ui.navigate.to("/generate")
+
+    if not stale and not current_roster:
+        apply()
+        return
+    with theme.dialog("Replace the class list?" if current_roster else "Use this class list?", "md",
+                      ("Replace" if current_roster else "Use", "check", apply, "negative")) as dialog:
+        if stale:
+            ui.label("These PDFs were made with the current class list and its label: they are deleted, "
+                     "and must be made again (Make exam copies PDF: it builds again first):").classes("text-sm")
+            for p in stale:
+                ui.label(p.relative_to(folder).as_posix()).classes("text-sm font-mono")
+        theme.status("warning", "If copies were already printed, cancel and keep the current list.")
+    open_once(dialog)
+
+
 @ui.page("/generate")
 def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
     theme.apply("generate")
@@ -604,38 +634,12 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
                 theme.status("info", f"No class list: the sheet asks for the \"{identifier_label(folder)}\" (change it in the editor, under Exam).")
             with ui.row().classes("items-center gap-2 mt-auto w-full justify-end"):   # bottom right of the card (cards 3 and 4 same height)
                 ui.button("Import class list", icon="upload_file", on_click=lambda: pick_path(
-                    str(folder), lambda p: class_list_dialog(Path(p), change_class_list, with_label=True),
+                    str(folder), lambda p: class_list_dialog(
+                        Path(p), lambda new, label: change_class_list(new, label, folder, source, current_roster),
+                        with_label=True),
                     files=ROSTER_EXT)).props("outline")
                 if current_roster:
-                    ui.button("No class list", on_click=lambda: change_class_list(None, "")).props("flat")
-
-    def change_class_list(new: list | None, label: str) -> None:
-        """A new class list (or none): the PDFs made with the old one, and its label, are deleted,
-        so that none is printed by mistake (plan/6-identifier-roster.md)."""
-        if snapshot.read_with(folder) is not None:
-            ui.notify("Scans were already read with this exam: change the class list in Correction "
-                      "(Scan and read).", type="negative", multi_line=True)
-            return
-        stale = [p for p in made_pdfs(folder, source) if p.exists()]
-
-        def apply() -> None:
-            reset_pdfs(folder, source, stale)
-            save_class_list(folder, new, label)
-            ui.notify(f"Class list saved: {len(new)} students" if new else "No class list")
-            ui.navigate.to("/generate")
-
-        if not stale and not current_roster:
-            apply()
-            return
-        with theme.dialog("Replace the class list?" if current_roster else "Use this class list?", "md",
-                          ("Replace" if current_roster else "Use", "check", apply, "negative")) as dialog:
-            if stale:
-                ui.label("These PDFs were made with the current class list and its label: they are deleted, "
-                         "and must be made again (Make exam copies PDF: it builds again first):").classes("text-sm")
-                for p in stale:
-                    ui.label(p.relative_to(folder).as_posix()).classes("text-sm font-mono")
-            theme.status("warning", "If copies were already printed, cancel and keep the current list.")
-        open_once(dialog)
+                    ui.button("No class list", on_click=lambda: change_class_list(None, "", folder, source, current_roster)).props("flat")
 
     # 4. exam copies PDF: always shown, disabled until there is an exam source
     with two:
