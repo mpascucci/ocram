@@ -322,6 +322,42 @@ def update_style(folder: Path, source: Path | None) -> None:
     open_once(dialog)
 
 
+def import_exam(file: str, info: Callable[[], ExamInfo], folder: Path) -> None:
+    """The Import Exam dialog on a scratch exam (a temporary folder: Check builds trial copies in it);
+    Append makes the real exam here, empty, writes the questions (and the exam's details) into it
+    and opens the Exam editor. Cancelled, nothing is made in the working folder."""
+    rules = my_instructions(A.CTX.settings["my_rules"])
+    rules = None if rules == "auto" else rules
+    scratch = Path(tempfile.mkdtemp(prefix="omr-import-"))
+    try:
+        trial = init_exam(scratch, (file or "").strip(), info(), rules, empty=True)
+        editor.placeholder_image(scratch)   # the chat's figures build in the trial too
+    except (OSError, ValueError) as e:
+        shutil.rmtree(scratch, ignore_errors=True)
+        ui.notify(str(e), type="negative")
+        return
+
+    def append(text: str, details: dict[str, str] | None = None) -> None:
+        try:
+            created = init_exam(folder, trial.name, info(), rules, empty=True)
+        except (OSError, ValueError) as e:
+            ui.notify(str(e), type="negative", multi_line=True)
+            return
+        new = convert.append(created.read_text(encoding="utf-8"), text)
+        if details:
+            try:
+                new = convert.set_details(new, details)
+            except ValueError as e:   # a header the fields can't read: the questions only
+                ui.notify(f"The exam's details not updated: {e}", type="warning", multi_line=True)
+        if editor.PLACEHOLDER in text:
+            editor.placeholder_image(folder)
+        created.write_text(new, encoding="utf-8")
+        ui.navigate.to("/generate/edit")
+
+    dialog = convert_dialog(trial, append, lambda: trial.read_text(encoding="utf-8"), browse=folder)
+    dialog.on_value_change(lambda e: None if e.value else shutil.rmtree(scratch, ignore_errors=True))
+
+
 @ui.page("/generate")
 def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
     theme.apply("generate")
@@ -476,7 +512,7 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
                                   on_click=lambda: pick_path(above(folder), import_typ_file, {".typ"})) \
                             .mark("import-typ").tooltip("An exam already written in Typst (omr's syntax), used as it is")
                         ui.button("Convert from another format", icon="auto_fix_high",
-                                  on_click=lambda: import_exam(dummy_info().file_name(), dummy_info)).mark("import-exam")
+                                  on_click=lambda: import_exam(dummy_info().file_name(), dummy_info, folder)).mark("import-exam")
 
             def form_info() -> ExamInfo:
                 return ExamInfo(course_code=(code.value or "").strip().upper(), course_title=(course.value or "").strip(),
@@ -542,41 +578,6 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
         # the page is loaded again first (the Exam editor tab enabled), the dialog is shown on it
         ui.navigate.to("/generate?" + urlencode({"done": "import", "name": source.name,
                                                    "missing": "|".join(missing)}))
-
-    def import_exam(file: str, info: Callable[[], ExamInfo]) -> None:
-        """The Import Exam dialog on a scratch exam (a temporary folder: Check builds trial copies in it);
-        Append makes the real exam here, empty, writes the questions (and the exam's details) into it
-        and opens the Exam editor. Cancelled, nothing is made in the working folder."""
-        rules = my_instructions(A.CTX.settings["my_rules"])
-        rules = None if rules == "auto" else rules
-        scratch = Path(tempfile.mkdtemp(prefix="omr-import-"))
-        try:
-            trial = init_exam(scratch, (file or "").strip(), info(), rules, empty=True)
-            editor.placeholder_image(scratch)   # the chat's figures build in the trial too
-        except (OSError, ValueError) as e:
-            shutil.rmtree(scratch, ignore_errors=True)
-            ui.notify(str(e), type="negative")
-            return
-
-        def append(text: str, details: dict[str, str] | None = None) -> None:
-            try:
-                created = init_exam(folder, trial.name, info(), rules, empty=True)
-            except (OSError, ValueError) as e:
-                ui.notify(str(e), type="negative", multi_line=True)
-                return
-            new = convert.append(created.read_text(encoding="utf-8"), text)
-            if details:
-                try:
-                    new = convert.set_details(new, details)
-                except ValueError as e:   # a header the fields can't read: the questions only
-                    ui.notify(f"The exam's details not updated: {e}", type="warning", multi_line=True)
-            if editor.PLACEHOLDER in text:
-                editor.placeholder_image(folder)
-            created.write_text(new, encoding="utf-8")
-            ui.navigate.to("/generate/edit")
-
-        dialog = convert_dialog(trial, append, lambda: trial.read_text(encoding="utf-8"), browse=folder)
-        dialog.on_value_change(lambda e: None if e.value else shutil.rmtree(scratch, ignore_errors=True))
 
     # 3. class list
     current_roster = roster_path(folder)
