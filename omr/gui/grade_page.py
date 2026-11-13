@@ -867,6 +867,36 @@ def live_comment(copy: int, it: g.Item, view: View, x: float, y: float, host, ex
         box.on("blur", lambda: None if menu_open else finish(True))
 
 
+def saved_comment_select(it: g.Item, box) -> None:
+    """The item's saved comments ("Add and save"), most used first: picking one writes it into `box`.
+    Each exam starts with none (they live in its store)."""
+    library = g.comment_library(db(), it)
+    options = {t: t[:60] + ("…" if len(t) > 60 else "") for t in library}
+
+    def pick(e) -> None:
+        if e.value:
+            box.set_value(e.value)
+            select.set_value(None)
+
+    select = ui.select(options, value=None, on_change=pick,
+                       label="Saved comments" if library else "No saved comments yet"
+                       ).classes("w-full text-sm").props("outlined dense options-dense")
+    select.set_enabled(bool(library))
+
+
+def answer_figure(view: View, marks, comments, hands, width: str):
+    """The answer image with its marks and comments drawn over it, read-only, `width` wide."""
+    w, h = view.w * PX_PER_MM, view.sh * PX_PER_MM
+    with ui.element("div").classes("relative border omr-crop").style(   # omr-crop: the negative crops' switch
+            f"width: {width}; aspect-ratio: {w:.0f} / {h:.0f}") as figure:
+        ui.element("img").props(f'src="{media(view.shown)}" loading="lazy"') \
+            .classes("absolute inset-0 w-full h-full")
+        ui.html(f'<svg viewBox="0 0 {w:.0f} {h:.0f}" preserveAspectRatio="none" '
+                f'class="absolute inset-0 w-full h-full">{svg_overlay(view, marks, comments, hands)}</svg>',
+                sanitize=False).classes("absolute inset-0 w-full h-full")
+    return figure
+
+
 @ui.page("/grade")
 def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     theme.apply("correct")
@@ -2143,18 +2173,6 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             ui.button("Confirm all", icon="done_all", on_click=confirm_all).props("outline color=positive") \
                 .mark("compare-confirm-all")
 
-    def answer_figure(view: View, marks, comments, hands, width: str):
-        """The answer image with its marks and comments drawn over it, read-only, `width` wide."""
-        w, h = view.w * PX_PER_MM, view.sh * PX_PER_MM
-        with ui.element("div").classes("relative border omr-crop").style(   # omr-crop: the negative crops' switch
-                f"width: {width}; aspect-ratio: {w:.0f} / {h:.0f}") as figure:
-            ui.element("img").props(f'src="{media(view.shown)}" loading="lazy"') \
-                .classes("absolute inset-0 w-full h-full")
-            ui.html(f'<svg viewBox="0 0 {w:.0f} {h:.0f}" preserveAspectRatio="none" '
-                    f'class="absolute inset-0 w-full h-full">{svg_overlay(view, marks, comments, hands)}</svg>',
-                    sanitize=False).classes("absolute inset-0 w-full h-full")
-        return figure
-
     def zoom_dialog(view: View, marks, comments, hands, at: tuple[float, float] = (0.5, 0.5),
                     start: float = ZOOM_START) -> None:
         """The zoom tool: the answer read-only, opened at `start` (ZOOM_START) times the dialog's width and
@@ -2385,22 +2403,6 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         show_ghost_text(text)
         tool.set_value("comment")
         ui.notify("Click on the answer where the comment goes", timeout=2500)
-
-    def saved_comment_select(it: g.Item, box) -> None:
-        """The item's saved comments ("Add and save"), most used first: picking one writes it into `box`.
-        Each exam starts with none (they live in its store)."""
-        library = g.comment_library(db(), it)
-        options = {t: t[:60] + ("…" if len(t) > 60 else "") for t in library}
-
-        def pick(e) -> None:
-            if e.value:
-                box.set_value(e.value)
-                select.set_value(None)
-
-        select = ui.select(options, value=None, on_change=pick,
-                           label="Saved comments" if library else "No saved comments yet"
-                           ).classes("w-full text-sm").props("outlined dense options-dense")
-        select.set_enabled(bool(library))
 
     def comment_dialog(copy: int, it: g.Item, view: View, x: float, y: float, existing=None,
                        default_mode: str | None = None) -> None:

@@ -406,3 +406,4 @@
 2026-11-13 20:56 — Refactoring stage 3, grading page: its plain scripts (the answer header's fit, the background click, the tablet swipe, the keys) lifted out of grade_page to module constants, each call left in place; moves only
 2026-11-13 21:00 — Refactoring stage 3, grading page: the two scripts built with the page (the tools' ghost preview and drag segment, the tablet's Stamp pen) lifted out of grade_page to module functions ghost_script(state) and stamp_script(); moves only
 2026-11-13 21:04 — Refactoring stage 3, grading page: live_comment (the inline comment box on the image, a dialog on the tablet) lifted out of grade_page to module level, mode and redraw as keyword parameters; moves only
+2026-11-13 21:08 — Refactoring stage 3, grading page: answer_figure (the answer image with its marks, read-only) and saved_comment_select (the Saved comments list) lifted out of grade_page to module level; they used nothing of the page, so no call changed; moves only
