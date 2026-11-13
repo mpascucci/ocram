@@ -413,3 +413,4 @@
 2026-11-13 21:21 — Refactoring stage 3, grading page: toggle_manual (the manual score button), copy_button and show_verdict (the model's wrong verdict tint) lifted out of grade_page to module level; they used nothing of the page, so no call changed; moves only
 2026-11-13 21:24 — Refactoring stage 3, grading page: gap_list (a fill the gaps answer's list of gaps) lifted out of grade_page to module level, transcribe_one as a keyword parameter; moves only
 2026-11-13 21:27 — Refactoring stage 3, grading page: auto_generate (Auto comment from the local model) lifted out of grade_page to module level, refresh_answer as a keyword parameter; moves only
+2026-11-13 22:18 — Test of Transcribe all's automatic timeout (tests/test_transcribe_timeout.py): the configured timeout for a question's first 3 answers, then the estimate from their times; off, or a single Transcribe, the configured one
