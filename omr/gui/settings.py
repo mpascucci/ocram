@@ -105,6 +105,8 @@ DEFAULTS = {"display": "real", "quality": "original",
             "auto_next": True,  # grading: the next answer opens when one is marked done
             "shown_pad": True,  # grading: answers shown with half a line of the page more above and below
             "swipe_help": True,        # grading on a tablet: the two-finger swipe help dialog at each opening
+            "loose_numbers": False,    # grading: a number written in another form or off by the last digit is no zigzag
+            "numbers_fewer_digits": False,   # ... and one correctly rounded to fewer digits (0.12 for 0.121); needs the above
             "manual_precision": "0.5",   # grading: the manual score's steps, in weighted points (MANUAL_PRECISION)
             "ai_comment_tools": False,   # grading: the model's buttons and transcription boxes (Transcribe, Auto comment) shown
             "comment_font": "8 pt",   # grading: the font size of the inline comments (COMMENT_FONTS)

@@ -301,7 +301,7 @@ def test_grading_clicks(work):
         await user.should_see(marker="gap-list")
         await user.should_see(marker="gap-8")
         await user.should_see(marker="solution-line")   # the card folded: the solution on one line
-        line = user.find(marker="solution-line").elements.pop().text
+        line = user.find(marker="solution-line").elements.pop().content   # ui.html: formulas as MathML
         assert line and "\n" not in line
         await user.should_see("expression, float")   # gap 1's solution, beside its transcription
         UserInteraction(user, {images[0]}, None).trigger("mouse", {"type": "click", "image_x": 300, "image_y": 60})

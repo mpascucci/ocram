@@ -23,6 +23,7 @@ from .ident import PROMPT as IDENT_PROMPT, SCHEMA as IDENT_SCHEMA, IdSummary, Id
 from .examfolder import items_file, results_db
 from .items import parse_items
 from .layout import Layout
+from .mathtext import warm
 from .ollama import Ollama, OllamaError
 from .prompts import PROMPTS
 from .reference import Reference
@@ -92,6 +93,8 @@ def load_items(store: Store, layout: Layout, source: Path | None, log: Callable[
                  t.text if t else None, t.solution if t else None, t.title if t else None,
                  json.dumps(t.areas) if t else None, t.section if t else None,
                  int((g.question, g.part) in separate)))
+    # the formulas of every text, compiled once to MathML for the Grading page
+    warm(store.db, [x for t in texts.values() for x in (t.text, t.solution, *(s for a in t.areas for s in a))])
     return len(layout.grading)
 
 

@@ -18,7 +18,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from nicegui import app, events, ui
 
-from .. import grading as g, stats
+from .. import grading as g, mathtext, stats
 from ..align import PX_PER_MM
 from ..crops import GAP_PAD_Y_MM
 from ..ollama import OllamaCancelled, OllamaError, OllamaTimeout
@@ -924,12 +924,15 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     .props("dense debounce=700").classes("w-20").tooltip("The weight of this item in the total, for every copy") \
                     .on("click.stop", lambda: None).on("keyup.stop", lambda: None)
                 if not mode and it.solution:   # folded, on the PC (not touch): the solution on one line
-                    ui.label(one_line(it.solution)).classes("text-sm text-green-9 truncate min-w-0 grow") \
+                    ui.html(mathtext.html_line(db().db, one_line(it.solution))) \
+                        .classes("text-sm text-green-9 truncate min-w-0 grow") \
                         .tooltip(it.solution).mark("solution-line") \
                         .bind_visibility_from(box, "value", backward=lambda opened: not opened)
             with ui.row().classes("w-full no-wrap gap-6"):
-                ui.markdown(question_markdown(it)).classes("w-1/2 text-sm")
-                ui.markdown(f"**Solution**\n\n{it.solution or '_no solution_'}").classes("w-1/2 text-sm text-green-9")
+                ui.markdown(math_md(question_markdown(it))).classes("w-1/2 text-sm")
+                ui.markdown(math_md(f"**Solution**\n\n{it.solution or '_no solution_'}"),
+                            extras=[*ui.markdown.default_extras, "break-on-newline"]   # one gap per line
+                            ).classes("w-1/2 text-sm text-green-9")
             # multiple choice: nothing written to transcribe, so nothing to comment either;
             # sketches only: nothing to transcribe, but a comment from the image
             with ui.row().classes("items-center gap-2 w-full") as for_all:
@@ -1030,7 +1033,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
 
                     def retouch(view=view, image=image) -> None:
                         """After a gap's transcription changes: its zigzag appears or goes."""
-                        view.wrong = g.wrong_gaps(db(), copy, it, [gap.n for gap in view.gaps])
+                        view.wrong = g.wrong_gaps(db(), copy, it, [gap.n for gap in view.gaps],
+                                                  CTX.settings["loose_numbers"], CTX.settings["numbers_fewer_digits"])
                         image.set_content(svg_overlay(view, marks, comments, hands))
                 if view.n:
                     tbox = None
@@ -1120,7 +1124,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 for gap in view.gaps:
                     _, solution = it.areas[gap.n - 1] if gap.n <= len(it.areas) else ("", "")
                     ui.label(f"{gap.n}.").classes("text-sm text-grey-7")
-                    ui.markdown(solution or "_no solution_").classes("text-sm text-green-9")
+                    ui.markdown(math_md(solution or "_no solution_")).classes("text-sm text-green-9")
                     box = ui.input(value=g.transcription(store, copy, it, gap.n) or "", placeholder="not transcribed") \
                         .classes("text-sm font-mono min-w-0").props("outlined dense").mark(f"gap-{gap.n}")
                     tint(box, gap.n)
@@ -1231,8 +1235,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         with ui.column().classes("w-full gap-1 border-b pb-1"):
             with ui.row().classes("w-full items-center no-wrap gap-2"):
                 with ui.row().classes("shrink-0 items-baseline gap-1 text-sm").style(prompt_w):
-                    ui.markdown(prompt or "_(no text)_")
-                    ui.markdown(f"({solution or '_no solution_'})").classes("text-green-9")
+                    ui.markdown(math_md(prompt or "_(no text)_"))
+                    ui.markdown(math_md(f"({solution or '_no solution_'})")).classes("text-green-9")
                 with ui.element("div").classes("min-w-0 grow"):   # the rest of the line: a long answer shrinks
                     with ui.element("div").classes("relative").style(
                             f"width: {min(view.w, column_mm) * px_per_mm:.0f}px; max-width: 100%"):
@@ -2369,6 +2373,11 @@ def grading_lock(client, state: dict, refresh_answer: Callable[[], None]) -> Non
             where.set_text(f"Grading continues on {tablet.GRADING['where']}")
             dialog.open()
     ui.timer(1.0, check)
+
+
+def math_md(text: str) -> str:
+    """A text for ui.markdown with its $formulas$ as MathML (compiled at Read, omr/mathtext.py)."""
+    return mathtext.markdown(db().db, text)
 
 
 def question_markdown(it: g.Item) -> str:

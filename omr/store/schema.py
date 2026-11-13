@@ -153,6 +153,10 @@ CREATE TABLE IF NOT EXISTS transcriptions (
 
 # Part 4 (grading in the GUI)
 SCHEMA_GRADE = """
+CREATE TABLE IF NOT EXISTS math (
+    formula  TEXT PRIMARY KEY,           -- a formula of a question or solution text, Typst's math
+    mathml   TEXT NOT NULL               -- its MathML (omr/mathtext.py); '' if Typst can't compile it
+);
 CREATE TABLE IF NOT EXISTS comments (
     id       INTEGER PRIMARY KEY,
     copy     INTEGER NOT NULL,

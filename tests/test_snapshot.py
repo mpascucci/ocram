@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from omr import snapshot
-from omr.examfolder import STYLE_SOURCE, config, save_config
+from omr.examfolder import STYLE_SOURCE, config, exam_folder_of, save_config
 from omr.export import scores_name
 from omr.items import parse_items
 from omr.layout import load_layout
@@ -130,7 +130,8 @@ def test_read_with_snapshot(tmp_path, read_run):
     try:
         meta = dict(store.db.execute("SELECT key, value FROM meta").fetchall())
         assert meta["snapshot"] == snap.name
-        assert Path(meta["layout"]).parent == (folder / "build" / "read" / "exam").resolve()
+        assert meta["layout"] == f"build/read/exam/{STEM}.omr.csv"   # relative to the working folder
+        assert store.recorded_layout()[0].parent == (folder / "build" / "read" / "exam").resolve()
         assert len(store.copies()) == 3
         texts = [r[0] for r in store.db.execute("SELECT text FROM items WHERE text != ''")]
         assert texts and not any("Edited" in t for t in texts) and any("list" in t for t in texts)
@@ -138,6 +139,30 @@ def test_read_with_snapshot(tmp_path, read_run):
         store.close()
     with pytest.raises(RuntimeError, match="already read"):
         make(folder)
+
+
+def test_layout_recorded_on_windows(tmp_path, read_run):
+    """TEMPORARY fallback: a store made on Windows records `C:\\...\\x.omr.csv`; read elsewhere, the
+    layout is found by its file name in build/ and recorded again, relative."""
+    from omr.export import layout_of
+    _, work, *_ = read_run
+    store = Store(work)
+    try:
+        original = layout_of(store).path
+        want = original.name
+        build = exam_folder_of(work) / "build"   # where the exam's build left it
+        build.mkdir(exist_ok=True)
+        shutil.copy2(original, build / want)
+        with store.db:
+            store.db.execute("UPDATE meta SET value = ? WHERE key = 'layout'",
+                             (f"C:\\Users\\someone\\Dev\\old exam\\build\\{want}",))
+        assert store.recorded_layout()[1] == want
+        found = layout_of(store)
+        assert found.path.name == want
+        row = store.db.execute("SELECT value FROM meta WHERE key = 'layout'").fetchone()
+        assert row[0] and not row[0].startswith("C:") and row[0].endswith(want)
+    finally:
+        store.close()
 
 
 def test_print_step(tmp_path):

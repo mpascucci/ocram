@@ -6,6 +6,9 @@ not available in normal use; any normal start deletes the kept pairings.
 
 The arguments are those of python -m omr gui (or generate-gui, correct-gui).
 NiceGUI's reload runs this file again in the server process, hence the guard below.
+
+Alt+click on any element of the page copies a line saying where it is and which omr/ code made
+it (dev_inspector.py), to paste to Claude.
 """
 
 import sys
@@ -13,4 +16,6 @@ import sys
 from omr.__main__ import main
 
 if __name__ in {"__main__", "__mp_main__"}:
+    import dev_inspector
+    dev_inspector.install()
     main(sys.argv[1:], dev=True)

@@ -1,7 +1,5 @@
 """Units, colours and the layout file shared by the exports."""
 
-from pathlib import Path
-
 from ..examfolder import exam_folder_of
 from ..layout import Layout, load_layout
 from ..store import Store
@@ -24,20 +22,19 @@ def layout_of(store: Store) -> Layout:
     moved to build/read/, the exam to another folder), a file of the same name is looked
     for in the read folder's exam/ (the snapshot, unpacked), then in the working folder's
     build/ and the working folder itself; the one found is recorded."""
-    row = store.db.execute("SELECT value FROM meta WHERE key = 'layout'").fetchone()
-    if not row:
+    found = store.recorded_layout()
+    if not found:
         raise ValueError(f"no layout file recorded in {store.work}: run Read again")
-    recorded = Path(row[0])
+    recorded, name = found
     if recorded.exists():
         return load_layout(recorded)
     folder = exam_folder_of(store.work)
-    for moved in (store.work / "exam" / recorded.name, folder / "build" / recorded.name, folder / recorded.name):
+    for moved in (store.work / "exam" / name, folder / "build" / name, folder / name):
         if moved.exists():
-            with store.db:
-                store.db.execute("UPDATE meta SET value = ? WHERE key = 'layout'", (str(moved.resolve()),))
+            store.set_layout(moved)
             return load_layout(moved)
     raise ValueError(f"the layout file of this read folder is missing: {recorded} (scanned with it). Put "
-                     f"{recorded.name} (with the exam's .typ and PDF) in {folder / 'build'}, or start again "
+                     f"{name} (with the exam's .typ and PDF) in {folder / 'build'}, or start again "
                      f"with a new read folder")
 
 

@@ -1,11 +1,13 @@
 """What the vision model read in written answers: transcriptions, wrong gaps and progress."""
 
+import re
 import unicodedata
 from datetime import datetime
 
 from .. import stats
 from ..store import Store
 from .item_model import Item
+from .numbers import same_numbers
 
 
 def transcription(store: Store, copy: int, item: Item, n: int) -> str | None:
@@ -14,21 +16,61 @@ def transcription(store: Store, copy: int, item: Item, n: int) -> str | None:
     return row["text"] if row else None
 
 
-def _same_answer(a: str, b: str) -> bool:
+LATEX_WORDS = {"leq": "≤", "le": "≤", "geq": "≥", "ge": "≥", "neq": "≠", "ne": "≠", "approx": "≈",
+               "times": "×", "cdot": "·", "pm": "±", "to": "→", "rightarrow": "→", "infty": "∞",
+               "left": "", "right": "", "text": "", "mathrm": "", "mathbf": "", "mathit": ""}
+OPERATORS = "≤≥≠≈±×·=<>+-*/^()→"
+
+
+def _latex_word(match) -> str:
+    """\\leq → ≤, \\alpha → α, \\text → nothing; an unknown command keeps its name."""
+    name = match.group(1)
+    if name in LATEX_WORDS:
+        return LATEX_WORDS[name]
+    try:
+        return unicodedata.lookup(f"GREEK {'CAPITAL' if name[0].isupper() else 'SMALL'} LETTER {name.upper()}")
+    except KeyError:
+        return name
+
+
+def _math_neutral(t: str) -> str:
+    """A math answer in one neutral form, whether the solution wrote it in Typst's math (between
+    dollars, symbols as characters) or the model transcribed it in LaTeX: no dollars, LaTeX commands
+    as their symbol, \\frac{a}{b} as a/b, no braces, no space around operators."""
+    t = t.replace("$", "").replace("−", "-")
+    t = re.sub(r"\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", r"\1/\2", t)
+    t = re.sub(r"\\[,;:! ]", "", t)
+    t = re.sub(r"\\([A-Za-z]+)", _latex_word, t)
+    t = t.replace("<=", "≤").replace(">=", "≥").replace("{", "").replace("}", "")
+    return re.sub(rf"\s*([{re.escape(OPERATORS)}])\s*", r"\1", t)
+
+
+def _same_answer(a: str, b: str, loose_numbers: bool = False, fewer_digits: bool = False) -> bool:
     """Two short answers compared ignoring case, accents, spacing and final punctuation, and the
-    backticks of an answer written as code (`3`: the solutions keep them, transcriptions don't)."""
-    def norm(t: str) -> str:
+    backticks of an answer written as code (`3`: the solutions keep them, transcriptions don't);
+    a math answer in LaTeX equals the same one in Typst's math (_math_neutral). `loose_numbers`:
+    also equal when their numbers are the same value within the last digit of the solution `b`
+    (numbers.py); `fewer_digits`: and when the answer is the solution correctly rounded to fewer digits."""
+    def neutral(t: str) -> str:
         t = t.strip()
         if len(t) > 1 and t[0] == t[-1] == "`":
             t = t[1:-1]
-        t = unicodedata.normalize("NFKD", t.casefold())
-        return " ".join("".join(ch for ch in t if not unicodedata.combining(ch)).split()).strip(" .,;:!")
-    return norm(a) == norm(b)
+        t = unicodedata.normalize("NFKD", _math_neutral(t)).casefold()   # NFKD first: 𝑃 is no lower case
+        return " ".join("".join(ch for ch in t if not unicodedata.combining(ch)).split())
+
+    def norm(t: str) -> str:
+        return neutral(t).strip(" .,;:!")
+    if norm(a) == norm(b):
+        return True
+    # a number's own leading point (.5) must survive: only the end is stripped
+    return loose_numbers and same_numbers(neutral(b).rstrip(" .,;:!"), neutral(a).rstrip(" .,;:!"), fewer_digits)
 
 
-def wrong_gaps(store: Store, copy: int, item: Item, gaps: list[int]) -> set[int]:
+def wrong_gaps(store: Store, copy: int, item: Item, gaps: list[int], loose_numbers: bool = False,
+               fewer_digits: bool = False) -> set[int]:
     """The gaps (by number) whose transcription is empty or differs from the solution: a visual help
-    for the corrector only, never a mark. A gap not transcribed yet is not judged."""
+    for the corrector only, never a mark. A gap not transcribed yet is not judged. `loose_numbers`,
+    `fewer_digits`: the app settings of those names (numbers compared on value, numbers.py)."""
     wrong = set()
     reviewed = {r["n"] for r in store.db.execute(
         "SELECT n FROM gap_reviews WHERE copy = ? AND question = ? AND part = ?", (copy, item.question, item.part))}
@@ -37,7 +79,7 @@ def wrong_gaps(store: Store, copy: int, item: Item, gaps: list[int]) -> set[int]
             continue
         text = transcription(store, copy, item, n)
         solution = item.areas[n - 1][1] if n <= len(item.areas) else ""
-        if text is not None and solution and not _same_answer(text, solution):
+        if text is not None and solution and not _same_answer(text, solution, loose_numbers, fewer_digits):
             wrong.add(n)
     return wrong
 

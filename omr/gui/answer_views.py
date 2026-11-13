@@ -71,7 +71,8 @@ def gaps_view(store, copy: int, item: g.Item, crops: list) -> View | None:
     if not path.exists() or path.stat().st_mtime < Path(aligned).stat().st_mtime:
         write_png(path, crop_mm(read_png(aligned), x0, y0, x1 - x0, y1 - y0))
     gaps = [View(CTX.work / c["image"], c["page"], c["x"], c["y"], c["w"], c["h"], c["n"]) for c in crops]
-    wrong = g.wrong_gaps(store, copy, item, [gap.n for gap in gaps])
+    wrong = g.wrong_gaps(store, copy, item, [gap.n for gap in gaps], CTX.settings["loose_numbers"],
+                         CTX.settings["numbers_fewer_digits"])
     return shown_taller(store, View(path, block.page, x0, y0, x1 - x0, y1 - y0, 1, gaps=gaps, wrong=wrong,
                                   ticked=g.gap_ticks(store, copy, item)),
                         copy, item)

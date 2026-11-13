@@ -7,7 +7,7 @@ Image paths are stored relative to the work folder.
 import json
 import sqlite3
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from ..examfolder import results_db
 from ..layout import Layout
@@ -78,15 +78,44 @@ class Store:
             with self.db:
                 self.db.executemany("INSERT INTO meta VALUES (?, ?)", [
                     ("exam", layout.exam), ("version", layout.version),
-                    ("n_pages", str(layout.n_pages)), ("layout", str(layout.path.resolve())),
+                    ("n_pages", str(layout.n_pages)), ("layout", self._layout_value(layout.path)),
                     ("created", datetime.now().isoformat(timespec="seconds"))])
         elif meta["exam"] != layout.exam or meta["n_pages"] != str(layout.n_pages):
             raise ValueError(f"{self.work} belongs to exam {meta['exam']} ({meta['n_pages']} pages), "
                              f"not {layout.exam} ({layout.n_pages} pages): use another work folder")
-        elif meta.get("layout") != str(layout.path.resolve()):
-            # the same exam, its layout file moved (e.g. into the working folder): record where it is now
-            with self.db:
-                self.db.execute("INSERT OR REPLACE INTO meta VALUES ('layout', ?)", (str(layout.path.resolve()),))
+        elif meta.get("layout") != self._layout_value(layout.path):
+            # the same exam, its layout file moved (e.g. into the working folder), or recorded the old
+            # way (absolute): record where it is now
+            self.set_layout(layout.path)
+
+    def _layout_value(self, path: Path) -> str:
+        """How the layout file is recorded: relative to the exam's working folder, with `/`
+        (the same on every computer); absolute only for a file outside it."""
+        from ..examfolder import exam_folder_of
+        path = path.resolve()
+        try:
+            return path.relative_to(exam_folder_of(self.work.resolve())).as_posix()
+        except ValueError:
+            return str(path)
+
+    def set_layout(self, path: Path) -> None:
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO meta VALUES ('layout', ?)", (self._layout_value(path),))
+
+    def recorded_layout(self) -> tuple[Path, str] | None:
+        """The recorded layout file and its file name, or None if nothing is recorded. The name is
+        cut at `\\` too: a Windows path read on the Mac."""
+        from ..examfolder import exam_folder_of
+        row = self.db.execute("SELECT value FROM meta WHERE key = 'layout'").fetchone()
+        if not row:
+            return None
+        value = row[0]
+        name = PureWindowsPath(value).name
+        # TEMPORARY (2026-11-13): stores made before the path was relative hold an absolute one
+        # (perhaps a Windows one); remove at the refactoring before the first release
+        if PurePosixPath(value).is_absolute() or PureWindowsPath(value).is_absolute():
+            return Path(value), name
+        return exam_folder_of(self.work.resolve()) / value, name
 
     # -- scan files -----------------------------------------------------------
     def file_done(self, sha: str) -> bool:
