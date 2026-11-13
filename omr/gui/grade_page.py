@@ -578,6 +578,162 @@ KEYS_SCRIPT = """<script>document.addEventListener('keydown', e => {
     });</script>"""
 
 
+def ghost_script(state: dict) -> str:
+    """X, ~ and a comment ("text") previewed at half opacity under a hovering mouse or stylus (a finger
+    doesn't hover), as large as the mark will be: svg_overlay's shapes, in the image's own pixels (PX_PER_MM) scaled
+    to the image as shown. Built with the page: the tool open (`state["tool"]`) and the comments' size now."""
+    return f"""<script>
+    (() => {{
+      window.omrTool = '{state["tool"]}';
+      const ghost = document.createElement('div');
+      ghost.style.cssText = 'position: fixed; pointer-events: none; opacity: 0.5; display: none; z-index: 9000';
+      document.addEventListener('DOMContentLoaded', () => document.body.appendChild(ghost));
+      const d = {1.8 * PX_PER_MM:.1f}, shapes = {{
+        'X': `<path d="M${{-d}},${{-d}} L${{d}},${{d}} M${{-d}},${{d}} L${{d}},${{-d}}" stroke="#d00" stroke-width="7" />`,
+        '~': '<text x="0" y="20" fill="#d00" font-size="90" font-weight="bold" text-anchor="middle">~</text>',
+        // the eraser: the disk within which it takes a mark or a comment
+        'erase': `<circle r="{ERASE_RADIUS_MM * PX_PER_MM:.1f}" fill="{SCREEN_ONLY}" fill-opacity="0.5" stroke="{SCREEN_ONLY}" stroke-width="2" />`,
+        // a comment: where its text will start (an inline one's top left); the text a Place button sent, if any
+        'comment': () => {{
+          const pin = '<path d="{PIN_PATH}" fill="{SCREEN_ONLY}" stroke="#fff" stroke-width="2" /><circle cy="-25" r="4" fill="#fff" />';
+          const lines = window.omrGhostText || ['text'], esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+          return pin + '<text y="26" font-size="{comment_px():.1f}" fill="#b45309" stroke="#fff" stroke-width="6" paint-order="stroke">'
+            + lines.map((t, i) => `<tspan x="0" dy="${{i ? {comment_px() * 1.133:.1f} : 0}}">${{esc(t) || '&#160;'}}</tspan>`).join('') + '</text>';
+        }},
+        // a note: its number in an orange disk
+        'note': '<circle r="22" fill="#f90" stroke="#d00" stroke-width="3" /><text y="11" font-size="32" text-anchor="middle">n</text>'}};
+      // a gap with a blue zigzag under the mouse: the line thicker and a hand (a click opens the X / ~ / rubber bar,
+      // whatever the tool), no preview of the tool
+      const overGap = e => {{
+        const box = e.target.closest && e.target.closest('.omr-answer-image');
+        let hit = false;
+        if (box) {{
+          const r = box.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
+          box.querySelectorAll('.omr-zigzag').forEach(z => {{
+            const [x0, y0, x1, y1] = z.dataset.box.split(',').map(Number);
+            const on = fx >= x0 && fx <= x1 && fy >= y0 && fy <= y1;
+            z.setAttribute('stroke-width', on ? 8 : 3);
+            hit = hit || on;
+          }});
+          box.style.cursor = hit ? 'pointer' : '';
+        }} else {{
+          document.querySelectorAll('.omr-zigzag').forEach(z => z.setAttribute('stroke-width', 3));
+        }}
+        return hit;
+      }};
+      // X or ~ with Shift held: the mark and, beside it, the comment the click will also open (use_tool)
+      const withComment = {{x: {MARK_COMMENT_DX_MM * PX_PER_MM:.1f}, y: {-MARK_COMMENT_DY_MM * PX_PER_MM:.1f}}};
+      const show = (e, shift) => {{
+        const hit = overGap(e);
+        const area = !hit && e.pointerType != 'touch' && e.buttons == 0 && shapes[window.omrTool]
+                     && e.target.closest && e.target.closest('.omr-answer-image');
+        const img = area && area.querySelector('img');
+        if (!img || !img.naturalWidth) {{ ghost.style.display = 'none'; return; }}
+        const k = area.getBoundingClientRect().width / img.naturalWidth, half = 100 * k;
+        const shape = shapes[window.omrTool];
+        let drawn = typeof shape == 'function' ? shape() : shape;
+        if (shift && ['X', '~'].includes(window.omrTool))
+          drawn += `<g transform="translate(${{withComment.x}}, ${{withComment.y}})">${{shapes.comment()}}</g>`;
+        ghost.innerHTML = `<svg width="${{2 * half}}" height="${{2 * half}}" viewBox="-100 -100 200 200" style="overflow: visible">${{drawn}}</svg>`;
+        Object.assign(ghost.style, {{display: 'block', left: (e.clientX - half) + 'px', top: (e.clientY - half) + 'px'}});
+      }};
+      let lastMove = null;
+      document.addEventListener('pointermove', e => {{ lastMove = e; show(e, e.shiftKey); }});
+      // Shift pressed or released without the mouse moving: the preview changes at once
+      for (const type of ['keydown', 'keyup'])
+        document.addEventListener(type, e => {{ if (e.key == 'Shift' && lastMove) show(lastMove, e.type == 'keydown'); }});
+      document.addEventListener('pointerleave', () => {{ ghost.style.display = 'none'; }});
+      // X and ~: while the button is down and the pointer moves over an answer, the dashed segment
+      // that will be traced (an overlay on the screen, not the SVG: the mark is placed on release)
+      const drag = document.createElement('div');
+      drag.style.cssText = 'position: fixed; inset: 0; pointer-events: none; display: none; z-index: 9000';
+      drag.innerHTML = '<svg width="100%" height="100%"><line stroke="#d00" stroke-width="2" stroke-dasharray="7 5" /></svg>';
+      document.addEventListener('DOMContentLoaded', () => document.body.appendChild(drag));
+      let from = null;
+      document.addEventListener('pointerdown', e => {{
+        from = ['X', '~'].includes(window.omrTool) && e.isPrimary && e.target.closest && e.target.closest('.omr-answer-image')
+               ? [e.clientX, e.clientY] : null;
+      }});
+      document.addEventListener('pointermove', e => {{
+        if (!from || Math.hypot(e.clientX - from[0], e.clientY - from[1]) < 8) return;
+        ghost.style.display = 'none';   // no mark preview while a segment is drawn
+        const line = drag.querySelector('line');
+        line.setAttribute('x1', from[0]); line.setAttribute('y1', from[1]);
+        line.setAttribute('x2', e.clientX); line.setAttribute('y2', e.clientY);
+        drag.style.display = 'block';
+      }});
+      const stop = () => {{ from = null; drag.style.display = 'none'; }};
+      document.addEventListener('pointerup', stop); document.addEventListener('pointercancel', stop);
+    }})();
+    </script>"""
+
+
+def stamp_script() -> str:
+    """The Stamp pen: the stylus writes on an answer image; its strokes show in red and each one is
+    erased when it is too old (the setting stamp_delay after it ended). Strokes less than that
+    apart on the same image make one writing; that long after the last one a lone stroke is sent (a second stroke
+    sends the writing after 0.2 s) (stroke count, centre and size as shares of the image: the event omr_stamp).
+    Fingers are untouched. Built with the page: the setting's delay now."""
+    return f"""<script>
+        (() => {{
+          const GAP = {round(settings.STAMP_DELAY[CTX.settings['stamp_delay']] * 1000)}, FADE = GAP;
+          const cv = document.createElement('canvas');
+          cv.style.cssText = 'position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 9000';
+          document.addEventListener('DOMContentLoaded', () => document.body.appendChild(cv));
+          let strokes = [], group = null, timer = null, cur = null, raf = null;
+          const target = e => window.omrTool == 'stamp' && e.pointerType == 'pen' && e.target.closest
+                              && e.target.closest('.omr-answer-image[data-stamp]');
+          // a pen's touch on an image doesn't scroll the page (fingers do)
+          document.addEventListener('touchstart', e => {{
+            if (window.omrTool == 'stamp' && window.omrPointer == 'pen' && e.target.closest
+                && e.target.closest('.omr-answer-image[data-stamp]')) e.preventDefault();
+          }}, {{passive: false}});
+          const paint = () => {{
+            cv.width = innerWidth; cv.height = innerHeight;
+            const c = cv.getContext('2d'), now = Date.now();
+            strokes = strokes.filter(s => !s.end || now - s.end < FADE);
+            c.lineCap = c.lineJoin = 'round'; c.strokeStyle = '#d00000'; c.lineWidth = 4;
+            for (const s of strokes) {{
+              c.beginPath(); s.pts.forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.stroke();
+            }}
+            raf = strokes.length ? requestAnimationFrame(paint) : null;
+          }};
+          const kick = () => {{ if (!raf) raf = requestAnimationFrame(paint); }};
+          document.addEventListener('pointerdown', e => {{
+            window.omrPointer = e.pointerType;
+            const el = target(e); if (!el) return;
+            e.preventDefault(); clearTimeout(timer);
+            if (!group || group.el != el) group = {{el, n: 0, x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9}};
+            cur = {{pts: [[e.clientX, e.clientY]]}}; strokes.push(cur); group.n++; kick();
+          }}, true);
+          document.addEventListener('pointermove', e => {{
+            if (!cur || e.pointerType != 'pen') return;
+            for (const c of (e.getCoalescedEvents ? e.getCoalescedEvents() : [e])) cur.pts.push([c.clientX, c.clientY]);
+          }});
+          const up = e => {{
+            if (!cur || e.pointerType != 'pen') return;
+            cur.end = Date.now();
+            for (const [x, y] of cur.pts) {{
+              group.x0 = Math.min(group.x0, x); group.x1 = Math.max(group.x1, x);
+              group.y0 = Math.min(group.y0, y); group.y1 = Math.max(group.y1, y);
+            }}
+            cur = null;
+            const g = group;
+            const send = () => {{
+              group = null;
+              strokes = []; kick();   // the writing is replaced by the mark: its strokes go now
+              const r = g.el.getBoundingClientRect();
+              emitEvent('omr_stamp', {{key: +g.el.dataset.stamp, n: g.n,
+                cx: ((g.x0 + g.x1) / 2 - r.left) / r.width, cy: ((g.y0 + g.y1) / 2 - r.top) / r.height,
+                w: (g.x1 - g.x0) / r.width, h: (g.y1 - g.y0) / r.height}});
+            }};
+            timer = setTimeout(send, g.n >= 2 ? 200 : GAP);   // a second stroke: an X, after a short pause to see the strokes
+          }};
+          document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+        }})();
+        </script>"""
+
+
 @ui.page("/grade")
 def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     theme.apply("correct")
@@ -2451,93 +2607,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             show_ghost_text(None)
         ui.run_javascript(f"window.omrTool = {value!r}")
 
-    # X, ~ and a comment ("text") previewed at half opacity under a hovering mouse or stylus (a finger
-    # doesn't hover), as large as the mark will be: svg_overlay's shapes, in the image's own pixels (PX_PER_MM) scaled
-    # to the image as shown
-    ui.add_body_html(f"""<script>
-    (() => {{
-      window.omrTool = '{state["tool"]}';
-      const ghost = document.createElement('div');
-      ghost.style.cssText = 'position: fixed; pointer-events: none; opacity: 0.5; display: none; z-index: 9000';
-      document.addEventListener('DOMContentLoaded', () => document.body.appendChild(ghost));
-      const d = {1.8 * PX_PER_MM:.1f}, shapes = {{
-        'X': `<path d="M${{-d}},${{-d}} L${{d}},${{d}} M${{-d}},${{d}} L${{d}},${{-d}}" stroke="#d00" stroke-width="7" />`,
-        '~': '<text x="0" y="20" fill="#d00" font-size="90" font-weight="bold" text-anchor="middle">~</text>',
-        // the eraser: the disk within which it takes a mark or a comment
-        'erase': `<circle r="{ERASE_RADIUS_MM * PX_PER_MM:.1f}" fill="{SCREEN_ONLY}" fill-opacity="0.5" stroke="{SCREEN_ONLY}" stroke-width="2" />`,
-        // a comment: where its text will start (an inline one's top left); the text a Place button sent, if any
-        'comment': () => {{
-          const pin = '<path d="{PIN_PATH}" fill="{SCREEN_ONLY}" stroke="#fff" stroke-width="2" /><circle cy="-25" r="4" fill="#fff" />';
-          const lines = window.omrGhostText || ['text'], esc = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-          return pin + '<text y="26" font-size="{comment_px():.1f}" fill="#b45309" stroke="#fff" stroke-width="6" paint-order="stroke">'
-            + lines.map((t, i) => `<tspan x="0" dy="${{i ? {comment_px() * 1.133:.1f} : 0}}">${{esc(t) || '&#160;'}}</tspan>`).join('') + '</text>';
-        }},
-        // a note: its number in an orange disk
-        'note': '<circle r="22" fill="#f90" stroke="#d00" stroke-width="3" /><text y="11" font-size="32" text-anchor="middle">n</text>'}};
-      // a gap with a blue zigzag under the mouse: the line thicker and a hand (a click opens the X / ~ / rubber bar,
-      // whatever the tool), no preview of the tool
-      const overGap = e => {{
-        const box = e.target.closest && e.target.closest('.omr-answer-image');
-        let hit = false;
-        if (box) {{
-          const r = box.getBoundingClientRect(), fx = (e.clientX - r.left) / r.width, fy = (e.clientY - r.top) / r.height;
-          box.querySelectorAll('.omr-zigzag').forEach(z => {{
-            const [x0, y0, x1, y1] = z.dataset.box.split(',').map(Number);
-            const on = fx >= x0 && fx <= x1 && fy >= y0 && fy <= y1;
-            z.setAttribute('stroke-width', on ? 8 : 3);
-            hit = hit || on;
-          }});
-          box.style.cursor = hit ? 'pointer' : '';
-        }} else {{
-          document.querySelectorAll('.omr-zigzag').forEach(z => z.setAttribute('stroke-width', 3));
-        }}
-        return hit;
-      }};
-      // X or ~ with Shift held: the mark and, beside it, the comment the click will also open (use_tool)
-      const withComment = {{x: {MARK_COMMENT_DX_MM * PX_PER_MM:.1f}, y: {-MARK_COMMENT_DY_MM * PX_PER_MM:.1f}}};
-      const show = (e, shift) => {{
-        const hit = overGap(e);
-        const area = !hit && e.pointerType != 'touch' && e.buttons == 0 && shapes[window.omrTool]
-                     && e.target.closest && e.target.closest('.omr-answer-image');
-        const img = area && area.querySelector('img');
-        if (!img || !img.naturalWidth) {{ ghost.style.display = 'none'; return; }}
-        const k = area.getBoundingClientRect().width / img.naturalWidth, half = 100 * k;
-        const shape = shapes[window.omrTool];
-        let drawn = typeof shape == 'function' ? shape() : shape;
-        if (shift && ['X', '~'].includes(window.omrTool))
-          drawn += `<g transform="translate(${{withComment.x}}, ${{withComment.y}})">${{shapes.comment()}}</g>`;
-        ghost.innerHTML = `<svg width="${{2 * half}}" height="${{2 * half}}" viewBox="-100 -100 200 200" style="overflow: visible">${{drawn}}</svg>`;
-        Object.assign(ghost.style, {{display: 'block', left: (e.clientX - half) + 'px', top: (e.clientY - half) + 'px'}});
-      }};
-      let lastMove = null;
-      document.addEventListener('pointermove', e => {{ lastMove = e; show(e, e.shiftKey); }});
-      // Shift pressed or released without the mouse moving: the preview changes at once
-      for (const type of ['keydown', 'keyup'])
-        document.addEventListener(type, e => {{ if (e.key == 'Shift' && lastMove) show(lastMove, e.type == 'keydown'); }});
-      document.addEventListener('pointerleave', () => {{ ghost.style.display = 'none'; }});
-      // X and ~: while the button is down and the pointer moves over an answer, the dashed segment
-      // that will be traced (an overlay on the screen, not the SVG: the mark is placed on release)
-      const drag = document.createElement('div');
-      drag.style.cssText = 'position: fixed; inset: 0; pointer-events: none; display: none; z-index: 9000';
-      drag.innerHTML = '<svg width="100%" height="100%"><line stroke="#d00" stroke-width="2" stroke-dasharray="7 5" /></svg>';
-      document.addEventListener('DOMContentLoaded', () => document.body.appendChild(drag));
-      let from = null;
-      document.addEventListener('pointerdown', e => {{
-        from = ['X', '~'].includes(window.omrTool) && e.isPrimary && e.target.closest && e.target.closest('.omr-answer-image')
-               ? [e.clientX, e.clientY] : null;
-      }});
-      document.addEventListener('pointermove', e => {{
-        if (!from || Math.hypot(e.clientX - from[0], e.clientY - from[1]) < 8) return;
-        ghost.style.display = 'none';   // no mark preview while a segment is drawn
-        const line = drag.querySelector('line');
-        line.setAttribute('x1', from[0]); line.setAttribute('y1', from[1]);
-        line.setAttribute('x2', e.clientX); line.setAttribute('y2', e.clientY);
-        drag.style.display = 'block';
-      }});
-      const stop = () => {{ from = null; drag.style.display = 'none'; }};
-      document.addEventListener('pointerup', stop); document.addEventListener('pointercancel', stop);
-    }})();
-    </script>""")
+    ui.add_body_html(ghost_script(state))
 
     if mode:
         # on the tablet: two fingers swiping change the answer or the item (SWIPE_SCRIPT)
@@ -2552,68 +2622,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         swipe_help()
         ui.add_body_html(SWIPE_SCRIPT)
     if mode:
-        # the Stamp pen: the stylus writes on an answer image; its strokes show in red and each one is
-        # erased when it is too old (the setting stamp_delay after it ended). Strokes less than that
-        # apart on the same image make one writing; that long after the last one a lone stroke is sent (a second stroke sends the writing after 0.2 s)
-        # (stroke count, centre and size as shares of the image). Fingers are untouched.
-        ui.add_body_html(f"""<script>
-        (() => {{
-          const GAP = {round(settings.STAMP_DELAY[CTX.settings['stamp_delay']] * 1000)}, FADE = GAP;
-          const cv = document.createElement('canvas');
-          cv.style.cssText = 'position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 9000';
-          document.addEventListener('DOMContentLoaded', () => document.body.appendChild(cv));
-          let strokes = [], group = null, timer = null, cur = null, raf = null;
-          const target = e => window.omrTool == 'stamp' && e.pointerType == 'pen' && e.target.closest
-                              && e.target.closest('.omr-answer-image[data-stamp]');
-          // a pen's touch on an image doesn't scroll the page (fingers do)
-          document.addEventListener('touchstart', e => {{
-            if (window.omrTool == 'stamp' && window.omrPointer == 'pen' && e.target.closest
-                && e.target.closest('.omr-answer-image[data-stamp]')) e.preventDefault();
-          }}, {{passive: false}});
-          const paint = () => {{
-            cv.width = innerWidth; cv.height = innerHeight;
-            const c = cv.getContext('2d'), now = Date.now();
-            strokes = strokes.filter(s => !s.end || now - s.end < FADE);
-            c.lineCap = c.lineJoin = 'round'; c.strokeStyle = '#d00000'; c.lineWidth = 4;
-            for (const s of strokes) {{
-              c.beginPath(); s.pts.forEach((p, i) => i ? c.lineTo(...p) : c.moveTo(...p)); c.stroke();
-            }}
-            raf = strokes.length ? requestAnimationFrame(paint) : null;
-          }};
-          const kick = () => {{ if (!raf) raf = requestAnimationFrame(paint); }};
-          document.addEventListener('pointerdown', e => {{
-            window.omrPointer = e.pointerType;
-            const el = target(e); if (!el) return;
-            e.preventDefault(); clearTimeout(timer);
-            if (!group || group.el != el) group = {{el, n: 0, x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9}};
-            cur = {{pts: [[e.clientX, e.clientY]]}}; strokes.push(cur); group.n++; kick();
-          }}, true);
-          document.addEventListener('pointermove', e => {{
-            if (!cur || e.pointerType != 'pen') return;
-            for (const c of (e.getCoalescedEvents ? e.getCoalescedEvents() : [e])) cur.pts.push([c.clientX, c.clientY]);
-          }});
-          const up = e => {{
-            if (!cur || e.pointerType != 'pen') return;
-            cur.end = Date.now();
-            for (const [x, y] of cur.pts) {{
-              group.x0 = Math.min(group.x0, x); group.x1 = Math.max(group.x1, x);
-              group.y0 = Math.min(group.y0, y); group.y1 = Math.max(group.y1, y);
-            }}
-            cur = null;
-            const g = group;
-            const send = () => {{
-              group = null;
-              strokes = []; kick();   // the writing is replaced by the mark: its strokes go now
-              const r = g.el.getBoundingClientRect();
-              emitEvent('omr_stamp', {{key: +g.el.dataset.stamp, n: g.n,
-                cx: ((g.x0 + g.x1) / 2 - r.left) / r.width, cy: ((g.y0 + g.y1) / 2 - r.top) / r.height,
-                w: (g.x1 - g.x0) / r.width, h: (g.y1 - g.y0) / r.height}});
-            }};
-            timer = setTimeout(send, g.n >= 2 ? 200 : GAP);   // a second stroke: an X, after a short pause to see the strokes
-          }};
-          document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
-        }})();
-        </script>""")
+        ui.add_body_html(stamp_script())   # the Stamp pen
     ui.add_body_html(KEYS_SCRIPT)
     answer()
     if tablet.STATE.enabled:
