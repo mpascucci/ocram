@@ -296,6 +296,32 @@ def clear_dialog(folder: Path) -> None:
     open_once(dialog)
 
 
+def update_style(folder: Path, source: Path | None) -> None:
+    """The package's style over the folder's: the PDFs made with the old one are deleted (a new
+    style can move positions); refused once scans were read."""
+    if snapshot.read_with(folder) is not None:
+        ui.notify("Scans were already read with this exam: its style can't change any more.",
+                  type="negative", multi_line=True)
+        return
+    stale = [p for p in made_pdfs(folder, source) if p.exists()]
+
+    def apply() -> None:
+        reset_pdfs(folder, source, stale)
+        shutil.copy2(STYLE_SOURCE, folder / BUILD / STYLE)
+        ui.notify("Style updated: build again.")
+        ui.navigate.to("/generate")
+
+    with theme.dialog("Update the style?", "md", ("Update", "update", apply, "negative")) as dialog:
+        ui.label(f"build/{STYLE} is replaced by omr's style.").classes("text-sm")
+        if stale:
+            ui.label("These PDFs were made with the old style: they are deleted, and must be made again "
+                     "(Make exam copies PDF: it builds again first):").classes("text-sm")
+            for p in stale:
+                ui.label(p.relative_to(folder).as_posix()).classes("text-sm font-mono")
+        theme.status("warning", "If copies were already printed, cancel and keep the current style.")
+    open_once(dialog)
+
+
 @ui.page("/generate")
 def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
     theme.apply("generate")
@@ -383,7 +409,7 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
                 with ui.row().classes("items-center gap-2"):
                     theme.status("warning", "This folder's style (build/omr.typ) differs from omr's: "
                                  "positions and colours may differ.")
-                    ui.button("Update the style", icon="update", on_click=lambda: update_style()) \
+                    ui.button("Update the style", icon="update", on_click=lambda: update_style(folder, source)) \
                         .props("outline dense")
         elif not init_problem(folder):
             ui.label("No exam source in this folder: initialize it with a new exam.").classes("text-sm text-grey-8")
@@ -475,31 +501,6 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
             ui.separator()
             ui.button("Open editor", icon="edit_note", on_click=lambda: ui.navigate.to("/generate/edit")) \
                 .mark("open-editor").tooltip("The Exam editor tab: the questions, Save and build, the preview")
-
-    def update_style() -> None:
-        """The package's style over the folder's: the PDFs made with the old one are deleted (a new
-        style can move positions); refused once scans were read."""
-        if snapshot.read_with(folder) is not None:
-            ui.notify("Scans were already read with this exam: its style can't change any more.",
-                      type="negative", multi_line=True)
-            return
-        stale = [p for p in made_pdfs(folder, source) if p.exists()]
-
-        def apply() -> None:
-            reset_pdfs(folder, source, stale)
-            shutil.copy2(STYLE_SOURCE, folder / BUILD / STYLE)
-            ui.notify("Style updated: build again.")
-            ui.navigate.to("/generate")
-
-        with theme.dialog("Update the style?", "md", ("Update", "update", apply, "negative")) as dialog:
-            ui.label(f"build/{STYLE} is replaced by omr's style.").classes("text-sm")
-            if stale:
-                ui.label("These PDFs were made with the old style: they are deleted, and must be made again "
-                         "(Make exam copies PDF: it builds again first):").classes("text-sm")
-                for p in stale:
-                    ui.label(p.relative_to(folder).as_posix()).classes("text-sm font-mono")
-            theme.status("warning", "If copies were already printed, cancel and keep the current style.")
-        open_once(dialog)
 
     def choose_source(value: str) -> None:
         save_config(folder, exam_config(folder) | {"source": value})
