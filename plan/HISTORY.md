@@ -409,3 +409,4 @@
 2026-11-13 21:08 — Refactoring stage 3, grading page: answer_figure (the answer image with its marks, read-only) and saved_comment_select (the Saved comments list) lifted out of grade_page to module level; they used nothing of the page, so no call changed; moves only
 2026-11-13 21:11 — Refactoring stage 3, grading page: zoom_dialog (the zoom tool's dialog, the answer pages' full-width button) lifted out of grade_page to module level, big as a keyword parameter; moves only
 2026-11-13 21:14 — Refactoring stage 3, grading page: comment_dialog (the note and numbered comment dialog) lifted out of grade_page to module level, redraw as a keyword parameter; moves only
+2026-11-13 21:17 — Refactoring stage 3, grading page: handwriting_dialog (the pen tool's dialog) lifted out of grade_page to module level, big, state, done and redraw as keyword parameters; moves only

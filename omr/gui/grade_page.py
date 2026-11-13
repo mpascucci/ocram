@@ -977,6 +977,129 @@ def comment_dialog(copy: int, it: g.Item, view: View, x: float, y: float, existi
     open_once(dialog)
 
 
+def handwriting_dialog(copy: int, it: g.Item, view: View, *, big: str, state: dict,
+                       done: Callable[[tuple[str, int]], None], redraw: Callable[[int], None]) -> None:
+    """The pen tool: the answer at full width with a canvas over it. The stylus writes in red,
+    HAND_PEN_MM wide on the page whatever the zoom (the mouse too, on the PC); fingers never
+    write: one pans, two zoom. Until Save: a fine eraser, and undo stroke by stroke (the
+    strokes kept and replayed). Earlier handwriting shows under the canvas. It opens zoomed ×2
+    in portrait (scrolled to the left), at the dialog's width in landscape. Save: the ink as
+    one handwriting (g.add_handwriting), which Grading's eraser removes whole."""
+    store = db()
+    view = shown_taller(store, view, copy, it, always=True)   # room to write, whatever Larger crops says
+    marks, comments, hands = (g.shown_marks(store, copy, it), g.comments_of(store, copy, it),
+                              g.handwriting_of(store, copy, it))
+    width, height = round(view.w * HAND_PX_PER_MM), round(view.sh * HAND_PX_PER_MM)
+    with ui.dialog().props("full-width persistent") as dialog, ui.card().classes("w-full gap-2"):
+        with ui.row().classes("items-center w-full gap-1"):
+            IconToggle({"pen": ("", "edit"), "erase": ("", "sym_o_ink_eraser")}, value="pen",
+                       on_change=lambda e: call(f"set('{e.value}')")).props("size=lg").classes("omr-tools")
+            bold = ui.button(icon="format_bold", on_click=lambda: set_bold(not state.get("bold", False))) \
+                .props("dense" + big).mark("bold")
+            ui.button(icon="undo", on_click=lambda: call("undo()")).props("flat dense" + big)
+            ui.button(icon="zoom_out", on_click=lambda: call("zoom(1 / 1.5)")).props("flat dense" + big)
+            ui.button(icon="zoom_in", on_click=lambda: call("zoom(1.5)")).props("flat dense" + big)
+            ui.space()
+            ui.button("Cancel", on_click=dialog.close).props("flat")
+            ui.button("Save", icon="check", on_click=lambda: save()).props("unelevated color=positive")
+        # touch-action none: the page neither scrolls nor zooms under the pen; fingers handled below
+        with ui.element("div").classes("w-full overflow-auto").style("max-height: 80vh; touch-action: none") as box:
+            figure = answer_figure(view, marks, comments, hands, "100%")
+            with figure:
+                canvas = ui.element("canvas").props(f"width={width} height={height}") \
+                    .classes("absolute inset-0 w-full h-full")
+                # above it, the live end of the stroke (to the pen tip), redrawn at each move; not saved
+                tip = ui.element("canvas").props(f"width={width} height={height}") \
+                    .classes("absolute inset-0 w-full h-full").style("pointer-events: none")
+
+    def call(js: str) -> None:
+        ui.run_javascript(f"getHtmlElement({canvas.id}).omr.{js}")
+
+    def set_bold(on: bool, tell: bool = True) -> None:
+        """Bold: the next strokes HAND_PEN_MM wide, else half (remembered while the page is open)."""
+        state["bold"] = on
+        bold.props(remove="flat unelevated").props("unelevated color=primary" if on else "flat")
+        if tell:
+            call(f"bold({'true' if on else 'false'})")
+    set_bold(state.get("bold", False), tell=False)
+
+    async def save() -> None:
+        url = await ui.run_javascript(f"const c = getHtmlElement({canvas.id}); "
+                                      "return c.omr.empty() ? '' : c.toDataURL('image/png')", timeout=30)
+        if url:
+            hand = g.add_handwriting(db(), copy, it, view.page, view.x, view.sy,
+                                     base64.b64decode(url.split(",", 1)[1]), HAND_PX_PER_MM)
+            if hand is not None:
+                done(("hand", hand))
+        dialog.close()
+        redraw(copy)
+    dialog.on("show", lambda: ui.run_javascript(f"""
+            const box = getHtmlElement({box.id}), fig = getHtmlElement({figure.id}), cv = getHtmlElement({canvas.id});
+            const tcv = getHtmlElement({tip.id}), tctx = tcv.getContext('2d');
+            const ctx = cv.getContext('2d'), ppm = {HAND_PX_PER_MM}, wide = {{pen: {HAND_PEN_MM} * ppm, erase: {HAND_ERASER_MM} * ppm}};
+            const S = {{mode: 'pen', bold: {'true' if state.get("bold", False) else 'false'}, strokes: [], cur: null,
+                       fingers: new Map(), gap: null}};
+            const at = e => {{ const r = cv.getBoundingClientRect();
+                               return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; }};
+            const ink = (st, c = ctx) => {{
+              c.globalCompositeOperation = st.erase ? 'destination-out' : 'source-over';
+              c.strokeStyle = '#d00000'; c.lineWidth = st.erase ? wide.erase : wide.pen * (st.bold ? 1 : 0.5);
+              c.lineCap = c.lineJoin = 'round';
+            }};
+            // smooth strokes whatever the pen's sampling: each point the control of a curve from the
+            // middle of the segment before it to the middle of the one after. A curve waits for the
+            // next point, so the rest, to the pen tip, is drawn straight on the canvas above (tip),
+            // replaced at each move: no lag, and nothing of it saved
+            const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+            const piece = (st, k) => {{   // the stroke's piece up to its point k
+              const p = st.pts; ink(st); ctx.beginPath();
+              if (k < 2) {{ ctx.moveTo(...p[0]); const m = mid(p[0], p[k]); ctx.lineTo(m[0] + 0.01, m[1]); }}
+              else {{ ctx.moveTo(...mid(p[k - 2], p[k - 1])); ctx.quadraticCurveTo(...p[k - 1], ...mid(p[k - 1], p[k])); }}
+              ctx.stroke();
+            }};
+            const end = (st, c) => {{   // from the last curve to the pen tip
+              const p = st.pts, n = p.length;
+              if (n > 1) {{ ink(st, c); c.beginPath(); c.moveTo(...mid(p[n - 2], p[n - 1])); c.lineTo(...p[n - 1]); c.stroke(); }}
+            }};
+            const live = st => {{ tctx.clearRect(0, 0, tcv.width, tcv.height); if (!st.erase) end(st, tctx); }};
+            const finish = st => {{ end(st, ctx); tctx.clearRect(0, 0, tcv.width, tcv.height); }};   // the pen lifts
+            const redraw = () => {{
+              ctx.clearRect(0, 0, cv.width, cv.height);
+              for (const st of S.strokes) {{ st.pts.forEach((_, k) => piece(st, k)); finish(st); }}
+            }};
+            const zoom = k => {{ fig.style.width = Math.max(100, Math.min(400, (parseFloat(fig.style.width) || 100) * k)) + '%'; }};
+            const gapOf = () => {{ const [a, b] = [...S.fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); }};
+            cv.addEventListener('pointerdown', e => {{
+              if (e.pointerType == 'touch') {{ S.fingers.set(e.pointerId, [e.clientX, e.clientY]);
+                                              S.gap = S.fingers.size == 2 ? gapOf() : null; return; }}
+              e.preventDefault(); cv.setPointerCapture(e.pointerId);   // the stylus (or the mouse) writes
+              S.cur = {{erase: S.mode == 'erase', bold: S.bold, pts: [at(e)]}}; S.strokes.push(S.cur);
+              piece(S.cur, 0);
+            }});
+            cv.addEventListener('pointermove', e => {{
+              if (e.pointerType == 'touch') {{
+                const last = S.fingers.get(e.pointerId); if (!last) return;
+                if (S.fingers.size == 1) {{ box.scrollLeft -= e.clientX - last[0]; box.scrollTop -= e.clientY - last[1]; }}
+                S.fingers.set(e.pointerId, [e.clientX, e.clientY]);
+                if (S.fingers.size == 2 && S.gap) {{ const now = gapOf(); zoom(now / S.gap); S.gap = now; }}
+                return;
+              }}
+              if (!S.cur) return;
+              for (const c of (e.getCoalescedEvents ? e.getCoalescedEvents() : [e])) {{
+                S.cur.pts.push(at(c)); piece(S.cur, S.cur.pts.length - 1);
+              }}
+              live(S.cur);
+            }});
+            const up = e => {{ if (e.pointerType == 'touch') {{ S.fingers.delete(e.pointerId); S.gap = null; }}
+                               else if (S.cur) {{ finish(S.cur); S.cur = null; }} }};
+            cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+            // in portrait, opens at twice the width, from the left; in landscape at the dialog's width
+            fig.style.width = matchMedia('(orientation: portrait)').matches ? '200%' : '100%'; box.scrollLeft = 0;
+            cv.omr = {{set: m => {{ S.mode = m; }}, bold: b => {{ S.bold = b; }}, undo: () => {{ S.strokes.pop(); redraw(); }}, zoom,
+                       empty: () => !S.strokes.some(st => !st.erase)}};"""))
+    open_once(dialog)
+
+
 @ui.page("/grade")
 def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     theme.apply("correct")
@@ -1511,7 +1634,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         if state["compare"]:
             ui.notify("Tap the answer to write on", timeout=2000)
         elif len(views) == 1:
-            handwriting_dialog(state["copy"], state["item"], views[0])
+            handwriting_dialog(state["copy"], state["item"], views[0], big=big, state=state, done=done, redraw=redraw)
             (tool if before in TOUCH_TOOLS else look).set_value(before)
         elif views:
             ui.notify("Tap the answer to write on", timeout=2000)
@@ -2032,7 +2155,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 comment_dialog(copy, it, view, x, y, existing,
                                "numbered" if state["tool"] == "note" else "inline", redraw=redraw)
         elif state["tool"] == "pen":
-            handwriting_dialog(copy, it, view)
+            handwriting_dialog(copy, it, view, big=big, state=state, done=done, redraw=redraw)
         elif state["tool"] == "zoom":
             store = db()
             zoom_dialog(view, g.shown_marks(store, copy, it), g.comments_of(store, copy, it),
@@ -2257,127 +2380,6 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     def done(action: tuple[str, int]) -> None:
         """An action on the current answer, for undo: ("mark", id) or ("hand", id)."""
         state.setdefault("actions", {}).setdefault((state["copy"], state["item"].key), []).append(action)
-
-    def handwriting_dialog(copy: int, it: g.Item, view: View) -> None:
-        """The pen tool: the answer at full width with a canvas over it. The stylus writes in red,
-        HAND_PEN_MM wide on the page whatever the zoom (the mouse too, on the PC); fingers never
-        write: one pans, two zoom. Until Save: a fine eraser, and undo stroke by stroke (the
-        strokes kept and replayed). Earlier handwriting shows under the canvas. It opens zoomed ×2
-        in portrait (scrolled to the left), at the dialog's width in landscape. Save: the ink as
-        one handwriting (g.add_handwriting), which Grading's eraser removes whole."""
-        store = db()
-        view = shown_taller(store, view, copy, it, always=True)   # room to write, whatever Larger crops says
-        marks, comments, hands = (g.shown_marks(store, copy, it), g.comments_of(store, copy, it),
-                                  g.handwriting_of(store, copy, it))
-        width, height = round(view.w * HAND_PX_PER_MM), round(view.sh * HAND_PX_PER_MM)
-        with ui.dialog().props("full-width persistent") as dialog, ui.card().classes("w-full gap-2"):
-            with ui.row().classes("items-center w-full gap-1"):
-                IconToggle({"pen": ("", "edit"), "erase": ("", "sym_o_ink_eraser")}, value="pen",
-                           on_change=lambda e: call(f"set('{e.value}')")).props("size=lg").classes("omr-tools")
-                bold = ui.button(icon="format_bold", on_click=lambda: set_bold(not state.get("bold", False))) \
-                    .props("dense" + big).mark("bold")
-                ui.button(icon="undo", on_click=lambda: call("undo()")).props("flat dense" + big)
-                ui.button(icon="zoom_out", on_click=lambda: call("zoom(1 / 1.5)")).props("flat dense" + big)
-                ui.button(icon="zoom_in", on_click=lambda: call("zoom(1.5)")).props("flat dense" + big)
-                ui.space()
-                ui.button("Cancel", on_click=dialog.close).props("flat")
-                ui.button("Save", icon="check", on_click=lambda: save()).props("unelevated color=positive")
-            # touch-action none: the page neither scrolls nor zooms under the pen; fingers handled below
-            with ui.element("div").classes("w-full overflow-auto").style("max-height: 80vh; touch-action: none") as box:
-                figure = answer_figure(view, marks, comments, hands, "100%")
-                with figure:
-                    canvas = ui.element("canvas").props(f"width={width} height={height}") \
-                        .classes("absolute inset-0 w-full h-full")
-                    # above it, the live end of the stroke (to the pen tip), redrawn at each move; not saved
-                    tip = ui.element("canvas").props(f"width={width} height={height}") \
-                        .classes("absolute inset-0 w-full h-full").style("pointer-events: none")
-
-        def call(js: str) -> None:
-            ui.run_javascript(f"getHtmlElement({canvas.id}).omr.{js}")
-
-        def set_bold(on: bool, tell: bool = True) -> None:
-            """Bold: the next strokes HAND_PEN_MM wide, else half (remembered while the page is open)."""
-            state["bold"] = on
-            bold.props(remove="flat unelevated").props("unelevated color=primary" if on else "flat")
-            if tell:
-                call(f"bold({'true' if on else 'false'})")
-        set_bold(state.get("bold", False), tell=False)
-
-        async def save() -> None:
-            url = await ui.run_javascript(f"const c = getHtmlElement({canvas.id}); "
-                                          "return c.omr.empty() ? '' : c.toDataURL('image/png')", timeout=30)
-            if url:
-                hand = g.add_handwriting(db(), copy, it, view.page, view.x, view.sy,
-                                         base64.b64decode(url.split(",", 1)[1]), HAND_PX_PER_MM)
-                if hand is not None:
-                    done(("hand", hand))
-            dialog.close()
-            redraw(copy)
-        dialog.on("show", lambda: ui.run_javascript(f"""
-            const box = getHtmlElement({box.id}), fig = getHtmlElement({figure.id}), cv = getHtmlElement({canvas.id});
-            const tcv = getHtmlElement({tip.id}), tctx = tcv.getContext('2d');
-            const ctx = cv.getContext('2d'), ppm = {HAND_PX_PER_MM}, wide = {{pen: {HAND_PEN_MM} * ppm, erase: {HAND_ERASER_MM} * ppm}};
-            const S = {{mode: 'pen', bold: {'true' if state.get("bold", False) else 'false'}, strokes: [], cur: null,
-                       fingers: new Map(), gap: null}};
-            const at = e => {{ const r = cv.getBoundingClientRect();
-                               return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; }};
-            const ink = (st, c = ctx) => {{
-              c.globalCompositeOperation = st.erase ? 'destination-out' : 'source-over';
-              c.strokeStyle = '#d00000'; c.lineWidth = st.erase ? wide.erase : wide.pen * (st.bold ? 1 : 0.5);
-              c.lineCap = c.lineJoin = 'round';
-            }};
-            // smooth strokes whatever the pen's sampling: each point the control of a curve from the
-            // middle of the segment before it to the middle of the one after. A curve waits for the
-            // next point, so the rest, to the pen tip, is drawn straight on the canvas above (tip),
-            // replaced at each move: no lag, and nothing of it saved
-            const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-            const piece = (st, k) => {{   // the stroke's piece up to its point k
-              const p = st.pts; ink(st); ctx.beginPath();
-              if (k < 2) {{ ctx.moveTo(...p[0]); const m = mid(p[0], p[k]); ctx.lineTo(m[0] + 0.01, m[1]); }}
-              else {{ ctx.moveTo(...mid(p[k - 2], p[k - 1])); ctx.quadraticCurveTo(...p[k - 1], ...mid(p[k - 1], p[k])); }}
-              ctx.stroke();
-            }};
-            const end = (st, c) => {{   // from the last curve to the pen tip
-              const p = st.pts, n = p.length;
-              if (n > 1) {{ ink(st, c); c.beginPath(); c.moveTo(...mid(p[n - 2], p[n - 1])); c.lineTo(...p[n - 1]); c.stroke(); }}
-            }};
-            const live = st => {{ tctx.clearRect(0, 0, tcv.width, tcv.height); if (!st.erase) end(st, tctx); }};
-            const finish = st => {{ end(st, ctx); tctx.clearRect(0, 0, tcv.width, tcv.height); }};   // the pen lifts
-            const redraw = () => {{
-              ctx.clearRect(0, 0, cv.width, cv.height);
-              for (const st of S.strokes) {{ st.pts.forEach((_, k) => piece(st, k)); finish(st); }}
-            }};
-            const zoom = k => {{ fig.style.width = Math.max(100, Math.min(400, (parseFloat(fig.style.width) || 100) * k)) + '%'; }};
-            const gapOf = () => {{ const [a, b] = [...S.fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); }};
-            cv.addEventListener('pointerdown', e => {{
-              if (e.pointerType == 'touch') {{ S.fingers.set(e.pointerId, [e.clientX, e.clientY]);
-                                              S.gap = S.fingers.size == 2 ? gapOf() : null; return; }}
-              e.preventDefault(); cv.setPointerCapture(e.pointerId);   // the stylus (or the mouse) writes
-              S.cur = {{erase: S.mode == 'erase', bold: S.bold, pts: [at(e)]}}; S.strokes.push(S.cur);
-              piece(S.cur, 0);
-            }});
-            cv.addEventListener('pointermove', e => {{
-              if (e.pointerType == 'touch') {{
-                const last = S.fingers.get(e.pointerId); if (!last) return;
-                if (S.fingers.size == 1) {{ box.scrollLeft -= e.clientX - last[0]; box.scrollTop -= e.clientY - last[1]; }}
-                S.fingers.set(e.pointerId, [e.clientX, e.clientY]);
-                if (S.fingers.size == 2 && S.gap) {{ const now = gapOf(); zoom(now / S.gap); S.gap = now; }}
-                return;
-              }}
-              if (!S.cur) return;
-              for (const c of (e.getCoalescedEvents ? e.getCoalescedEvents() : [e])) {{
-                S.cur.pts.push(at(c)); piece(S.cur, S.cur.pts.length - 1);
-              }}
-              live(S.cur);
-            }});
-            const up = e => {{ if (e.pointerType == 'touch') {{ S.fingers.delete(e.pointerId); S.gap = null; }}
-                               else if (S.cur) {{ finish(S.cur); S.cur = null; }} }};
-            cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-            // in portrait, opens at twice the width, from the left; in landscape at the dialog's width
-            fig.style.width = matchMedia('(orientation: portrait)').matches ? '200%' : '100%'; box.scrollLeft = 0;
-            cv.omr = {{set: m => {{ S.mode = m; }}, bold: b => {{ S.bold = b; }}, undo: () => {{ S.strokes.pop(); redraw(); }}, zoom,
-                       empty: () => !S.strokes.some(st => !st.erase)}};"""))
-        open_once(dialog)
 
     def undo_mark() -> None:
         """The answer's last action undone (the undo button, z): a mark or a handwriting added
