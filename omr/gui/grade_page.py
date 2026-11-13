@@ -938,6 +938,45 @@ def zoom_dialog(view: View, marks, comments, hands, at: tuple[float, float] = (0
     open_once(dialog)
 
 
+def comment_dialog(copy: int, it: g.Item, view: View, x: float, y: float, existing=None,
+                   default_mode: str | None = None, *, redraw: Callable[[int], None]) -> None:
+    draft = g.draft(db(), copy, it, view.n) if view.n else {"text": "", "model": None, "raw": None}
+    with ui.dialog() as dialog, ui.card().classes("w-[40rem]"):
+        ui.label(f"Comment on {it.label}, copy {copy}").classes("font-bold")
+        text = ui.textarea(value=existing["text"] if existing else draft["text"]
+                           ).classes("w-full").props("autofocus")
+        mode = ui.toggle({"inline": "inline (on the page)", "numbered": "numbered [n] + feedback sheet"},
+                         value=existing["mode"] if existing else default_mode or it.comment_mode)
+        saved_comment_select(it, text)
+
+        def add(save: bool) -> None:
+            """Add the comment to this answer; `save` also keeps it in the saved comments."""
+            if not text.value.strip():
+                ui.notify("Empty comment")
+                return
+            if existing:
+                g.update_comment(db(), existing["id"], text.value, mode.value)
+            else:
+                # still the generated text (maybe edited): record the model and its raw output
+                sug = (draft["model"], draft["raw"]) if draft["model"] else None
+                g.add_comment(db(), copy, it, view.page, x, y, text.value, mode.value, suggestion=sug, save=save)
+                if view.n:
+                    g.set_draft(db(), copy, it, view.n, "")
+            g.remember_comment(RECENT_COMMENTS, text.value)
+            dialog.close()
+            redraw(copy)
+
+        with ui.row().classes("items-center w-full"):
+            ui.space()
+            ui.button("Cancel", on_click=dialog.close).props("flat")
+            if existing:
+                ui.button("Update", on_click=lambda: add(False)).props("color=primary")
+            else:
+                ui.button("Add", on_click=lambda: add(False)).props("outline color=primary")
+                ui.button("Add and save", on_click=lambda: add(True)).props("color=primary")
+    open_once(dialog)
+
+
 @ui.page("/grade")
 def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     theme.apply("correct")
@@ -1991,7 +2030,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 live_comment(copy, it, view, x, y, host, existing, mode=mode, redraw=redraw)   # written there, on the image
             else:   # a note (numbered), or a numbered comment to edit: the dialog
                 comment_dialog(copy, it, view, x, y, existing,
-                               "numbered" if state["tool"] == "note" else "inline")
+                               "numbered" if state["tool"] == "note" else "inline", redraw=redraw)
         elif state["tool"] == "pen":
             handwriting_dialog(copy, it, view)
         elif state["tool"] == "zoom":
@@ -2405,44 +2444,6 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         show_ghost_text(text)
         tool.set_value("comment")
         ui.notify("Click on the answer where the comment goes", timeout=2500)
-
-    def comment_dialog(copy: int, it: g.Item, view: View, x: float, y: float, existing=None,
-                       default_mode: str | None = None) -> None:
-        draft = g.draft(db(), copy, it, view.n) if view.n else {"text": "", "model": None, "raw": None}
-        with ui.dialog() as dialog, ui.card().classes("w-[40rem]"):
-            ui.label(f"Comment on {it.label}, copy {copy}").classes("font-bold")
-            text = ui.textarea(value=existing["text"] if existing else draft["text"]
-                               ).classes("w-full").props("autofocus")
-            mode = ui.toggle({"inline": "inline (on the page)", "numbered": "numbered [n] + feedback sheet"},
-                             value=existing["mode"] if existing else default_mode or it.comment_mode)
-            saved_comment_select(it, text)
-
-            def add(save: bool) -> None:
-                """Add the comment to this answer; `save` also keeps it in the saved comments."""
-                if not text.value.strip():
-                    ui.notify("Empty comment")
-                    return
-                if existing:
-                    g.update_comment(db(), existing["id"], text.value, mode.value)
-                else:
-                    # still the generated text (maybe edited): record the model and its raw output
-                    sug = (draft["model"], draft["raw"]) if draft["model"] else None
-                    g.add_comment(db(), copy, it, view.page, x, y, text.value, mode.value, suggestion=sug, save=save)
-                    if view.n:
-                        g.set_draft(db(), copy, it, view.n, "")
-                g.remember_comment(RECENT_COMMENTS, text.value)
-                dialog.close()
-                redraw(copy)
-
-            with ui.row().classes("items-center w-full"):
-                ui.space()
-                ui.button("Cancel", on_click=dialog.close).props("flat")
-                if existing:
-                    ui.button("Update", on_click=lambda: add(False)).props("color=primary")
-                else:
-                    ui.button("Add", on_click=lambda: add(False)).props("outline color=primary")
-                    ui.button("Add and save", on_click=lambda: add(True)).props("color=primary")
-        open_once(dialog)
 
     def show_verdict(box, copy: int, it: g.Item, view: View) -> None:
         """The comment box tinted red, with a "Model: wrong" label, while it holds the comment of a
