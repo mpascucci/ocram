@@ -291,3 +291,44 @@ def test_progress_is_reported(sheets, tmp_path):
     calls = []
     export(sheets, tmp_path, kind="id", progress=lambda done, total, text: calls.append((done, total, text)))
     assert calls == [(1, 3, "Ana Lopez"), (2, 3, "Bob Marino"), (3, 3, "Chiara De Santis")]
+
+
+def test_comment_formulas_are_drawn_as_math(store):
+    from omr import mathtext
+    from omr.export.html import Card, StudentPage
+    comments = [(1, "Use $sqrt(x)$ here, not <b>$5 and $6</b>"), (2, "No formula & plain")]
+    page = StudentPage("Course", "Title", "Ana", "100%", [Card("1", "Q1", "1 / 1", [], comments)])
+    page.math = mathtext.lookup(store.db, (t for _, t in comments))
+    text = render_plain(page)
+    assert "<math" in text and "sqrt(x)" not in text           # the formula is MathML now
+    assert "&lt;b&gt;$5 and $6&lt;/b&gt;" in text               # money and markup stay escaped text
+    assert "No formula &amp; plain" in text
+    assert not re.search(r"""(?:src|href)=["']?https?:""", text)
+
+
+def test_copy_pdf_holds_every_page_of_the_copy(store, tmp_path):
+    import pymupdf
+    pdf = g.copy_pdf(store, 1, tmp_path / "all.pdf")
+    assert pdf is not None
+    assert len(pymupdf.open(pdf)) == len(g.copy_pages(store, 1)) > 1
+    assert g.copy_pdf(store, 999, tmp_path / "none.pdf") is None
+
+
+def test_bookmarks_pdf(store, tmp_path):
+    import pymupdf
+    from omr.export.bookmarks import bookmarks_pdf
+    layout = layout_of(store)
+    out = tmp_path / "bookmarks.pdf"
+    assert bookmarks_pdf(store, layout, out) == 0 and not out.exists()      # nothing bookmarked: no file
+    items = g.items(store)
+    g.set_bookmark(store, 1, items[0], True)
+    g.set_bookmark(store, 1, items[0], True)                                  # twice: still one
+    g.set_bookmark(store, 2, items[0], True)
+    assert g.is_bookmarked(store, 1, items[0]) and not g.is_bookmarked(store, 1, items[-1])
+    seen = []
+    assert bookmarks_pdf(store, layout, out, progress=lambda d, t, text: seen.append((d, t))) == 2
+    assert seen[-1][0] == seen[-1][1]                                         # the progress reaches its end
+    text = "".join(p.get_text() for p in pymupdf.open(out))
+    assert f"Q{items[0].question}" in text and "copy 1" in text and "copy 2" in text
+    g.set_bookmark(store, 1, items[0], False)
+    assert g.bookmarked(store) == [(2, items[0].question, items[0].part)]

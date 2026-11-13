@@ -141,21 +141,45 @@ def page_pdf(store: Store, copy: int, page: int, out: Path) -> Path | None:
     row = page_scan(store, copy, page)
     if row is None:
         return None
-    out.parent.mkdir(parents=True, exist_ok=True)
     doc = pymupdf.open()
+    if not _append_scanned_page(doc, store, row):
+        return None
+    out.parent.mkdir(parents=True, exist_ok=True)
+    doc.save(out)
+    return out
+
+
+def _append_scanned_page(doc, store: Store, row) -> bool:
+    """Add the scanned page of a `page_scan` row, upright, as the last page of `doc`; False if its file is gone."""
     source = Path(row["file"])
     if source.suffix.lower() == ".pdf" and source.exists():
+        before = len(doc)
         with pymupdf.open(source) as scan:
             doc.insert_pdf(scan, from_page=row["idx"], to_page=row["idx"])
         turn = round((row["rotation_deg"] or 0) / 90) * 90 % 360   # the alignment's rotation, to nearest 90°
-        doc[0].set_rotation((doc[0].rotation + turn) % 360)
-    else:   # an image scan, or the PDF moved away: the aligned page
-        image = store.work / row["image"]
-        if not image.exists():
-            return None
-        pix = pymupdf.Pixmap(str(image))
-        w, h = 595.0, 595.0 * pix.height / pix.width   # A4 width, the image's proportions
-        doc.new_page(width=w, height=h).insert_image(pymupdf.Rect(0, 0, w, h), filename=str(image))
+        doc[before].set_rotation((doc[before].rotation + turn) % 360)
+        return True
+    # an image scan, or the PDF moved away: the aligned page
+    image = store.work / row["image"]
+    if not image.exists():
+        return False
+    pix = pymupdf.Pixmap(str(image))
+    w, h = 595.0, 595.0 * pix.height / pix.width   # A4 width, the image's proportions
+    doc.new_page(width=w, height=h).insert_image(pymupdf.Rect(0, 0, w, h), filename=str(image))
+    return True
+
+
+def copy_pdf(store: Store, copy: int, out: Path) -> Path | None:
+    """The whole copy as scanned (every page found, in order, upright) as one PDF, to open in the user's
+    viewer. None if no page of it can be shown."""
+    doc = pymupdf.open()
+    for page in copy_pages(store, copy):
+        row = page_scan(store, copy, page)
+        if row is not None:
+            _append_scanned_page(doc, store, row)
+    if not len(doc):
+        return None
+    out.parent.mkdir(parents=True, exist_ok=True)
     doc.save(out)
     return out
 

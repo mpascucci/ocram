@@ -8,7 +8,7 @@ from nicegui import run, ui
 from .. import grading as g, stats, snapshot
 from ..roster import DEFAULT_LABEL
 from ..examfolder import CORRECTION_PDF, EXPORT, exam_folder_of
-from ..export import FORMATS, export_all, export_html, html_export_state, needs_new_key, password_of, preview_html, read_report
+from ..export import BOOKMARKS_PDF, FORMATS, bookmarks_pdf, export_all, export_html, html_export_state, needs_new_key, password_of, preview_html, read_report
 from ..export.htmlexport import ACCESS_DIR, HTML_DIR, MAX_BYTES, PASSWORDS
 from ..store import Store
 from . import settings, theme
@@ -133,6 +133,26 @@ def export_page() -> None:
             html_refresh()
             html_report(result["summary"], result["snap"])
         run_step("HTML export", work, after)
+
+    def bookmarks_start() -> None:
+        """Writes the bookmarks PDF in a step (progress dialog with Stop), then opens it."""
+        s = CTX.settings
+        line = (settings.ERROR_LINES[s["error_line_style"]], s["error_line_width"])
+        comment_pt = settings.COMMENT_FONTS[s["comment_font"]]
+        result: dict = {}
+
+        def work(log, progress) -> None:
+            store = Store(CTX.work)
+            try:
+                result["n"] = bookmarks_pdf(store, CTX.layout, out / BOOKMARKS_PDF, line=line, comment_pt=comment_pt,
+                                            progress=lambda done, total, text: progress(text, done, total))
+            finally:
+                store.close()
+
+        def after() -> None:
+            ui.notify(f"{result['n']} bookmarked answers exported in {out / BOOKMARKS_PDF}")
+            open_path(out / BOOKMARKS_PDF)
+        run_step("Bookmarks PDF", work, after)
 
     def html_export() -> None:
         """Export: a key lost since an earlier export asks first (the passwords given out would stop working)."""
@@ -300,6 +320,26 @@ def export_page() -> None:
                     check("Add letter grades", "export_grade_pdfs")
                 export_button(False, True)
 
+                # the answers bookmarked in Grading: for the corrector, not a result for the students
+                # (not part of "All documents")
+                ui.separator()
+                ui.label("Bookmarked answers").classes("font-bold") \
+                    .tooltip("The answers bookmarked in Grading, question by question, each under the student's name")
+                n_marked = len(g.bookmarked(db()))
+                ui.label(f"{n_marked} bookmarked answer{'s' if n_marked != 1 else ''}. Bookmark them with the "
+                         "bookmark button in Grading; the PDF shows each answer as marked, under the student's name."
+                         ).classes("text-sm text-grey-7")
+                with ui.row().classes("w-full items-center"):
+                    ui.space()
+                    ui.button("Open", icon="picture_as_pdf",
+                              on_click=lambda: open_path(out / BOOKMARKS_PDF) if (out / BOOKMARKS_PDF).exists()
+                              else ui.notify("No bookmarks PDF exported yet")).props("outline").mark("open-bookmarks")
+                    bookmarks_button = ui.button("Export", icon="download", on_click=lambda: bookmarks_start()) \
+                        .mark("export-bookmarks")
+                    if not n_marked:   # not blocked by unfinished grading: a working document, graded so far
+                        bookmarks_button.disable()
+                        bookmarks_button.tooltip("Nothing is bookmarked yet")
+
                 # both at once, with the choices above
                 ui.separator()
                 ui.label("All documents").classes("font-bold")
@@ -342,7 +382,8 @@ def export_page() -> None:
                     if why:
                         html_button.disable()
                         html_button.tooltip(why)
-                step_dialog([] if why else [html_button], show_button=False)   # the progress, in a dialog with Stop
+                # the progress of the HTML and the bookmarks steps, in one dialog with Stop
+                step_dialog(([] if why else [html_button]) + ([bookmarks_button] if n_marked else []), show_button=False)
         if with_stats:
             with ui.tab_panel(stats_tab).classes("p-0 pt-4"):
                 statistics_card(store, out, why)

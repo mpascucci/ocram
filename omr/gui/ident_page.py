@@ -26,11 +26,10 @@ def id_image(copy: int) -> str | None:
 
 
 def open_copy(copy: int) -> None:
-    """The copy's first page (the name boxes), as scanned, in the system's viewer."""
-    from .grade_page import page_pdf_file
-    pdf = page_pdf_file(copy, 1)
+    """The whole copy (every page found), as scanned, in the system's viewer."""
+    pdf = g.copy_pdf(db(), copy, CTX.work / "gui" / "pages" / f"c{copy:03d}-all.pdf")
     if pdf is None:
-        ui.notify(f"Copy {copy} page 1 wasn't scanned", type="warning")
+        ui.notify(f"Copy {copy} wasn't scanned", type="warning")
     else:
         open_path(pdf)
 
@@ -46,7 +45,7 @@ def status_switches(copy: int, status: str, absent: bool):
         blank = ui.switch("Blank / not assigned", value=status == "unassigned").tooltip(
             "The sheet belongs to no student: it is left out of grading, results and export")
         ui.button(icon="open_in_new", on_click=lambda: open_copy(copy)).props("flat dense round size=sm").tooltip(
-            "Open the copy in the viewer (to check the sheet)").mark(f"open-copy-{copy}")
+            "Open the whole copy in the viewer (to check the sheet)").mark(f"open-copy-{copy}")
     return absent_switch, blank
 
 
@@ -99,7 +98,8 @@ def ident_page() -> None:
         if best is None:   # a student picked from the whole list, not ranked for this sheet
             return
         ui.rating(value=round((1 - best["distance"]) * 10) / 2, max=5, size="sm", color="amber") \
-            .props("readonly icon-half=star_half").mark(f"match-stars-{copy}") \
+            .props("readonly icon-half=star_half").classes("flex-nowrap shrink-0").style("white-space: nowrap") \
+            .mark(f"match-stars-{copy}") \
             .tooltip(f"Match with {best['last_name']}, {best['first_name']}: {match_percent(best['distance'])}%")
         ui.label(f"{match_percent(best['distance'])}%" if short else f"match {match_percent(best['distance'])}%") \
             .classes("text-xs text-grey-7")
@@ -114,7 +114,7 @@ def ident_page() -> None:
                 ui.icon("block" if unassigned else "check_circle", color="grey-7" if unassigned else "positive", size="sm")
                 ui.label(str(copy)).classes("font-bold")
                 match_stars(store, copy, s, short=True)
-                ui.label(name)
+                ui.label(name).classes("truncate min-w-0").tooltip(name)   # cut with an ellipsis, never wrapped
                 if copy in store.absent_copies():   # right of the student's name
                     ui.icon("person_off", color="negative", size="sm").tooltip("Absent: scores 0%").mark(f"absent-icon-{copy}")
                 ui.space()

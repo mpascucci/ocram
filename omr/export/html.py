@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pymupdf
 
-from .. import grading as g
+from .. import grading as g, mathtext
 from ..crops import PAD_MM
 from ..items import heading
 from ..layout import Layout
@@ -130,6 +130,7 @@ class StudentPage:
     student: str
     total: str           # "72.5%  (14.5 / 20 points)", with the letter grade if given
     cards: list[Card] = field(default_factory=list)
+    math: dict[str, str] = field(default_factory=dict)   # formula → MathML, for the comments' $formulas$
 
     @property
     def image_bytes(self) -> int:
@@ -195,6 +196,7 @@ def student_page(store: Store, layout: Layout, copy: int, grade_letter: str = ""
                                if c["mode"] == "numbered")
         page.cards.append(card)
     doc.close()
+    page.math = mathtext.lookup(store.db, (t for card in page.cards for _, t in card.comments))
     return page
 
 
@@ -218,7 +220,8 @@ def render_plain(page: StudentPage, images: list[str] | None = None) -> str:
         if not card.images:
             body.append('<p class="none">Nothing to show for this question.</p>')
         if card.comments:
-            body.append('<ol class="comments">' + "".join(f'<li value="{k}">{esc(t)}</li>' for k, t in card.comments) + "</ol>")
+            body.append('<ol class="comments">' + "".join(f'<li value="{k}">{mathtext.html_text(t, page.math)}</li>'
+                                                        for k, t in card.comments) + "</ol>")
         cards.append(f'<section class="card"><header><h2>{esc(card.label)}</h2>'
                      f'<span class="points">{esc(card.points)}</span></header>{"".join(body)}</section>')
     course = f"<p class=\"course\">{esc(page.course)}</p>" if page.course else ""

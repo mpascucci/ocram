@@ -281,3 +281,22 @@
 2026-11-13 09:33 — The Loose match for numbers switch moved to the Offline AI features tab, under Answer transcription
 2026-11-13 09:44 — Numbers: percent tests, and the switch Accept fewer digits, if correctly rounded (numbers_fewer_digits, under the loose match in Settings > Offline AI features): 0.43 for 0.4291, 98.3% for 0.9834; whole-number answers excluded
 2026-11-13 09:44 — Loose number match: spaces the model put inside a dry numerical answer (0. 9834, 98 .34 %) are removed before comparing (numbers.without_spaces); several numbers or text around the number keep theirs; tests
+2026-11-13 09:54 — Loose number match: a different last digit no longer matches (0.9835 for 0.9834); only an answer with more digits that rounds to the solution does; tests
+2026-11-13 10:05 — Settings: an (i) next to the loose number match switch opens a dialog with the table of cases (omr/gui/loose_numbers_help.py); test
+2026-11-13 10:12 — Settings: the fewer-digits switch on the same line as the loose number match switch
+2026-11-13 10:05 — Student HTML page: the numbered comments draw their $formulas$ as MathML (mathtext.lookup/html_text, StudentPage.math); test
+2026-11-13 10:05 — Identification: match stars never wrap and the confirmed row's name is cut with an ellipsis; the open button opens the whole copy (grading.copy_pdf); test
+2026-11-13 10:05 — test_grading_answer_pages copies the whole build folder (the layout path is relative to the exam folder)
+2026-11-13 10:18 — Compare: the 0 points control is a button (shared zero_button with Grading), the bookmark button also in the rows, and the solution on one line right of each row's score; tests
+2026-11-13 10:20 — Compare: the solution moved from the score line to a list on the right of each answer image (solution_list), formulas as math
+2026-11-13 10:20 — Bookmarked answers: a bookmark toggle (icon only) left of Manual score in Grading and left of the bolt in Compare (grading.bookmarks, store table bookmarks); Export > Documents > Bookmarked answers card writes bookmarked_answers.pdf, by question, the student's name above each answer as marked (export/bookmarks.py), with progress; tests
+2026-11-13 10:22 — Compare: the solution list only for fill-the-gaps questions; test
+2026-11-13 10:25 — Compare: the solution list removed; the question card (Qn: question and solution) stays sticky under the bar in Compare (--omr-top, max 45vh); test
+2026-11-13 10:28 — Grading: fill-the-gaps list loses the Solution header and the Transcription label moves below the inputs (new wording); inputs widen when the comment controls are hidden; the folded solution line spaces its items; test
+2026-11-13 10:29 — Grading: the fill-the-gaps list's transcription label removed; the list stays beside the image and widens when the comment controls are hidden
+2026-11-13 10:30 — Grading: the fill-the-gaps Transcribe and copy buttons aligned with the inputs (same grid column)
+2026-11-13 10:32 — Export: the Bookmarked answers section merged into the Documents card, above All documents
+2026-11-13 10:33 — Export: the bookmarks PDF can be exported before grading is finished; test
+2026-11-13 10:34 — Grading: the status grid (dialog and corner map) marks bookmarked answers with a star
+2026-11-13 10:35 — Dev inspector: the copied identifier is enclosed in {}; Ctrl+Shift+click also appends the element's HTML
+2026-11-13 10:56 — Generation page: five joined lines in gui/generate.py split back into proper chains (no behaviour change)

@@ -68,8 +68,18 @@ def replace(text: str, rendered: dict[str, str]) -> str:
 
 def html_line(db: sqlite3.Connection, text: str) -> str:
     """The text as HTML for `ui.html` (a one-line label): the text escaped, its formulas as MathML."""
-    warm(db, [text])
-    known = _known(db, list(dict.fromkeys(formulas(text))))
+    return html_text(text, lookup(db, [text]))
+
+
+def lookup(db: sqlite3.Connection, texts: Iterable[str]) -> dict[str, str]:
+    """formula → MathML for the formulas of the texts (compiled now if Read didn't; '' if Typst can't)."""
+    texts = list(texts)
+    warm(db, texts)
+    return _known(db, list(dict.fromkeys(f for text in texts for f in formulas(text))))
+
+
+def html_text(text: str, known: dict[str, str]) -> str:
+    """The text escaped for HTML, its formulas replaced by their MathML in `known` (`lookup`)."""
     parts, last = [], 0
     for match in SPAN.finditer(text or ""):
         parts.append(html.escape(text[last:match.start()]))

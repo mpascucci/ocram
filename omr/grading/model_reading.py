@@ -49,7 +49,7 @@ def _same_answer(a: str, b: str, loose_numbers: bool = False, fewer_digits: bool
     """Two short answers compared ignoring case, accents, spacing and final punctuation, and the
     backticks of an answer written as code (`3`: the solutions keep them, transcriptions don't);
     a math answer in LaTeX equals the same one in Typst's math (_math_neutral). `loose_numbers`:
-    also equal when their numbers are the same value within the last digit of the solution `b`
+    also equal when their numbers are the same value (more digits must round to the solution `b`)
     (numbers.py); `fewer_digits`: and when the answer is the solution correctly rounded to fewer digits."""
     def neutral(t: str) -> str:
         t = t.strip()

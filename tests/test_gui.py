@@ -148,6 +148,17 @@ def test_settings(work):
     settings.save(saved)
 
 
+def test_loose_numbers_info_dialog(work):
+    """The (i) next to the loose-match switch opens the table of cases."""
+    async def scenario(user):
+        await user.open("/settings")
+        user.find(marker="loose-numbers-info").click()
+        await user.should_see("which answers match")
+        await user.should_see("Never matches")
+        assert len(user.find(ui.table).elements) == 3
+    run_gui(work, scenario)
+
+
 def test_calibration(work, tmp_path):
     from omr import printconfig
     from test_calibration import fake_scan
@@ -1236,7 +1247,8 @@ def test_grading_answer_pages(paged_work, tmp_path):
     """An open question of several answer pages (`pages: 3`) is graded one page at a time: page arrows,
     the transcription card on every page, the comment card only on the last."""
     own = tmp_path / "build" / "read"
-    shutil.copytree(paged_work, own)
+    shutil.copytree(paged_work.parent, tmp_path / "build")   # with the layout file, which the store records relative to the exam folder
+    shutil.copy(paged_work.parent.parent / "exam.typ", tmp_path / "exam.typ")
 
     async def scenario(user):
         await user.open("/grade?item=1&copy=1")
@@ -3140,3 +3152,74 @@ def test_score_override_in_results(work):
         UserInteraction(user, {find()}, None).trigger("score_override", {"copy": copy, "value": ""})
         assert g.score_overrides(Store(work)) == {}
     run_gui(work, scenario)
+
+
+def test_bookmarks_button_in_grading_and_compare(work, tmp_path):
+    """The bookmark toggle (left of Manual score, and left of the bolt in Compare) is kept in the store."""
+    own = copy_exam(work, tmp_path)
+    sql = "SELECT * FROM bookmarks WHERE question = '10'"
+
+    async def scenario(user):
+        await user.open("/grade?item=10&copy=1")
+        await user.should_see("Copy 1/")
+        user.find(marker="bookmark").click()
+        assert [r["copy"] for r in query(own, sql)] == [1]
+        user.find(kind=ui.switch, content="Compare").click()
+        await user.should_see("Copy 2", kind=ui.label)
+        user.find(marker="bookmark-2").click()
+        assert sorted(r["copy"] for r in query(own, sql)) == [1, 2]
+        user.find(marker="bookmark-2").click()                 # off again
+        assert [r["copy"] for r in query(own, sql)] == [1]
+        zeros = "SELECT * FROM marks WHERE copy = 2 AND question = '10' AND kind = '0'"
+        before = len(query(own, zeros))
+        user.find(marker="zero-2").click()                     # the 0 points button (it was a switch)
+        await asyncio.sleep(0.2)
+        assert len(query(own, zeros)) == before + (0 if before else 1)
+        user.find(marker="zero-2").click()                     # and off again
+        await asyncio.sleep(0.2)
+        assert len(query(own, zeros)) == (1 if before else 0)
+        await user.open("/export")
+        await user.should_see("Bookmarked answers")
+        await user.should_see("1 bookmarked answer.")
+    run_gui(own, scenario)
+
+
+def test_compare_keeps_the_question_card_in_view(work, tmp_path):
+    """Compare: the question card (Q: question and solution) is sticky; back to one copy, it scrolls again."""
+    own = copy_exam(work, tmp_path)
+
+    async def scenario(user):
+        await user.open("/grade?item=2&copy=1")
+        await user.should_see("Copy 1/")
+        holder = lambda: user.find(marker="info-holder").elements.pop()
+        assert "omr-sticky-info" not in holder().classes
+        user.find(kind=ui.switch, content="Compare").click()
+        await asyncio.sleep(0.2)
+        assert "omr-sticky-info" in holder().classes
+        user.find(kind=ui.switch, content="Compare").click()
+        await asyncio.sleep(0.2)
+        assert "omr-sticky-info" not in holder().classes
+    run_gui(own, scenario)
+
+
+def test_folded_solution_line_spaces_the_gaps():
+    import sqlite3
+    from omr.gui.grade_page import solution_line_html
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE math (formula TEXT PRIMARY KEY, mathml TEXT NOT NULL)")
+    html = solution_line_html(db, "0.98\n\n```\n0.52\n```\na < b")
+    assert html.count("margin: 0 0.6em") == 2 and "0.98" in html and "0.52" in html and "a &lt; b" in html
+
+
+def test_bookmarks_export_needs_no_finished_grading(work, tmp_path):
+    """The bookmarks PDF can be exported while answers are still to grade (the other exports wait)."""
+    own = copy_exam(work, tmp_path)
+    store = Store(own)
+    g.set_bookmark(store, 1, g.items(store)[0], True)
+    store.close()
+
+    async def scenario(user):
+        await user.open("/export")
+        await user.should_see("1 bookmarked answer.")
+        assert "disable" not in user.find(marker="export-bookmarks").elements.pop().props
+    run_gui(own, scenario)

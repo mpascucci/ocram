@@ -191,22 +191,27 @@ def settings_page() -> None:
                             save("loose_numbers", on)
                             fewer.set_enabled(on)   # greyed out while the loose match is off
 
-                        ui.switch("Loose match for numbers", value=CTX.settings["loose_numbers"],
-                                  on_change=lambda e: set_loose(bool(e.value))
-                                  ).mark("loose-numbers").tooltip(
-                            "A transcribed number matches the solution when it has the same value, up to one unit of the "
-                            "solution's last digit: 0.9835 for 0.9834, 45.6% for 0.456, 0,456 for 0.456, 1.2e-3 for "
-                            "0.0012. Whole numbers (a count) stay exact. Only the blue zigzag follows it, never a score. "
-                            "Applies when an answer is opened again.")
-                        fewer = ui.switch("Accept fewer digits, if correctly rounded",
-                                          value=CTX.settings["numbers_fewer_digits"],
-                                          on_change=lambda e: save("numbers_fewer_digits", bool(e.value))
-                                          ).mark("numbers-fewer-digits").tooltip(
-                            "An answer with fewer digits matches when it is the solution correctly rounded: 0.12 for "
-                            "0.1209, 0.43 for 0.4291, 98.3% for 0.9834 (but not 0.42 for 0.429, nor 1 for 0.9834). "
-                            "More digits than the solution are accepted without this switch, within its last digit. "
-                            "Needs the loose match for numbers.")
-                        fewer.set_enabled(CTX.settings["loose_numbers"])
+                        with ui.row().classes("items-center gap-1"):
+                            ui.switch("Loose match for numbers", value=CTX.settings["loose_numbers"],
+                                      on_change=lambda e: set_loose(bool(e.value))
+                                      ).mark("loose-numbers").tooltip(
+                                "A transcribed number matches the solution when it has the same value in another "
+                                "form: 45.6% for 0.456, 0,456 for 0.456, 1.2e-3 for 0.0012; a different last digit "
+                                "(0.9835 for 0.9834) does not match. Whole numbers (a count) stay exact. Only the "
+                                "blue zigzag follows it, never a score. Applies when an answer is opened again.")
+                            from .loose_numbers_help import loose_numbers_dialog
+                            ui.icon("info_outline", size="xs", color="grey-6").classes("cursor-pointer") \
+                                .on("click", loose_numbers_dialog).mark("loose-numbers-info") \
+                                .tooltip("Which answers match: the table of cases")
+                            fewer = ui.switch("Accept fewer digits, if correctly rounded",
+                                              value=CTX.settings["numbers_fewer_digits"],
+                                              on_change=lambda e: save("numbers_fewer_digits", bool(e.value))
+                                              ).mark("numbers-fewer-digits").classes("ml-6").tooltip(
+                                "An answer with fewer digits matches when it is the solution correctly rounded: "
+                                "0.12 for 0.1209, 0.43 for 0.4291, 98.3% for 0.9834 (but not 0.42 for 0.429, nor 1 "
+                                "for 0.9834). More digits than the solution are accepted without this switch if "
+                                "they round to it (0.98341 for 0.9834). Needs the loose match for numbers.")
+                            fewer.set_enabled(CTX.settings["loose_numbers"])
                     if use == "comment":   # shows / hides the model's buttons and boxes in Grading
                         ui.switch("Enable AI comment tools", value=CTX.settings["ai_comment_tools"],
                                   on_change=lambda e: save("ai_comment_tools", bool(e.value))

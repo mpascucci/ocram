@@ -205,7 +205,8 @@ def exam_details(source: Path) -> None:
     identifier = editor.exam_identifier(source.read_text(encoding="utf-8"))
     with ui.column().classes("gap-0").mark("exam-details"):
         ui.label(" · ".join(v for v in (d.get("course"), d.get("title")) if v)).classes("font-medium")
-        rest = ([f"Date: {d['date']}"] if d.get("date") else [])             + ([f"Header: {d['short']}"] if d.get("short") else []) \
+        rest = ([f"Date: {d['date']}"] if d.get("date") else []) \
+            + ([f"Header: {d['short']}"] if d.get("short") else []) \
             + ([f"Exam identifier: {identifier}"] if identifier else [])
         if rest:
             ui.label("  ·  ".join(rest)).classes("text-sm text-grey-8")
@@ -281,7 +282,9 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
         if folder:
             line = theme.folder_line(folder, lambda: pick_path(above(folder), use))   # the chosen folder is used at once
             with line:
-                ui.button("Clear folder", icon="delete_forever", on_click=lambda: clear_dialog())                     .props("flat dense color=negative").mark("clear-folder")                     .tooltip("Delete everything in this working folder (asked first)")
+                ui.button("Clear folder", icon="delete_forever", on_click=lambda: clear_dialog()) \
+                    .props("flat dense color=negative").mark("clear-folder") \
+                    .tooltip("Delete everything in this working folder (asked first)")
         else:
             ui.label("One folder per exam, outside OneDrive and this project.").classes("text-sm text-grey-8")
         with ui.row().classes("items-center gap-2 w-full no-wrap") as chooser:
@@ -402,11 +405,15 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
                         ui.button("Demo template", icon="science",
                                   on_click=lambda: check_date_then(
                                       date_touched, exam_date,
-                                      lambda: initialize(name.value, form_info, False)))                             .props("outline").mark("initialize-demo")                             .tooltip("One question of each kind to replace, instead of an empty exam")
+                                      lambda: initialize(name.value, form_info, False))) \
+                            .props("outline").mark("initialize-demo") \
+                            .tooltip("One question of each kind to replace, instead of an empty exam")
                         ui.button("Initialize", icon="note_add",
                                   on_click=lambda: check_date_then(
                                       date_touched, exam_date,
-                                      lambda: initialize(name.value, form_info, True))).mark("initialize")                             .tooltip("An empty exam: the header only")
+                                      lambda: initialize(name.value, form_info, True))) \
+                            .mark("initialize") \
+                            .tooltip("An empty exam: the header only")
                 with ui.tab_panel("import").classes("p-2 gap-2"):
                     ui.label("Import existing .typ file: an exam already written in omr's Typst syntax (from another "
                              "working folder), taken as it is, without a check: its header and the images and other files it refers to are copied.") \
@@ -485,7 +492,8 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
         with theme.dialog("Is this the exam's date?", "md", ("Initialize anyway", "note_add", go, "primary")) as dialog:
             theme.status("warning", f"The date is still today's ({exam_date.value}): you never changed it. "
                                     "It is printed on page 1 of the exam.")
-            ui.label("Cancel to change it, or initialize now (the date can be edited in the Exam editor).")                 .classes("text-sm")
+            ui.label("Cancel to change it, or initialize now (the date can be edited in the Exam editor).") \
+                .classes("text-sm")
         open_once(dialog)
 
     def initialize(file: str, info: Callable[[], ExamInfo], empty: bool = False) -> None:

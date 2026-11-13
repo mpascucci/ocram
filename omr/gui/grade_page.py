@@ -152,10 +152,14 @@ def ai_tools() -> bool:
 INFO_DONE = "background-color: hsl(125, 50%, 88%)"   # the question and solution box while the answer is confirmed
 
 
-def one_line(text: str) -> str:
-    """A text on one line: its lines joined by "; " (blank lines and code fences left out)."""
-    return "; ".join(line.strip() for line in text.splitlines()
-                     if line.strip() and not line.strip().startswith("```"))
+def one_line(text: str) -> list[str]:
+    """The lines of a text (blank lines and code fences left out): the folded solution shows them side by side."""
+    return [line.strip() for line in text.splitlines() if line.strip() and not line.strip().startswith("```")]
+
+
+def solution_line_html(db, text: str) -> str:
+    """The lines of a solution on one HTML line, a space and a ";" between them; formulas as MathML."""
+    return '<span style="margin: 0 0.6em 0 0.1em">;</span>'.join(mathtext.html_line(db, line) for line in one_line(text))
 
 
 # the pen tool's handwriting (plan/10-tablet.md T3): the canvas at twice the scan resolution, the ink
@@ -357,6 +361,34 @@ def hand_route(hand_id: int):
 def page_pdf_file(copy: int, page: int) -> Path | None:
     """A page as scanned, as a one-page PDF (made once): None if it wasn't scanned."""
     return g.page_pdf(db(), copy, page, CTX.work / "gui" / "pages" / f"c{copy:03d}-p{page:02d}.pdf")
+
+
+def bookmark_button(copy: int, it: g.Item, props: str, mark: str) -> ui.button:
+    """The bookmark toggle of an answer (the bookmarks PDF of Export), icon only: filled when bookmarked."""
+    tips = {True: "Bookmarked: it is in the bookmarks PDF of Export. Click to remove",
+            False: "Bookmark this answer: it goes in the bookmarks PDF of Export"}
+    marked = g.is_bookmarked(db(), copy, it)
+
+    def toggle() -> None:
+        on = not g.is_bookmarked(db(), copy, it)
+        g.set_bookmark(db(), copy, it, on)
+        button.props(remove="outline unelevated")
+        button.props("icon=bookmark unelevated color=primary" if on else "icon=bookmark_border outline color=grey-8")
+        tip.set_text(tips[on])
+    button = ui.button(icon="bookmark" if marked else "bookmark_border", on_click=toggle) \
+        .props(("unelevated color=primary" if marked else "outline color=grey-8") + " " + props).mark(mark)
+    with button:
+        tip = ui.tooltip(tips[marked])
+    return button
+
+
+def zero_button(zero: bool, manual: bool, props: str, label: str, mark: str, on_click: Callable[[], None]) -> ui.button:
+    """The 0 points button of an answer (Grading and Compare): red and pressed when on, disabled under a
+    manual score. The caller redraws, so it only reports the click."""
+    return ui.button(label, icon="block", on_click=on_click) \
+        .props(("unelevated color=negative" if zero else "outline color=grey-8") + " " + props
+               + (" disable" if manual else "")) \
+        .mark(mark).tooltip("No points for this answer: struck through (0)")
 
 
 @app.get("/grade/page/{copy}/{page}.pdf")
@@ -650,6 +682,10 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         """Compare shows every answer: Hide confirmed is greyed meanwhile."""
         state["compare"] = on
         state["hide_switch"].set_enabled(not on)
+        if on:
+            state["info_holder"].classes(add="omr-sticky-info")   # the question card stays in view
+        else:
+            state["info_holder"].classes(remove="omr-sticky-info")
         refresh_answer()
 
     def step_item(delta: int) -> None:
@@ -684,6 +720,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         store = db()
         copies = store.graded_copies()
         colour = {"done": "#21ba45", "missing": "#d1d5db"}
+        marked = {(c, q + p) for c, q, p in g.bookmarked(store)}   # bookmarked answers: a star in the square
         rows = []
         for it in items:
             cells = []
@@ -691,10 +728,11 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 st = g.answer_status(store, c, it)
                 st = "missing" if st == "absent" and not scanned(store, c, it) else st
                 what = {"done": "confirmed", "missing": "page missing"}.get(st, "not confirmed")
+                star = (c, it.key) in marked
                 mark = " omr-here" if here == (it.key, c) else ""
                 cells.append(f'<div class="omr-cell{mark}" data-k="{html.escape(it.key)}" data-c="{c}" '
-                             f'title="{html.escape(it.label)}, copy {c}: {what}" '
-                             f'style="background: {colour.get(st, "#c10015")}"></div>')
+                             f'title="{html.escape(it.label)}, copy {c}: {what}{", bookmarked" if star else ""}" '
+                             f'style="background: {colour.get(st, "#c10015")}">{"★" if star else ""}</div>')
             rows.append(f'<span class="omr-row">{html.escape(it.label)}</span>{"".join(cells)}')
         # a CSS grid: the labels' column, then one column per copy, every square the same size
         head = "".join(f'<span class="omr-col">{c}</span>' for c in copies)
@@ -702,11 +740,14 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 f'<span></span>{head}{"".join(rows)}</div>')
 
     ui.add_css(""".omr-grid { --omr-cell: 18px; display: grid; gap: 2px; align-items: center; font-size: 11px; color: #555; }
-                  .omr-grid .omr-cell { width: var(--omr-cell); height: var(--omr-cell); border-radius: 2px; cursor: pointer; }
+                  .omr-grid .omr-cell { width: var(--omr-cell); height: var(--omr-cell); border-radius: 2px; cursor: pointer;
+                                        display: flex; align-items: center; justify-content: center;
+                                        color: #fff; font-size: 12px; line-height: 1; }   /* the bookmark star */
                   .omr-grid .omr-row { text-align: right; padding-right: 4px; white-space: nowrap; }
                   .omr-grid .omr-col { text-align: center; }
                   .omr-grid .omr-cell.omr-here { outline: 3px solid #1565c0; outline-offset: 1px; }
-                  .omr-minimap .omr-grid { --omr-cell: 10px; font-size: 8px; gap: 1px; }""")
+                  .omr-minimap .omr-grid { --omr-cell: 10px; font-size: 8px; gap: 1px; }
+                  .omr-minimap .omr-grid .omr-cell { font-size: 8px; }""")
 
     def status_grid() -> None:
         """The grid in a dialog. A click on a square opens that item at that copy."""
@@ -828,14 +869,13 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                         .props("flat dense").tooltip(f"Open page {page}: the whole page as scanned, in your PDF viewer")
             zero = g.is_zero(store, copy, it)
             # on the tablet: icons only, to fit
+            bookmark_button(copy, it, big, "bookmark")
             ui.button("" if mode else "Manual score", icon="bolt", on_click=lambda: toggle_manual(copy, it, refresh_answer)) \
                 .props(("unelevated color=primary" if manual is not None else "outline color=grey-8") + big) \
                 .mark("manual").tooltip("Type the score of this answer, in place of the marks (d)")
             if not it.separate:   # on a separate sheet: 0 is a manual score
-                ui.button("" if mode else "0 points", icon="block", on_click=lambda: set_zero(not zero)) \
-                    .props(("unelevated color=negative" if zero else "outline color=grey-8") + big
-                           + (" disable" if manual is not None else "")) \
-                    .mark("zero").tooltip("No points for this answer: struck through (0)")
+                zero_button(zero, manual is not None, big, "" if mode else "0 points", "zero",
+                            lambda: set_zero(not zero))
             done = score.status[it.key] == "done"
             state["done_button"] = ui.button("" if mode else "Confirm", icon="check",
                                              on_click=lambda: set_done(not done)) \
@@ -924,7 +964,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     .props("dense debounce=700").classes("w-20").tooltip("The weight of this item in the total, for every copy") \
                     .on("click.stop", lambda: None).on("keyup.stop", lambda: None)
                 if not mode and it.solution:   # folded, on the PC (not touch): the solution on one line
-                    ui.html(mathtext.html_line(db().db, one_line(it.solution))) \
+                    ui.html(solution_line_html(db().db, it.solution), sanitize=False) \
                         .classes("text-sm text-green-9 truncate min-w-0 grow") \
                         .tooltip(it.solution).mark("solution-line") \
                         .bind_visibility_from(box, "value", backward=lambda opened: not opened)
@@ -950,7 +990,20 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
 
     on_job_end(lambda: refresh_answer())
 
-    info()
+    # in Compare the question card stays under the sticky bar while the answers scroll (--omr-top: the
+    # header's and the bar's heights, set in the browser); unfolded, it scrolls inside its own height
+    ui.add_css(".omr-sticky-info { position: sticky; top: var(--omr-top, 56px); z-index: 9; max-height: 45vh; "
+               "overflow-y: auto; background: white; }")
+    client.on_connect(lambda: client.run_javascript("""const h = document.querySelector('.q-header');
+      const bar = document.querySelector('.omr-sticky');
+      const set = () => document.documentElement.style.setProperty('--omr-top',
+        ((h ? h.offsetHeight : 0) + (bar ? bar.offsetHeight : 0)) + 'px');
+      if (h) new ResizeObserver(set).observe(h);
+      if (bar) new ResizeObserver(set).observe(bar);
+      set();"""))
+    with ui.element("div").classes("w-full").mark("info-holder") as info_holder:
+        info()
+    state["info_holder"] = info_holder
 
     @ui.refreshable
     def answer() -> None:
@@ -1042,7 +1095,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     # item of the wrapping row (it goes below the image as a whole), its columns stacking
                     # only when the window is narrower than both
                     side = "w-72" if mode else "w-[27rem]"   # the text columns: wider on the desktop
-                    with ui.row().classes("gap-4 items-start"):
+                    with ui.row().classes("gap-4 items-start" + ("" if ai_tools() else " grow")):   # no comment box: the inputs widen, beside the image
                         if view.gaps:   # a fill the gaps: each gap's transcription beside its solution
                             gap_list(copy, it, view, buttons, retouch)
                         elif not view.sketch:   # a drawing: commented from its image, not transcribed
@@ -1116,11 +1169,10 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             else:
                 box.props(remove="bg-color")
 
-        with ui.column().classes("w-96 gap-1").mark("gap-list"):
+        # beside the comment box a fixed width; with the comment controls hidden, as wide as the row leaves
+        with ui.column().classes(("w-96" if ai_tools() else "grow w-96 max-w-4xl") + " gap-1").mark("gap-list"):
             with ui.element("div").classes("w-full items-center").style(
                     "display: grid; grid-template-columns: 2rem max-content 1fr; gap: 4px 12px"):
-                for head in ("", "Solution", "Transcription (model, may be wrong: editable)"):
-                    ui.label(head).classes("text-xs text-grey-7")
                 for gap in view.gaps:
                     _, solution = it.areas[gap.n - 1] if gap.n <= len(it.areas) else ("", "")
                     ui.label(f"{gap.n}.").classes("text-sm text-grey-7")
@@ -1134,11 +1186,13 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                         retouch()
                         tint(box, n)
                     box.on_value_change(edited)
-            ui.space()   # Transcribe at the bottom, level with Auto comment (the row stretches the column)
-            with ui.row().classes("items-center gap-1"):
-                buttons.append(ui.button("Transcribe", icon="subject", on_click=lambda: transcribe_one(copy, it, view))
-                               .props("flat dense"))
-                copy_button(lambda: "\n".join(g.transcription(db(), copy, it, gap.n) or "" for gap in view.gaps))
+                # the buttons under the inputs, in their column (empty cells under the number and the solution)
+                ui.element("div")
+                ui.element("div")
+                with ui.row().classes("items-center gap-1"):
+                    buttons.append(ui.button("Transcribe", icon="subject",
+                                             on_click=lambda: transcribe_one(copy, it, view)).props("flat dense"))
+                    copy_button(lambda: "\n".join(g.transcription(db(), copy, it, gap.n) or "" for gap in view.gaps))
 
     def paged_answer(copy: int, it: g.Item, views: list, marks, comments, hands, buttons: list) -> None:
         """An item made of answer pages (page_mode): one page at a time, its transcription to the right of
@@ -1506,14 +1560,15 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                         else:
                             ui.label(f"{points:.2f} / {it.weight:g} w.pts").classes("text-sm")
                         ui.space()
+                        bookmark_button(c, it, "dense" + big, f"bookmark-{c}")
                         ui.button(icon="bolt", on_click=lambda: toggle_manual(c, it, lambda: redraw(c))) \
                             .props(("unelevated color=primary" if manual is not None else "outline color=grey-8")
                                    + " dense" + big).mark(f"manual-{c}") \
                             .tooltip("Type the score of this answer, in place of the marks")
                         if not it.separate:
-                            ui.switch("0 points", value=g.is_zero(store, c, it),
-                                      on_change=lambda e: switched(c, "zero", e.value)) \
-                                .props("dense color=negative" + (" disable" if manual is not None else ""))
+                            zero = g.is_zero(store, c, it)
+                            zero_button(zero, manual is not None, "dense" + big, "", f"zero-{c}",
+                                        lambda zero=zero: switched(c, "zero", not zero))
                         ui.switch("Confirm", value=score.status[it.key] == "done",
                                   on_change=lambda e: switched(c, "done", e.value)) \
                             .props("dense color=positive" + ("" if g.can_confirm(store, c, it) else " disable"))

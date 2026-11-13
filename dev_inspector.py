@@ -1,10 +1,11 @@
 """Development only (imported by dev_gui.py, never by the package): Alt+click on any element of
 the app copies one line saying what it is and where the code that made it is, to paste to Claude:
 
-    Export > HTML | button "Preview" | omr/gui/export_page.py:412 <- omr/gui/page_helpers.py:55 | c87
+    {Export > HTML | button "Preview" | omr/gui/export_page.py:412 <- omr/gui/page_helpers.py:55 | c87}
 
 Every NiceGUI element records the omr/ lines that created it (the first frames outside NiceGUI);
 the page asks the server for them by client and element id. Hold Alt to see the element outlined.
+Ctrl+Shift+click does the same and adds the element's HTML after the line.
 """
 
 import sys
@@ -27,15 +28,17 @@ JS = """
   let last = null;
   const target = (e) => e.target.closest('[id^="c"]');
   const clear = () => { if (last) last.classList.remove('dev-inspect-hover'); last = null; };
+  const asked = (e) => e.altKey || (e.ctrlKey && e.shiftKey);   // Alt, or Ctrl+Shift (which adds the HTML)
   document.addEventListener('mouseover', (e) => {
     clear();
-    if (!e.altKey) return;
+    if (!asked(e)) return;
     last = target(e);
     if (last) last.classList.add('dev-inspect-hover');
   }, true);
-  document.addEventListener('keyup', (e) => { if (e.key === 'Alt') clear(); }, true);
+  document.addEventListener('keyup', (e) => { if (['Alt', 'Control', 'Shift'].includes(e.key)) clear(); }, true);
   document.addEventListener('click', async (e) => {
-    if (!e.altKey) return;
+    if (!asked(e)) return;
+    const withHtml = e.ctrlKey && e.shiftKey;
     const el = target(e);
     if (!el) return;
     e.preventDefault(); e.stopPropagation();
@@ -43,10 +46,12 @@ JS = """
     const where = await fetch(`/_dev/inspect?client=${window.clientId}&id=${id}`).then(r => r.json());
     const tabs = [...document.querySelectorAll('.q-tab--active')].map(t => t.innerText.trim()).filter(Boolean);
     const text = (el.getAttribute('aria-label') || el.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 60);
-    const line = [tabs.join(' > ') || '(no tab)', `${where.type} "${text}"`, where.site, `c${id}`].join(' | ');
-    try { await navigator.clipboard.writeText(line); } catch (err) { console.log('clipboard refused', err); }
-    console.log(line);
-    window.Quasar && window.Quasar.Notify.create({message: 'Copied: ' + line, timeout: 4000});
+    const line = '{' + [tabs.join(' > ') || '(no tab)', `${where.type} "${text}"`, where.site, `c${id}`].join(' | ') + '}';
+    // Ctrl+Shift+click: the element's HTML follows the line (cut at 4000 characters)
+    const copied = withHtml ? line + '\\n' + el.outerHTML.slice(0, 4000) : line;
+    try { await navigator.clipboard.writeText(copied); } catch (err) { console.log('clipboard refused', err); }
+    console.log(copied);
+    window.Quasar && window.Quasar.Notify.create({message: 'Copied: ' + line + (withHtml ? ' + HTML' : ''), timeout: 4000});
   }, true);
 })();
 </script>

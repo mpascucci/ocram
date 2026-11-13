@@ -1,6 +1,6 @@
 """The loose match of dry numerical answers (setting `loose_numbers`): numbers are compared on value.
 
-A solution `0.9834` accepts anything from `0.9833` to `0.9835` (one unit of its last digit), and
+A solution `0.9834` accepts `0.98340` or `0.98341` (what rounds to it) but not `0.9835`, and
 `45.6%` accepts `0.456`. The numbers are read whatever their form: decimal comma or point,
 thousands separators, `.5`, `1.2e-3`, `1.2×10^-3`, a `%` (divided by 100), a fraction `1/2`. The text
 around the numbers (symbols, units) must be equal. A whole-number solution (`12`) is never loosened:
@@ -79,7 +79,9 @@ def _close(solution: Number, answer: Number, fewer_digits: bool) -> bool:
     tolerance = solution.ulp if solution.ulp is not None else answer.ulp
     if tolerance is None:   # two fractions
         return abs(solution.value - answer.value) <= Decimal("1e-12")
-    if abs(solution.value - answer.value) <= tolerance:
+    # the same value: an answer with more digits rounds to the solution (half a unit of its last
+    # digit), a different last digit (0.9835 for 0.9834) does not match
+    if abs(solution.value - answer.value) <= tolerance / 2:
         return True
     # an answer with fewer digits is the solution correctly rounded to the answer's last digit
     # (0.12 or 0.43 for 0.121 or 0.429); not a whole number (1 for 0.9834)
@@ -97,9 +99,9 @@ def without_spaces(solution: str, answer: str) -> str:
 
 
 def same_numbers(solution: str, answer: str, fewer_digits: bool = False) -> bool:
-    """The two texts (already in the neutral form of `model_reading`) hold the same numbers, within
-    one unit of the solution's last digit (`fewer_digits`: or the answer is the solution correctly
-    rounded to fewer digits), in the same text. Spaces inside a dry numerical answer don't count."""
+    """The two texts (already in the neutral form of `model_reading`) hold the same numbers (an
+    answer with more digits must round to the solution; `fewer_digits`: or the answer is the
+    solution correctly rounded to fewer digits), in the same text. Spaces inside a dry numerical answer don't count."""
     answer = without_spaces(solution, answer)
     skeleton_s, numbers_s = numbers_of(solution)
     skeleton_a, numbers_a = numbers_of(answer)
