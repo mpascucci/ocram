@@ -266,6 +266,36 @@ def done_dialog(done: str, name: str, missing: str) -> None:
     ui.run_javascript("history.replaceState(null, '', '/generate')")   # a reload doesn't show it again
 
 
+def clear_dialog(folder: Path) -> None:
+    """Clear folder: everything in the working folder deleted, after a warning. Not undoable."""
+    problem = clear_problem(folder)
+    if problem:
+        ui.notify(f"Not cleared: {problem}", type="negative", multi_line=True)
+        return
+    entries = sorted(p.name + ("/" if p.is_dir() else "") for p in folder.iterdir())
+
+    def apply() -> None:
+        try:
+            n = clear_folder(folder)
+        except (OSError, ValueError) as e:
+            ui.notify(f"Not cleared: {e}", type="negative", multi_line=True)
+            return
+        ui.notify(f"Folder cleared: {n} items deleted")
+        ui.navigate.to("/generate")
+
+    with theme.dialog("Clear the working folder?", "md", ("Delete everything", "delete_forever", apply, "negative")) as dialog:
+        ui.label(str(folder)).classes("text-sm font-mono")
+        if entries:
+            ui.label(f"All {len(entries)} items in it are deleted for good (not the Recycle Bin): "
+                     "the exam source, the PDFs, the class list, the scans and what was read from them, "
+                     "the grading.").classes("text-sm")
+            ui.label(", ".join(entries[:30]) + (" …" if len(entries) > 30 else "")).classes("text-xs text-grey-7")
+        else:
+            ui.label("The folder is already empty.").classes("text-sm")
+        theme.status("warning", "This cannot be undone.")
+    open_once(dialog)
+
+
 @ui.page("/generate")
 def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
     theme.apply("generate")
@@ -302,7 +332,7 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
         if folder:
             line = theme.folder_line(folder, lambda: pick_path(above(folder), use))   # the chosen folder is used at once
             with line:
-                ui.button("Clear folder", icon="delete_forever", on_click=lambda: clear_dialog()) \
+                ui.button("Clear folder", icon="delete_forever", on_click=lambda: clear_dialog(folder)) \
                     .props("flat dense color=negative").mark("clear-folder") \
                     .tooltip("Delete everything in this working folder (asked first)")
         else:
@@ -313,35 +343,6 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
                       on_click=lambda: pick_path(above(path.value), lambda p: (path.set_value(p), use(p)))).props("outline")
             ui.button("Use", icon="check", on_click=lambda: use(path.value))
         chooser.set_visibility(folder is None)
-
-    def clear_dialog() -> None:
-        """Clear folder: everything in the working folder deleted, after a warning. Not undoable."""
-        problem = clear_problem(folder)
-        if problem:
-            ui.notify(f"Not cleared: {problem}", type="negative", multi_line=True)
-            return
-        entries = sorted(p.name + ("/" if p.is_dir() else "") for p in folder.iterdir())
-
-        def apply() -> None:
-            try:
-                n = clear_folder(folder)
-            except (OSError, ValueError) as e:
-                ui.notify(f"Not cleared: {e}", type="negative", multi_line=True)
-                return
-            ui.notify(f"Folder cleared: {n} items deleted")
-            ui.navigate.to("/generate")
-
-        with theme.dialog("Clear the working folder?", "md", ("Delete everything", "delete_forever", apply, "negative")) as dialog:
-            ui.label(str(folder)).classes("text-sm font-mono")
-            if entries:
-                ui.label(f"All {len(entries)} items in it are deleted for good (not the Recycle Bin): "
-                         "the exam source, the PDFs, the class list, the scans and what was read from them, "
-                         "the grading.").classes("text-sm")
-                ui.label(", ".join(entries[:30]) + (" …" if len(entries) > 30 else "")).classes("text-xs text-grey-7")
-            else:
-                ui.label("The folder is already empty.").classes("text-sm")
-            theme.status("warning", "This cannot be undone.")
-        open_once(dialog)
 
     def use(value: str) -> None:
         if A.choose_exam_dir(value, "generate") is not None:
