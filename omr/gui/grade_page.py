@@ -421,6 +421,70 @@ def page_pdf_route(copy: int, page: int):
     return FileResponse(pdf, media_type="application/pdf")
 
 
+# the grading page's styles (added by grade_page, each where it was)
+# the answer header: on one line (scrolling sideways if needed), on a tablet wrapping
+# the tools in groups, a space before each: errors (X ~ stamp), comments (comment note pen), eraser
+# (the buttons' order in TOUCH_TOOLS, and in TOOLS on a computer)
+TOOL_GROUPS_CSS = """.omr-groups-touch .q-btn:nth-child(4), .omr-groups-touch .q-btn:nth-child(5),
+                  .omr-groups-touch .q-btn:nth-child(7), .omr-groups-pc .q-btn:nth-child(3),
+                  .omr-groups-pc .q-btn:nth-child(4), .omr-groups-pc .q-btn:nth-child(5),
+                  .omr-groups-pc .q-btn:nth-child(6), .omr-sep { margin-left: 18px; }
+                  /* a thin vertical line in the middle of each gap between the groups */
+                  .omr-groups-touch .q-btn:nth-child(4)::after, .omr-groups-touch .q-btn:nth-child(5)::after,
+                  .omr-groups-touch .q-btn:nth-child(7)::after, .omr-groups-pc .q-btn:nth-child(3)::after,
+                  .omr-groups-pc .q-btn:nth-child(4)::after, .omr-groups-pc .q-btn:nth-child(5)::after,
+                  .omr-groups-pc .q-btn:nth-child(6)::after { content: ''; position: absolute; left: -9px; top: 20%;
+                      height: 60%; width: 1px; background: #bdbdbd; pointer-events: none; }"""
+# a tablet (or its preview): no hover on a tablet, a tooltip would stay after a tap;
+# no pinch zoom and no pull-to-refresh on the page (two fingers change the item; zoom: its dialog)
+TOUCH_CSS = """html, body { touch-action: pan-x pan-y; overscroll-behavior-y: none; }
+                      .omr-answer-image { touch-action: pan-x pan-y; }
+                      .q-toggle__inner, .q-btn-toggle .q-btn { min-height: 44px; }
+                      .q-tooltip { display: none !important; }
+                      .omr-tools { gap: 8px; box-shadow: none; }
+                      .omr-tools .q-btn { border-radius: 4px !important; box-shadow: 0 1px 3px rgba(0,0,0,.25); }"""
+# dragging an error marker over an answer (X and ~ tools) must not select the image: no blue selection
+NO_SELECT_CSS = (".omr-answer-image, .omr-answer-image * { user-select: none; -webkit-user-select: none; "
+                 "-webkit-user-drag: none; }")
+# the answer header never squeezed: nothing shrinks or wraps, the page scrolls sideways instead
+ANSWER_HEAD_CSS = """.omr-answer-head { min-width: max-content; }
+                  .omr-answer-head > * { flex-shrink: 0; white-space: nowrap; }"""
+# the status grid (status_grid, the minimap)
+GRID_CSS = """.omr-grid { --omr-cell: 18px; display: grid; gap: 2px; align-items: center; font-size: 11px; color: #555; }
+                  .omr-grid .omr-cell { width: var(--omr-cell); height: var(--omr-cell); border-radius: 2px; cursor: pointer;
+                                        display: flex; align-items: center; justify-content: center;
+                                        color: #fff; font-size: 12px; line-height: 1; }   /* the bookmark star */
+                  .omr-grid .omr-row { text-align: right; padding-right: 4px; white-space: nowrap; }
+                  .omr-grid .omr-col { text-align: center; }
+                  .omr-grid .omr-cell.omr-here { outline: 3px solid #1565c0; outline-offset: 1px; }
+                  .omr-minimap .omr-grid { --omr-cell: 10px; font-size: 8px; gap: 1px; }
+                  .omr-minimap .omr-grid .omr-cell { font-size: 8px; }"""
+# the bar that stays under the header while the answer scrolls: item, progress, tools; then
+# the answer header (its top: the header's height, set in the browser)
+STICKY_CSS = ".omr-sticky { position: sticky; top: var(--omr-header, 56px); z-index: 10; }"
+# the question and solution card's header: a lighter hover and focus shade than Quasar's (too close to the page grey)
+INFO_HOVER_CSS = (".omr-info .q-item:hover > .q-focus-helper, .omr-info .q-item.q-manual-focusable--focused > .q-focus-helper"
+                  " { opacity: 0.02 !important; }")
+# the highlighted transcription (CodeMirror): as tall as its text, like the box it replaces
+TRANSCRIPTION_CSS = (".omr-trans.nicegui-codemirror, .omr-trans .cm-editor { height: auto !important; }"
+                     ".omr-trans .cm-editor { background: #ffffff; border: 1px solid #c2c2c2; border-radius: 4px; }"
+                     ".omr-trans .cm-content { font-size: 0.875rem; }"
+                     ".omr-trans-tall .cm-editor { min-height: 12rem; max-height: 40vh; }")
+# buttons that lose their text in a small window (icon only, their tooltip says what they are)
+# (inside `@layer overrides`: NiceGUI puts Quasar's `!important` rules, `.block { display: block !important }`,
+# in a later layer, and among important declarations an earlier layer wins, an unlayered one loses)
+RESPONSIVE_CSS = ("@layer overrides { @media (max-width: 1280px) { .omr-resp .q-btn__content > span.block "
+                  "{ display: none !important; } .omr-resp .q-icon.on-left { margin-right: 0; } } }")
+# and when the answer header does not fit the sticky bar (the Process panel, the page's maximum width, a long
+# label): the browser measures it and puts the class `omr-compact` on the bar (it remembers the width the
+# header had with its labels, to bring them back once the bar is that wide again)
+# and when even the icons do not fit: the header wraps between its three parts (class `omr-wrap`)
+COMPACT_CSS = ("@layer overrides { .omr-bar.omr-compact .omr-resp .q-btn__content > span.block "
+               "{ display: none !important; } .omr-bar.omr-compact .omr-resp .q-icon.on-left { margin-right: 0; } "
+               ".omr-bar.omr-wrap .omr-answer-head { min-width: 0 !important; flex-wrap: wrap !important; "
+               "row-gap: 4px; } }")
+
+
 @ui.page("/grade")
 def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     theme.apply("correct")
@@ -430,36 +494,14 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     mode = "tablet" if tablet.is_tablet(client.request) else "preview" if touch else ""
     header("Grading", touch=mode)
     big = " size=lg" if mode else ""
-    # the answer header: on one line (scrolling sideways if needed), on a tablet wrapping
-    # the tools in groups, a space before each: errors (X ~ stamp), comments (comment note pen), eraser
-    # (the buttons' order in TOUCH_TOOLS, and in TOOLS on a computer)
-    ui.add_css(""".omr-groups-touch .q-btn:nth-child(4), .omr-groups-touch .q-btn:nth-child(5),
-                  .omr-groups-touch .q-btn:nth-child(7), .omr-groups-pc .q-btn:nth-child(3),
-                  .omr-groups-pc .q-btn:nth-child(4), .omr-groups-pc .q-btn:nth-child(5),
-                  .omr-groups-pc .q-btn:nth-child(6), .omr-sep { margin-left: 18px; }
-                  /* a thin vertical line in the middle of each gap between the groups */
-                  .omr-groups-touch .q-btn:nth-child(4)::after, .omr-groups-touch .q-btn:nth-child(5)::after,
-                  .omr-groups-touch .q-btn:nth-child(7)::after, .omr-groups-pc .q-btn:nth-child(3)::after,
-                  .omr-groups-pc .q-btn:nth-child(4)::after, .omr-groups-pc .q-btn:nth-child(5)::after,
-                  .omr-groups-pc .q-btn:nth-child(6)::after { content: ''; position: absolute; left: -9px; top: 20%;
-                      height: 60%; width: 1px; background: #bdbdbd; pointer-events: none; }""")
+    ui.add_css(TOOL_GROUPS_CSS)
     head_classes = "items-center gap-2 w-full" if mode else "omr-answer-head items-center gap-1 w-full no-wrap"
     if mode == "tablet":   # Add to Home Screen: the app's name, blue icon, no browser bars
         ui.add_head_html(tablet.PWA_HEAD)
-    if mode:   # no hover on a tablet: a tooltip would stay after a tap
-        # no pinch zoom and no pull-to-refresh on the page (two fingers change the item; zoom: its dialog)
-        ui.add_css("""html, body { touch-action: pan-x pan-y; overscroll-behavior-y: none; }
-                      .omr-answer-image { touch-action: pan-x pan-y; }
-                      .q-toggle__inner, .q-btn-toggle .q-btn { min-height: 44px; }
-                      .q-tooltip { display: none !important; }
-                      .omr-tools { gap: 8px; box-shadow: none; }
-                      .omr-tools .q-btn { border-radius: 4px !important; box-shadow: 0 1px 3px rgba(0,0,0,.25); }""")
-    # dragging an error marker over an answer (X and ~ tools) must not select the image: no blue selection
-    ui.add_css(".omr-answer-image, .omr-answer-image * { user-select: none; -webkit-user-select: none; "
-               "-webkit-user-drag: none; }")
-    # the answer header never squeezed: nothing shrinks or wraps, the page scrolls sideways instead
-    ui.add_css(""".omr-answer-head { min-width: max-content; }
-                  .omr-answer-head > * { flex-shrink: 0; white-space: nowrap; }""")
+    if mode:
+        ui.add_css(TOUCH_CSS)
+    ui.add_css(NO_SELECT_CSS)
+    ui.add_css(ANSWER_HEAD_CSS)
     if mode == "tablet" and (not has_work() or g.grading_blocked(db())):
         # the steps before Grading are done on the PC: this page shows them when they are
         why = g.grading_blocked(db()) if has_work() else "Choose the working folder and read the scans"
@@ -766,15 +808,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         return (f'<div class="omr-grid" style="grid-template-columns: auto repeat({len(copies)}, var(--omr-cell))">'
                 f'<span></span>{head}{"".join(rows)}</div>')
 
-    ui.add_css(""".omr-grid { --omr-cell: 18px; display: grid; gap: 2px; align-items: center; font-size: 11px; color: #555; }
-                  .omr-grid .omr-cell { width: var(--omr-cell); height: var(--omr-cell); border-radius: 2px; cursor: pointer;
-                                        display: flex; align-items: center; justify-content: center;
-                                        color: #fff; font-size: 12px; line-height: 1; }   /* the bookmark star */
-                  .omr-grid .omr-row { text-align: right; padding-right: 4px; white-space: nowrap; }
-                  .omr-grid .omr-col { text-align: center; }
-                  .omr-grid .omr-cell.omr-here { outline: 3px solid #1565c0; outline-offset: 1px; }
-                  .omr-minimap .omr-grid { --omr-cell: 10px; font-size: 8px; gap: 1px; }
-                  .omr-minimap .omr-grid .omr-cell { font-size: 8px; }""")
+    ui.add_css(GRID_CSS)
 
     def status_grid() -> None:
         """The grid in a dialog. A click on a square opens that item at that copy."""
@@ -925,30 +959,11 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         if st:   # the student, on a line of their own below
             ui.label(f"{st['first_name']} {st['last_name']}").classes("text-xl font-bold text-grey-9 px-2")
 
-    # the bar that stays under the header while the answer scrolls: item, progress, tools; then
-    # the answer header (its top: the header's height, set in the browser)
-    ui.add_css(".omr-sticky { position: sticky; top: var(--omr-header, 56px); z-index: 10; }")
-    # the question and solution card's header: a lighter hover and focus shade than Quasar's (too close to the page grey)
-    ui.add_css(".omr-info .q-item:hover > .q-focus-helper, .omr-info .q-item.q-manual-focusable--focused > .q-focus-helper"
-               " { opacity: 0.02 !important; }")
-    # the highlighted transcription (CodeMirror): as tall as its text, like the box it replaces
-    ui.add_css(".omr-trans.nicegui-codemirror, .omr-trans .cm-editor { height: auto !important; }"
-               ".omr-trans .cm-editor { background: #ffffff; border: 1px solid #c2c2c2; border-radius: 4px; }"
-               ".omr-trans .cm-content { font-size: 0.875rem; }"
-               ".omr-trans-tall .cm-editor { min-height: 12rem; max-height: 40vh; }")
-    # buttons that lose their text in a small window (icon only, their tooltip says what they are)
-    # (inside `@layer overrides`: NiceGUI puts Quasar's `!important` rules, `.block { display: block !important }`,
-    # in a later layer, and among important declarations an earlier layer wins, an unlayered one loses)
-    ui.add_css("@layer overrides { @media (max-width: 1280px) { .omr-resp .q-btn__content > span.block "
-               "{ display: none !important; } .omr-resp .q-icon.on-left { margin-right: 0; } } }")
-    # and when the answer header does not fit the sticky bar (the Process panel, the page's maximum width, a long
-    # label): the browser measures it and puts the class `omr-compact` on the bar (it remembers the width the
-    # header had with its labels, to bring them back once the bar is that wide again)
-    # and when even the icons do not fit: the header wraps between its three parts (class `omr-wrap`)
-    ui.add_css("@layer overrides { .omr-bar.omr-compact .omr-resp .q-btn__content > span.block "
-               "{ display: none !important; } .omr-bar.omr-compact .omr-resp .q-icon.on-left { margin-right: 0; } "
-               ".omr-bar.omr-wrap .omr-answer-head { min-width: 0 !important; flex-wrap: wrap !important; "
-               "row-gap: 4px; } }")
+    ui.add_css(STICKY_CSS)
+    ui.add_css(INFO_HOVER_CSS)
+    ui.add_css(TRANSCRIPTION_CSS)
+    ui.add_css(RESPONSIVE_CSS)
+    ui.add_css(COMPACT_CSS)
     client.on_connect(lambda: client.run_javascript("""const h = document.querySelector('.q-header');
       if (h) new ResizeObserver(() => document.documentElement.style.setProperty('--omr-header',
         h.offsetHeight + 'px')).observe(h);
