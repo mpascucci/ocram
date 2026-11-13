@@ -1120,6 +1120,358 @@ def sub_form(sub: E.Sub, nm: str, write, block_list, source: Path, relabel=lambd
                     (f"{nm}-solution", f"{nm}-solution-typst"))
 
 
+# -- The header card --------------------------------------------------------------------------
+def header_block(k: int, b: E.Block, folder: Path | None, source: Path, state: dict, edit, save_source) -> None:
+    """The exam's details (the #show: exam.with(...) header), folded at first, its summary in
+    the fold's title: fields in three groups (the titles; the exam identifier, read-only once
+    copies were made; the instructions box), each writing only its own argument; an argument
+    the fields can't read stays Typst in its place. Typst (a switch) edits the whole header;
+    a header the fields can't read opens there with the reason, and Save refuses (the view
+    stays Visual) until it is fixed."""
+    lead = b.text[:len(b.text) - len(b.text.lstrip())]
+    trail = b.text[len(b.text.rstrip()):] if b.text.strip() else ""
+    made = print_pdf(source).exists()   # copies were made: the exam copies PDF is there
+
+    def locked() -> bool:   # copies were made, and the lock wasn't overridden (Unlock, this page only)
+        return bool(made) and not state.get("codes_unlocked")
+
+    def text() -> str:
+        return state["blocks"][k].text
+
+    def set_text(new: str) -> None:
+        block = state["blocks"][k]
+        if new != block.text:
+            edit(k, dataclasses.replace(block, text=new))
+            check()
+            summary.set_text(header_summary(new))
+
+    def set_arg(name: str, value: str | None) -> None:
+        set_text(E.set_header_arg(text(), name, value))
+
+    def typed(value: str) -> None:   # the whole header as Typst
+        set_text(lead + (value or "").strip() + trail)
+        cm.decorations = typst_colours((value or "").strip())
+
+    def check() -> None:
+        try:
+            safe_parse(E.write(state["blocks"]))
+            state["header_problem"] = None if E.header_args(text()) is not None \
+                else "the fields can't read #show: exam.with(...)"
+        except E.EditorError as e:
+            state["header_problem"] = str(e)
+        problem.set_text(f"❌ {state['header_problem']}: fix it here (Save waits)" if state["header_problem"] else "")
+        problem.set_visibility(bool(state["header_problem"]))
+
+    def as_typst(value: bool) -> None:
+        state["header_typst"] = value
+        if value:
+            cm.value = text().strip()
+        else:
+            fields.refresh()
+        cm.set_visibility(value)
+        fields_box.set_visibility(not value)
+
+    def group_title(title: str, note: str = "") -> None:
+        with ui.row().classes("items-baseline gap-2 pt-1"):
+            ui.label(title).classes("text-xs uppercase tracking-wide text-grey-6")
+            if note:
+                ui.label(note).classes("text-xs text-grey-6")
+
+    def string_field(name: str, label: str, classes: str, tip: str, placeholder: str = "") -> None:
+        arg = E.header_args(text()).get(name)
+        value = E.header_string(arg)
+        if value is None:   # more than a string: Typst, as written
+            box = ui.input(f"{label} (Typst)", value=arg.written,
+                           on_change=lambda e: set_arg(name, (e.value or "").strip() or None)) \
+                .props("outlined dense stack-label").classes(classes + " font-mono").mark(f"header-{name}")
+        else:
+            box = ui.input(label, value=value, placeholder=placeholder,
+                           on_change=lambda e: set_arg(name, E.quote(e.value) if (e.value or "").strip() else None)) \
+                .props("outlined dense" + (" stack-label" if placeholder else "")).classes(classes) \
+                .mark(f"header-{name}")
+        with box:
+            ui.tooltip(tip).classes("whitespace-pre-line")
+
+    def date_field() -> None:
+        """The exam's date (`date: "2026-12-15"`, printed after the title): a calendar; empty, none."""
+        arg = E.header_args(text()).get("date")
+        value = E.header_string(arg)
+        if value is None or (value and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value)):   # Typst, as written
+            ui.input("Date (Typst)", value=arg.written,
+                     on_change=lambda e: set_arg("date", (e.value or "").strip() or None)) \
+                .props("outlined dense stack-label").classes("w-44 shrink-0 font-mono").mark("header-date")
+            return
+
+        def chosen(new: str | None) -> None:   # written once whole (or emptied)
+            if new is None or re.fullmatch(r"\d{4}-\d{2}-\d{2}", new):
+                set_arg("date", E.quote(new) if new else None)
+        box = ui.input("Date", value=value, on_change=lambda e: chosen((e.value or "").strip() or None)) \
+            .props("outlined dense clearable mask='####-##-##'").classes("w-44 shrink-0").mark("header-date")
+        with box:
+            ui.tooltip("The exam's date, printed after the title on page 1 (empty: none)")
+            with box.add_slot("append"):
+                with ui.icon("event").classes("cursor-pointer"):
+                    with ui.menu() as menu:
+                        ui.date(mask="YYYY-MM-DD").bind_value(box).on_value_change(lambda: menu.close())
+
+    def session_field(shown) -> None:
+        """The course session (`session: 2`, a whole number), the end of the exam identifier when there is one;
+        empty, none. Locked with the codes once copies were made."""
+        arg = E.header_args(text()).get("session")
+        if arg is not None and not re.fullmatch(r"\d+", arg.written):   # Typst, as written
+            box = ui.input("Session (Typst)", value=arg.written,
+                           on_change=lambda e: (set_arg("session", (e.value or "").strip() or None), shown())) \
+                .props("outlined dense stack-label").classes("w-32 font-mono").mark("header-session")
+        else:
+            box = ui.number("Session", value=int(arg.written) if arg else None, min=1, step=1, format="%d",
+                            on_change=lambda e: (set_arg("session", str(int(e.value)) if e.value and e.value >= 1
+                                                         else None), shown())) \
+                .props("outlined dense stack-label").classes("w-28 font-mono").mark("header-session")
+        box.validation = lambda v: None   # nothing to check, but the line under it is kept free like the code boxes'
+        if locked():
+            box.disable()
+        with box:
+            ui.tooltip("Copies were made with this identifier: changing it now, the printed QR codes would "
+                       "no longer match the exam" if locked() else
+                       "Optional, a whole number (e.g. 2): follows the course code in the exam identifier, in every "
+                       "page's QR code")
+
+    def language_field() -> None:
+        """The exam's code language (`code-language: "python"`): how inline code and code blocks without
+        a language are highlighted; a combo box of the languages Typst knows. Python, the style's default, is
+        not written (the argument removed)."""
+        arg = E.header_args(text()).get("code-language")
+        value = E.header_string(arg)
+        if value is None:   # more than a string: Typst, as written
+            ui.input("Code language (Typst)", value=arg.written,
+                     on_change=lambda e: set_arg("code-language", (e.value or "").strip() or None)) \
+                .props("outlined dense stack-label").classes("w-44 shrink-0 font-mono").mark("header-code-language")
+            return
+        current = value or "python"
+        languages = LISTING_LANGUAGES if current in LISTING_LANGUAGES else {current: current} | LISTING_LANGUAGES
+
+        def chosen(new: str) -> None:
+            set_arg("code-language", None if new == "python" else E.quote(new))
+        with ui.select(languages, value=current, label="Code language", with_input=True, new_value_mode="add-unique",
+                       on_change=lambda e: chosen(re.sub(r"[^\w+#.-]", "", e.value or "") or "python")) \
+                .props("outlined dense").classes("w-44 shrink-0").mark("header-code-language"):
+            ui.tooltip("How code is highlighted when it names no language: `inline code` and code blocks "
+                       "without a tag (a block's own tag, ```java, wins). Plain text: no highlighting")
+
+    def code_field(name: str, label: str, example: str, shown) -> None:
+        value = E.header_string(E.header_args(text()).get(name))
+
+        def changed(e) -> None:
+            v = (e.value or "").strip().upper()   # the box capitalises what is typed
+            if E.CODE.fullmatch(v):
+                set_arg(name, E.quote(v))
+                shown()
+        box = ui.input(label, value=value if value is not None else "", placeholder=example, on_change=changed) \
+            .props("outlined dense stack-label").classes("w-28 font-mono") \
+            .mark(f"header-{name}")
+        capital_code(box)
+        if value is None or locked():
+            box.disable()
+        with box:
+            ui.tooltip("Copies were made with this code: changing it now, the printed QR codes would "
+                       "no longer match the exam" if locked() else
+                       f"Capitals and digits only (e.g. {example}): it goes in every page's QR code")
+
+    def unlock_dialog() -> None:
+        """The codes locked since copies were made: unlocked after a warning; refused once scans were
+        read with those copies (grading uses them)."""
+        if snapshot.read_with(folder) is not None:
+            ui.notify("Scans were already read with the printed copies: their codes can't change any more.",
+                      type="negative", multi_line=True)
+            return
+
+        def unlock() -> None:
+            state["codes_unlocked"] = True
+            fields.refresh()
+        with theme.dialog("Unlock the exam identifier?", "md",
+                          ("Unlock", "lock_open", unlock, "negative")) as dialog:
+            ui.label(f"Copies were made on {str(made).replace('T', ' ')}. The exam identifier (course, term "
+                     "and exam codes, and the session) is printed in the QR code of every page.").classes("text-sm")
+            theme.status("warning", "If a code changes, copies already printed can't be read: their QR codes "
+                                    "no longer match the exam. Make the exam copies PDF again and print every "
+                                    "copy again; throw away the old ones.")
+            ui.label("Unlock only if no copies were handed out yet.").classes("text-sm font-bold")
+        open_once(dialog)
+
+    def identifier() -> str:
+        return E.exam_identifier(text(), "?")
+
+    def id_label_row() -> None:
+        """What the identifier line on page 1 asks for, ID or Email, where the class list doesn't decide it (no
+        class list, copies without names, a list without that column): exam.toml's id_label, and the user
+        settings' default of new exams. With a class list its own label is shown instead (chosen with the
+        list). Locked with the codes once copies were made (the label's width moves the identifier box); a
+        new one builds again."""
+        folder = source.parent
+        current = identifier_label(folder)
+
+        def pick(value: str) -> None:
+            if value == current:
+                return
+            save_config(folder, config(folder) | {"id_label": value})
+            A.CTX.settings["id_label"] = value   # the default of the next new exam
+            settings.save(A.CTX.settings)
+            fields.refresh()
+            if not STEP["running"]:
+                save_source(build=True)
+        with ui.row().classes("items-center gap-3 no-wrap pb-1"):
+            ui.label("Students write their").classes("text-sm text-grey-8")
+            if roster_path(folder) is not None:
+                ui.label(f"{current} (the class list's label)").classes("text-sm font-medium") \
+                    .mark("header-id-label").tooltip("Chosen with the class list (Generate > Class list)")
+                return
+            toggle = ui.toggle(list(settings.ID_LABELS), value=current if current in settings.ID_LABELS else None,
+                               on_change=lambda e: e.value and pick(e.value)) \
+                .props("dense no-caps unelevated spread").classes("w-36 border border-grey-5") \
+                .mark("header-id-label")
+            if locked():
+                toggle.disable()
+            with toggle:
+                ui.tooltip("Copies were made with this label: changing it now would move the identifier box "
+                           "they are read with (unlock the codes to change it)" if locked() else
+                           "What the line under the names asks for. Used when no class list decides it "
+                           "(no class list, copies without names, a list without that column); remembered "
+                           "for new exams. Changing it builds again")
+
+    @ui.refreshable
+    def fields() -> None:
+        args = E.header_args(text())
+        if args is None:
+            return
+        group_title("Exam")
+        with ui.row().classes("w-full gap-3 no-wrap items-center"):
+            string_field("course", "Exam Title", "grow min-w-0", "Printed at the top of page 1",
+                         "Title")
+
+            def code_in_title(e) -> None:
+                A.CTX.settings["code_in_title"] = bool(e.value)
+                settings.save(A.CTX.settings)
+                if not STEP["running"]:
+                    save_source(build=True)
+            ui.switch("Code in the title", value=A.CTX.settings["code_in_title"], on_change=code_in_title) \
+                .props("dense").classes("shrink-0 pb-5").mark("header-code-in-title") \
+                .tooltip("On: the title printed on page 1 starts with the course code (and the session): "
+                         "CP1-2 — Title. A user setting, for every exam; changing it builds again")
+        with ui.row().classes("w-full gap-3 no-wrap"):
+            string_field("title", "Subtitle", "grow min-w-0", "Printed under the course, on page 1",
+                         "Subtitle above the main title")
+            string_field("short", "Header", "w-56 shrink-0",
+                         "Printed at the top of every page after the first, before the Name line",
+                         "Header")
+            date_field()
+        id_label_row()
+        group_title("Exam identifier", "in the QR code of every page")
+        with ui.row().classes("items-center gap-2 no-wrap"):
+            shown = []   # the identifier's label, after the fields
+            for i, (name, label, example) in enumerate(zip(E.HEADER_CODES, ("Course code", "Term code", "Exam code"),
+                                                           ("ABC1", "F26", "Q"))):
+                if i:
+                    ui.label("–").classes("text-grey-6 pb-5")
+                code_field(name, label, example, lambda: shown and shown[0].set_text(identifier()))
+                if not i:   # the session follows the course code in the identifier
+                    ui.label("–").classes("text-grey-6 pb-5")
+                    session_field(lambda: shown and shown[0].set_text(identifier()))
+            shown.append(ui.label(identifier()).classes("font-mono text-base font-medium pl-3 pb-5")
+                         .mark("header-identifier"))
+            if locked():
+                ui.icon("lock", size="xs").classes("text-grey-7 pb-5") \
+                    .tooltip("Copies were made: the codes are locked, so that the printed QR codes match the exam")
+                ui.button("Unlock", icon="lock_open", on_click=unlock_dialog) \
+                    .props("flat dense no-caps size=sm color=negative").classes("mb-5").mark("header-unlock") \
+                    .tooltip("Change the codes anyway (asks first)")
+            elif made:
+                ui.icon("lock_open", size="xs", color="negative").classes("pb-5") \
+                    .tooltip("Unlocked: the printed copies no longer match if a code changes")
+        instructions_group(args.get("instructions"))
+        group_title("Code", "how code without a specified language is highlighted by default")
+        language_field()
+
+    def instructions_group(arg: E.HeaderArg | None) -> None:
+        group_title("Instructions", "the box on page 1")
+        form = E.instructions_form(arg)
+        if form is None:   # more than the four choices: Typst, in its place
+            def raw(value: str) -> None:
+                set_arg("instructions", (value or "").strip() or None)
+                raw_cm.decorations = typst_colours(value or "")
+            raw_cm = ui.codemirror(arg.written, line_wrapping=True, on_change=lambda e: raw(e.value)) \
+                .classes("w-full omr-raw omr-typst").mark("header-instructions-typst") \
+                .tooltip("The instructions argument as Typst: the fields can't read it")
+            raw_cm.decorations = typst_colours(arg.written)
+            return
+        texts = {"extra": form.text if form.kind == "extra" else "", "own": form.text if form.kind == "own" else ""}
+
+        def write() -> None:
+            ins = E.Instructions(choice.value, texts.get(choice.value, ""))
+            value = E.instructions_text(ins)
+            had = E.header_args(text()).get("instructions") is not None
+            set_arg("instructions", value if had or value != "auto" else None)
+
+        def chosen(e) -> None:   # the user's own rules or text (as last saved) in an empty field
+            key = {"extra": "my_rules", "own": "my_own_text"}.get(choice.value)
+            if key and not texts[choice.value].strip():
+                texts[choice.value] = A.CTX.settings[key]
+            write()
+            area.refresh()
+
+        def typed(e) -> None:
+            texts[choice.value] = e.value or ""
+            write()
+        choice = ui.select({"default": "Default rules", "extra": "Default rules + my rules", "own": "My own text",
+                            "none": "No instructions box"}, label="Instructions", value=form.kind,
+                           on_change=chosen) \
+            .props("outlined dense options-dense").classes("w-64").mark("header-instructions")
+
+        @ui.refreshable
+        def area() -> None:
+            if choice.value in ("default", "extra"):
+                ui.label("Pen, not pencil · how to fill and change a choice (if there is multiple choice) · "
+                         "write only in the answer spaces · not on the QR codes and corner squares · "
+                         "hand in every page").classes("text-xs text-grey-7")
+            if choice.value == "extra":
+                ui.textarea(value=texts["extra"], placeholder="One rule per line, after the default ones: "
+                            "Calculators allowed.", on_change=typed) \
+                    .props("outlined dense rows=1").classes("w-full omr-form omr-fit").mark("header-rules")
+            elif choice.value == "own":
+                ui.textarea(value=texts["own"], placeholder="The whole box: your text (- at the start of a "
+                            "line: a list)", on_change=typed) \
+                    .props("outlined dense rows=1").classes("w-full omr-form omr-fit").mark("header-own")
+            elif choice.value == "none":
+                ui.label("No instructions box").classes("text-xs text-grey-7")
+        area()
+
+    readable = E.header_args(b.text) is not None
+    if not readable:
+        state["header_typst"] = True
+    with ui.expansion(value=state["header_open"] or not readable,
+                      on_value_change=lambda e: state.update(header_open=e.value)) \
+            .classes("w-full").props("dense header-class='px-0'").mark("header-fold") as fold:
+        with fold.add_slot("header"), ui.row().classes("w-full items-center gap-2 no-wrap omr-minfit"):
+            ui.icon("description", size="sm").classes("text-grey-7 shrink-0")
+            ui.label("Exam details").classes("font-medium shrink-0 whitespace-nowrap")
+            summary = ui.label(header_summary(b.text)).classes("text-sm text-grey-7 truncate omr-fill") \
+                .mark("header-summary")
+        with ui.column().classes("w-full gap-2 pb-2"):
+            with ui.row().classes("w-full items-center"):
+                problem = ui.label().classes("text-xs text-negative").mark("header-problem")
+                ui.space()
+                ui.switch("Typst", value=state["header_typst"], on_change=lambda e: as_typst(e.value)) \
+                    .props("dense").classes("text-sm").mark("header-typst") \
+                    .tooltip("The header as Typst code (the #import and #show: exam.with(...))")
+            with ui.column().classes("w-full gap-2") as fields_box:
+                fields()
+            fields_box.set_visibility(not state["header_typst"])
+            cm = ui.codemirror(b.text.strip(), line_wrapping=True, on_change=lambda e: typed(e.value)) \
+                .classes("w-full omr-raw omr-typst").mark("header-editor")
+            cm.set_visibility(state["header_typst"])
+            cm.decorations = typst_colours(b.text.strip())
+    check()
+
+
 # -- The page -------------------------------------------------------------------------------------
 @ui.page("/generate/edit")
 def edit_page() -> None:
@@ -1296,7 +1648,7 @@ def edit_page() -> None:
                     drop_target(card.mark(f"{name}-card"), k)
                 with ui.column().classes("grow gap-1 min-w-0"):
                     if b.kind == "header":
-                        header_block(k, b)
+                        header_block(k, b, folder, source, state, edit, save_source)
                     elif b.kind == "section":
                         section_block(k, b)
                     elif b.kind == "pagebreak":
@@ -1355,357 +1707,6 @@ def edit_page() -> None:
             .on("drop", drop, js_handler="""(e) => { if (window.omrOptionDrag) return; e.preventDefault();
                 e.currentTarget.classList.remove('omr-drop-before', 'omr-drop-after');
                 document.body.classList.remove('omr-dragging'); emit(); }""")
-
-    # -- The header card --------------------------------------------------------------------------
-    def header_block(k: int, b: E.Block) -> None:
-        """The exam's details (the #show: exam.with(...) header), folded at first, its summary in
-        the fold's title: fields in three groups (the titles; the exam identifier, read-only once
-        copies were made; the instructions box), each writing only its own argument; an argument
-        the fields can't read stays Typst in its place. Typst (a switch) edits the whole header;
-        a header the fields can't read opens there with the reason, and Save refuses (the view
-        stays Visual) until it is fixed."""
-        lead = b.text[:len(b.text) - len(b.text.lstrip())]
-        trail = b.text[len(b.text.rstrip()):] if b.text.strip() else ""
-        made = print_pdf(source).exists()   # copies were made: the exam copies PDF is there
-
-        def locked() -> bool:   # copies were made, and the lock wasn't overridden (Unlock, this page only)
-            return bool(made) and not state.get("codes_unlocked")
-
-        def text() -> str:
-            return state["blocks"][k].text
-
-        def set_text(new: str) -> None:
-            block = state["blocks"][k]
-            if new != block.text:
-                edit(k, dataclasses.replace(block, text=new))
-                check()
-                summary.set_text(header_summary(new))
-
-        def set_arg(name: str, value: str | None) -> None:
-            set_text(E.set_header_arg(text(), name, value))
-
-        def typed(value: str) -> None:   # the whole header as Typst
-            set_text(lead + (value or "").strip() + trail)
-            cm.decorations = typst_colours((value or "").strip())
-
-        def check() -> None:
-            try:
-                safe_parse(E.write(state["blocks"]))
-                state["header_problem"] = None if E.header_args(text()) is not None \
-                    else "the fields can't read #show: exam.with(...)"
-            except E.EditorError as e:
-                state["header_problem"] = str(e)
-            problem.set_text(f"❌ {state['header_problem']}: fix it here (Save waits)" if state["header_problem"] else "")
-            problem.set_visibility(bool(state["header_problem"]))
-
-        def as_typst(value: bool) -> None:
-            state["header_typst"] = value
-            if value:
-                cm.value = text().strip()
-            else:
-                fields.refresh()
-            cm.set_visibility(value)
-            fields_box.set_visibility(not value)
-
-        def group_title(title: str, note: str = "") -> None:
-            with ui.row().classes("items-baseline gap-2 pt-1"):
-                ui.label(title).classes("text-xs uppercase tracking-wide text-grey-6")
-                if note:
-                    ui.label(note).classes("text-xs text-grey-6")
-
-        def string_field(name: str, label: str, classes: str, tip: str, placeholder: str = "") -> None:
-            arg = E.header_args(text()).get(name)
-            value = E.header_string(arg)
-            if value is None:   # more than a string: Typst, as written
-                box = ui.input(f"{label} (Typst)", value=arg.written,
-                               on_change=lambda e: set_arg(name, (e.value or "").strip() or None)) \
-                    .props("outlined dense stack-label").classes(classes + " font-mono").mark(f"header-{name}")
-            else:
-                box = ui.input(label, value=value, placeholder=placeholder,
-                               on_change=lambda e: set_arg(name, E.quote(e.value) if (e.value or "").strip() else None)) \
-                    .props("outlined dense" + (" stack-label" if placeholder else "")).classes(classes) \
-                    .mark(f"header-{name}")
-            with box:
-                ui.tooltip(tip).classes("whitespace-pre-line")
-
-        def date_field() -> None:
-            """The exam's date (`date: "2026-12-15"`, printed after the title): a calendar; empty, none."""
-            arg = E.header_args(text()).get("date")
-            value = E.header_string(arg)
-            if value is None or (value and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value)):   # Typst, as written
-                ui.input("Date (Typst)", value=arg.written,
-                         on_change=lambda e: set_arg("date", (e.value or "").strip() or None)) \
-                    .props("outlined dense stack-label").classes("w-44 shrink-0 font-mono").mark("header-date")
-                return
-
-            def chosen(new: str | None) -> None:   # written once whole (or emptied)
-                if new is None or re.fullmatch(r"\d{4}-\d{2}-\d{2}", new):
-                    set_arg("date", E.quote(new) if new else None)
-            box = ui.input("Date", value=value, on_change=lambda e: chosen((e.value or "").strip() or None)) \
-                .props("outlined dense clearable mask='####-##-##'").classes("w-44 shrink-0").mark("header-date")
-            with box:
-                ui.tooltip("The exam's date, printed after the title on page 1 (empty: none)")
-                with box.add_slot("append"):
-                    with ui.icon("event").classes("cursor-pointer"):
-                        with ui.menu() as menu:
-                            ui.date(mask="YYYY-MM-DD").bind_value(box).on_value_change(lambda: menu.close())
-
-        def session_field(shown) -> None:
-            """The course session (`session: 2`, a whole number), the end of the exam identifier when there is one;
-            empty, none. Locked with the codes once copies were made."""
-            arg = E.header_args(text()).get("session")
-            if arg is not None and not re.fullmatch(r"\d+", arg.written):   # Typst, as written
-                box = ui.input("Session (Typst)", value=arg.written,
-                               on_change=lambda e: (set_arg("session", (e.value or "").strip() or None), shown())) \
-                    .props("outlined dense stack-label").classes("w-32 font-mono").mark("header-session")
-            else:
-                box = ui.number("Session", value=int(arg.written) if arg else None, min=1, step=1, format="%d",
-                                on_change=lambda e: (set_arg("session", str(int(e.value)) if e.value and e.value >= 1
-                                                             else None), shown())) \
-                    .props("outlined dense stack-label").classes("w-28 font-mono").mark("header-session")
-            box.validation = lambda v: None   # nothing to check, but the line under it is kept free like the code boxes'
-            if locked():
-                box.disable()
-            with box:
-                ui.tooltip("Copies were made with this identifier: changing it now, the printed QR codes would "
-                           "no longer match the exam" if locked() else
-                           "Optional, a whole number (e.g. 2): follows the course code in the exam identifier, in every "
-                           "page's QR code")
-
-        def language_field() -> None:
-            """The exam's code language (`code-language: "python"`): how inline code and code blocks without
-            a language are highlighted; a combo box of the languages Typst knows. Python, the style's default, is
-            not written (the argument removed)."""
-            arg = E.header_args(text()).get("code-language")
-            value = E.header_string(arg)
-            if value is None:   # more than a string: Typst, as written
-                ui.input("Code language (Typst)", value=arg.written,
-                         on_change=lambda e: set_arg("code-language", (e.value or "").strip() or None)) \
-                    .props("outlined dense stack-label").classes("w-44 shrink-0 font-mono").mark("header-code-language")
-                return
-            current = value or "python"
-            languages = LISTING_LANGUAGES if current in LISTING_LANGUAGES else {current: current} | LISTING_LANGUAGES
-
-            def chosen(new: str) -> None:
-                set_arg("code-language", None if new == "python" else E.quote(new))
-            with ui.select(languages, value=current, label="Code language", with_input=True, new_value_mode="add-unique",
-                           on_change=lambda e: chosen(re.sub(r"[^\w+#.-]", "", e.value or "") or "python")) \
-                    .props("outlined dense").classes("w-44 shrink-0").mark("header-code-language"):
-                ui.tooltip("How code is highlighted when it names no language: `inline code` and code blocks "
-                           "without a tag (a block's own tag, ```java, wins). Plain text: no highlighting")
-
-        def code_field(name: str, label: str, example: str, shown) -> None:
-            value = E.header_string(E.header_args(text()).get(name))
-
-            def changed(e) -> None:
-                v = (e.value or "").strip().upper()   # the box capitalises what is typed
-                if E.CODE.fullmatch(v):
-                    set_arg(name, E.quote(v))
-                    shown()
-            box = ui.input(label, value=value if value is not None else "", placeholder=example, on_change=changed) \
-                .props("outlined dense stack-label").classes("w-28 font-mono") \
-                .mark(f"header-{name}")
-            capital_code(box)
-            if value is None or locked():
-                box.disable()
-            with box:
-                ui.tooltip("Copies were made with this code: changing it now, the printed QR codes would "
-                           "no longer match the exam" if locked() else
-                           f"Capitals and digits only (e.g. {example}): it goes in every page's QR code")
-
-        def unlock_dialog() -> None:
-            """The codes locked since copies were made: unlocked after a warning; refused once scans were
-            read with those copies (grading uses them)."""
-            if snapshot.read_with(folder) is not None:
-                ui.notify("Scans were already read with the printed copies: their codes can't change any more.",
-                          type="negative", multi_line=True)
-                return
-
-            def unlock() -> None:
-                state["codes_unlocked"] = True
-                fields.refresh()
-            with theme.dialog("Unlock the exam identifier?", "md",
-                              ("Unlock", "lock_open", unlock, "negative")) as dialog:
-                ui.label(f"Copies were made on {str(made).replace('T', ' ')}. The exam identifier (course, term "
-                         "and exam codes, and the session) is printed in the QR code of every page.").classes("text-sm")
-                theme.status("warning", "If a code changes, copies already printed can't be read: their QR codes "
-                                        "no longer match the exam. Make the exam copies PDF again and print every "
-                                        "copy again; throw away the old ones.")
-                ui.label("Unlock only if no copies were handed out yet.").classes("text-sm font-bold")
-            open_once(dialog)
-
-        def identifier() -> str:
-            return E.exam_identifier(text(), "?")
-
-        def id_label_row() -> None:
-            """What the identifier line on page 1 asks for, ID or Email, where the class list doesn't decide it (no
-            class list, copies without names, a list without that column): exam.toml's id_label, and the user
-            settings' default of new exams. With a class list its own label is shown instead (chosen with the
-            list). Locked with the codes once copies were made (the label's width moves the identifier box); a
-            new one builds again."""
-            folder = source.parent
-            current = identifier_label(folder)
-
-            def pick(value: str) -> None:
-                if value == current:
-                    return
-                save_config(folder, config(folder) | {"id_label": value})
-                A.CTX.settings["id_label"] = value   # the default of the next new exam
-                settings.save(A.CTX.settings)
-                fields.refresh()
-                if not STEP["running"]:
-                    save_source(build=True)
-            with ui.row().classes("items-center gap-3 no-wrap pb-1"):
-                ui.label("Students write their").classes("text-sm text-grey-8")
-                if roster_path(folder) is not None:
-                    ui.label(f"{current} (the class list's label)").classes("text-sm font-medium") \
-                        .mark("header-id-label").tooltip("Chosen with the class list (Generate > Class list)")
-                    return
-                toggle = ui.toggle(list(settings.ID_LABELS), value=current if current in settings.ID_LABELS else None,
-                                   on_change=lambda e: e.value and pick(e.value)) \
-                    .props("dense no-caps unelevated spread").classes("w-36 border border-grey-5") \
-                    .mark("header-id-label")
-                if locked():
-                    toggle.disable()
-                with toggle:
-                    ui.tooltip("Copies were made with this label: changing it now would move the identifier box "
-                               "they are read with (unlock the codes to change it)" if locked() else
-                               "What the line under the names asks for. Used when no class list decides it "
-                               "(no class list, copies without names, a list without that column); remembered "
-                               "for new exams. Changing it builds again")
-
-        @ui.refreshable
-        def fields() -> None:
-            args = E.header_args(text())
-            if args is None:
-                return
-            group_title("Exam")
-            with ui.row().classes("w-full gap-3 no-wrap items-center"):
-                string_field("course", "Exam Title", "grow min-w-0", "Printed at the top of page 1",
-                             "Title")
-
-                def code_in_title(e) -> None:
-                    A.CTX.settings["code_in_title"] = bool(e.value)
-                    settings.save(A.CTX.settings)
-                    if not STEP["running"]:
-                        save_source(build=True)
-                ui.switch("Code in the title", value=A.CTX.settings["code_in_title"], on_change=code_in_title) \
-                    .props("dense").classes("shrink-0 pb-5").mark("header-code-in-title") \
-                    .tooltip("On: the title printed on page 1 starts with the course code (and the session): "
-                             "CP1-2 — Title. A user setting, for every exam; changing it builds again")
-            with ui.row().classes("w-full gap-3 no-wrap"):
-                string_field("title", "Subtitle", "grow min-w-0", "Printed under the course, on page 1",
-                             "Subtitle above the main title")
-                string_field("short", "Header", "w-56 shrink-0",
-                             "Printed at the top of every page after the first, before the Name line",
-                             "Header")
-                date_field()
-            id_label_row()
-            group_title("Exam identifier", "in the QR code of every page")
-            with ui.row().classes("items-center gap-2 no-wrap"):
-                shown = []   # the identifier's label, after the fields
-                for i, (name, label, example) in enumerate(zip(E.HEADER_CODES, ("Course code", "Term code", "Exam code"),
-                                                               ("ABC1", "F26", "Q"))):
-                    if i:
-                        ui.label("–").classes("text-grey-6 pb-5")
-                    code_field(name, label, example, lambda: shown and shown[0].set_text(identifier()))
-                    if not i:   # the session follows the course code in the identifier
-                        ui.label("–").classes("text-grey-6 pb-5")
-                        session_field(lambda: shown and shown[0].set_text(identifier()))
-                shown.append(ui.label(identifier()).classes("font-mono text-base font-medium pl-3 pb-5")
-                             .mark("header-identifier"))
-                if locked():
-                    ui.icon("lock", size="xs").classes("text-grey-7 pb-5") \
-                        .tooltip("Copies were made: the codes are locked, so that the printed QR codes match the exam")
-                    ui.button("Unlock", icon="lock_open", on_click=unlock_dialog) \
-                        .props("flat dense no-caps size=sm color=negative").classes("mb-5").mark("header-unlock") \
-                        .tooltip("Change the codes anyway (asks first)")
-                elif made:
-                    ui.icon("lock_open", size="xs", color="negative").classes("pb-5") \
-                        .tooltip("Unlocked: the printed copies no longer match if a code changes")
-            instructions_group(args.get("instructions"))
-            group_title("Code", "how code without a specified language is highlighted by default")
-            language_field()
-
-        def instructions_group(arg: E.HeaderArg | None) -> None:
-            group_title("Instructions", "the box on page 1")
-            form = E.instructions_form(arg)
-            if form is None:   # more than the four choices: Typst, in its place
-                def raw(value: str) -> None:
-                    set_arg("instructions", (value or "").strip() or None)
-                    raw_cm.decorations = typst_colours(value or "")
-                raw_cm = ui.codemirror(arg.written, line_wrapping=True, on_change=lambda e: raw(e.value)) \
-                    .classes("w-full omr-raw omr-typst").mark("header-instructions-typst") \
-                    .tooltip("The instructions argument as Typst: the fields can't read it")
-                raw_cm.decorations = typst_colours(arg.written)
-                return
-            texts = {"extra": form.text if form.kind == "extra" else "", "own": form.text if form.kind == "own" else ""}
-
-            def write() -> None:
-                ins = E.Instructions(choice.value, texts.get(choice.value, ""))
-                value = E.instructions_text(ins)
-                had = E.header_args(text()).get("instructions") is not None
-                set_arg("instructions", value if had or value != "auto" else None)
-
-            def chosen(e) -> None:   # the user's own rules or text (as last saved) in an empty field
-                key = {"extra": "my_rules", "own": "my_own_text"}.get(choice.value)
-                if key and not texts[choice.value].strip():
-                    texts[choice.value] = A.CTX.settings[key]
-                write()
-                area.refresh()
-
-            def typed(e) -> None:
-                texts[choice.value] = e.value or ""
-                write()
-            choice = ui.select({"default": "Default rules", "extra": "Default rules + my rules", "own": "My own text",
-                                "none": "No instructions box"}, label="Instructions", value=form.kind,
-                               on_change=chosen) \
-                .props("outlined dense options-dense").classes("w-64").mark("header-instructions")
-
-            @ui.refreshable
-            def area() -> None:
-                if choice.value in ("default", "extra"):
-                    ui.label("Pen, not pencil · how to fill and change a choice (if there is multiple choice) · "
-                             "write only in the answer spaces · not on the QR codes and corner squares · "
-                             "hand in every page").classes("text-xs text-grey-7")
-                if choice.value == "extra":
-                    ui.textarea(value=texts["extra"], placeholder="One rule per line, after the default ones: "
-                                "Calculators allowed.", on_change=typed) \
-                        .props("outlined dense rows=1").classes("w-full omr-form omr-fit").mark("header-rules")
-                elif choice.value == "own":
-                    ui.textarea(value=texts["own"], placeholder="The whole box: your text (- at the start of a "
-                                "line: a list)", on_change=typed) \
-                        .props("outlined dense rows=1").classes("w-full omr-form omr-fit").mark("header-own")
-                elif choice.value == "none":
-                    ui.label("No instructions box").classes("text-xs text-grey-7")
-            area()
-
-        readable = E.header_args(b.text) is not None
-        if not readable:
-            state["header_typst"] = True
-        with ui.expansion(value=state["header_open"] or not readable,
-                          on_value_change=lambda e: state.update(header_open=e.value)) \
-                .classes("w-full").props("dense header-class='px-0'").mark("header-fold") as fold:
-            with fold.add_slot("header"), ui.row().classes("w-full items-center gap-2 no-wrap omr-minfit"):
-                ui.icon("description", size="sm").classes("text-grey-7 shrink-0")
-                ui.label("Exam details").classes("font-medium shrink-0 whitespace-nowrap")
-                summary = ui.label(header_summary(b.text)).classes("text-sm text-grey-7 truncate omr-fill") \
-                    .mark("header-summary")
-            with ui.column().classes("w-full gap-2 pb-2"):
-                with ui.row().classes("w-full items-center"):
-                    problem = ui.label().classes("text-xs text-negative").mark("header-problem")
-                    ui.space()
-                    ui.switch("Typst", value=state["header_typst"], on_change=lambda e: as_typst(e.value)) \
-                        .props("dense").classes("text-sm").mark("header-typst") \
-                        .tooltip("The header as Typst code (the #import and #show: exam.with(...))")
-                with ui.column().classes("w-full gap-2") as fields_box:
-                    fields()
-                fields_box.set_visibility(not state["header_typst"])
-                cm = ui.codemirror(b.text.strip(), line_wrapping=True, on_change=lambda e: typed(e.value)) \
-                    .classes("w-full omr-raw omr-typst").mark("header-editor")
-                cm.set_visibility(state["header_typst"])
-                cm.decorations = typst_colours(b.text.strip())
-        check()
 
     # -- Cards of sections, page breaks and free content ------------------------------------------
     def tools(k: int, kind: str, name: str, part: str = "all") -> None:
