@@ -1203,6 +1203,42 @@ def gap_list(copy: int, it: g.Item, view: View, buttons: list, retouch=lambda: N
                 copy_button(lambda: "\n".join(g.transcription(db(), copy, it, gap.n) or "" for gap in view.gaps))
 
 
+async def auto_generate(copy: int, it: g.Item, view: View, box, tbox, button, refresh: bool = False, *,
+                        refresh_answer: Callable[[], None]) -> None:
+    """Comment from the local model, written into the comment box: on the text of the
+    transcription box, or, if that is empty, on a transcription made now; without a box (a
+    blank, blank_row), on the stored transcription (made if missing); a sketch from its image."""
+    job = claim_model("comment", f"{it.label}, copy {copy}", 1)
+    if not job:
+        return
+    button.props("loading")
+    try:
+        if view.sketch:
+            sug, _ = await generate_comment(copy, it, view)
+        else:
+            text = (tbox.value or "").strip() if tbox else ""
+            sug, answer_text = await generate_comment(
+                copy, it, view, text or await transcription_of(copy, it, view, again=tbox is not None))
+            if tbox:
+                tbox.set_value(answer_text)
+        box.set_value(sug)
+        show_verdict(box, copy, it, view)
+        job["done"] = 1
+    except OllamaCancelled:
+        job["cancel"] = True
+    except OllamaTimeout as e:
+        job["error"] = "timed out"
+        ui.notify(f"The model timed out: {e} (timeouts in Settings)", type="warning")
+    except (OllamaError, ValueError) as e:
+        job["error"] = "model not available"
+        ui.notify(f"Model not available: {e}", type="negative")
+    finally:
+        job["running"] = False
+        button.props(remove="loading")
+    if refresh:   # a fill the gaps: the gaps transcribed for the comment shown in its list
+        refresh_answer()
+
+
 @ui.page("/grade")
 def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     theme.apply("correct")
@@ -1893,7 +1929,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                                 gen = ui.button("Auto comment", icon="auto_awesome").props("flat dense")
                                 buttons.append(gen)
                                 gen.on_click(lambda view=view, box=box, tbox=tbox, gen=gen:
-                                             auto_generate(copy, it, view, box, tbox, gen, refresh=bool(view.gaps)))
+                                             auto_generate(copy, it, view, box, tbox, gen, refresh=bool(view.gaps),
+                                                           refresh_answer=refresh_answer))
         model_buttons(buttons)
 
     def separate_panel(store, copy: int, it: g.Item) -> None:
@@ -2056,7 +2093,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 if ai_tools():   # the comment line and its buttons: shown by the AI comment tools switch
                     gen = ui.button(icon="auto_awesome").props("flat dense round" + big).tooltip("Auto comment")
                     buttons.append(gen)
-                    gen.on_click(lambda: auto_generate(copy, it, view, box, None, gen))
+                    gen.on_click(lambda: auto_generate(copy, it, view, box, None, gen, refresh_answer=refresh_answer))
                     # the draft on one line, or in a dialog for a longer one; g.set_draft as the comment box does
                     box = ui.input(value=g.draft(store, copy, it, view.n)["text"], placeholder="Comment",
                                    on_change=lambda e: comment_edited(e.value, copy, it, view, box)) \
@@ -2463,40 +2500,6 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     def comment_edited(text: str | None, copy: int, it: g.Item, view: View, box) -> None:
         g.set_draft(db(), copy, it, view.n, text or "")
         show_verdict(box, copy, it, view)
-
-    async def auto_generate(copy: int, it: g.Item, view: View, box, tbox, button, refresh: bool = False) -> None:
-        """Comment from the local model, written into the comment box: on the text of the
-        transcription box, or, if that is empty, on a transcription made now; without a box (a
-        blank, blank_row), on the stored transcription (made if missing); a sketch from its image."""
-        job = claim_model("comment", f"{it.label}, copy {copy}", 1)
-        if not job:
-            return
-        button.props("loading")
-        try:
-            if view.sketch:
-                sug, _ = await generate_comment(copy, it, view)
-            else:
-                text = (tbox.value or "").strip() if tbox else ""
-                sug, answer_text = await generate_comment(
-                    copy, it, view, text or await transcription_of(copy, it, view, again=tbox is not None))
-                if tbox:
-                    tbox.set_value(answer_text)
-            box.set_value(sug)
-            show_verdict(box, copy, it, view)
-            job["done"] = 1
-        except OllamaCancelled:
-            job["cancel"] = True
-        except OllamaTimeout as e:
-            job["error"] = "timed out"
-            ui.notify(f"The model timed out: {e} (timeouts in Settings)", type="warning")
-        except (OllamaError, ValueError) as e:
-            job["error"] = "model not available"
-            ui.notify(f"Model not available: {e}", type="negative")
-        finally:
-            job["running"] = False
-            button.props(remove="loading")
-        if refresh:   # a fill the gaps: the gaps transcribed for the comment shown in its list
-            refresh_answer()
 
     async def auto_generate_pages(copy: int, it: g.Item, views: list, box, button) -> None:
         """Auto comment of an item of answer pages: written from the transcription of every page (each made

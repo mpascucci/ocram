@@ -412,3 +412,4 @@
 2026-11-13 21:17 — Refactoring stage 3, grading page: handwriting_dialog (the pen tool's dialog) lifted out of grade_page to module level, big, state, done and redraw as keyword parameters; moves only
 2026-11-13 21:21 — Refactoring stage 3, grading page: toggle_manual (the manual score button), copy_button and show_verdict (the model's wrong verdict tint) lifted out of grade_page to module level; they used nothing of the page, so no call changed; moves only
 2026-11-13 21:24 — Refactoring stage 3, grading page: gap_list (a fill the gaps answer's list of gaps) lifted out of grade_page to module level, transcribe_one as a keyword parameter; moves only
+2026-11-13 21:27 — Refactoring stage 3, grading page: auto_generate (Auto comment from the local model) lifted out of grade_page to module level, refresh_answer as a keyword parameter; moves only
