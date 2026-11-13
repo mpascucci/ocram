@@ -484,6 +484,99 @@ COMPACT_CSS = ("@layer overrides { .omr-bar.omr-compact .omr-resp .q-btn__conten
                ".omr-bar.omr-wrap .omr-answer-head { min-width: 0 !important; flex-wrap: wrap !important; "
                "row-gap: 4px; } }")
 
+# the grading page's scripts (run by grade_page, each where it was)
+# on connecting: the header's height as --omr-header (STICKY_CSS), and the answer header's fit to the bar (COMPACT_CSS)
+FIT_SCRIPT = """const h = document.querySelector('.q-header');
+      if (h) new ResizeObserver(() => document.documentElement.style.setProperty('--omr-header',
+        h.offsetHeight + 'px')).observe(h);
+      const bar = document.querySelector('.omr-bar');
+      if (bar) {
+        let queued = false;
+        const fit = () => {
+          queued = false;
+          const head = bar.querySelector('.omr-answer-head');
+          if (!head) return;
+          // three states: labels and icons; icons only (omr-compact); icons only and wrapped (omr-wrap). The
+          // header grows to its content, so it is wider than the room when it does not fit; each step remembers
+          // the width it needed, to go back once the bar is that wide again
+          const compact = bar.classList.contains('omr-compact');
+          const wrapped = bar.classList.contains('omr-wrap');
+          const room = bar.clientWidth - 16;   // the bar's inner width (px-2)
+          const wide = head.offsetWidth > room + 1;
+          let changed = true;
+          if (!compact && wide) {
+            bar.dataset.full = head.offsetWidth;
+            bar.classList.add('omr-compact');
+          } else if (compact && !wrapped && wide) {
+            bar.dataset.compactFull = head.offsetWidth;
+            bar.classList.add('omr-wrap');
+          } else if (wrapped && room >= Number(bar.dataset.compactFull || 0)) {
+            bar.classList.remove('omr-wrap');
+          } else if (compact && !wrapped && room >= Number(bar.dataset.full || 0)) {
+            bar.classList.remove('omr-compact');
+          } else {
+            changed = false;
+          }
+          if (changed) later();   // look again with the new state
+        };
+        const later = () => { if (!queued) { queued = true; requestAnimationFrame(fit); } };
+        new ResizeObserver(later).observe(bar);
+        new MutationObserver(later).observe(bar, {childList: true, subtree: true});
+        later();
+      }"""
+# a click on the page's background (not on a control or an answer): the event omr_background (no_tool)
+BACKGROUND_SCRIPT = """<script>document.addEventListener('click', e => {
+      if (e.target.closest && !e.target.closest('button, input, textarea, select, a, label, img, canvas, svg, '
+          + '.q-btn, .q-field, .q-toggle, .q-checkbox, .q-item, .q-tab, .q-slider, .q-menu, .q-dialog, .q-expansion-item, '
+          + '.q-tooltip, .omr-answer-image, [role=button]'))
+        emitEvent('omr_background');
+    });</script>"""
+# on the tablet: two fingers swiping sideways change the answer (left: the next one), up or
+# down the item (up: the next one); one finger scrolls; not the pen (kept for marks and
+# handwriting); a tap still places a mark. Touch events for the movement (pointer
+# events are cancelled when the browser pans), the last pointerdown for finger or pen (iPad:
+# touchType too); not in a dialog (the zoom dialog pinches) or a text box. The event omr_swipe (swipe)
+SWIPE_SCRIPT = """<script>
+        (() => {
+          let kind = 'touch', start = null;
+          const mid = ts => ({x: (ts[0].clientX + ts[1].clientX) / 2, y: (ts[0].clientY + ts[1].clientY) / 2,
+                              gap: Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY)});
+          const here = e => !e.target.closest('.q-dialog, textarea, input, .q-footer, .q-header')
+                            && e.target.closest('.q-page');
+          document.addEventListener('pointerdown', e => { kind = e.pointerType; }, true);
+          document.addEventListener('gesturestart', e => { if (here(e)) e.preventDefault(); });   // Safari's pinch
+          document.addEventListener('touchstart', e => {
+            const t = e.touches[0];
+            if (!here(e) || kind != 'touch' || t.touchType == 'stylus' || e.touches.length > 2) { start = null; return; }
+            start = e.touches.length == 2 ? {...mid(e.touches), time: Date.now()} : null;
+          }, {passive: true});
+          document.addEventListener('touchmove', e => {   // two fingers: neither scroll nor zoom the page
+            if (start && e.touches.length == 2) { start.last = mid(e.touches); e.preventDefault(); }
+          }, {passive: false});
+          document.addEventListener('touchend', e => {
+            if (!start || Date.now() - start.time > 800) { start = null; return; }
+            if (start.last && Math.abs(start.last.gap - start.gap) < 0.3 * start.gap) {   // not a pinch
+              const dx = start.last.x - start.x, dy = start.last.y - start.y;
+              if (Math.abs(dx) > 80 && Math.abs(dx) > 2 * Math.abs(dy)) emitEvent('omr_swipe', dx < 0 ? 'left' : 'right');
+              else if (Math.abs(dy) > 80 && Math.abs(dy) > 2 * Math.abs(dx)) emitEvent('omr_swipe', dy < 0 ? 'up' : 'down');
+            }
+            start = null;
+          }, {passive: true});
+        })();
+        </script>"""
+# ↑/↓ change the question and Home / End the copy here: they must not also scroll the page (except in a text box);
+# buttons don't keep the focus after a click
+KEYS_SCRIPT = """<script>document.addEventListener('keydown', e => {
+      if (['ArrowUp', 'ArrowDown', 'Home', 'End', 'Backspace'].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey
+          && !['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) && !e.target.isContentEditable)
+        e.preventDefault();
+    });
+    // a clicked button gives the focus back, so the shortcuts work at once (they skip focused buttons)
+    document.addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (b) setTimeout(() => b.blur(), 0);
+    });</script>"""
+
 
 @ui.page("/grade")
 def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
@@ -964,44 +1057,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     ui.add_css(TRANSCRIPTION_CSS)
     ui.add_css(RESPONSIVE_CSS)
     ui.add_css(COMPACT_CSS)
-    client.on_connect(lambda: client.run_javascript("""const h = document.querySelector('.q-header');
-      if (h) new ResizeObserver(() => document.documentElement.style.setProperty('--omr-header',
-        h.offsetHeight + 'px')).observe(h);
-      const bar = document.querySelector('.omr-bar');
-      if (bar) {
-        let queued = false;
-        const fit = () => {
-          queued = false;
-          const head = bar.querySelector('.omr-answer-head');
-          if (!head) return;
-          // three states: labels and icons; icons only (omr-compact); icons only and wrapped (omr-wrap). The
-          // header grows to its content, so it is wider than the room when it does not fit; each step remembers
-          // the width it needed, to go back once the bar is that wide again
-          const compact = bar.classList.contains('omr-compact');
-          const wrapped = bar.classList.contains('omr-wrap');
-          const room = bar.clientWidth - 16;   // the bar's inner width (px-2)
-          const wide = head.offsetWidth > room + 1;
-          let changed = true;
-          if (!compact && wide) {
-            bar.dataset.full = head.offsetWidth;
-            bar.classList.add('omr-compact');
-          } else if (compact && !wrapped && wide) {
-            bar.dataset.compactFull = head.offsetWidth;
-            bar.classList.add('omr-wrap');
-          } else if (wrapped && room >= Number(bar.dataset.compactFull || 0)) {
-            bar.classList.remove('omr-wrap');
-          } else if (compact && !wrapped && room >= Number(bar.dataset.full || 0)) {
-            bar.classList.remove('omr-compact');
-          } else {
-            changed = false;
-          }
-          if (changed) later();   // look again with the new state
-        };
-        const later = () => { if (!queued) { queued = true; requestAnimationFrame(fit); } };
-        new ResizeObserver(later).observe(bar);
-        new MutationObserver(later).observe(bar, {childList: true, subtree: true});
-        later();
-      }"""))
+    client.on_connect(lambda: client.run_javascript(FIT_SCRIPT))
     with ui.column().classes("omr-sticky omr-bar w-full gap-1 bg-white border-b shadow-sm px-2 py-1"):
         with ui.row().classes("items-center w-full " + ("gap-2" if mode else "gap-4")):
             with ui.row().classes("items-center gap-0 no-wrap"):
@@ -2378,12 +2434,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         if not state.get("locked"):
             (look if mode else tool).set_value("finger")
     ui.on("omr_background", no_tool)
-    ui.add_body_html("""<script>document.addEventListener('click', e => {
-      if (e.target.closest && !e.target.closest('button, input, textarea, select, a, label, img, canvas, svg, '
-          + '.q-btn, .q-field, .q-toggle, .q-checkbox, .q-item, .q-tab, .q-slider, .q-menu, .q-dialog, .q-expansion-item, '
-          + '.q-tooltip, .omr-answer-image, [role=button]'))
-        emitEvent('omr_background');
-    });</script>""")
+    ui.add_body_html(BACKGROUND_SCRIPT)
     # the grid shown for a moment after an arrow (flash_map); never catches the mouse
     minimap = ui.html("", sanitize=False).classes("omr-minimap").style(
         "position: fixed; right: 16px; bottom: 16px; z-index: 3000; opacity: 0; pointer-events: none; "
@@ -2489,11 +2540,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     </script>""")
 
     if mode:
-        # on the tablet: two fingers swiping sideways change the answer (left: the next one), up or
-        # down the item (up: the next one); one finger scrolls; not the pen (kept for marks and
-        # handwriting); a tap still places a mark. Touch events for the movement (pointer
-        # events are cancelled when the browser pans), the last pointerdown for finger or pen (iPad:
-        # touchType too); not in a dialog (the zoom dialog pinches) or a text box
+        # on the tablet: two fingers swiping change the answer or the item (SWIPE_SCRIPT)
         def swipe(e) -> None:
             if state.get("locked") or state["compare"]:
                 return
@@ -2503,34 +2550,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 step_item(1 if e.args == "up" else -1)
         ui.on("omr_swipe", swipe)
         swipe_help()
-        ui.add_body_html("""<script>
-        (() => {
-          let kind = 'touch', start = null;
-          const mid = ts => ({x: (ts[0].clientX + ts[1].clientX) / 2, y: (ts[0].clientY + ts[1].clientY) / 2,
-                              gap: Math.hypot(ts[0].clientX - ts[1].clientX, ts[0].clientY - ts[1].clientY)});
-          const here = e => !e.target.closest('.q-dialog, textarea, input, .q-footer, .q-header')
-                            && e.target.closest('.q-page');
-          document.addEventListener('pointerdown', e => { kind = e.pointerType; }, true);
-          document.addEventListener('gesturestart', e => { if (here(e)) e.preventDefault(); });   // Safari's pinch
-          document.addEventListener('touchstart', e => {
-            const t = e.touches[0];
-            if (!here(e) || kind != 'touch' || t.touchType == 'stylus' || e.touches.length > 2) { start = null; return; }
-            start = e.touches.length == 2 ? {...mid(e.touches), time: Date.now()} : null;
-          }, {passive: true});
-          document.addEventListener('touchmove', e => {   // two fingers: neither scroll nor zoom the page
-            if (start && e.touches.length == 2) { start.last = mid(e.touches); e.preventDefault(); }
-          }, {passive: false});
-          document.addEventListener('touchend', e => {
-            if (!start || Date.now() - start.time > 800) { start = null; return; }
-            if (start.last && Math.abs(start.last.gap - start.gap) < 0.3 * start.gap) {   // not a pinch
-              const dx = start.last.x - start.x, dy = start.last.y - start.y;
-              if (Math.abs(dx) > 80 && Math.abs(dx) > 2 * Math.abs(dy)) emitEvent('omr_swipe', dx < 0 ? 'left' : 'right');
-              else if (Math.abs(dy) > 80 && Math.abs(dy) > 2 * Math.abs(dx)) emitEvent('omr_swipe', dy < 0 ? 'up' : 'down');
-            }
-            start = null;
-          }, {passive: true});
-        })();
-        </script>""")
+        ui.add_body_html(SWIPE_SCRIPT)
     if mode:
         # the Stamp pen: the stylus writes on an answer image; its strokes show in red and each one is
         # erased when it is too old (the setting stamp_delay after it ended). Strokes less than that
@@ -2594,18 +2614,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
           document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
         }})();
         </script>""")
-    # ↑/↓ change the question and Home / End the copy here: they must not also scroll the page (except in a text box);
-    # buttons don't keep the focus after a click
-    ui.add_body_html("""<script>document.addEventListener('keydown', e => {
-      if (['ArrowUp', 'ArrowDown', 'Home', 'End', 'Backspace'].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey
-          && !['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) && !e.target.isContentEditable)
-        e.preventDefault();
-    });
-    // a clicked button gives the focus back, so the shortcuts work at once (they skip focused buttons)
-    document.addEventListener('click', e => {
-      const b = e.target.closest('button');
-      if (b) setTimeout(() => b.blur(), 0);
-    });</script>""")
+    ui.add_body_html(KEYS_SCRIPT)
     answer()
     if tablet.STATE.enabled:
         grading_lock(client, state, refresh_answer)

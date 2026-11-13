@@ -403,3 +403,4 @@
 2026-11-13 20:07 — Refactoring stage 3, generation page: import_exam (Convert from another format) lifted out of generate_page to module level, folder as parameter; moves only
 2026-11-13 20:07 — Refactoring stage 3, generation page: change_class_list lifted out of generate_page to module level, folder, source and current_roster as parameters (class_list_dialog's callback is now a lambda adding them); moves only
 2026-11-13 20:50 — Refactoring stage 3, grading page: its CSS strings (tool groups, tablet, answer header, status grid, sticky bar, transcription, compact header) lifted out of grade_page to module constants, each ui.add_css call left in place; moves only
+2026-11-13 20:56 — Refactoring stage 3, grading page: its plain scripts (the answer header's fit, the background click, the tablet swipe, the keys) lifted out of grade_page to module constants, each call left in place; moves only
