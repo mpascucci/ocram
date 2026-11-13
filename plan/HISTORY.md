@@ -405,3 +405,4 @@
 2026-11-13 20:50 — Refactoring stage 3, grading page: its CSS strings (tool groups, tablet, answer header, status grid, sticky bar, transcription, compact header) lifted out of grade_page to module constants, each ui.add_css call left in place; moves only
 2026-11-13 20:56 — Refactoring stage 3, grading page: its plain scripts (the answer header's fit, the background click, the tablet swipe, the keys) lifted out of grade_page to module constants, each call left in place; moves only
 2026-11-13 21:00 — Refactoring stage 3, grading page: the two scripts built with the page (the tools' ghost preview and drag segment, the tablet's Stamp pen) lifted out of grade_page to module functions ghost_script(state) and stamp_script(); moves only
+2026-11-13 21:04 — Refactoring stage 3, grading page: live_comment (the inline comment box on the image, a dialog on the tablet) lifted out of grade_page to module level, mode and redraw as keyword parameters; moves only

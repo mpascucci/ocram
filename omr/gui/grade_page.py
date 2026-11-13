@@ -734,6 +734,139 @@ def stamp_script() -> str:
         </script>"""
 
 
+def live_comment(copy: int, it: g.Item, view: View, x: float, y: float, host, existing=None,
+                 redraw_always: bool = False, *, mode: str, redraw: Callable[[int], None]) -> None:
+    """An inline comment written on the image, like a text area on a slide: a box at the click
+    (the comment's place for an existing one), Enter or leaving it saves, Escape cancels. A
+    comment sent by the box beside the Auto comment doesn't come here (use_tool puts it as it is).
+    `redraw_always`: the answer is drawn again when the box closes, even cancelled (a mark was placed
+    with it, Shift+tap)."""
+    if existing:
+        x, y = existing["x"], existing["y"]
+    px, py = view.to_px(x, y)
+    left = min(max(100 * px / (view.w * PX_PER_MM), 0), 100)   # the box keeps its width and may run over the image's edge
+    top = min(max(100 * py / (view.sh * PX_PER_MM), 0), 95)
+    origin = {"text": existing["text"] if existing and existing["text"] in RECENT_COMMENTS else None}
+    menu_open: list = []   # while the list of used comments is open, leaving the box doesn't save
+    # on a tablet the box is a dialog in the middle of the page (the soft keyboard would hide a box on the image)
+    dialog = None
+    with host:
+        if mode:
+            dialog = ui.dialog()
+            with dialog, ui.card().classes("w-[36rem] max-w-full gap-2") as holder:
+                ui.label("Inline comment").classes("font-bold")
+        else:
+            holder = host
+        with holder:
+            # (on the image the box and the matching comments below it are one element at the click)
+            wrap = holder if mode else ui.element("div").classes("absolute").style(
+                f"left: {left:.2f}%; top: {top:.2f}%; z-index: 20; width: 22rem")
+            with wrap:
+                box = ui.textarea(value=existing["text"] if existing else "", placeholder="Comment") \
+                    .props("dense outlined autofocus autogrow" + ("" if mode else " bg-color=white")) \
+                    .classes("w-full").mark("live-comment")
+                # the comments already used that match what is typed (every word, anywhere), to pick by a click
+                hints = ui.column().classes("w-full gap-0 bg-white shadow-2 rounded-borders").mark("live-comment-hints")
+                hints.set_visibility(False)
+            if RECENT_COMMENTS:   # a combo box: the box and, at its right, the comments already used
+                with box.add_slot("append"):
+                    ui.button(icon="arrow_drop_down").props("flat dense round").mark("live-comment-list") \
+                        .on("pointerdown", lambda: menu_open.append(1))
+                    with ui.menu().on("hide", lambda: (menu_open.clear(), None if finished else box.run_method("focus"))):
+                        for used in RECENT_COMMENTS[:30]:
+                            ui.menu_item(used.replace("\n", " ⏎ ")[:80], on_click=lambda used=used: pick(used)) \
+                                .mark("live-comment-used")
+            if mode:
+                with ui.row().classes("w-full items-center"):
+                    ui.space()
+                    ui.button("Cancel", on_click=lambda: finish(False)).props("flat")
+                    ui.button("Save", on_click=lambda: finish(True)).props("color=primary").mark("live-comment-save")
+
+    def pick(used: str) -> None:
+        box.set_value(used)
+        origin["text"] = used   # edited and saved, it updates this remembered comment
+
+    def choose(used: str) -> None:   # a click on a matching comment: it fills the box, which keeps the focus
+        pick(used)
+        menu_open.clear()
+        box.run_method("focus")
+
+    matches: list[str] = []   # the comments listed below the box, and the one chosen with the arrows (-1: none)
+    chosen = {"i": -1}
+
+    def show_hints() -> None:
+        hints.clear()
+        hints.set_visibility(bool(matches))
+        with hints:
+            for k, used in enumerate(matches):
+                ui.label(used.replace("\n", " ⏎ ")[:80]).classes(
+                    "w-full px-2 py-1 text-sm cursor-pointer hover:bg-grey-3"
+                    + (" bg-blue-1" if k == chosen["i"] else "")).mark("live-comment-hint") \
+                    .on("pointerdown", lambda: menu_open.append(1)).on("click", lambda used=used: choose(used))
+
+    def update_hints(e=None) -> None:
+        """Up to 6 of the comments already used with every typed word in them (any case), below the box."""
+        typed = (box.value or "").strip()
+        words = typed.lower().split()
+        matches[:] = [u for u in RECENT_COMMENTS if len(typed) >= 2 and u != typed
+                      and all(w in u.lower() for w in words)][:6]
+        chosen["i"] = -1
+        show_hints()
+    box.on_value_change(update_hints)
+
+    def navigate(e) -> None:
+        """Down / up move through the matches, Tab takes the chosen one (the first if none is)."""
+        key = e.args if isinstance(e.args, str) else ""
+        if not matches:
+            return
+        if key == "Tab":
+            choose(matches[max(chosen["i"], 0)])
+        else:
+            chosen["i"] = (chosen["i"] + (1 if key == "ArrowDown" else -1)) % len(matches)
+            show_hints()
+
+    def enter() -> None:   # Enter takes the match chosen with the arrows, else saves the comment
+        if matches and chosen["i"] >= 0:
+            choose(matches[chosen["i"]])
+        else:
+            finish(True)
+    finished = []
+
+    def finish(save: bool) -> None:
+        if finished:
+            return
+        finished.append(True)
+        text = (box.value or "").strip()
+        if dialog:
+            dialog.close()
+        (box if mode else wrap).delete()   # on the image: the box with its matches
+        if not (save and text):
+            if redraw_always:
+                redraw(copy)
+            return
+        g.remember_comment(RECENT_COMMENTS, text, origin["text"])
+        if existing:
+            g.update_comment(db(), existing["id"], text, existing["mode"])
+        else:
+            g.add_comment(db(), copy, it, view.page, x, y, text, "inline",
+                          save=False)
+        redraw(copy)
+    # Enter saves, Shift+Enter starts a new line
+    box.on("keydown.enter", enter,
+           js_handler="(e) => { if (!e.shiftKey) { e.preventDefault(); emit(); } }")
+    # Down, Up and Tab act only while matches are listed (the list has children): else they keep their usual use
+    box.on("keydown", navigate, js_handler=f"""(e) => {{
+            const list = document.getElementById('c{hints.id}');
+            if (list && list.children.length && !e.shiftKey && ['ArrowDown', 'ArrowUp', 'Tab'].includes(e.key)) {{
+              e.preventDefault(); emit(e.key); }} }}""")
+    box.on("keydown.escape", lambda: finish(False))
+    if dialog:
+        dialog.on("hide", lambda: finish(False))   # dismissed outside: cancelled
+        dialog.open()
+    else:
+        box.on("blur", lambda: None if menu_open else finish(True))
+
+
 @ui.page("/grade")
 def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     theme.apply("correct")
@@ -1770,7 +1903,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     store = db()
                     image.set_content(svg_overlay(view, g.shown_marks(store, copy, it), g.comments_of(store, copy, it),
                                                   g.handwriting_of(store, copy, it)))
-                live_comment(copy, it, view, x + MARK_COMMENT_DX_MM, y - MARK_COMMENT_DY_MM, host, redraw_always=True)
+                live_comment(copy, it, view, x + MARK_COMMENT_DX_MM, y - MARK_COMMENT_DY_MM, host, redraw_always=True,
+                             mode=mode, redraw=redraw)
             else:
                 redraw(copy)
         elif state["tool"] in ("comment", "note"):
@@ -1783,7 +1917,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 g.add_comment(db(), copy, it, view.page, x, y, text, "inline", suggestion=sug, save=False)
                 redraw(copy)
             elif state["tool"] == "comment" and host is not None and (existing is None or existing["mode"] == "inline"):
-                live_comment(copy, it, view, x, y, host, existing)   # written there, on the image
+                live_comment(copy, it, view, x, y, host, existing, mode=mode, redraw=redraw)   # written there, on the image
             else:   # a note (numbered), or a numbered comment to edit: the dialog
                 comment_dialog(copy, it, view, x, y, existing,
                                "numbered" if state["tool"] == "note" else "inline")
@@ -2251,138 +2385,6 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         show_ghost_text(text)
         tool.set_value("comment")
         ui.notify("Click on the answer where the comment goes", timeout=2500)
-
-    def live_comment(copy: int, it: g.Item, view: View, x: float, y: float, host, existing=None,
-                     redraw_always: bool = False) -> None:
-        """An inline comment written on the image, like a text area on a slide: a box at the click
-        (the comment's place for an existing one), Enter or leaving it saves, Escape cancels. A
-        comment sent by the box beside the Auto comment doesn't come here (use_tool puts it as it is).
-        `redraw_always`: the answer is drawn again when the box closes, even cancelled (a mark was placed
-        with it, Shift+tap)."""
-        if existing:
-            x, y = existing["x"], existing["y"]
-        px, py = view.to_px(x, y)
-        left = min(max(100 * px / (view.w * PX_PER_MM), 0), 100)   # the box keeps its width and may run over the image's edge
-        top = min(max(100 * py / (view.sh * PX_PER_MM), 0), 95)
-        origin = {"text": existing["text"] if existing and existing["text"] in RECENT_COMMENTS else None}
-        menu_open: list = []   # while the list of used comments is open, leaving the box doesn't save
-        # on a tablet the box is a dialog in the middle of the page (the soft keyboard would hide a box on the image)
-        dialog = None
-        with host:
-            if mode:
-                dialog = ui.dialog()
-                with dialog, ui.card().classes("w-[36rem] max-w-full gap-2") as holder:
-                    ui.label("Inline comment").classes("font-bold")
-            else:
-                holder = host
-            with holder:
-                # (on the image the box and the matching comments below it are one element at the click)
-                wrap = holder if mode else ui.element("div").classes("absolute").style(
-                    f"left: {left:.2f}%; top: {top:.2f}%; z-index: 20; width: 22rem")
-                with wrap:
-                    box = ui.textarea(value=existing["text"] if existing else "", placeholder="Comment") \
-                        .props("dense outlined autofocus autogrow" + ("" if mode else " bg-color=white")) \
-                        .classes("w-full").mark("live-comment")
-                    # the comments already used that match what is typed (every word, anywhere), to pick by a click
-                    hints = ui.column().classes("w-full gap-0 bg-white shadow-2 rounded-borders").mark("live-comment-hints")
-                    hints.set_visibility(False)
-                if RECENT_COMMENTS:   # a combo box: the box and, at its right, the comments already used
-                    with box.add_slot("append"):
-                        ui.button(icon="arrow_drop_down").props("flat dense round").mark("live-comment-list") \
-                            .on("pointerdown", lambda: menu_open.append(1))
-                        with ui.menu().on("hide", lambda: (menu_open.clear(), None if finished else box.run_method("focus"))):
-                            for used in RECENT_COMMENTS[:30]:
-                                ui.menu_item(used.replace("\n", " ⏎ ")[:80], on_click=lambda used=used: pick(used)) \
-                                    .mark("live-comment-used")
-                if mode:
-                    with ui.row().classes("w-full items-center"):
-                        ui.space()
-                        ui.button("Cancel", on_click=lambda: finish(False)).props("flat")
-                        ui.button("Save", on_click=lambda: finish(True)).props("color=primary").mark("live-comment-save")
-
-        def pick(used: str) -> None:
-            box.set_value(used)
-            origin["text"] = used   # edited and saved, it updates this remembered comment
-
-        def choose(used: str) -> None:   # a click on a matching comment: it fills the box, which keeps the focus
-            pick(used)
-            menu_open.clear()
-            box.run_method("focus")
-
-        matches: list[str] = []   # the comments listed below the box, and the one chosen with the arrows (-1: none)
-        chosen = {"i": -1}
-
-        def show_hints() -> None:
-            hints.clear()
-            hints.set_visibility(bool(matches))
-            with hints:
-                for k, used in enumerate(matches):
-                    ui.label(used.replace("\n", " ⏎ ")[:80]).classes(
-                        "w-full px-2 py-1 text-sm cursor-pointer hover:bg-grey-3"
-                        + (" bg-blue-1" if k == chosen["i"] else "")).mark("live-comment-hint") \
-                        .on("pointerdown", lambda: menu_open.append(1)).on("click", lambda used=used: choose(used))
-
-        def update_hints(e=None) -> None:
-            """Up to 6 of the comments already used with every typed word in them (any case), below the box."""
-            typed = (box.value or "").strip()
-            words = typed.lower().split()
-            matches[:] = [u for u in RECENT_COMMENTS if len(typed) >= 2 and u != typed
-                          and all(w in u.lower() for w in words)][:6]
-            chosen["i"] = -1
-            show_hints()
-        box.on_value_change(update_hints)
-
-        def navigate(e) -> None:
-            """Down / up move through the matches, Tab takes the chosen one (the first if none is)."""
-            key = e.args if isinstance(e.args, str) else ""
-            if not matches:
-                return
-            if key == "Tab":
-                choose(matches[max(chosen["i"], 0)])
-            else:
-                chosen["i"] = (chosen["i"] + (1 if key == "ArrowDown" else -1)) % len(matches)
-                show_hints()
-
-        def enter() -> None:   # Enter takes the match chosen with the arrows, else saves the comment
-            if matches and chosen["i"] >= 0:
-                choose(matches[chosen["i"]])
-            else:
-                finish(True)
-        finished = []
-
-        def finish(save: bool) -> None:
-            if finished:
-                return
-            finished.append(True)
-            text = (box.value or "").strip()
-            if dialog:
-                dialog.close()
-            (box if mode else wrap).delete()   # on the image: the box with its matches
-            if not (save and text):
-                if redraw_always:
-                    redraw(copy)
-                return
-            g.remember_comment(RECENT_COMMENTS, text, origin["text"])
-            if existing:
-                g.update_comment(db(), existing["id"], text, existing["mode"])
-            else:
-                g.add_comment(db(), copy, it, view.page, x, y, text, "inline",
-                              save=False)
-            redraw(copy)
-        # Enter saves, Shift+Enter starts a new line
-        box.on("keydown.enter", enter,
-               js_handler="(e) => { if (!e.shiftKey) { e.preventDefault(); emit(); } }")
-        # Down, Up and Tab act only while matches are listed (the list has children): else they keep their usual use
-        box.on("keydown", navigate, js_handler=f"""(e) => {{
-            const list = document.getElementById('c{hints.id}');
-            if (list && list.children.length && !e.shiftKey && ['ArrowDown', 'ArrowUp', 'Tab'].includes(e.key)) {{
-              e.preventDefault(); emit(e.key); }} }}""")
-        box.on("keydown.escape", lambda: finish(False))
-        if dialog:
-            dialog.on("hide", lambda: finish(False))   # dismissed outside: cancelled
-            dialog.open()
-        else:
-            box.on("blur", lambda: None if menu_open else finish(True))
 
     def saved_comment_select(it: g.Item, box) -> None:
         """The item's saved comments ("Add and save"), most used first: picking one writes it into `box`.
