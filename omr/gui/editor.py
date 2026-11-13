@@ -1472,6 +1472,569 @@ def header_block(k: int, b: E.Block, folder: Path | None, source: Path, state: d
     check()
 
 
+# -- The elements of a question (text, table, image, parts...) --------------------------------
+def group_view(k: int, items: list, name: str, preview: ui.label | None, source: Path, state: dict, block_list,
+               card_group, edit, free: bool = False) -> None:
+    """A question's items: the runs of free content (Text, Typst) and the sub-questions,
+    lettered when more than one is printed, each with its type, points, arguments and blocks
+    as fields; dragged, removed; Add sub-question, Add text. A change of their number or order
+    redraws the cards (the letters). `free`: a root free block's boxes (no sub-question)."""
+    holder = {"items": items}
+    printed = [it for it in items if isinstance(it, E.Sub) and not it.skipped]
+    letters = {id(s): f"{chr(ord('a') + i)})" for i, s in enumerate(printed)} if len(printed) > 1 else {}
+
+    def write() -> None:
+        if free:
+            edit(k, E.Block("free", E.write_free(items, state["blocks"][k].text or "\n")))
+            preview.set_text(summary(items) or "(empty)")
+            return
+        edit(k, E.set_fields(state["blocks"][k], body=E.write_group(items)))
+        preview.set_text(summary(items))
+
+    def items_changed(redraw: bool = False) -> None:   # removed or moved: the letters change
+        write()
+        if redraw:
+            block_list.refresh()
+
+    def add(item, at: int | None = None) -> None:   # at: its place (below a card); else the end
+        items.append(item) if at is None else items.insert(at, item)
+        if isinstance(item, E.Sub) or item.kind in ("text", "typst", "table", "image", "listing", "space"):
+            state["open_subs"].add(id(item))   # opened, to fill in (else folded)
+        write()
+        block_list.refresh()
+
+    def new_table() -> E.Table:
+        """A new table card: 3 × 3 empty cells, the style of the exam's last table (else the defaults)."""
+        last = E.last_table(state["blocks"])
+        return E.Table([[""] * 3 for _ in range(3)], **(last.style() if last else {}))
+
+    def plus_button(i: int, nm: str) -> None:
+        """The + of a sub-question: a menu of what the Add buttons under the question add, here
+        added right below this card."""
+        with ui.button(icon="add").props("flat dense round size=sm color=grey-7").classes("shrink-0") \
+                .mark(f"{nm}-plus").on("click", js_handler="(e) => e.stopPropagation()") \
+                .tooltip("Add below this sub-question"):
+            with ui.menu():
+                if not free:   # a free-content block has no sub-question
+                    with ui.menu_item("Sub-question", auto_close=False).mark(f"{nm}-plus-sub"):
+                        with ui.item_section().props("side"):
+                            ui.icon("keyboard_arrow_right")
+                        with ui.menu().props("anchor='top end' self='top start'"):
+                            for kind, label in E.SUB_TYPES.items():
+                                ui.menu_item(label, on_click=lambda kind=kind: add(E.new_sub(
+                                    kind, A.CTX.settings[f"points_{kind}_budget"],
+                                    A.CTX.settings[f"points_{kind}_weight"]), i + 1)) \
+                                    .mark(f"{nm}-plus-sub-{kind}")
+
+                def add_image_below() -> None:
+                    E.placeholder_image(source.parent)
+                    add(E.Element("image", E.image_text(E.Image())), i + 1)
+                for label, kind, make in (
+                        ("Text", "text", lambda: E.Element("text", "")),
+                        ("Image", "image", None),
+                        ("Table", "table", lambda: E.Element("table", E.table_text(new_table()))),
+                        ("Space", "space", lambda: E.Element("space", E.space_text(1.0))),
+                        ("Code", "listing", lambda: E.Element("listing", E.listing_text(E.Listing()))),
+                        ("Typst", "typst", lambda: E.Element("typst", ""))):
+                    ui.menu_item(label, on_click=add_image_below if make is None else
+                                 (lambda make=make: add(make(), i + 1))).mark(f"{nm}-plus-{kind}")
+
+    def free_box(i: int, el: E.Element, handle: ui.icon, remove_button) -> None:
+        """Free content: a text field; a table as a grid (a table card); else Typst text.
+        Every box folds to its first line (opened when just added) and has an eye (skip)."""
+        def first_line(text: str) -> str:
+            if el.kind == "table" and (t := E.table_form(text)):   # its caption, the card's title
+                size = f"{len(t.rows)} × {len(t.rows[0])}"   # rows × columns
+                return f"{t.caption} · {size}" if t.caption.strip() else size
+            if el.kind == "image" and (im := E.image_form(text)):   # its caption and its file
+                return f"{im.caption} · {Path(im.path).name}" if im.caption.strip() else Path(im.path).name
+            if el.kind == "space" and (cm := E.space_form(text)) is not None:
+                return f"{cm:g} cm"
+            if el.kind == "listing" and (li := E.listing_form(text)):   # its first line of code
+                return next((line.strip() for line in li.code.splitlines() if line.strip()), "(empty)")
+            return next((line.strip() for line in text.splitlines() if line.strip()), "(empty)")
+
+        def set_text(value: str) -> None:
+            el.text, el.edited = value, True
+            write()
+            if head:
+                head[0].set_text(first_line(value))
+        head: list[ui.label] = []
+
+        def area() -> None:
+            if el.kind == "table":
+                table_grid(el, set_text, f"{name}-{i}")
+                return
+            if el.kind == "image":
+                image_card(el, set_text, f"{name}-{i}")
+                return
+            if el.kind == "listing":
+                listing_card(el, set_text, f"{name}-{i}")
+                return
+            if el.kind == "space":
+                space_card(el, set_text, f"{name}-{i}")
+                return
+            bar = ui.row().classes("gap-1") if el.kind == "typst" else None   # quick buttons, above the field
+            cm = markup_area(el.text, set_text, "Text (kept with the sub-question after it)",
+                             (f"{name}-{i}-text", f"{name}-{i}-typst"), typst=el.kind == "typst")
+            if bar is not None:
+                with bar:
+                    for code, what, label, template in TYPST_EXAMPLES:
+                        ui.button(label, on_click=lambda template=template: insert_at_cursor(cm, template)) \
+                            .props("outline dense no-caps size=sm color=grey-8").tooltip(f"{code}: {what}") \
+                            .mark(f"{name}-{i}-quick-{label}")
+
+        def folded(opened: bool) -> None:   # folded to its first line, opened when just added
+            (state["open_subs"].add if opened else state["open_subs"].discard)(id(el))
+        with ui.expansion(value=id(el) in state["open_subs"], on_value_change=lambda e: folded(e.value)) \
+                .classes("grow min-w-0").props("dense header-class='px-0'").mark(f"{name}-{i}-fold") as fold:
+            with fold.add_slot("header"), ui.row().classes("w-full items-center gap-2 no-wrap omr-minfit"):
+                type_badge(E.FREE[el.kind]).classes("shrink-0" + (" omr-struck" if el.skipped else "")) \
+                    .mark(f"{name}-{i}-type")
+                with ui.row().classes("items-center gap-0 no-wrap shrink-0").bind_visibility_from(fold, "value"):
+                    if el.kind == "typst":   # the (i), after the badge: opened only
+                        typst_examples(f"{name}-{i}")
+                    elif el.kind in ("listing", "space"):
+                        pass
+                    else:   # Text, a table, an image: the (i) of the light markup, of the card
+                        info_button({"text": MARKUP_HELP, "table": TABLE_HELP, "image": IMAGE_HELP}[el.kind],
+                                    f"{name}-{i}-info", {"text": "Text formatting", "table": "About the table card",
+                                                        "image": "About the image card"}[el.kind])
+                head.append(ui.label(first_line(el.text))
+                            .classes("text-sm text-grey-8 truncate omr-fill" + ("" if el.kind in ("text", "table", "image") else " font-mono")
+                                     + (" omr-struck" if el.skipped else ""))
+                            .bind_visibility_from(fold, "value",   # folded only; a table's caption always (its title)
+                                                   backward=lambda opened: not opened or el.kind in ("table", "image")))
+                with ui.row().classes("items-center gap-0 no-wrap shrink-0 ml-auto"):   # right end
+                    plus_button(i, f"{name}-{i}")
+                    move_button(i, el, f"{name}-{i}")
+                    box_skip_button(el, f"{name}-{i}")
+                    remove_button()
+            area()
+
+    def typst_examples(nm: str) -> None:
+        """The (i) of a Typst box: a few useful pieces of Typst, the guide's More Typst, Typst's
+        own documentation."""
+        with ui.button(icon="info_outline").props("flat dense round size=sm color=grey-7") \
+                .classes("shrink-0").mark(f"{nm}-examples") \
+                .on("click", js_handler="(e) => e.stopPropagation()").tooltip("Typst examples (click)"):
+            with ui.menu().props("anchor='bottom right' self='top right'"), \
+                    ui.column().classes("gap-1 p-3 text-sm"):
+                ui.label("Typst: some useful pieces").classes("font-medium")
+                for code, what, _, _ in TYPST_EXAMPLES:
+                    with ui.row().classes("items-baseline gap-2 no-wrap"):
+                        ui.label(code).classes("font-mono text-xs whitespace-nowrap")
+                        ui.label(what).classes("text-grey-7 text-xs")
+                with ui.row().classes("items-center gap-3 mt-1"):
+                    ui.button("More in the Syntax guide", icon="menu_book", on_click=guide_dialog) \
+                        .props("flat dense no-caps size=sm")
+                    ui.link("Typst documentation", "https://typst.app/docs/reference/", new_tab=True) \
+                        .classes("text-xs")
+
+    def space_card(el: E.Element, set_text, nm: str) -> None:
+        """A space card: one number, the height of the vertical space in cm; written `#v(1cm)`."""
+        def changed(value) -> None:
+            if value is not None and value >= 0:
+                set_text(E.space_text(round(float(value), 2)))
+        with ui.row().classes("items-center gap-2 no-wrap"):   # a label beside the field, not floating in it
+            ui.label("Height").classes("text-sm shrink-0")
+            ui.number(value=E.space_form(el.text) or 1.0, min=0, max=25, step=0.5, suffix="cm",
+                      format="%g", on_change=lambda e: changed(e.value)) \
+                .props("dense outlined bg-color=white").classes("w-32").mark(f"{nm}-height")
+
+    def listing_card(el: E.Element, set_text, nm: str) -> None:
+        """A listing card: the code with line numbers in the PDF, and its language (the highlighting);
+        written as `#listing[```lang ... ```]` by E.listing_text, the tag not shown."""
+        li = E.listing_form(el.text) or E.Listing()
+
+        def code_changed(value: str) -> None:
+            li.code = (value or "").rstrip("\n")
+            set_text(E.listing_text(li))
+
+        def lang_changed(value: str) -> None:
+            li.lang = re.sub(r"[^\w+#.-]", "", value or "")
+            set_text(E.listing_text(li))
+        languages = dict(LISTING_LANGUAGES)
+        if li.lang not in languages:   # a tag written by hand (or none: the exam's default, Python)
+            languages = {li.lang: li.lang or "(the exam's default)"} | languages
+        with ui.row().classes("w-full items-center gap-2 no-wrap"):
+            ui.label("Language").classes("text-sm shrink-0")
+            ui.select(languages, value=li.lang, with_input=True, new_value_mode="add-unique",
+                      on_change=lambda e: lang_changed(e.value)) \
+                .props("dense outlined bg-color=white").classes("w-56").mark(f"{nm}-language")
+        ui.codemirror(li.code, line_wrapping=True, on_change=lambda e: code_changed(e.value)) \
+            .classes("w-full omr-raw omr-typst").mark(f"{nm}-code")
+
+    def image_card(el: E.Element, set_text, nm: str) -> None:
+        """An image card: its thumbnail, Browse (the file, copied to images/), its width, position
+        and caption (the card's title too, with a Show switch); written as Typst by E.image_text."""
+        im = E.image_form(el.text) or E.Image()
+        folder = source.parent
+
+        def changed() -> None:
+            set_text(E.image_text(im))
+
+        def thumb_url() -> str:
+            file = folder / im.path
+            return f"/generate/edit/image/{im.path}?v={file.stat().st_mtime if file.exists() else 0}"
+
+        async def upload(e) -> None:
+            name = e.file.name
+            if Path(name).suffix.lower() not in IMAGE_TYPES:
+                ui.notify(f"{name}: not an image Typst reads ({', '.join(IMAGE_TYPES)})", type="warning")
+                return
+            im.path = store_image(folder, name, await e.file.read())
+            changed()
+            thumb.set_source(thumb_url())
+            path_label.set_text(im.path)
+            dialog.close()
+
+        with ui.dialog() as dialog, ui.card().classes("w-96"):
+            ui.label("Choose the image").classes("font-bold")
+            ui.label("Copied to the images folder of the exam.").classes("text-xs text-grey-7")
+            ui.upload(on_upload=upload, auto_upload=True, max_files=1) \
+                .props(f'accept="{",".join(IMAGE_TYPES)}" flat bordered').classes("w-full").mark(f"{nm}-upload")
+            with ui.row().classes("w-full"):
+                ui.space()
+                ui.button("Cancel", on_click=dialog.close).props("flat")
+        with ui.row().classes("w-full items-start gap-4 no-wrap"):
+            thumb = ui.image(thumb_url()).classes("w-40 h-40 border bg-white shrink-0") \
+                .props("fit=contain").mark(f"{nm}-thumb")
+            with ui.column().classes("grow min-w-0 gap-2"):
+                with ui.row().classes("items-center gap-2 no-wrap min-w-0"):
+                    ui.button("Browse", icon="folder_open", on_click=dialog.open) \
+                        .props("outline dense no-caps size=sm").mark(f"{nm}-browse")
+                    path_label = ui.label(im.path).classes("text-xs font-mono text-grey-7 truncate")
+                with ui.row().classes("w-full items-center gap-3 no-wrap"):
+                    ui.label("Width").classes("text-sm shrink-0")
+
+                    def width(e) -> None:
+                        im.width = int(e.value)
+                        changed()
+                    slider = ui.slider(min=10, max=100, step=10, value=round(im.width, -1) or 10,
+                                       on_change=width).classes("grow").mark(f"{nm}-width")
+                    ui.label().bind_text_from(slider, "value", lambda v: f"{int(v)}% of page") \
+                        .classes("text-sm shrink-0 w-24")
+
+                def position(e) -> None:
+                    im.position = e.value
+                    changed()
+                with ui.row().classes("items-center gap-3 no-wrap"):
+                    ui.label("Align").classes("text-sm shrink-0")
+                    ui.toggle({"left": "Left", "center": "Centre", "right": "Right"}, value=im.position,
+                              on_change=position).props("dense no-caps size=sm").mark(f"{nm}-position")
+                with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                    def caption(e) -> None:
+                        im.caption = e.value or ""
+                        changed()
+
+                    def show(e) -> None:
+                        im.show_caption = e.value
+                        changed()
+                    ui.input(value=im.caption, placeholder="Caption (optional): Figure 1: …", on_change=caption) \
+                        .props("outlined dense").classes("grow").mark(f"{nm}-caption")
+                    ui.switch("Show caption", value=im.show_caption, on_change=show).mark(f"{nm}-show-caption")
+
+    def table_grid(el: E.Element, set_text, nm: str) -> None:
+        """A table card: a tool bar, a grid of cells (light markup) like a spreadsheet's (rows
+        and columns added or removed at the end; cells copied from a spreadsheet paste as a block
+        from the cell of a Ctrl+V; Copy gives the grid to a spreadsheet; Erase empties it), the
+        caption (the card's title too), then the Table style section (folded); written as Typst
+        by E.table_text."""
+        t = E.table_form(el.text) or E.Table([["", ""], ["", ""]])
+        form = {"rows": t.rows}   # the cells (replaced by a paste or Erase)
+
+        def changed() -> None:
+            t.rows = form["rows"]
+            set_text(E.table_text(t))
+
+        def resize(drows: int, dcols: int) -> None:
+            r = form["rows"]
+            if drows > 0:
+                r.append([""] * len(r[0]))
+            elif drows < 0 and len(r) > 1:
+                r.pop()
+            if dcols > 0 and len(r[0]) < E.MAX_TABLE_COLUMNS:
+                for row in r:
+                    row.append("")
+            elif dcols < 0 and len(r[0]) > 1:
+                for row in r:
+                    row.pop()
+            changed()
+            grid.refresh()
+
+        def set_rows(rows: list[list[str]]) -> None:
+            form["rows"] = rows
+            changed()
+            grid.refresh()
+
+        def pasted(e) -> None:
+            """Ctrl+V of several cells (tabs or line breaks) in a cell: the block from that cell."""
+            r, c = divmod(int(e.args["i"]), len(form["rows"][0]))
+            set_rows(E.paste_block(form["rows"], r, c, e.args["text"]))
+
+        async def confirmed(question: str, action: str) -> bool:
+            """True at once for an empty grid; else the user's answer."""
+            if not any(x.strip() for row in form["rows"] for x in row):
+                return True
+            with ui.dialog() as dialog, ui.card():
+                ui.label(question)
+                with ui.row().classes("w-full justify-end"):
+                    ui.button("Cancel", on_click=lambda: dialog.submit(False)).props("flat no-caps")
+                    ui.button(action, on_click=lambda: dialog.submit(True)) \
+                        .props("no-caps color=negative").mark(f"{nm}-confirm")
+            answer = bool(await dialog)
+            dialog.delete()
+            return answer
+
+        def copy_all() -> None:
+            ui.clipboard.write(E.table_tsv(form["rows"]))
+            ui.notify("Table copied: paste it into a spreadsheet, or into another table card")
+
+        async def erase() -> None:
+            if await confirmed("Empty every cell of the table? (its rows and columns stay)", "Erase"):
+                set_rows([[""] * len(row) for row in form["rows"]])
+
+        @ui.refreshable
+        def grid() -> None:
+            cols = len(form["rows"][0])
+            with ui.element("div").classes("w-full overflow-x-auto"), \
+                    ui.grid(columns=f"repeat({cols}, minmax(0, 1fr))").classes("w-full gap-0 omr-sheet") \
+                    .props(f"data-cols={cols}") \
+                    .on("paste", pasted, js_handler=SHEET_PASTE_JS).on("keydown", js_handler=SHEET_KEYS_JS):
+                for r, row in enumerate(form["rows"]):
+                    for c, value in enumerate(row):
+                        def typed(e, r=r, c=c) -> None:
+                            form["rows"][r][c] = e.value or ""
+                            changed()
+                        cell = ui.input(value=value, on_change=typed).props("dense borderless") \
+                            .classes("omr-cell").mark(f"{nm}-cell{r}-{c}")
+                        if (r == 0 and t.header) or (c == 0 and t.first_column):   # as printed: bold on a tint
+                            cell.classes("font-bold omr-cell-head")
+
+        def set_style(key: str, value) -> None:
+            setattr(t, key, value)
+            changed()
+            if key in ("header", "first_column"):
+                grid.refresh()
+
+        def tool(icon: str, key: str, tip: str, action, minus: bool = False) -> None:
+            """An icon button (Material Symbols, bundled); minus: a small red minus on it (removal)."""
+            with ui.button(icon=icon, on_click=action).props("flat dense round size=sm color=grey-8") \
+                    .mark(f"{nm}-{key}").tooltip(tip):
+                if minus:
+                    ui.badge("−", color="red-7").props("floating rounded").classes("px-1 py-0 text-[9px]")
+
+        with ui.column().classes("w-full min-w-0 gap-1"):
+            with ui.row().classes("items-center gap-0"):   # the tool bar, above the grid
+                tool("sym_o_add_row_below", "add-row", "Add a row at the end", lambda: resize(1, 0))
+                tool("sym_o_table_rows", "remove-row", "Remove the last row", lambda: resize(-1, 0), minus=True)
+                tool("sym_o_add_column_right", "add-column", "Add a column at the end (at most 20)",
+                     lambda: resize(0, 1))
+                tool("sym_o_view_column", "remove-column", "Remove the last column", lambda: resize(0, -1),
+                     minus=True)
+                ui.separator().props("vertical").classes("mx-1")
+                tool("sym_o_content_copy", "copy", "Copy the whole table, to paste into a spreadsheet "
+                     "(Excel, Sheets, LibreOffice)", copy_all)
+                with ui.button(icon="sym_o_content_paste").props("flat dense round size=sm color=grey-8") \
+                        .mark(f"{nm}-paste").tooltip("Paste cells from a spreadsheet: Ctrl+V in a cell (click)"), \
+                        ui.menu(), ui.column().classes("gap-1 p-3 text-sm max-w-xs"):
+                    # a hint, not a clipboard read (the browser would ask first, a menu of its own)
+                    ui.label("Paste cells from a spreadsheet").classes("font-medium")
+                    with ui.row().classes("items-center gap-1 no-wrap"):
+                        ui.label("Click a cell, then press")
+                        ui.label("Ctrl+V").classes("font-mono text-xs bg-grey-2 px-1 rounded")
+                        ui.label("(Mac:")
+                        ui.label("⌘V").classes("font-mono text-xs bg-grey-2 px-1 rounded")
+                        ui.label(")")
+                    ui.label("The cells fill the grid from that cell, adding rows and columns if needed.") \
+                        .classes("text-grey-8")
+                tool("sym_o_ink_eraser", "erase", "Erase: empty every cell (the rows and columns stay)", erase)
+            grid()
+            with ui.row().classes("w-full items-center gap-2 no-wrap mt-1"):
+                ui.label("Caption").classes("text-sm text-grey-8 shrink-0")
+                ui.input(value=t.caption, placeholder="Optional: printed under the table as \"Table 1: your caption\"",
+                         on_change=lambda e: set_style("caption", e.value or "")) \
+                    .props("dense outlined").classes("grow min-w-0").mark(f"{nm}-caption") \
+                    .tooltip("Printed under the table, numbered by Typst (empty: \"Table 1\" alone); "
+                             "the card's title too")
+                ui.switch("Show", value=t.show_caption, on_change=lambda e: set_style("show_caption", e.value)) \
+                    .props("dense").classes("text-sm shrink-0").mark(f"{nm}-show_caption") \
+                    .tooltip("Off: the caption only names the card; the table isn't numbered")
+            with ui.expansion("Table style").props("dense header-class='px-1 text-sm'") \
+                    .classes("w-full omr-subrows").mark(f"{nm}-style"):
+                with ui.row().classes("items-start gap-x-8 gap-y-3 px-1 pb-1"):   # the groups wrap when narrow
+                    for title, keys in TABLE_GROUPS:
+                        with ui.column().classes("gap-1"):
+                            ui.label(title).classes("text-xs uppercase tracking-wide text-grey-6")
+                            with ui.grid(columns="auto auto").classes("items-center gap-x-2 gap-y-1"):
+                                for key in keys:
+                                    if key in TABLE_SWITCHES:
+                                        label, tip = TABLE_SWITCHES[key]
+                                        ui.switch(label, value=getattr(t, key),
+                                                  on_change=lambda e, key=key: set_style(key, e.value)) \
+                                            .props("dense").classes("text-sm col-span-2").mark(f"{nm}-{key}") \
+                                            .tooltip(tip)
+                                    else:
+                                        ui.label(TABLE_TOGGLES[key]).classes("text-sm text-grey-8")
+                                        ui.toggle(dict(zip(E.TABLE_CHOICES[key], TABLE_CHOICE_LABELS[key])),
+                                                  value=getattr(t, key),
+                                                  on_change=lambda e, key=key: set_style(key, e.value)) \
+                                            .props("dense no-caps unelevated size=sm toggle-color=primary") \
+                                            .mark(f"{nm}-{key}")
+
+    def box_skip_button(el: E.Element, nm: str) -> None:
+        """The eye of a box (Text, table, Typst): skipped, written commented out after SKIPPED_BOX."""
+        def toggle() -> None:
+            el.skipped = not el.skipped
+            write()
+            block_list.refresh()
+        ui.button(icon="visibility_off" if el.skipped else "visibility", on_click=toggle) \
+            .props("flat dense round").classes("ml-auto shrink-0").mark(f"{nm}-skip") \
+            .on("click", js_handler="(e) => e.stopPropagation()") \
+            .tooltip("Put the box back in the exam" if el.skipped else
+                     "Skip: leave it out of the PDFs (kept in the source, commented out)")
+
+    def sub_box(i: int, sub: E.Sub, handle: ui.icon, remove_button) -> None:
+        """A sub-question: its letter, type and points on one line, its fields under them.
+        Folded (the start of its text) or opened (remembered); with other items folded at
+        first, the handle always (top-aligned); alone, opened at first, no handle (nothing to reorder)."""
+        nm = f"{name}-{i}"
+        badge = sub.label() + ("" if sub.readable else " (Typst)")
+        struck = " omr-struck" if sub.skipped else ""
+        alone = len(items) == 1
+
+        def folded(opened: bool) -> None:
+            if opened:
+                state["open_subs"].add(id(sub))
+                state["folded_alone"].discard(id(sub))
+                fit_text()
+            else:
+                state["open_subs"].discard(id(sub))
+                if alone:
+                    state["folded_alone"].add(id(sub))
+
+        opened = id(sub) in state["open_subs"] or (alone and id(sub) not in state["folded_alone"])
+        with ui.expansion(value=opened, on_value_change=lambda e: folded(e.value)) \
+                .classes("grow min-w-0").props("dense header-class='px-0'").mark(f"{nm}-fold") as fold:
+            with fold.add_slot("header"):
+                with ui.row().classes("w-full items-center gap-2 no-wrap omr-minfit"):
+                    ui.label(letters.get(id(sub), "—" if sub.skipped else "")) \
+                        .classes("font-bold shrink-0 " + ("text-grey-6" if sub.skipped else "text-primary"))
+                    tag = type_badge(badge).classes("shrink-0" + struck).mark(f"{nm}-type")
+                    # a bonus sub-question: the star of its Bonus checkbox, folded only, right of the type badge
+                    # (checked when the card folds: Bonus can only be changed while it is opened)
+                    ui.icon("star", size="xs", color="amber-8").classes("shrink-0").mark(f"{nm}-bonus-badge") \
+                        .bind_visibility_from(fold, "value", backward=lambda opened: not opened and sub.arg("bonus") == "true") \
+                        .tooltip("Bonus")
+                    # answered on a separate sheet: its icon, folded only (checked when the card folds)
+                    ui.icon("description", size="xs", color="primary").classes("shrink-0").mark(f"{nm}-separate-badge") \
+                        .bind_visibility_from(fold, "value", backward=lambda opened: not opened and sub.arg("separate-sheet") == "true") \
+                        .tooltip("Answered on a separate sheet")
+                    info_button(SUB_HELP, f"{nm}-info", "About sub-questions") \
+                        .bind_visibility_from(fold, "value")   # opened only
+                    with ui.row().classes("items-center gap-x-2 no-wrap omr-args") \
+                            .on("click", js_handler="(e) => e.stopPropagation()") \
+                            .on("keyup", js_handler="(e) => e.stopPropagation()") as opened_args:
+                        sub_args(sub, nm, write, block_list)
+                    opened_args.bind_visibility_from(fold, "value")
+                    ui.label(summary([sub])).classes("text-sm text-grey-7 truncate omr-fill" + struck) \
+                        .bind_visibility_from(fold, "value", backward=lambda opened: not opened)
+                    with ui.row().classes("items-center gap-0 no-wrap shrink-0 ml-auto"):   # right, folded or opened
+                        plus_button(i, nm)
+                        move_button(i, sub, nm)
+                        skip_button(sub, nm, write, block_list)
+                        remove_button()
+            sub_form(sub, nm, write, block_list, source, lambda: relabel_badge(tag, sub.label()))
+            sub_flags(sub, nm, write, block_list)
+        if alone:
+            handle.set_visibility(False)
+
+    def move_button(i: int, sub: E.Sub | E.Element, nm: str) -> None:
+        """Move to…: a menu of the exam's other questions; the sub-question goes to the end of the
+        chosen one (its free content stays here). A question left empty, or pages: no longer
+        alone, is refused by Save, as after a removal."""
+        others, number = [], 0
+        for j, b in enumerate(state["blocks"]):
+            if b.kind != "question":
+                continue
+            skipped = E.skipped(b)
+            number += 0 if skipped else 1
+            if j != k:
+                title = E.fields(b)["title"] or ""
+                others.append((j, ("(skipped)" if skipped else f"Q{number}") + (f" {title}" if title else "")))
+        if not others:
+            return
+
+        def move(j: int) -> None:
+            items.remove(sub)
+            write()
+            target = state["blocks"][j]
+            group = card_group(state["keys"][j], E.fields(target))
+            group.append(sub)
+            edit(j, E.set_fields(target, body=E.write_group(group)))
+            ui.notify(f"Moved to {dict(others)[j]}")
+            block_list.refresh()
+        with ui.button(icon="drive_file_move").props("flat dense round size=sm color=grey-7") \
+                .classes("shrink-0").mark(f"{nm}-move") \
+                .on("click", js_handler="(e) => e.stopPropagation()").tooltip("Move to another question"):
+            with ui.menu():
+                ui.label("Move to the end of:").classes("text-xs text-grey-7 px-4 pt-2")
+                for j, label in others:
+                    ui.menu_item(label, on_click=lambda j=j: move(j)).mark(f"{nm}-move-to-{j}")
+
+    def item_box(i: int, item, handle: ui.icon, remove_button) -> None:
+        if isinstance(item, E.Sub):
+            sub_box(i, item, handle, remove_button)   # the bin in its header, right of the eye
+        else:
+            free_box(i, item, handle, remove_button)
+
+    with ui.column().classes("w-full gap-1"):
+        form_rows(holder, "items", item_box, items_changed, name, "item", align="start", with_handle=True,
+                  style=lambda it: ("border-left: 2px solid #bdbdbd; border-radius: 0 6px 6px 0; "
+                        f"padding: 4px 4px 4px 8px; --omr-bg: {ELEMENT_BACKGROUND['skipped']}; background: var(--omr-bg)" if it.skipped else
+                        "border-left: 2px solid #ffcc80; border-radius: 0 6px 6px 0; "
+                        f"padding: 4px 4px 4px 8px; --omr-bg: {ELEMENT_BACKGROUND['part']}; background: var(--omr-bg)")
+                  if isinstance(it, E.Sub) else
+                  f"padding: 4px; --omr-bg: {ELEMENT_BACKGROUND['skipped' if it.skipped else it.kind]}; background: var(--omr-bg)")
+    kept = "" if free else "; kept with the sub-question after it"
+    with ui.row().classes("items-center gap-2"):
+        if not free:
+            with ui.button("Add sub-question", icon="add").props("outline dense no-caps size=sm") \
+                    .mark(f"{name}-add-sub"):
+                with ui.menu():
+                    for kind, label in E.SUB_TYPES.items():
+                        ui.menu_item(label, on_click=lambda kind=kind: add(E.new_sub(
+                            kind, A.CTX.settings[f"points_{kind}_budget"], A.CTX.settings[f"points_{kind}_weight"]))) \
+                            .mark(f"{name}-add-sub-{kind}")
+        ui.button("Add text", icon="notes", on_click=lambda: add(E.Element("text", ""))) \
+            .props("flat dense no-caps size=sm").mark(f"{name}-add-text") \
+            .tooltip("Free content: text with light markup (`code`, *bold*, _italic_, $math$)" + kept)
+        def add_image() -> None:
+            E.placeholder_image(source.parent)
+            add(E.Element("image", E.image_text(E.Image())))
+        ui.button("Add image", icon="image", on_click=add_image) \
+            .props("flat dense no-caps size=sm").mark(f"{name}-add-image") \
+            .tooltip("An image: a placeholder until you Browse for the file (copied to the exam's images "
+                     "folder), its width, position and caption" + kept)
+        ui.button("Add table", icon="table_chart",
+                  on_click=lambda: add(E.Element("table", E.table_text(new_table())))) \
+            .props("flat dense no-caps size=sm").mark(f"{name}-add-table") \
+            .tooltip("A table: a grid of cells (light markup), a caption and its style (the exam's last table's)"
+                     + kept)
+        ui.button("Add space", icon="height", on_click=lambda: add(E.Element("space", E.space_text(1.0)))) \
+            .props("flat dense no-caps size=sm").mark(f"{name}-add-space") \
+            .tooltip("Vertical space: a card with its height in cm" + kept)
+        ui.button("Add code", icon="format_list_numbered",
+                  on_click=lambda: add(E.Element("listing", E.listing_text(E.Listing())))) \
+            .props("flat dense no-caps size=sm").mark(f"{name}-add-listing") \
+            .tooltip("A code listing with line numbers: the code and its language" + kept)
+        ui.button("Add Typst", icon="code", on_click=lambda: add(E.Element("typst", ""))) \
+            .props("flat dense no-caps size=sm").mark(f"{name}-add-typst") \
+            .tooltip("Free content as Typst, written as typed: a table, a #listing, #v(1cm), #pagebreak()... "
+                     "(no answer space: that comes from the sub-questions)")
+
+
 # -- The page -------------------------------------------------------------------------------------
 @ui.page("/generate/edit")
 def edit_page() -> None:
@@ -1784,7 +2347,7 @@ def edit_page() -> None:
                     with ui.row().classes("items-center gap-0 no-wrap shrink-0 omr-qtools") \
                             .on("click", js_handler="(e) => e.stopPropagation()"):
                         tools(k, "free", name)
-            group_view(k, g, name, preview, free=True)
+            group_view(k, g, name, preview, source, state, block_list, card_group, edit, free=True)
 
     def card_group(key: int, f: dict) -> list:
         """A question's items (free content, sub-questions): kept between redraws while they
@@ -1868,568 +2431,7 @@ def edit_page() -> None:
                                      "Skip: leave the question out of the PDFs (kept in the source, skip: true)")
                         tools(k, "question", name, "always")
 
-        return lambda: group_view(k, g, name, preview)   # drawn under the card (block_list)
-
-    # -- The elements of a question (text, table, image, parts...) --------------------------------
-    def group_view(k: int, items: list, name: str, preview: ui.label | None, free: bool = False) -> None:
-        """A question's items: the runs of free content (Text, Typst) and the sub-questions,
-        lettered when more than one is printed, each with its type, points, arguments and blocks
-        as fields; dragged, removed; Add sub-question, Add text. A change of their number or order
-        redraws the cards (the letters). `free`: a root free block's boxes (no sub-question)."""
-        holder = {"items": items}
-        printed = [it for it in items if isinstance(it, E.Sub) and not it.skipped]
-        letters = {id(s): f"{chr(ord('a') + i)})" for i, s in enumerate(printed)} if len(printed) > 1 else {}
-
-        def write() -> None:
-            if free:
-                edit(k, E.Block("free", E.write_free(items, state["blocks"][k].text or "\n")))
-                preview.set_text(summary(items) or "(empty)")
-                return
-            edit(k, E.set_fields(state["blocks"][k], body=E.write_group(items)))
-            preview.set_text(summary(items))
-
-        def items_changed(redraw: bool = False) -> None:   # removed or moved: the letters change
-            write()
-            if redraw:
-                block_list.refresh()
-
-        def add(item, at: int | None = None) -> None:   # at: its place (below a card); else the end
-            items.append(item) if at is None else items.insert(at, item)
-            if isinstance(item, E.Sub) or item.kind in ("text", "typst", "table", "image", "listing", "space"):
-                state["open_subs"].add(id(item))   # opened, to fill in (else folded)
-            write()
-            block_list.refresh()
-
-        def new_table() -> E.Table:
-            """A new table card: 3 × 3 empty cells, the style of the exam's last table (else the defaults)."""
-            last = E.last_table(state["blocks"])
-            return E.Table([[""] * 3 for _ in range(3)], **(last.style() if last else {}))
-
-        def plus_button(i: int, nm: str) -> None:
-            """The + of a sub-question: a menu of what the Add buttons under the question add, here
-            added right below this card."""
-            with ui.button(icon="add").props("flat dense round size=sm color=grey-7").classes("shrink-0") \
-                    .mark(f"{nm}-plus").on("click", js_handler="(e) => e.stopPropagation()") \
-                    .tooltip("Add below this sub-question"):
-                with ui.menu():
-                    if not free:   # a free-content block has no sub-question
-                        with ui.menu_item("Sub-question", auto_close=False).mark(f"{nm}-plus-sub"):
-                            with ui.item_section().props("side"):
-                                ui.icon("keyboard_arrow_right")
-                            with ui.menu().props("anchor='top end' self='top start'"):
-                                for kind, label in E.SUB_TYPES.items():
-                                    ui.menu_item(label, on_click=lambda kind=kind: add(E.new_sub(
-                                        kind, A.CTX.settings[f"points_{kind}_budget"],
-                                        A.CTX.settings[f"points_{kind}_weight"]), i + 1)) \
-                                        .mark(f"{nm}-plus-sub-{kind}")
-
-                    def add_image_below() -> None:
-                        E.placeholder_image(source.parent)
-                        add(E.Element("image", E.image_text(E.Image())), i + 1)
-                    for label, kind, make in (
-                            ("Text", "text", lambda: E.Element("text", "")),
-                            ("Image", "image", None),
-                            ("Table", "table", lambda: E.Element("table", E.table_text(new_table()))),
-                            ("Space", "space", lambda: E.Element("space", E.space_text(1.0))),
-                            ("Code", "listing", lambda: E.Element("listing", E.listing_text(E.Listing()))),
-                            ("Typst", "typst", lambda: E.Element("typst", ""))):
-                        ui.menu_item(label, on_click=add_image_below if make is None else
-                                     (lambda make=make: add(make(), i + 1))).mark(f"{nm}-plus-{kind}")
-
-        def free_box(i: int, el: E.Element, handle: ui.icon, remove_button) -> None:
-            """Free content: a text field; a table as a grid (a table card); else Typst text.
-            Every box folds to its first line (opened when just added) and has an eye (skip)."""
-            def first_line(text: str) -> str:
-                if el.kind == "table" and (t := E.table_form(text)):   # its caption, the card's title
-                    size = f"{len(t.rows)} × {len(t.rows[0])}"   # rows × columns
-                    return f"{t.caption} · {size}" if t.caption.strip() else size
-                if el.kind == "image" and (im := E.image_form(text)):   # its caption and its file
-                    return f"{im.caption} · {Path(im.path).name}" if im.caption.strip() else Path(im.path).name
-                if el.kind == "space" and (cm := E.space_form(text)) is not None:
-                    return f"{cm:g} cm"
-                if el.kind == "listing" and (li := E.listing_form(text)):   # its first line of code
-                    return next((line.strip() for line in li.code.splitlines() if line.strip()), "(empty)")
-                return next((line.strip() for line in text.splitlines() if line.strip()), "(empty)")
-
-            def set_text(value: str) -> None:
-                el.text, el.edited = value, True
-                write()
-                if head:
-                    head[0].set_text(first_line(value))
-            head: list[ui.label] = []
-
-            def area() -> None:
-                if el.kind == "table":
-                    table_grid(el, set_text, f"{name}-{i}")
-                    return
-                if el.kind == "image":
-                    image_card(el, set_text, f"{name}-{i}")
-                    return
-                if el.kind == "listing":
-                    listing_card(el, set_text, f"{name}-{i}")
-                    return
-                if el.kind == "space":
-                    space_card(el, set_text, f"{name}-{i}")
-                    return
-                bar = ui.row().classes("gap-1") if el.kind == "typst" else None   # quick buttons, above the field
-                cm = markup_area(el.text, set_text, "Text (kept with the sub-question after it)",
-                                 (f"{name}-{i}-text", f"{name}-{i}-typst"), typst=el.kind == "typst")
-                if bar is not None:
-                    with bar:
-                        for code, what, label, template in TYPST_EXAMPLES:
-                            ui.button(label, on_click=lambda template=template: insert_at_cursor(cm, template)) \
-                                .props("outline dense no-caps size=sm color=grey-8").tooltip(f"{code}: {what}") \
-                                .mark(f"{name}-{i}-quick-{label}")
-
-            def folded(opened: bool) -> None:   # folded to its first line, opened when just added
-                (state["open_subs"].add if opened else state["open_subs"].discard)(id(el))
-            with ui.expansion(value=id(el) in state["open_subs"], on_value_change=lambda e: folded(e.value)) \
-                    .classes("grow min-w-0").props("dense header-class='px-0'").mark(f"{name}-{i}-fold") as fold:
-                with fold.add_slot("header"), ui.row().classes("w-full items-center gap-2 no-wrap omr-minfit"):
-                    type_badge(E.FREE[el.kind]).classes("shrink-0" + (" omr-struck" if el.skipped else "")) \
-                        .mark(f"{name}-{i}-type")
-                    with ui.row().classes("items-center gap-0 no-wrap shrink-0").bind_visibility_from(fold, "value"):
-                        if el.kind == "typst":   # the (i), after the badge: opened only
-                            typst_examples(f"{name}-{i}")
-                        elif el.kind in ("listing", "space"):
-                            pass
-                        else:   # Text, a table, an image: the (i) of the light markup, of the card
-                            info_button({"text": MARKUP_HELP, "table": TABLE_HELP, "image": IMAGE_HELP}[el.kind],
-                                        f"{name}-{i}-info", {"text": "Text formatting", "table": "About the table card",
-                                                            "image": "About the image card"}[el.kind])
-                    head.append(ui.label(first_line(el.text))
-                                .classes("text-sm text-grey-8 truncate omr-fill" + ("" if el.kind in ("text", "table", "image") else " font-mono")
-                                         + (" omr-struck" if el.skipped else ""))
-                                .bind_visibility_from(fold, "value",   # folded only; a table's caption always (its title)
-                                                       backward=lambda opened: not opened or el.kind in ("table", "image")))
-                    with ui.row().classes("items-center gap-0 no-wrap shrink-0 ml-auto"):   # right end
-                        plus_button(i, f"{name}-{i}")
-                        move_button(i, el, f"{name}-{i}")
-                        box_skip_button(el, f"{name}-{i}")
-                        remove_button()
-                area()
-
-        def typst_examples(nm: str) -> None:
-            """The (i) of a Typst box: a few useful pieces of Typst, the guide's More Typst, Typst's
-            own documentation."""
-            with ui.button(icon="info_outline").props("flat dense round size=sm color=grey-7") \
-                    .classes("shrink-0").mark(f"{nm}-examples") \
-                    .on("click", js_handler="(e) => e.stopPropagation()").tooltip("Typst examples (click)"):
-                with ui.menu().props("anchor='bottom right' self='top right'"), \
-                        ui.column().classes("gap-1 p-3 text-sm"):
-                    ui.label("Typst: some useful pieces").classes("font-medium")
-                    for code, what, _, _ in TYPST_EXAMPLES:
-                        with ui.row().classes("items-baseline gap-2 no-wrap"):
-                            ui.label(code).classes("font-mono text-xs whitespace-nowrap")
-                            ui.label(what).classes("text-grey-7 text-xs")
-                    with ui.row().classes("items-center gap-3 mt-1"):
-                        ui.button("More in the Syntax guide", icon="menu_book", on_click=guide_dialog) \
-                            .props("flat dense no-caps size=sm")
-                        ui.link("Typst documentation", "https://typst.app/docs/reference/", new_tab=True) \
-                            .classes("text-xs")
-
-        def space_card(el: E.Element, set_text, nm: str) -> None:
-            """A space card: one number, the height of the vertical space in cm; written `#v(1cm)`."""
-            def changed(value) -> None:
-                if value is not None and value >= 0:
-                    set_text(E.space_text(round(float(value), 2)))
-            with ui.row().classes("items-center gap-2 no-wrap"):   # a label beside the field, not floating in it
-                ui.label("Height").classes("text-sm shrink-0")
-                ui.number(value=E.space_form(el.text) or 1.0, min=0, max=25, step=0.5, suffix="cm",
-                          format="%g", on_change=lambda e: changed(e.value)) \
-                    .props("dense outlined bg-color=white").classes("w-32").mark(f"{nm}-height")
-
-        def listing_card(el: E.Element, set_text, nm: str) -> None:
-            """A listing card: the code with line numbers in the PDF, and its language (the highlighting);
-            written as `#listing[```lang ... ```]` by E.listing_text, the tag not shown."""
-            li = E.listing_form(el.text) or E.Listing()
-
-            def code_changed(value: str) -> None:
-                li.code = (value or "").rstrip("\n")
-                set_text(E.listing_text(li))
-
-            def lang_changed(value: str) -> None:
-                li.lang = re.sub(r"[^\w+#.-]", "", value or "")
-                set_text(E.listing_text(li))
-            languages = dict(LISTING_LANGUAGES)
-            if li.lang not in languages:   # a tag written by hand (or none: the exam's default, Python)
-                languages = {li.lang: li.lang or "(the exam's default)"} | languages
-            with ui.row().classes("w-full items-center gap-2 no-wrap"):
-                ui.label("Language").classes("text-sm shrink-0")
-                ui.select(languages, value=li.lang, with_input=True, new_value_mode="add-unique",
-                          on_change=lambda e: lang_changed(e.value)) \
-                    .props("dense outlined bg-color=white").classes("w-56").mark(f"{nm}-language")
-            ui.codemirror(li.code, line_wrapping=True, on_change=lambda e: code_changed(e.value)) \
-                .classes("w-full omr-raw omr-typst").mark(f"{nm}-code")
-
-        def image_card(el: E.Element, set_text, nm: str) -> None:
-            """An image card: its thumbnail, Browse (the file, copied to images/), its width, position
-            and caption (the card's title too, with a Show switch); written as Typst by E.image_text."""
-            im = E.image_form(el.text) or E.Image()
-            folder = source.parent
-
-            def changed() -> None:
-                set_text(E.image_text(im))
-
-            def thumb_url() -> str:
-                file = folder / im.path
-                return f"/generate/edit/image/{im.path}?v={file.stat().st_mtime if file.exists() else 0}"
-
-            async def upload(e) -> None:
-                name = e.file.name
-                if Path(name).suffix.lower() not in IMAGE_TYPES:
-                    ui.notify(f"{name}: not an image Typst reads ({', '.join(IMAGE_TYPES)})", type="warning")
-                    return
-                im.path = store_image(folder, name, await e.file.read())
-                changed()
-                thumb.set_source(thumb_url())
-                path_label.set_text(im.path)
-                dialog.close()
-
-            with ui.dialog() as dialog, ui.card().classes("w-96"):
-                ui.label("Choose the image").classes("font-bold")
-                ui.label("Copied to the images folder of the exam.").classes("text-xs text-grey-7")
-                ui.upload(on_upload=upload, auto_upload=True, max_files=1) \
-                    .props(f'accept="{",".join(IMAGE_TYPES)}" flat bordered').classes("w-full").mark(f"{nm}-upload")
-                with ui.row().classes("w-full"):
-                    ui.space()
-                    ui.button("Cancel", on_click=dialog.close).props("flat")
-            with ui.row().classes("w-full items-start gap-4 no-wrap"):
-                thumb = ui.image(thumb_url()).classes("w-40 h-40 border bg-white shrink-0") \
-                    .props("fit=contain").mark(f"{nm}-thumb")
-                with ui.column().classes("grow min-w-0 gap-2"):
-                    with ui.row().classes("items-center gap-2 no-wrap min-w-0"):
-                        ui.button("Browse", icon="folder_open", on_click=dialog.open) \
-                            .props("outline dense no-caps size=sm").mark(f"{nm}-browse")
-                        path_label = ui.label(im.path).classes("text-xs font-mono text-grey-7 truncate")
-                    with ui.row().classes("w-full items-center gap-3 no-wrap"):
-                        ui.label("Width").classes("text-sm shrink-0")
-
-                        def width(e) -> None:
-                            im.width = int(e.value)
-                            changed()
-                        slider = ui.slider(min=10, max=100, step=10, value=round(im.width, -1) or 10,
-                                           on_change=width).classes("grow").mark(f"{nm}-width")
-                        ui.label().bind_text_from(slider, "value", lambda v: f"{int(v)}% of page") \
-                            .classes("text-sm shrink-0 w-24")
-
-                    def position(e) -> None:
-                        im.position = e.value
-                        changed()
-                    with ui.row().classes("items-center gap-3 no-wrap"):
-                        ui.label("Align").classes("text-sm shrink-0")
-                        ui.toggle({"left": "Left", "center": "Centre", "right": "Right"}, value=im.position,
-                                  on_change=position).props("dense no-caps size=sm").mark(f"{nm}-position")
-                    with ui.row().classes("w-full items-center gap-2 no-wrap"):
-                        def caption(e) -> None:
-                            im.caption = e.value or ""
-                            changed()
-
-                        def show(e) -> None:
-                            im.show_caption = e.value
-                            changed()
-                        ui.input(value=im.caption, placeholder="Caption (optional): Figure 1: …", on_change=caption) \
-                            .props("outlined dense").classes("grow").mark(f"{nm}-caption")
-                        ui.switch("Show caption", value=im.show_caption, on_change=show).mark(f"{nm}-show-caption")
-
-        def table_grid(el: E.Element, set_text, nm: str) -> None:
-            """A table card: a tool bar, a grid of cells (light markup) like a spreadsheet's (rows
-            and columns added or removed at the end; cells copied from a spreadsheet paste as a block
-            from the cell of a Ctrl+V; Copy gives the grid to a spreadsheet; Erase empties it), the
-            caption (the card's title too), then the Table style section (folded); written as Typst
-            by E.table_text."""
-            t = E.table_form(el.text) or E.Table([["", ""], ["", ""]])
-            form = {"rows": t.rows}   # the cells (replaced by a paste or Erase)
-
-            def changed() -> None:
-                t.rows = form["rows"]
-                set_text(E.table_text(t))
-
-            def resize(drows: int, dcols: int) -> None:
-                r = form["rows"]
-                if drows > 0:
-                    r.append([""] * len(r[0]))
-                elif drows < 0 and len(r) > 1:
-                    r.pop()
-                if dcols > 0 and len(r[0]) < E.MAX_TABLE_COLUMNS:
-                    for row in r:
-                        row.append("")
-                elif dcols < 0 and len(r[0]) > 1:
-                    for row in r:
-                        row.pop()
-                changed()
-                grid.refresh()
-
-            def set_rows(rows: list[list[str]]) -> None:
-                form["rows"] = rows
-                changed()
-                grid.refresh()
-
-            def pasted(e) -> None:
-                """Ctrl+V of several cells (tabs or line breaks) in a cell: the block from that cell."""
-                r, c = divmod(int(e.args["i"]), len(form["rows"][0]))
-                set_rows(E.paste_block(form["rows"], r, c, e.args["text"]))
-
-            async def confirmed(question: str, action: str) -> bool:
-                """True at once for an empty grid; else the user's answer."""
-                if not any(x.strip() for row in form["rows"] for x in row):
-                    return True
-                with ui.dialog() as dialog, ui.card():
-                    ui.label(question)
-                    with ui.row().classes("w-full justify-end"):
-                        ui.button("Cancel", on_click=lambda: dialog.submit(False)).props("flat no-caps")
-                        ui.button(action, on_click=lambda: dialog.submit(True)) \
-                            .props("no-caps color=negative").mark(f"{nm}-confirm")
-                answer = bool(await dialog)
-                dialog.delete()
-                return answer
-
-            def copy_all() -> None:
-                ui.clipboard.write(E.table_tsv(form["rows"]))
-                ui.notify("Table copied: paste it into a spreadsheet, or into another table card")
-
-            async def erase() -> None:
-                if await confirmed("Empty every cell of the table? (its rows and columns stay)", "Erase"):
-                    set_rows([[""] * len(row) for row in form["rows"]])
-
-            @ui.refreshable
-            def grid() -> None:
-                cols = len(form["rows"][0])
-                with ui.element("div").classes("w-full overflow-x-auto"), \
-                        ui.grid(columns=f"repeat({cols}, minmax(0, 1fr))").classes("w-full gap-0 omr-sheet") \
-                        .props(f"data-cols={cols}") \
-                        .on("paste", pasted, js_handler=SHEET_PASTE_JS).on("keydown", js_handler=SHEET_KEYS_JS):
-                    for r, row in enumerate(form["rows"]):
-                        for c, value in enumerate(row):
-                            def typed(e, r=r, c=c) -> None:
-                                form["rows"][r][c] = e.value or ""
-                                changed()
-                            cell = ui.input(value=value, on_change=typed).props("dense borderless") \
-                                .classes("omr-cell").mark(f"{nm}-cell{r}-{c}")
-                            if (r == 0 and t.header) or (c == 0 and t.first_column):   # as printed: bold on a tint
-                                cell.classes("font-bold omr-cell-head")
-
-            def set_style(key: str, value) -> None:
-                setattr(t, key, value)
-                changed()
-                if key in ("header", "first_column"):
-                    grid.refresh()
-
-            def tool(icon: str, key: str, tip: str, action, minus: bool = False) -> None:
-                """An icon button (Material Symbols, bundled); minus: a small red minus on it (removal)."""
-                with ui.button(icon=icon, on_click=action).props("flat dense round size=sm color=grey-8") \
-                        .mark(f"{nm}-{key}").tooltip(tip):
-                    if minus:
-                        ui.badge("−", color="red-7").props("floating rounded").classes("px-1 py-0 text-[9px]")
-
-            with ui.column().classes("w-full min-w-0 gap-1"):
-                with ui.row().classes("items-center gap-0"):   # the tool bar, above the grid
-                    tool("sym_o_add_row_below", "add-row", "Add a row at the end", lambda: resize(1, 0))
-                    tool("sym_o_table_rows", "remove-row", "Remove the last row", lambda: resize(-1, 0), minus=True)
-                    tool("sym_o_add_column_right", "add-column", "Add a column at the end (at most 20)",
-                         lambda: resize(0, 1))
-                    tool("sym_o_view_column", "remove-column", "Remove the last column", lambda: resize(0, -1),
-                         minus=True)
-                    ui.separator().props("vertical").classes("mx-1")
-                    tool("sym_o_content_copy", "copy", "Copy the whole table, to paste into a spreadsheet "
-                         "(Excel, Sheets, LibreOffice)", copy_all)
-                    with ui.button(icon="sym_o_content_paste").props("flat dense round size=sm color=grey-8") \
-                            .mark(f"{nm}-paste").tooltip("Paste cells from a spreadsheet: Ctrl+V in a cell (click)"), \
-                            ui.menu(), ui.column().classes("gap-1 p-3 text-sm max-w-xs"):
-                        # a hint, not a clipboard read (the browser would ask first, a menu of its own)
-                        ui.label("Paste cells from a spreadsheet").classes("font-medium")
-                        with ui.row().classes("items-center gap-1 no-wrap"):
-                            ui.label("Click a cell, then press")
-                            ui.label("Ctrl+V").classes("font-mono text-xs bg-grey-2 px-1 rounded")
-                            ui.label("(Mac:")
-                            ui.label("⌘V").classes("font-mono text-xs bg-grey-2 px-1 rounded")
-                            ui.label(")")
-                        ui.label("The cells fill the grid from that cell, adding rows and columns if needed.") \
-                            .classes("text-grey-8")
-                    tool("sym_o_ink_eraser", "erase", "Erase: empty every cell (the rows and columns stay)", erase)
-                grid()
-                with ui.row().classes("w-full items-center gap-2 no-wrap mt-1"):
-                    ui.label("Caption").classes("text-sm text-grey-8 shrink-0")
-                    ui.input(value=t.caption, placeholder="Optional: printed under the table as \"Table 1: your caption\"",
-                             on_change=lambda e: set_style("caption", e.value or "")) \
-                        .props("dense outlined").classes("grow min-w-0").mark(f"{nm}-caption") \
-                        .tooltip("Printed under the table, numbered by Typst (empty: \"Table 1\" alone); "
-                                 "the card's title too")
-                    ui.switch("Show", value=t.show_caption, on_change=lambda e: set_style("show_caption", e.value)) \
-                        .props("dense").classes("text-sm shrink-0").mark(f"{nm}-show_caption") \
-                        .tooltip("Off: the caption only names the card; the table isn't numbered")
-                with ui.expansion("Table style").props("dense header-class='px-1 text-sm'") \
-                        .classes("w-full omr-subrows").mark(f"{nm}-style"):
-                    with ui.row().classes("items-start gap-x-8 gap-y-3 px-1 pb-1"):   # the groups wrap when narrow
-                        for title, keys in TABLE_GROUPS:
-                            with ui.column().classes("gap-1"):
-                                ui.label(title).classes("text-xs uppercase tracking-wide text-grey-6")
-                                with ui.grid(columns="auto auto").classes("items-center gap-x-2 gap-y-1"):
-                                    for key in keys:
-                                        if key in TABLE_SWITCHES:
-                                            label, tip = TABLE_SWITCHES[key]
-                                            ui.switch(label, value=getattr(t, key),
-                                                      on_change=lambda e, key=key: set_style(key, e.value)) \
-                                                .props("dense").classes("text-sm col-span-2").mark(f"{nm}-{key}") \
-                                                .tooltip(tip)
-                                        else:
-                                            ui.label(TABLE_TOGGLES[key]).classes("text-sm text-grey-8")
-                                            ui.toggle(dict(zip(E.TABLE_CHOICES[key], TABLE_CHOICE_LABELS[key])),
-                                                      value=getattr(t, key),
-                                                      on_change=lambda e, key=key: set_style(key, e.value)) \
-                                                .props("dense no-caps unelevated size=sm toggle-color=primary") \
-                                                .mark(f"{nm}-{key}")
-
-        def box_skip_button(el: E.Element, nm: str) -> None:
-            """The eye of a box (Text, table, Typst): skipped, written commented out after SKIPPED_BOX."""
-            def toggle() -> None:
-                el.skipped = not el.skipped
-                write()
-                block_list.refresh()
-            ui.button(icon="visibility_off" if el.skipped else "visibility", on_click=toggle) \
-                .props("flat dense round").classes("ml-auto shrink-0").mark(f"{nm}-skip") \
-                .on("click", js_handler="(e) => e.stopPropagation()") \
-                .tooltip("Put the box back in the exam" if el.skipped else
-                         "Skip: leave it out of the PDFs (kept in the source, commented out)")
-
-        def sub_box(i: int, sub: E.Sub, handle: ui.icon, remove_button) -> None:
-            """A sub-question: its letter, type and points on one line, its fields under them.
-            Folded (the start of its text) or opened (remembered); with other items folded at
-            first, the handle always (top-aligned); alone, opened at first, no handle (nothing to reorder)."""
-            nm = f"{name}-{i}"
-            badge = sub.label() + ("" if sub.readable else " (Typst)")
-            struck = " omr-struck" if sub.skipped else ""
-            alone = len(items) == 1
-
-            def folded(opened: bool) -> None:
-                if opened:
-                    state["open_subs"].add(id(sub))
-                    state["folded_alone"].discard(id(sub))
-                    fit_text()
-                else:
-                    state["open_subs"].discard(id(sub))
-                    if alone:
-                        state["folded_alone"].add(id(sub))
-
-            opened = id(sub) in state["open_subs"] or (alone and id(sub) not in state["folded_alone"])
-            with ui.expansion(value=opened, on_value_change=lambda e: folded(e.value)) \
-                    .classes("grow min-w-0").props("dense header-class='px-0'").mark(f"{nm}-fold") as fold:
-                with fold.add_slot("header"):
-                    with ui.row().classes("w-full items-center gap-2 no-wrap omr-minfit"):
-                        ui.label(letters.get(id(sub), "—" if sub.skipped else "")) \
-                            .classes("font-bold shrink-0 " + ("text-grey-6" if sub.skipped else "text-primary"))
-                        tag = type_badge(badge).classes("shrink-0" + struck).mark(f"{nm}-type")
-                        # a bonus sub-question: the star of its Bonus checkbox, folded only, right of the type badge
-                        # (checked when the card folds: Bonus can only be changed while it is opened)
-                        ui.icon("star", size="xs", color="amber-8").classes("shrink-0").mark(f"{nm}-bonus-badge") \
-                            .bind_visibility_from(fold, "value", backward=lambda opened: not opened and sub.arg("bonus") == "true") \
-                            .tooltip("Bonus")
-                        # answered on a separate sheet: its icon, folded only (checked when the card folds)
-                        ui.icon("description", size="xs", color="primary").classes("shrink-0").mark(f"{nm}-separate-badge") \
-                            .bind_visibility_from(fold, "value", backward=lambda opened: not opened and sub.arg("separate-sheet") == "true") \
-                            .tooltip("Answered on a separate sheet")
-                        info_button(SUB_HELP, f"{nm}-info", "About sub-questions") \
-                            .bind_visibility_from(fold, "value")   # opened only
-                        with ui.row().classes("items-center gap-x-2 no-wrap omr-args") \
-                                .on("click", js_handler="(e) => e.stopPropagation()") \
-                                .on("keyup", js_handler="(e) => e.stopPropagation()") as opened_args:
-                            sub_args(sub, nm, write, block_list)
-                        opened_args.bind_visibility_from(fold, "value")
-                        ui.label(summary([sub])).classes("text-sm text-grey-7 truncate omr-fill" + struck) \
-                            .bind_visibility_from(fold, "value", backward=lambda opened: not opened)
-                        with ui.row().classes("items-center gap-0 no-wrap shrink-0 ml-auto"):   # right, folded or opened
-                            plus_button(i, nm)
-                            move_button(i, sub, nm)
-                            skip_button(sub, nm, write, block_list)
-                            remove_button()
-                sub_form(sub, nm, write, block_list, source, lambda: relabel_badge(tag, sub.label()))
-                sub_flags(sub, nm, write, block_list)
-            if alone:
-                handle.set_visibility(False)
-
-        def move_button(i: int, sub: E.Sub | E.Element, nm: str) -> None:
-            """Move to…: a menu of the exam's other questions; the sub-question goes to the end of the
-            chosen one (its free content stays here). A question left empty, or pages: no longer
-            alone, is refused by Save, as after a removal."""
-            others, number = [], 0
-            for j, b in enumerate(state["blocks"]):
-                if b.kind != "question":
-                    continue
-                skipped = E.skipped(b)
-                number += 0 if skipped else 1
-                if j != k:
-                    title = E.fields(b)["title"] or ""
-                    others.append((j, ("(skipped)" if skipped else f"Q{number}") + (f" {title}" if title else "")))
-            if not others:
-                return
-
-            def move(j: int) -> None:
-                items.remove(sub)
-                write()
-                target = state["blocks"][j]
-                group = card_group(state["keys"][j], E.fields(target))
-                group.append(sub)
-                edit(j, E.set_fields(target, body=E.write_group(group)))
-                ui.notify(f"Moved to {dict(others)[j]}")
-                block_list.refresh()
-            with ui.button(icon="drive_file_move").props("flat dense round size=sm color=grey-7") \
-                    .classes("shrink-0").mark(f"{nm}-move") \
-                    .on("click", js_handler="(e) => e.stopPropagation()").tooltip("Move to another question"):
-                with ui.menu():
-                    ui.label("Move to the end of:").classes("text-xs text-grey-7 px-4 pt-2")
-                    for j, label in others:
-                        ui.menu_item(label, on_click=lambda j=j: move(j)).mark(f"{nm}-move-to-{j}")
-
-        def item_box(i: int, item, handle: ui.icon, remove_button) -> None:
-            if isinstance(item, E.Sub):
-                sub_box(i, item, handle, remove_button)   # the bin in its header, right of the eye
-            else:
-                free_box(i, item, handle, remove_button)
-
-        with ui.column().classes("w-full gap-1"):
-            form_rows(holder, "items", item_box, items_changed, name, "item", align="start", with_handle=True,
-                      style=lambda it: ("border-left: 2px solid #bdbdbd; border-radius: 0 6px 6px 0; "
-                            f"padding: 4px 4px 4px 8px; --omr-bg: {ELEMENT_BACKGROUND['skipped']}; background: var(--omr-bg)" if it.skipped else
-                            "border-left: 2px solid #ffcc80; border-radius: 0 6px 6px 0; "
-                            f"padding: 4px 4px 4px 8px; --omr-bg: {ELEMENT_BACKGROUND['part']}; background: var(--omr-bg)")
-                      if isinstance(it, E.Sub) else
-                      f"padding: 4px; --omr-bg: {ELEMENT_BACKGROUND['skipped' if it.skipped else it.kind]}; background: var(--omr-bg)")
-        kept = "" if free else "; kept with the sub-question after it"
-        with ui.row().classes("items-center gap-2"):
-            if not free:
-                with ui.button("Add sub-question", icon="add").props("outline dense no-caps size=sm") \
-                        .mark(f"{name}-add-sub"):
-                    with ui.menu():
-                        for kind, label in E.SUB_TYPES.items():
-                            ui.menu_item(label, on_click=lambda kind=kind: add(E.new_sub(
-                                kind, A.CTX.settings[f"points_{kind}_budget"], A.CTX.settings[f"points_{kind}_weight"]))) \
-                                .mark(f"{name}-add-sub-{kind}")
-            ui.button("Add text", icon="notes", on_click=lambda: add(E.Element("text", ""))) \
-                .props("flat dense no-caps size=sm").mark(f"{name}-add-text") \
-                .tooltip("Free content: text with light markup (`code`, *bold*, _italic_, $math$)" + kept)
-            def add_image() -> None:
-                E.placeholder_image(source.parent)
-                add(E.Element("image", E.image_text(E.Image())))
-            ui.button("Add image", icon="image", on_click=add_image) \
-                .props("flat dense no-caps size=sm").mark(f"{name}-add-image") \
-                .tooltip("An image: a placeholder until you Browse for the file (copied to the exam's images "
-                         "folder), its width, position and caption" + kept)
-            ui.button("Add table", icon="table_chart",
-                      on_click=lambda: add(E.Element("table", E.table_text(new_table())))) \
-                .props("flat dense no-caps size=sm").mark(f"{name}-add-table") \
-                .tooltip("A table: a grid of cells (light markup), a caption and its style (the exam's last table's)"
-                         + kept)
-            ui.button("Add space", icon="height", on_click=lambda: add(E.Element("space", E.space_text(1.0)))) \
-                .props("flat dense no-caps size=sm").mark(f"{name}-add-space") \
-                .tooltip("Vertical space: a card with its height in cm" + kept)
-            ui.button("Add code", icon="format_list_numbered",
-                      on_click=lambda: add(E.Element("listing", E.listing_text(E.Listing())))) \
-                .props("flat dense no-caps size=sm").mark(f"{name}-add-listing") \
-                .tooltip("A code listing with line numbers: the code and its language" + kept)
-            ui.button("Add Typst", icon="code", on_click=lambda: add(E.Element("typst", ""))) \
-                .props("flat dense no-caps size=sm").mark(f"{name}-add-typst") \
-                .tooltip("Free content as Typst, written as typed: a table, a #listing, #v(1cm), #pagebreak()... "
-                         "(no answer space: that comes from the sub-questions)")
+        return lambda: group_view(k, g, name, preview, source, state, block_list, card_group, edit)   # drawn under the card (block_list)
 
     # -- Raw cards (code the editor can't take apart) ---------------------------------------------
     def raw_block(k: int, b: E.Block) -> None:

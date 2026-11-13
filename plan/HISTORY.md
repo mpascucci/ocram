@@ -397,3 +397,4 @@
 2026-11-13 19:31 — Refactoring stage 3, editor: the form fields shared by the cards (insert_at_cursor, field_label, markup_area, text_field, form_rows, choice_form, gaps_field) lifted out of edit_page to module level; moves only
 2026-11-13 19:34 — Refactoring stage 3, editor: the sub-question controls (skip_button, sub_flags, sub_args, sub_form) lifted out of edit_page to module level, block_list (and source for sub_form) as parameters; moves only
 2026-11-13 19:39 — Refactoring stage 3, editor: header_block (the Exam details card) lifted out of edit_page to module level, folder, source, state, edit and save_source as parameters; moves only
+2026-11-13 19:44 — Refactoring stage 3, editor: group_view (a question's items: sub-questions and free-content boxes, with its table, image, listing and space cards) lifted out of edit_page to module level, source, state, block_list, card_group and edit as parameters; moves only
