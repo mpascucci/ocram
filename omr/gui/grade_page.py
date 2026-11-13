@@ -1164,6 +1164,45 @@ def toggle_manual(copy: int, it: g.Item, after: Callable[[], None]) -> None:
     open_once(dialog)
 
 
+def gap_list(copy: int, it: g.Item, view: View, buttons: list, retouch=lambda: None, *,
+             transcribe_one: Callable) -> None:
+    """A fill the gaps: a table, one line per gap: its number, its solution in green and its
+    transcription (editable; faintly red when it is empty or differs from the solution, a
+    visual help only); Transcribe transcribes every gap again."""
+    store = db()
+
+    def tint(box, n: int) -> None:
+        if n in view.wrong:
+            box.props("bg-color=red-1")
+        else:
+            box.props(remove="bg-color")
+
+    # beside the comment box a fixed width; with the comment controls hidden, as wide as the row leaves
+    with ui.column().classes(("w-96" if ai_tools() else "grow w-96 max-w-4xl") + " gap-1").mark("gap-list"):
+        with ui.element("div").classes("w-full items-center").style(
+                "display: grid; grid-template-columns: 2rem max-content 1fr; gap: 4px 12px"):
+            for gap in view.gaps:
+                _, solution = it.areas[gap.n - 1] if gap.n <= len(it.areas) else ("", "")
+                ui.label(f"{gap.n}.").classes("text-sm text-grey-7")
+                ui.markdown(math_md(solution or "_no solution_")).classes("text-sm text-green-9")
+                box = ui.input(value=g.transcription(store, copy, it, gap.n) or "", placeholder="not transcribed") \
+                    .classes("text-sm font-mono min-w-0").props("outlined dense").mark(f"gap-{gap.n}")
+                tint(box, gap.n)
+
+                def edited(e, n=gap.n, box=box) -> None:
+                    g.edit_transcription(db(), copy, it, n, e.value or "")
+                    retouch()
+                    tint(box, n)
+                box.on_value_change(edited)
+            # the buttons under the inputs, in their column (empty cells under the number and the solution)
+            ui.element("div")
+            ui.element("div")
+            with ui.row().classes("items-center gap-1"):
+                buttons.append(ui.button("Transcribe", icon="subject",
+                                         on_click=lambda: transcribe_one(copy, it, view)).props("flat dense"))
+                copy_button(lambda: "\n".join(g.transcription(db(), copy, it, gap.n) or "" for gap in view.gaps))
+
+
 @ui.page("/grade")
 def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     theme.apply("correct")
@@ -1823,7 +1862,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     with ui.row().classes("gap-4 items-start" + (" grow " + ("min-w-[42rem]" if ai_tools() else "min-w-[22rem]")
                                                                  if flexible else "" if ai_tools() else " grow")):
                         if view.gaps:   # a fill the gaps: each gap's transcription beside its solution
-                            gap_list(copy, it, view, buttons, retouch)
+                            gap_list(copy, it, view, buttons, retouch, transcribe_one=transcribe_one)
                         elif not view.sketch:   # a drawing: commented from its image, not transcribed
                             with ui.column().classes(f"{side} gap-1"):
                                 ui.label("Transcription (model, may be wrong: editable)").classes("text-xs text-grey-7")
@@ -1900,43 +1939,6 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 .props("dense borderless options-dense").classes("w-28 text-xs").mark("highlight-language") \
                 .tooltip("Syntax highlighting of the transcription (kept for this question until the app restarts)")
         return selector
-
-    def gap_list(copy: int, it: g.Item, view: View, buttons: list, retouch=lambda: None) -> None:
-        """A fill the gaps: a table, one line per gap: its number, its solution in green and its
-        transcription (editable; faintly red when it is empty or differs from the solution, a
-        visual help only); Transcribe transcribes every gap again."""
-        store = db()
-
-        def tint(box, n: int) -> None:
-            if n in view.wrong:
-                box.props("bg-color=red-1")
-            else:
-                box.props(remove="bg-color")
-
-        # beside the comment box a fixed width; with the comment controls hidden, as wide as the row leaves
-        with ui.column().classes(("w-96" if ai_tools() else "grow w-96 max-w-4xl") + " gap-1").mark("gap-list"):
-            with ui.element("div").classes("w-full items-center").style(
-                    "display: grid; grid-template-columns: 2rem max-content 1fr; gap: 4px 12px"):
-                for gap in view.gaps:
-                    _, solution = it.areas[gap.n - 1] if gap.n <= len(it.areas) else ("", "")
-                    ui.label(f"{gap.n}.").classes("text-sm text-grey-7")
-                    ui.markdown(math_md(solution or "_no solution_")).classes("text-sm text-green-9")
-                    box = ui.input(value=g.transcription(store, copy, it, gap.n) or "", placeholder="not transcribed") \
-                        .classes("text-sm font-mono min-w-0").props("outlined dense").mark(f"gap-{gap.n}")
-                    tint(box, gap.n)
-
-                    def edited(e, n=gap.n, box=box) -> None:
-                        g.edit_transcription(db(), copy, it, n, e.value or "")
-                        retouch()
-                        tint(box, n)
-                    box.on_value_change(edited)
-                # the buttons under the inputs, in their column (empty cells under the number and the solution)
-                ui.element("div")
-                ui.element("div")
-                with ui.row().classes("items-center gap-1"):
-                    buttons.append(ui.button("Transcribe", icon="subject",
-                                             on_click=lambda: transcribe_one(copy, it, view)).props("flat dense"))
-                    copy_button(lambda: "\n".join(g.transcription(db(), copy, it, gap.n) or "" for gap in view.gaps))
 
     def paged_answer(copy: int, it: g.Item, views: list, marks, comments, hands, buttons: list) -> None:
         """An item made of answer pages (page_mode): one page at a time, its transcription to the right of
