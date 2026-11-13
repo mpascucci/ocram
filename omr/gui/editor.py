@@ -307,6 +307,84 @@ document.addEventListener('keydown', e => {   // Ctrl+B / Ctrl+I: the selection 
     t.dispatchEvent(new Event('input', {bubbles: true})); }, true);   // capture: before CodeMirror's own keys (Ctrl+B moves the cursor on a Mac)
 </script>"""
 
+# the editor page's styles. Drag and drop of the cards (mouse only: the editor is used on the PC): a handle
+# drags, a line on the card where it lands; while dragging, the opened questions are hidden at once
+EDITOR_CSS = """.omr-dragging .q-expansion-item__content { display: none !important; }
+                  /* the main button bar and the Add buttons at the bottom: the buttons' inner padding smaller (Quasar: 4px 16px; vertical -20%, horizontal -20% twice) */
+                  .omr-toolbar .q-btn:not(.q-btn--round) { padding: 3px 10px; }
+                  @layer theme { .omr-badge { color: var(--omr-badge) !important; background: color-mix(in srgb, var(--omr-badge) 10%, transparent) !important; } }
+                  .omr-drop-before { box-shadow: 0 -3px 0 0 var(--q-primary); }
+                  .omr-skipped { background: #eeeeee; color: #757575; }
+                  .omr-struck { text-decoration: line-through; opacity: 0.55; }
+                  .omr-element .q-field__control { background: #ffffff; }   /* editable: white on the tint */
+                  .omr-sheet { border-top: 1px solid #b0bec5; border-left: 1px solid #b0bec5; }
+                  .omr-sheet .omr-cell { min-width: 0; }
+                  .omr-sheet .omr-cell { border-right: 1px solid #b0bec5; border-bottom: 1px solid #b0bec5; background: #ffffff; }
+                  .omr-sheet .omr-cell .q-field__control { min-height: 28px; height: 28px; padding: 0 6px; }
+                  .omr-sheet .omr-cell .q-field__native { min-height: 28px; padding: 0; }
+                  .omr-sheet .omr-cell.omr-cell-head, .omr-sheet .omr-cell-head .q-field__control { background: #eceff1; }
+                  .omr-sheet .omr-cell.q-field--focused { outline: 2px solid #1e88e5; outline-offset: -2px; z-index: 1; }
+                  /* a sub-question's first row, compact: small fields and checkboxes, the arrows tight */
+                  .omr-args { font-size: 0.8rem; }
+                  .omr-args .q-field--dense .q-field__control, .omr-args .q-field--dense .q-field__marginal { height: 34px; min-height: 34px; }
+                  .omr-args .q-input.q-field--dense .q-field__native { padding-top: 12px; padding-bottom: 0; min-height: 34px; }
+                  .omr-args .q-select.q-field--dense .q-field__native { padding: 12px 0 0; min-height: 0; line-height: 1.2; }
+                  .omr-args .q-select.q-field--dense .q-field__native > span { white-space: nowrap; }
+                  .omr-args .q-select.q-field--dense:not(.q-field--labeled) .q-field__native { padding: 0; min-height: 34px; align-items: center; }
+                  .omr-args .q-field__label { font-size: 0.75rem; }
+                  .omr-args .q-field__append { padding-left: 0; }
+                  .omr-args .q-checkbox__label { padding-left: 2px; }
+                  .omr-step .q-btn { min-height: 0; height: 14px; width: 16px; padding: 0; }
+                  .omr-step .q-icon { font-size: 18px; }
+                  .omr-subrows { border: 1px solid #e0e0e0; border-radius: 6px; background: #ffffff; padding: 4px; }
+                  .omr-section { background: #e3f2fd; }
+                  .omr-qtools .q-btn { padding: 2px; min-height: 0; }
+                  /* cards: the controls never overflow nor wrap, the card's minimum width is what they need;
+                     the title/summary (omr-fill) counts for nothing there and takes the room left */
+                  .omr-minfit { min-width: min-content; }
+                  .omr-fill { flex: 1 1 0; width: 0; min-width: 0; }
+                  .omr-drop-after { box-shadow: 0 3px 0 0 var(--q-primary); }
+                  .omr-preview-closed > .q-splitter__separator { display: none; }
+                  .q-splitter--active iframe { pointer-events: none; }
+                  .omr-form .q-field--outlined.q-field--dense .q-field__control,
+                  .omr-form .q-field--outlined.q-field--dense .q-field__marginal { min-height: 30px; height: auto; }
+                  .omr-form .q-field--outlined.q-field--dense .q-field__native { min-height: 30px; padding: 4px 0; }
+                  .omr-source .cm-editor { height: 100%; font-size: 13px; }
+                  .omr-raw, .omr-raw .cm-editor { width: 100%; }
+                  .omr-raw .cm-editor { font-size: 12px; border: 1px solid #e0e0e0; border-radius: 4px; }
+                  .omr-gaps .cm-editor { background: #ffffff; border: 1px solid #c2c2c2; border-radius: 4px; }
+                  .omr-gaps .cm-gutters { display: none; }
+                  .omr-gaps.nicegui-codemirror, .omr-gaps .cm-editor { height: auto !important; }   /* as tall as the text */
+                  .omr-typst .cm-editor { background: #ffffff; }
+                  .omr-raw.nicegui-codemirror, .omr-raw .cm-editor { height: auto !important; }   /* as tall as the code */
+                  .omr-broken { background: #ffebee; }
+                  .omr-rawcard { background: #f3e5f5; }
+                  .omr-gaps .cm-content { font-family: inherit; font-size: 14px; }
+                  .typ-bold { font-weight: 700; }
+                  .typ-italic { font-style: italic; }
+                  .typ-sec { font-weight: 700; }
+                  .typ-dim { color: #b0b0b0; }   /* the marks of bold, italic and sections */
+                  .omr-hint { color: #9e9e9e; pointer-events: none; }
+                  .typ-gap-bracket { color: #9e9e9e; }
+                  .typ-gap-answer { color: #c62828; font-weight: 500; }
+                  .typ-gap-error { background: rgba(229, 57, 53, 0.25); }
+                  .typ-comment { color: #8a8a8a; font-style: italic; }
+                  .typ-unmatched { color: #d32f2f !important; font-weight: 700; background: rgba(229, 57, 53, 0.25); }
+                  .cm-line.typ-unmatched-line { background: rgba(255, 0, 0, 0.055); }
+                  .typ-string { color: #2e7d32; }
+                  /* backgrounds translucent: CodeMirror draws the selection behind the text, an opaque one hides it */
+                  .typ-raw { color: #6d4c41; background: rgba(109, 76, 65, 0.09); }
+                  .omr-gaps .typ-raw { background: transparent; }   /* white behind code in the fill-gaps field too */
+                  .typ-raw-block { color: #6d4c41; }   /* a code block in the fill-gaps field: white */
+                  .typ-math { color: #00838f; }
+                  .typ-func { color: #1565c0; }
+                  .typ-keyword { color: #8e24aa; }
+                  .typ-param { color: #c25e00; }
+                  .typ-number { color: #ad1457; }
+                  .typ-heading { color: #e65100; font-weight: bold; }
+                  .typ-escape { color: #8a8a8a; }
+                  .typ-error-line { background: rgba(244, 67, 54, 0.1); }"""
+
 
 def fit_text(element: ui.element | None = None) -> None:
     """The text areas inside an element (or the page) fitted to their text, once drawn (a card's
@@ -418,6 +496,86 @@ def shown_pdf(source: Path, solutions: bool) -> Path:
     return source.with_name(source.stem + "_solutions.pdf") if solutions else source.with_suffix(".pdf")
 
 
+def settings_dialog(save_source) -> None:
+    """The editor's settings (user settings, every exam): Build on save, the length of the
+    gaps of fill the gaps (the answer's letters times the space per letter, plus 5 mm, at least a
+    minimum, rounded up), the separate-sheet note, the points of a new sub-question; OK saves them, and builds
+    again if the gaps or the note changed."""
+    cfg = A.CTX.settings
+    with ui.dialog() as dialog, ui.card().classes("w-[56rem] max-w-full bg-grey-2 no-shadow"):
+        ui.label("Editor settings").classes("text-lg font-bold")
+        ui.label("For all your exams. Changing the gaps or the note builds again.").classes("text-sm text-grey-8")
+        # cards like the application settings; two columns on a wide window, one below
+        with ui.element("div").classes("grid grid-cols-1 md:grid-cols-2 gap-4 w-full items-start"):
+            with ui.column().classes("gap-4 w-full min-w-0"):
+                with theme.card("Build", "build", hint="Save also builds both PDFs, so the preview "
+                                                       "shows the edit."):
+                    build = ui.switch("Build on save", value=cfg["editor_build_on_save"]).props("dense") \
+                        .mark("build-on-save")
+                with theme.card("Fill-the-gaps gaps", "space_bar"):
+                    ui.label("The lenght of the gaps is proportional to the lenght of the expected word (solution)") \
+                        .classes("text-sm text-grey-8")
+                    fields = {}
+                    with ui.row().classes("gap-2"):
+                        for key, label, suffix in (("gap_char", "Space per letter", "mm"), ("gap_min", "Min gap", "cm"),
+                                                   ("gap_round", "Round up to", "mm"),
+                                                   ("gap_pad", "Space around", "mm"),
+                                                   ("gap_height", "Height", "mm")):
+                            low, high, step = settings.GAP_RANGES[key]
+                            fields[key] = ui.number(label, value=cfg[key], min=low, max=high, step=step,
+                                                    suffix=suffix, format="%.1f") \
+                                .props("dense outlined").classes("w-32").mark(key)
+                    boxed = ui.checkbox("Boxed gaps (a frame, not ruled)", value=cfg["gap_boxed"]).props("dense") \
+                        .mark("gap_boxed")
+
+            with ui.column().classes("gap-4 w-full min-w-0"):
+                with theme.card("Separate sheet note", "description",
+                                hint="Printed in place of the answer space. Empty: the default."):
+                    note = ui.input(value=cfg["separate_note"], placeholder=settings.DEFAULTS["separate_note"]) \
+                        .props("dense outlined").classes("w-full").mark("separate-note")
+                with theme.card("Default score settings", hint="The score of a question is calculated as \n (error_budget-errors)/error_budget) x weight"):
+                    defaults = {"choice": "its right options", "fill-gaps": "its gaps", "open-question": "1", "drawing": "1"}
+                    points = {}
+                    with ui.grid(columns="auto 1fr 4rem").classes("items-center gap-x-3 gap-y-1 w-full"):
+                        ui.label("")
+                        ui.label("Errors").classes("text-xs text-grey-7")
+                        ui.label("Weight").classes("text-xs text-grey-7")
+                        for kind, label in E.SUB_TYPES.items():
+                            ui.label(label).classes("text-sm")
+                            for what, placeholder in (("budget", defaults[kind]), ("weight", "1")):
+                                key = f"points_{kind}_{what}"
+                                points[key] = ui.input(value=cfg[key], placeholder=placeholder) \
+                                    .props("dense outlined").classes("w-full").mark(key)
+
+        def ok() -> None:
+            for key, f in points.items():
+                value = (f.value or "").strip()
+                if value and not (re.fullmatch(r"\d+(\.\d+)?", value) and float(value) > 0):
+                    ui.notify("Points: a number above 0, or empty for the default", type="warning")
+                    return
+            cfg.update({key: (f.value or "").strip() for key, f in points.items()})
+            gaps = {}
+            for key, f in fields.items():
+                low, high, _ = settings.GAP_RANGES[key]
+                if f.value is None or not low <= f.value <= high:
+                    ui.notify(f"{f.props['label']}: from {low} to {high}", type="warning")
+                    return
+                gaps[key] = round(float(f.value), 2)
+            text = (note.value or "").strip() or settings.DEFAULTS["separate_note"]
+            changed = any(gaps[k] != cfg[k] for k in gaps) or boxed.value != cfg["gap_boxed"] or text != cfg["separate_note"]
+            cfg.update(gaps, gap_boxed=bool(boxed.value), separate_note=text, editor_build_on_save=build.value)
+            settings.save(cfg)
+            dialog.close()
+            if changed and not STEP["running"]:
+                save_source(build=True)
+
+        with ui.row().classes("w-full justify-end"):
+            ui.button("Cancel", on_click=dialog.close).props("flat")
+            ui.button("OK", on_click=ok).mark("settings-ok")
+    dialog.on("hide", dialog.delete)
+    dialog.open()
+
+
 # -- The page -------------------------------------------------------------------------------------
 @ui.page("/generate/edit")
 def edit_page() -> None:
@@ -436,83 +594,7 @@ def edit_page() -> None:
     ui.add_body_html("<script>window.addEventListener('beforeunload', e => "
                      "{ if (window.omrDirty) { e.preventDefault(); e.returnValue = ''; } });</script>")
 
-    # drag and drop of the cards (mouse only: the editor is used on the PC): a handle drags, a
-    # line on the card where it lands; while dragging, the opened questions are hidden at once
-    ui.add_css(""".omr-dragging .q-expansion-item__content { display: none !important; }
-                  /* the main button bar and the Add buttons at the bottom: the buttons' inner padding smaller (Quasar: 4px 16px; vertical -20%, horizontal -20% twice) */
-                  .omr-toolbar .q-btn:not(.q-btn--round) { padding: 3px 10px; }
-                  @layer theme { .omr-badge { color: var(--omr-badge) !important; background: color-mix(in srgb, var(--omr-badge) 10%, transparent) !important; } }
-                  .omr-drop-before { box-shadow: 0 -3px 0 0 var(--q-primary); }
-                  .omr-skipped { background: #eeeeee; color: #757575; }
-                  .omr-struck { text-decoration: line-through; opacity: 0.55; }
-                  .omr-element .q-field__control { background: #ffffff; }   /* editable: white on the tint */
-                  .omr-sheet { border-top: 1px solid #b0bec5; border-left: 1px solid #b0bec5; }
-                  .omr-sheet .omr-cell { min-width: 0; }
-                  .omr-sheet .omr-cell { border-right: 1px solid #b0bec5; border-bottom: 1px solid #b0bec5; background: #ffffff; }
-                  .omr-sheet .omr-cell .q-field__control { min-height: 28px; height: 28px; padding: 0 6px; }
-                  .omr-sheet .omr-cell .q-field__native { min-height: 28px; padding: 0; }
-                  .omr-sheet .omr-cell.omr-cell-head, .omr-sheet .omr-cell-head .q-field__control { background: #eceff1; }
-                  .omr-sheet .omr-cell.q-field--focused { outline: 2px solid #1e88e5; outline-offset: -2px; z-index: 1; }
-                  /* a sub-question's first row, compact: small fields and checkboxes, the arrows tight */
-                  .omr-args { font-size: 0.8rem; }
-                  .omr-args .q-field--dense .q-field__control, .omr-args .q-field--dense .q-field__marginal { height: 34px; min-height: 34px; }
-                  .omr-args .q-input.q-field--dense .q-field__native { padding-top: 12px; padding-bottom: 0; min-height: 34px; }
-                  .omr-args .q-select.q-field--dense .q-field__native { padding: 12px 0 0; min-height: 0; line-height: 1.2; }
-                  .omr-args .q-select.q-field--dense .q-field__native > span { white-space: nowrap; }
-                  .omr-args .q-select.q-field--dense:not(.q-field--labeled) .q-field__native { padding: 0; min-height: 34px; align-items: center; }
-                  .omr-args .q-field__label { font-size: 0.75rem; }
-                  .omr-args .q-field__append { padding-left: 0; }
-                  .omr-args .q-checkbox__label { padding-left: 2px; }
-                  .omr-step .q-btn { min-height: 0; height: 14px; width: 16px; padding: 0; }
-                  .omr-step .q-icon { font-size: 18px; }
-                  .omr-subrows { border: 1px solid #e0e0e0; border-radius: 6px; background: #ffffff; padding: 4px; }
-                  .omr-section { background: #e3f2fd; }
-                  .omr-qtools .q-btn { padding: 2px; min-height: 0; }
-                  /* cards: the controls never overflow nor wrap, the card's minimum width is what they need;
-                     the title/summary (omr-fill) counts for nothing there and takes the room left */
-                  .omr-minfit { min-width: min-content; }
-                  .omr-fill { flex: 1 1 0; width: 0; min-width: 0; }
-                  .omr-drop-after { box-shadow: 0 3px 0 0 var(--q-primary); }
-                  .omr-preview-closed > .q-splitter__separator { display: none; }
-                  .q-splitter--active iframe { pointer-events: none; }
-                  .omr-form .q-field--outlined.q-field--dense .q-field__control,
-                  .omr-form .q-field--outlined.q-field--dense .q-field__marginal { min-height: 30px; height: auto; }
-                  .omr-form .q-field--outlined.q-field--dense .q-field__native { min-height: 30px; padding: 4px 0; }
-                  .omr-source .cm-editor { height: 100%; font-size: 13px; }
-                  .omr-raw, .omr-raw .cm-editor { width: 100%; }
-                  .omr-raw .cm-editor { font-size: 12px; border: 1px solid #e0e0e0; border-radius: 4px; }
-                  .omr-gaps .cm-editor { background: #ffffff; border: 1px solid #c2c2c2; border-radius: 4px; }
-                  .omr-gaps .cm-gutters { display: none; }
-                  .omr-gaps.nicegui-codemirror, .omr-gaps .cm-editor { height: auto !important; }   /* as tall as the text */
-                  .omr-typst .cm-editor { background: #ffffff; }
-                  .omr-raw.nicegui-codemirror, .omr-raw .cm-editor { height: auto !important; }   /* as tall as the code */
-                  .omr-broken { background: #ffebee; }
-                  .omr-rawcard { background: #f3e5f5; }
-                  .omr-gaps .cm-content { font-family: inherit; font-size: 14px; }
-                  .typ-bold { font-weight: 700; }
-                  .typ-italic { font-style: italic; }
-                  .typ-sec { font-weight: 700; }
-                  .typ-dim { color: #b0b0b0; }   /* the marks of bold, italic and sections */
-                  .omr-hint { color: #9e9e9e; pointer-events: none; }
-                  .typ-gap-bracket { color: #9e9e9e; }
-                  .typ-gap-answer { color: #c62828; font-weight: 500; }
-                  .typ-gap-error { background: rgba(229, 57, 53, 0.25); }
-                  .typ-comment { color: #8a8a8a; font-style: italic; }
-                  .typ-unmatched { color: #d32f2f !important; font-weight: 700; background: rgba(229, 57, 53, 0.25); }
-                  .cm-line.typ-unmatched-line { background: rgba(255, 0, 0, 0.055); }
-                  .typ-string { color: #2e7d32; }
-                  /* backgrounds translucent: CodeMirror draws the selection behind the text, an opaque one hides it */
-                  .typ-raw { color: #6d4c41; background: rgba(109, 76, 65, 0.09); }
-                  .omr-gaps .typ-raw { background: transparent; }   /* white behind code in the fill-gaps field too */
-                  .typ-raw-block { color: #6d4c41; }   /* a code block in the fill-gaps field: white */
-                  .typ-math { color: #00838f; }
-                  .typ-func { color: #1565c0; }
-                  .typ-keyword { color: #8e24aa; }
-                  .typ-param { color: #c25e00; }
-                  .typ-number { color: #ad1457; }
-                  .typ-heading { color: #e65100; font-weight: bold; }
-                  .typ-escape { color: #8a8a8a; }
-                  .typ-error-line { background: rgba(244, 67, 54, 0.1); }""")
+    ui.add_css(EDITOR_CSS)
     # -- State and loading the source -------------------------------------------------------------
     state: dict = {"blocks": [], "keys": [], "text": "", "mtime": 0.0, "dirty": False, "open": set(), "drag": None,
                    "folds": [], "groups": {}, "open_subs": set(), "folded_alone": set(), "header_open": False, "header_problem": None, "header_typst": False,
@@ -2777,7 +2859,7 @@ def edit_page() -> None:
                     .tooltip("The preview: the proof-reading exam PDF, or the solutions PDF (both built each time); "
                              "switching builds first if there are edits not built")
             # ui.label(source.name).classes("text-lg font-bold whitespace-nowrap")
-            ui.button("Editor options", icon="toggle_on", on_click=lambda: settings_dialog()).props("outline").mark("editor-settings") \
+            ui.button("Editor options", icon="toggle_on", on_click=lambda: settings_dialog(save_source)).props("outline").mark("editor-settings") \
                 .tooltip("Editor settings: Build on save, the length of the gaps")
             preview_toggle = ui.button(icon="vertical_split", on_click=lambda: show_preview(not preview_open())) \
                 .props("flat round dense").mark("preview-toggle")
@@ -2816,85 +2898,6 @@ def edit_page() -> None:
         if stale and not STEP["running"]:
             save_source(build=True)
         preview.refresh()
-
-    def settings_dialog() -> None:
-        """The editor's settings (user settings, every exam): Build on save, the length of the
-        gaps of fill the gaps (the answer's letters times the space per letter, plus 5 mm, at least a
-        minimum, rounded up), the separate-sheet note, the points of a new sub-question; OK saves them, and builds
-        again if the gaps or the note changed."""
-        cfg = A.CTX.settings
-        with ui.dialog() as dialog, ui.card().classes("w-[56rem] max-w-full bg-grey-2 no-shadow"):
-            ui.label("Editor settings").classes("text-lg font-bold")
-            ui.label("For all your exams. Changing the gaps or the note builds again.").classes("text-sm text-grey-8")
-            # cards like the application settings; two columns on a wide window, one below
-            with ui.element("div").classes("grid grid-cols-1 md:grid-cols-2 gap-4 w-full items-start"):
-                with ui.column().classes("gap-4 w-full min-w-0"):
-                    with theme.card("Build", "build", hint="Save also builds both PDFs, so the preview "
-                                                           "shows the edit."):
-                        build = ui.switch("Build on save", value=cfg["editor_build_on_save"]).props("dense") \
-                            .mark("build-on-save")
-                    with theme.card("Fill-the-gaps gaps", "space_bar"):
-                        ui.label("The lenght of the gaps is proportional to the lenght of the expected word (solution)") \
-                            .classes("text-sm text-grey-8")
-                        fields = {}
-                        with ui.row().classes("gap-2"):
-                            for key, label, suffix in (("gap_char", "Space per letter", "mm"), ("gap_min", "Min gap", "cm"),
-                                                       ("gap_round", "Round up to", "mm"),
-                                                       ("gap_pad", "Space around", "mm"),
-                                                       ("gap_height", "Height", "mm")):
-                                low, high, step = settings.GAP_RANGES[key]
-                                fields[key] = ui.number(label, value=cfg[key], min=low, max=high, step=step,
-                                                        suffix=suffix, format="%.1f") \
-                                    .props("dense outlined").classes("w-32").mark(key)
-                        boxed = ui.checkbox("Boxed gaps (a frame, not ruled)", value=cfg["gap_boxed"]).props("dense") \
-                            .mark("gap_boxed")
-
-                with ui.column().classes("gap-4 w-full min-w-0"):
-                    with theme.card("Separate sheet note", "description",
-                                    hint="Printed in place of the answer space. Empty: the default."):
-                        note = ui.input(value=cfg["separate_note"], placeholder=settings.DEFAULTS["separate_note"]) \
-                            .props("dense outlined").classes("w-full").mark("separate-note")
-                    with theme.card("Default score settings", hint="The score of a question is calculated as \n (error_budget-errors)/error_budget) x weight"):
-                        defaults = {"choice": "its right options", "fill-gaps": "its gaps", "open-question": "1", "drawing": "1"}
-                        points = {}
-                        with ui.grid(columns="auto 1fr 4rem").classes("items-center gap-x-3 gap-y-1 w-full"):
-                            ui.label("")
-                            ui.label("Errors").classes("text-xs text-grey-7")
-                            ui.label("Weight").classes("text-xs text-grey-7")
-                            for kind, label in E.SUB_TYPES.items():
-                                ui.label(label).classes("text-sm")
-                                for what, placeholder in (("budget", defaults[kind]), ("weight", "1")):
-                                    key = f"points_{kind}_{what}"
-                                    points[key] = ui.input(value=cfg[key], placeholder=placeholder) \
-                                        .props("dense outlined").classes("w-full").mark(key)
-
-            def ok() -> None:
-                for key, f in points.items():
-                    value = (f.value or "").strip()
-                    if value and not (re.fullmatch(r"\d+(\.\d+)?", value) and float(value) > 0):
-                        ui.notify("Points: a number above 0, or empty for the default", type="warning")
-                        return
-                cfg.update({key: (f.value or "").strip() for key, f in points.items()})
-                gaps = {}
-                for key, f in fields.items():
-                    low, high, _ = settings.GAP_RANGES[key]
-                    if f.value is None or not low <= f.value <= high:
-                        ui.notify(f"{f.props['label']}: from {low} to {high}", type="warning")
-                        return
-                    gaps[key] = round(float(f.value), 2)
-                text = (note.value or "").strip() or settings.DEFAULTS["separate_note"]
-                changed = any(gaps[k] != cfg[k] for k in gaps) or boxed.value != cfg["gap_boxed"] or text != cfg["separate_note"]
-                cfg.update(gaps, gap_boxed=bool(boxed.value), separate_note=text, editor_build_on_save=build.value)
-                settings.save(cfg)
-                dialog.close()
-                if changed and not STEP["running"]:
-                    save_source(build=True)
-
-            with ui.row().classes("w-full justify-end"):
-                ui.button("Cancel", on_click=dialog.close).props("flat")
-                ui.button("OK", on_click=ok).mark("settings-ok")
-        dialog.on("hide", dialog.delete)
-        dialog.open()
 
     def preview_open() -> bool:
         return A.CTX.settings["editor_preview"]
