@@ -576,6 +576,255 @@ def settings_dialog(save_source) -> None:
     dialog.open()
 
 
+# -- Form fields shared by the cards (markup, rows, choices, gaps) ----------------------------
+def insert_at_cursor(cm: ui.codemirror, text: str) -> None:
+    """`text` in a code editor at its cursor (in place of its selection), then the cursor after it."""
+    ui.run_javascript(f"const v = getElement({cm.id}).editor; "
+                      f"v.dispatch(v.state.replaceSelection({json.dumps(text)})); v.focus();")
+
+
+def field_label(text: str) -> None:
+    """A small label above a text field of the sub-question's card."""
+    ui.label(text).classes("text-xs text-grey-7 -mb-2")
+
+
+def markup_area(markup: str, write, placeholder: str, marks: tuple[str, str],
+                typst: bool | None = None, always_text: bool = False) -> ui.codemirror | None:
+    """A block as a text field of light markup (escaped when written), or as Typst text if it
+    holds more (or `typst`); `write(markup)`; marked `marks` (text, Typst: tests). The Typst
+    field (a code editor) is returned. `always_text`: a text that holds more than light markup (Typst
+    calls, brackets...) stays in the same field, as written (not escaped), with a "Typst" badge."""
+    # balanced [brackets] are read as text (written back escaped, \[ \]: they print the same and can
+    # never unbalance the block); an unbalanced one, or any other Typst, is not light markup
+    text = None if typst else E.unescape(markup, brackets=True, breaks=True)
+    if text is None and always_text and not typst:
+        with ui.element("div").classes("relative w-full"):
+            text_field(markup, lambda value: write(value), lambda value: [
+                {"kind": "mark", "from": a, "to": z, "class": "typ-" + c} for a, z, c in E.markup_marks(value)],
+                placeholder, marks[0])
+            ui.badge("Typst").props("outline color=grey-7").classes("absolute text-xs") \
+                .style("top: 4px; right: 6px; z-index: 5; background: #ffffff") \
+                .mark(f"{marks[0]}-typst-badge") \
+                .tooltip("This text holds Typst (a call, brackets, a comment...): it is written as typed, "
+                         "not escaped")
+        return None
+    if text is None:   # Typst: coloured as in Source, with line numbers (the raw cards' editor)
+        def typed(value: str) -> None:
+            write(value or "")
+            cm.decorations = typst_colours(value or "")
+        cm = ui.codemirror(markup, line_wrapping=True, on_change=lambda e: typed(e.value)) \
+            .classes("w-full omr-raw omr-typst").mark(marks[1]).tooltip((placeholder + " (Typst)").strip())
+        cm.decorations = typst_colours(markup)
+        return cm
+    def look(value: str) -> list[dict]:   # bold, italic, sections and code as in the PDF
+        return [{"kind": "mark", "from": a, "to": z, "class": "typ-" + c} for a, z, c in E.markup_marks(value)]
+
+    text_field(text, lambda value: write(E.escape(value, breaks=True)), look, placeholder, marks[0])
+    return None
+
+
+def text_field(text: str, write, decorate, placeholder: str, mark: str) -> ui.codemirror:
+    """The one multi-line text field of the cards (question texts, comments, solutions, fill the
+    gaps): a small CodeMirror, light markup coloured by `decorate(value)` (a list of marks),
+    the `placeholder` as a hint while empty, spellcheck, Ctrl+B / Ctrl+I (the `omr-markup` class,
+    FIT_SCRIPT); `write(value)` on each edit; `mark` for the tests. `field.paint(value)` colours
+    it again (for a caller that changes the marks without a change of text)."""
+    def paint(value: str) -> None:
+        marks = list(decorate(value))
+        if not value and placeholder:
+            marks = [{"kind": "widget", "position": 0, "text": placeholder, "class": "omr-hint"}]
+        field.decorations = marks
+
+    def typed(value: str) -> None:
+        write(value)
+        paint(value)
+
+    field = ui.codemirror(text, line_wrapping=True, on_change=lambda e: typed(e.value or "")) \
+        .classes("w-full omr-gaps omr-markup").mark(mark)
+    field.paint = paint
+    paint(text)
+    ui.run_javascript(f"for (const ms of [100, 600]) setTimeout(() => {{ try {{ getElement({field.id}).editor"
+                      ".contentDOM.setAttribute('spellcheck', 'true'); } catch (e) {} }}, ms)")
+    return field
+
+
+def form_rows(form: dict, key: str, cells, write, name: str, noun: str, align: str = "center",
+              style=None, with_handle: bool = False) -> None:
+    """A form's rows (`form[key]`: options, blanks, a question's items), each dragged by a handle (within
+    its list) and removed: `cells(i, item)` draws its fields, `write(redraw)` writes the body;
+    `style(item)` its CSS, if any; `with_handle`: `cells(i, item, handle, remove_button)`, which
+    draws the remove button where it wants; `noun` marks the remove buttons (tests)."""
+    drag: dict = {"from": None}
+    list_id = f"'{next(KEYS)}'"   # rows land only in their own list (forms inside elements)
+
+    def remove(i: int) -> None:
+        del form[key][i]
+        write(redraw=True)
+
+    def drop(j: int) -> None:
+        i, drag["from"] = drag["from"], None
+        if i is not None and i != j:
+            form[key].insert(j, form[key].pop(i))
+            write(redraw=True)
+
+    for i, item in enumerate(form[key]):
+        with ui.row().classes(f"w-full items-{align} gap-1 no-wrap rounded omr-form") as row:
+            if style:
+                row.classes("omr-element omr-minfit").style(style(item))
+            handle = ui.icon("drag_indicator", color="grey-6").classes("cursor-grab" + (" pt-2" if align == "start" else "")) \
+                .props('draggable="true"').tooltip("Drag to reorder") \
+                .on("dragstart", lambda i=i: drag.update({"from": i}),
+                    js_handler=f"""(e) => {{ e.stopPropagation(); e.dataTransfer.setData('text/plain', '');
+                            e.dataTransfer.effectAllowed = 'move'; window.omrOptionDrag = {list_id};
+                            window.omrOptionFrom = {i}; emit(); }}""") \
+                .on("dragend", js_handler="""() => { window.omrOptionDrag = false;
+                            document.querySelectorAll('.omr-drop-before, .omr-drop-after')
+                                .forEach(r => r.classList.remove('omr-drop-before', 'omr-drop-after')); }""")
+            def remove_button(i=i) -> None:
+                ui.button(icon="delete_outline" if noun == "item" else "close",
+                          on_click=lambda: remove(i)) \
+                    .props("flat dense round color=grey-7").classes("shrink-0").tooltip(f"Remove the {noun}") \
+                    .mark(f"{name}-remove-{noun}{i}") \
+                    .on("click", js_handler="(e) => e.stopPropagation()")
+            if with_handle:
+                cells(i, item, handle, remove_button)
+            else:
+                cells(i, item)
+                remove_button()
+        # a line where it lands: above it when moving up, below when moving down (as the cards)
+        row.on("dragover", js_handler=f"""(e) => {{ if (window.omrOptionDrag !== {list_id}) return;
+                    e.preventDefault(); e.stopPropagation(); if (window.omrOptionFrom === {i}) return;
+                    e.currentTarget.classList.add({i} < window.omrOptionFrom ? 'omr-drop-before' : 'omr-drop-after'); }}""") \
+            .on("dragleave", js_handler="""(e) => { if (!e.currentTarget.contains(e.relatedTarget))
+                    e.currentTarget.classList.remove('omr-drop-before', 'omr-drop-after'); }""") \
+            .on("drop", lambda i=i: drop(i),
+                js_handler=f"""(e) => {{ if (window.omrOptionDrag !== {list_id}) return; e.preventDefault();
+                        e.stopPropagation(); e.currentTarget.classList.remove('omr-drop-before', 'omr-drop-after');
+                        emit(); }}""")
+
+
+def choice_form(form: dict, update, name: str) -> None:
+    """A multiple choice: the options, any number ticked correct (dragged by a handle, removed);
+    the shape follows the number ticked, shown by the toggles and a line under the options: one,
+    round bubbles; two or more, square boxes (mark all that apply); `name` marks them (tests)."""
+    def write(redraw: bool = False) -> None:
+        update()
+        if redraw:
+            options.refresh()
+
+    def option_changed(i: int, value: str) -> None:
+        form["options"][i] = (value, form["options"][i][1])
+        write()
+
+    def set_correct(i: int) -> None:
+        text, right = form["options"][i]
+        form["options"][i] = (text, not right)
+        write(redraw=True)
+
+    def corrects() -> int:
+        return sum(right for _, right in form["options"])
+
+    def add_option() -> None:
+        form["options"].append(("", False))
+        write(redraw=True)
+
+    def cells(i: int, option: tuple[str, bool]) -> None:
+        text, right = option
+        ui.input(value=text, placeholder="Option text",
+                 on_change=lambda e, i=i: option_changed(i, e.value or "")) \
+            .props("dense outlined").classes("grow min-w-0").mark(f"{name}-option{i}")
+        icon = ("check_box" if right else "check_box_outline_blank") if corrects() >= 2 else \
+            ("radio_button_checked" if right else "radio_button_unchecked")
+        ui.button(icon=icon, on_click=lambda i=i: set_correct(i)) \
+            .props(f"flat dense round color={'positive' if right else 'grey-7'}") \
+            .tooltip("Correct (filled in the solutions PDF): one correct option prints round bubbles, "
+                     "two or more square boxes, mark all that apply").mark(f"{name}-correct{i}")
+
+    @ui.refreshable
+    def options() -> None:
+        form_rows(form, "options", cells, write, name, "option")
+        n = corrects()
+        shape = ("No correct option yet: tick the correct one (or several)" if not n else
+                 "One answer: round bubbles" if n == 1 else f"Mark all that apply ({n} correct): square boxes")
+        ui.label(shape).classes("text-xs " + ("text-negative" if not n else "text-grey-7")) \
+            .mark(f"{name}-shape")
+
+    with ui.column().classes("w-full gap-0.5 omr-subrows"):   # framed: their crosses apart from the element's
+        options()
+    ui.button("Add option", icon="add", on_click=add_option).props("flat dense no-caps size=sm") \
+        .mark(f"{name}-add-option")
+
+
+def gaps_field(sub: E.Sub, text: str, update, name: str) -> None:
+    """Fill the gaps as one text field of light markup (a small CodeMirror), each gap
+    `<<answer>>` (a list: lines starting with `+`; in a code block the question's
+    `gap-delimiters`), the gaps coloured (`editor.gap_marks`); Make gap wraps the selection;
+    the number of gaps under it, or why it can't be written (Save refuses it:
+    `sub.gaps_error`); `name` marks them (tests)."""
+    def count(value: str) -> str:
+        """Why the text can't be written (Save refuses it), else nothing: the gap count is not shown."""
+        try:
+            E.all_gaps(value, E.delimiters(sub))
+        except ValueError as e:
+            return f"❌ This text {e}"
+        return ""
+
+    def colours(value: str) -> list[dict]:
+        return [{"kind": "mark", "from": a, "to": z, "class": "typ-" + c}
+                for a, z, c in E.gap_marks(value, E.delimiters(sub))]
+
+    def changed(value: str) -> None:
+        problem = ""   # the Typst the text makes can't be written (an unclosed `$`...): said under the field
+        try:
+            body = E.gaps_body(value)
+            E.code_gaps(value, E.delimiters(sub))
+        except ValueError as e:
+            sub.gaps_error, sub.edited = str(e), True
+        else:
+            try:
+                update(body)
+            except E.EditorError as e:
+                sub.gaps_error, sub.edited = str(e), True
+                problem = "❌ " + re.sub(r"^line \d+: ", "", str(e)) + ": the exam keeps its previous text until this is fixed"
+            else:
+                sub.gaps_error = ""
+        info.set_text(problem or count(value))
+        info.set_visibility(bool(info.text))
+        info.classes(replace="text-xs " + ("text-negative" if sub.gaps_error else "text-grey-7"))
+
+    async def make_gap() -> None:
+        parts = await ui.run_javascript(
+            f"const v = getElement({field.id}).editor, d = v.state.doc.toString(), s = v.state.selection.main; "
+            "return [d.slice(0, s.from), d.slice(s.from, s.to), d.slice(s.to)];")
+        before, selected, after = parts
+        span = next(((a, b) for a, b in E.gap_spans(before + selected + after)[1] if a < len(before) < b), None)
+        in_code = span is not None and (before + selected)[span[0]:span[0] + 3] == "```"
+        if span is not None and not in_code:   # inside `code` or $math$ the marks are text, not a gap
+            ui.notify("A gap can't be inside `code` or $math$: select the whole `code` "
+                      "(the backticks too) to make it the answer", type="warning")
+            return
+        if in_code and "\n" in selected:
+            ui.notify("A gap in a code block is on one line", type="warning")
+            return
+        opening, closing = E.delimiters(sub) if in_code else (E.GAP_OPEN, E.GAP_CLOSE)
+        value = f"{before}{opening}{selected}{closing}{after}"
+        field.value = value
+        caret = utf16(value, len(before + opening + selected) + (len(closing) if selected else 0))
+        ui.run_javascript(f"setTimeout(() => {{ const v = getElement({field.id}).editor; v.focus(); "
+                          f"v.dispatch({{selection: {{anchor: Math.min({caret}, v.state.doc.length)}}}}); }}, 100)")
+
+    field = text_field(text, changed, colours, "", f"{name}-text")   # colours painted after `changed`
+    with ui.row().classes("w-full items-center gap-2"):
+        ui.button("Make gap", icon="space_bar", on_click=make_gap).props("outline dense no-caps size=sm color=primary") \
+            .tooltip("Wraps the selected text in << >>: a gap, its answer inside (shown in the solutions PDF). "
+                     "Example: In Python, a loop that never ends is an <<infinite>> loop. A list: lines "
+                     "starting with +. In a ``` code block too: for i in <<range>>(10):") \
+            .mark(f"{name}-make-gap")
+        ui.label("Select text and press this button to add a gap.").classes("text-xs text-grey-7")
+    info = ui.label(count(text)).classes("text-xs text-negative").mark(f"{name}-gaps")   # only an error, under the button's line
+    info.set_visibility(bool(info.text))
+
+
 # -- The page -------------------------------------------------------------------------------------
 @ui.page("/generate/edit")
 def edit_page() -> None:
@@ -2176,248 +2425,6 @@ def edit_page() -> None:
                 field_label("Expected solution (optional, for the solutions PDF)")
             markup_area(sub.blocks[1], lambda v: set_block(1, v), hint,
                         (f"{nm}-solution", f"{nm}-solution-typst"))
-
-    # -- Form fields shared by the cards (markup, rows, choices, gaps) ----------------------------
-    def insert_at_cursor(cm: ui.codemirror, text: str) -> None:
-        """`text` in a code editor at its cursor (in place of its selection), then the cursor after it."""
-        ui.run_javascript(f"const v = getElement({cm.id}).editor; "
-                          f"v.dispatch(v.state.replaceSelection({json.dumps(text)})); v.focus();")
-
-    def field_label(text: str) -> None:
-        """A small label above a text field of the sub-question's card."""
-        ui.label(text).classes("text-xs text-grey-7 -mb-2")
-
-    def markup_area(markup: str, write, placeholder: str, marks: tuple[str, str],
-                    typst: bool | None = None, always_text: bool = False) -> ui.codemirror | None:
-        """A block as a text field of light markup (escaped when written), or as Typst text if it
-        holds more (or `typst`); `write(markup)`; marked `marks` (text, Typst: tests). The Typst
-        field (a code editor) is returned. `always_text`: a text that holds more than light markup (Typst
-        calls, brackets...) stays in the same field, as written (not escaped), with a "Typst" badge."""
-        # balanced [brackets] are read as text (written back escaped, \[ \]: they print the same and can
-        # never unbalance the block); an unbalanced one, or any other Typst, is not light markup
-        text = None if typst else E.unescape(markup, brackets=True, breaks=True)
-        if text is None and always_text and not typst:
-            with ui.element("div").classes("relative w-full"):
-                text_field(markup, lambda value: write(value), lambda value: [
-                    {"kind": "mark", "from": a, "to": z, "class": "typ-" + c} for a, z, c in E.markup_marks(value)],
-                    placeholder, marks[0])
-                ui.badge("Typst").props("outline color=grey-7").classes("absolute text-xs") \
-                    .style("top: 4px; right: 6px; z-index: 5; background: #ffffff") \
-                    .mark(f"{marks[0]}-typst-badge") \
-                    .tooltip("This text holds Typst (a call, brackets, a comment...): it is written as typed, "
-                             "not escaped")
-            return None
-        if text is None:   # Typst: coloured as in Source, with line numbers (the raw cards' editor)
-            def typed(value: str) -> None:
-                write(value or "")
-                cm.decorations = typst_colours(value or "")
-            cm = ui.codemirror(markup, line_wrapping=True, on_change=lambda e: typed(e.value)) \
-                .classes("w-full omr-raw omr-typst").mark(marks[1]).tooltip((placeholder + " (Typst)").strip())
-            cm.decorations = typst_colours(markup)
-            return cm
-        def look(value: str) -> list[dict]:   # bold, italic, sections and code as in the PDF
-            return [{"kind": "mark", "from": a, "to": z, "class": "typ-" + c} for a, z, c in E.markup_marks(value)]
-
-        text_field(text, lambda value: write(E.escape(value, breaks=True)), look, placeholder, marks[0])
-        return None
-
-    def text_field(text: str, write, decorate, placeholder: str, mark: str) -> ui.codemirror:
-        """The one multi-line text field of the cards (question texts, comments, solutions, fill the
-        gaps): a small CodeMirror, light markup coloured by `decorate(value)` (a list of marks),
-        the `placeholder` as a hint while empty, spellcheck, Ctrl+B / Ctrl+I (the `omr-markup` class,
-        FIT_SCRIPT); `write(value)` on each edit; `mark` for the tests. `field.paint(value)` colours
-        it again (for a caller that changes the marks without a change of text)."""
-        def paint(value: str) -> None:
-            marks = list(decorate(value))
-            if not value and placeholder:
-                marks = [{"kind": "widget", "position": 0, "text": placeholder, "class": "omr-hint"}]
-            field.decorations = marks
-
-        def typed(value: str) -> None:
-            write(value)
-            paint(value)
-
-        field = ui.codemirror(text, line_wrapping=True, on_change=lambda e: typed(e.value or "")) \
-            .classes("w-full omr-gaps omr-markup").mark(mark)
-        field.paint = paint
-        paint(text)
-        ui.run_javascript(f"for (const ms of [100, 600]) setTimeout(() => {{ try {{ getElement({field.id}).editor"
-                          ".contentDOM.setAttribute('spellcheck', 'true'); } catch (e) {} }}, ms)")
-        return field
-
-    def form_rows(form: dict, key: str, cells, write, name: str, noun: str, align: str = "center",
-                  style=None, with_handle: bool = False) -> None:
-        """A form's rows (`form[key]`: options, blanks, a question's items), each dragged by a handle (within
-        its list) and removed: `cells(i, item)` draws its fields, `write(redraw)` writes the body;
-        `style(item)` its CSS, if any; `with_handle`: `cells(i, item, handle, remove_button)`, which
-        draws the remove button where it wants; `noun` marks the remove buttons (tests)."""
-        drag: dict = {"from": None}
-        list_id = f"'{next(KEYS)}'"   # rows land only in their own list (forms inside elements)
-
-        def remove(i: int) -> None:
-            del form[key][i]
-            write(redraw=True)
-
-        def drop(j: int) -> None:
-            i, drag["from"] = drag["from"], None
-            if i is not None and i != j:
-                form[key].insert(j, form[key].pop(i))
-                write(redraw=True)
-
-        for i, item in enumerate(form[key]):
-            with ui.row().classes(f"w-full items-{align} gap-1 no-wrap rounded omr-form") as row:
-                if style:
-                    row.classes("omr-element omr-minfit").style(style(item))
-                handle = ui.icon("drag_indicator", color="grey-6").classes("cursor-grab" + (" pt-2" if align == "start" else "")) \
-                    .props('draggable="true"').tooltip("Drag to reorder") \
-                    .on("dragstart", lambda i=i: drag.update({"from": i}),
-                        js_handler=f"""(e) => {{ e.stopPropagation(); e.dataTransfer.setData('text/plain', '');
-                            e.dataTransfer.effectAllowed = 'move'; window.omrOptionDrag = {list_id};
-                            window.omrOptionFrom = {i}; emit(); }}""") \
-                    .on("dragend", js_handler="""() => { window.omrOptionDrag = false;
-                            document.querySelectorAll('.omr-drop-before, .omr-drop-after')
-                                .forEach(r => r.classList.remove('omr-drop-before', 'omr-drop-after')); }""")
-                def remove_button(i=i) -> None:
-                    ui.button(icon="delete_outline" if noun == "item" else "close",
-                              on_click=lambda: remove(i)) \
-                        .props("flat dense round color=grey-7").classes("shrink-0").tooltip(f"Remove the {noun}") \
-                        .mark(f"{name}-remove-{noun}{i}") \
-                        .on("click", js_handler="(e) => e.stopPropagation()")
-                if with_handle:
-                    cells(i, item, handle, remove_button)
-                else:
-                    cells(i, item)
-                    remove_button()
-            # a line where it lands: above it when moving up, below when moving down (as the cards)
-            row.on("dragover", js_handler=f"""(e) => {{ if (window.omrOptionDrag !== {list_id}) return;
-                    e.preventDefault(); e.stopPropagation(); if (window.omrOptionFrom === {i}) return;
-                    e.currentTarget.classList.add({i} < window.omrOptionFrom ? 'omr-drop-before' : 'omr-drop-after'); }}""") \
-                .on("dragleave", js_handler="""(e) => { if (!e.currentTarget.contains(e.relatedTarget))
-                    e.currentTarget.classList.remove('omr-drop-before', 'omr-drop-after'); }""") \
-                .on("drop", lambda i=i: drop(i),
-                    js_handler=f"""(e) => {{ if (window.omrOptionDrag !== {list_id}) return; e.preventDefault();
-                        e.stopPropagation(); e.currentTarget.classList.remove('omr-drop-before', 'omr-drop-after');
-                        emit(); }}""")
-
-    def choice_form(form: dict, update, name: str) -> None:
-        """A multiple choice: the options, any number ticked correct (dragged by a handle, removed);
-        the shape follows the number ticked, shown by the toggles and a line under the options: one,
-        round bubbles; two or more, square boxes (mark all that apply); `name` marks them (tests)."""
-        def write(redraw: bool = False) -> None:
-            update()
-            if redraw:
-                options.refresh()
-
-        def option_changed(i: int, value: str) -> None:
-            form["options"][i] = (value, form["options"][i][1])
-            write()
-
-        def set_correct(i: int) -> None:
-            text, right = form["options"][i]
-            form["options"][i] = (text, not right)
-            write(redraw=True)
-
-        def corrects() -> int:
-            return sum(right for _, right in form["options"])
-
-        def add_option() -> None:
-            form["options"].append(("", False))
-            write(redraw=True)
-
-        def cells(i: int, option: tuple[str, bool]) -> None:
-            text, right = option
-            ui.input(value=text, placeholder="Option text",
-                     on_change=lambda e, i=i: option_changed(i, e.value or "")) \
-                .props("dense outlined").classes("grow min-w-0").mark(f"{name}-option{i}")
-            icon = ("check_box" if right else "check_box_outline_blank") if corrects() >= 2 else \
-                ("radio_button_checked" if right else "radio_button_unchecked")
-            ui.button(icon=icon, on_click=lambda i=i: set_correct(i)) \
-                .props(f"flat dense round color={'positive' if right else 'grey-7'}") \
-                .tooltip("Correct (filled in the solutions PDF): one correct option prints round bubbles, "
-                         "two or more square boxes, mark all that apply").mark(f"{name}-correct{i}")
-
-        @ui.refreshable
-        def options() -> None:
-            form_rows(form, "options", cells, write, name, "option")
-            n = corrects()
-            shape = ("No correct option yet: tick the correct one (or several)" if not n else
-                     "One answer: round bubbles" if n == 1 else f"Mark all that apply ({n} correct): square boxes")
-            ui.label(shape).classes("text-xs " + ("text-negative" if not n else "text-grey-7")) \
-                .mark(f"{name}-shape")
-
-        with ui.column().classes("w-full gap-0.5 omr-subrows"):   # framed: their crosses apart from the element's
-            options()
-        ui.button("Add option", icon="add", on_click=add_option).props("flat dense no-caps size=sm") \
-            .mark(f"{name}-add-option")
-
-    def gaps_field(sub: E.Sub, text: str, update, name: str) -> None:
-        """Fill the gaps as one text field of light markup (a small CodeMirror), each gap
-        `<<answer>>` (a list: lines starting with `+`; in a code block the question's
-        `gap-delimiters`), the gaps coloured (`editor.gap_marks`); Make gap wraps the selection;
-        the number of gaps under it, or why it can't be written (Save refuses it:
-        `sub.gaps_error`); `name` marks them (tests)."""
-        def count(value: str) -> str:
-            """Why the text can't be written (Save refuses it), else nothing: the gap count is not shown."""
-            try:
-                E.all_gaps(value, E.delimiters(sub))
-            except ValueError as e:
-                return f"❌ This text {e}"
-            return ""
-
-        def colours(value: str) -> list[dict]:
-            return [{"kind": "mark", "from": a, "to": z, "class": "typ-" + c}
-                    for a, z, c in E.gap_marks(value, E.delimiters(sub))]
-
-        def changed(value: str) -> None:
-            problem = ""   # the Typst the text makes can't be written (an unclosed `$`...): said under the field
-            try:
-                body = E.gaps_body(value)
-                E.code_gaps(value, E.delimiters(sub))
-            except ValueError as e:
-                sub.gaps_error, sub.edited = str(e), True
-            else:
-                try:
-                    update(body)
-                except E.EditorError as e:
-                    sub.gaps_error, sub.edited = str(e), True
-                    problem = "❌ " + re.sub(r"^line \d+: ", "", str(e)) + ": the exam keeps its previous text until this is fixed"
-                else:
-                    sub.gaps_error = ""
-            info.set_text(problem or count(value))
-            info.set_visibility(bool(info.text))
-            info.classes(replace="text-xs " + ("text-negative" if sub.gaps_error else "text-grey-7"))
-
-        async def make_gap() -> None:
-            parts = await ui.run_javascript(
-                f"const v = getElement({field.id}).editor, d = v.state.doc.toString(), s = v.state.selection.main; "
-                "return [d.slice(0, s.from), d.slice(s.from, s.to), d.slice(s.to)];")
-            before, selected, after = parts
-            span = next(((a, b) for a, b in E.gap_spans(before + selected + after)[1] if a < len(before) < b), None)
-            in_code = span is not None and (before + selected)[span[0]:span[0] + 3] == "```"
-            if span is not None and not in_code:   # inside `code` or $math$ the marks are text, not a gap
-                ui.notify("A gap can't be inside `code` or $math$: select the whole `code` "
-                          "(the backticks too) to make it the answer", type="warning")
-                return
-            if in_code and "\n" in selected:
-                ui.notify("A gap in a code block is on one line", type="warning")
-                return
-            opening, closing = E.delimiters(sub) if in_code else (E.GAP_OPEN, E.GAP_CLOSE)
-            value = f"{before}{opening}{selected}{closing}{after}"
-            field.value = value
-            caret = utf16(value, len(before + opening + selected) + (len(closing) if selected else 0))
-            ui.run_javascript(f"setTimeout(() => {{ const v = getElement({field.id}).editor; v.focus(); "
-                              f"v.dispatch({{selection: {{anchor: Math.min({caret}, v.state.doc.length)}}}}); }}, 100)")
-
-        field = text_field(text, changed, colours, "", f"{name}-text")   # colours painted after `changed`
-        with ui.row().classes("w-full items-center gap-2"):
-            ui.button("Make gap", icon="space_bar", on_click=make_gap).props("outline dense no-caps size=sm color=primary") \
-                .tooltip("Wraps the selected text in << >>: a gap, its answer inside (shown in the solutions PDF). "
-                         "Example: In Python, a loop that never ends is an <<infinite>> loop. A list: lines "
-                         "starting with +. In a ``` code block too: for i in <<range>>(10):") \
-                .mark(f"{name}-make-gap")
-            ui.label("Select text and press this button to add a gap.").classes("text-xs text-grey-7")
-        info = ui.label(count(text)).classes("text-xs text-negative").mark(f"{name}-gaps")   # only an error, under the button's line
-        info.set_visibility(bool(info.text))
 
     # -- Raw cards (code the editor can't take apart) ---------------------------------------------
     def raw_block(k: int, b: E.Block) -> None:
