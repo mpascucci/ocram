@@ -897,6 +897,47 @@ def answer_figure(view: View, marks, comments, hands, width: str):
     return figure
 
 
+def zoom_dialog(view: View, marks, comments, hands, at: tuple[float, float] = (0.5, 0.5),
+                start: float = ZOOM_START, *, big: str) -> None:
+    """The zoom tool: the answer read-only, opened at `start` (ZOOM_START) times the dialog's width and
+    scrolled to centre the tapped place `at` (shares of the image's width and height); pinched with
+    two fingers or enlarged with + / − (it then scrolls). The page button of answer pages opens it at
+    the dialog's width (start 1), at the top of the image (at y 0)."""
+    with ui.dialog().props("full-width") as dialog, ui.card().classes("w-full gap-2"):
+        with ui.row().classes("items-center w-full gap-1"):
+            ui.button(icon="zoom_out", on_click=lambda: resize(1 / 1.5)).props("flat dense" + big)
+            ui.button(icon="zoom_in", on_click=lambda: resize(1.5)).props("flat dense" + big)
+            ui.space()
+            ui.button(icon="close", on_click=dialog.close).props("flat dense" + big)
+        # one finger scrolls, two fingers enlarge the answer (not the page): below
+        with ui.element("div").classes("w-full overflow-auto").style(
+                "max-height: 80vh; touch-action: pan-x pan-y") as box:
+            figure = answer_figure(view, marks, comments, hands, f"{100 * start:.0f}%")
+    # the width as a percentage of the box, 100–400 %
+    size = f"(f, k) => f.style.width = Math.max(100, Math.min(400, (parseFloat(f.style.width) || 100) * k)) + '%'"
+
+    def resize(k: float) -> None:
+        ui.run_javascript(f"({size})(getHtmlElement({figure.id}), {k})")
+    dialog.on("show", lambda: ui.run_javascript(f"""
+            const box = getHtmlElement({box.id}), fig = getHtmlElement({figure.id}), size = {size};
+            const gap = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX,
+                                        e.touches[0].clientY - e.touches[1].clientY);
+            let last = null;
+            box.addEventListener('touchstart', e => {{ if (e.touches.length == 2) last = gap(e); }}, {{passive: true}});
+            box.addEventListener('touchmove', e => {{
+              if (e.touches.length != 2 || !last) return;
+              e.preventDefault();
+              const now = gap(e); size(fig, now / last); last = now;
+            }}, {{passive: false}});
+            box.addEventListener('touchend', e => {{ if (e.touches.length < 2) last = null; }});
+            // the tapped place in the middle of the box (the browser keeps it within the scrollable part)
+            requestAnimationFrame(() => {{
+              box.scrollLeft = {at[0]} * fig.offsetWidth - box.clientWidth / 2;
+              box.scrollTop = {at[1]} * fig.offsetHeight - box.clientHeight / 2;
+            }});"""))
+    open_once(dialog)
+
+
 @ui.page("/grade")
 def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     theme.apply("correct")
@@ -1757,7 +1798,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 # above the transcription card: the page to open larger, then the arrows turning the page
                 with ui.row().classes("items-center gap-1"):
                     ui.button(icon="fullscreen",
-                              on_click=lambda: zoom_dialog(view, marks, comments, hands, (0.5, 0.0), 1.0)) \
+                              on_click=lambda: zoom_dialog(view, marks, comments, hands, (0.5, 0.0), 1.0, big=big)) \
                         .props("flat dense" + big).mark("page-zoom") \
                         .tooltip("Open this page in a dialog, larger (to look at: the marks are made on the page)")
                     ui.button(icon="chevron_left", on_click=lambda: turn(-1)) \
@@ -1956,7 +1997,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         elif state["tool"] == "zoom":
             store = db()
             zoom_dialog(view, g.shown_marks(store, copy, it), g.comments_of(store, copy, it),
-                        g.handwriting_of(store, copy, it), (px / (view.w * PX_PER_MM), py / (view.sh * PX_PER_MM)))
+                        g.handwriting_of(store, copy, it), (px / (view.w * PX_PER_MM), py / (view.sh * PX_PER_MM)),
+                        big=big)
         elif state["tool"] == "erase":
             erase_near(copy, it, view.page, x, y)
         # the finger: nothing
@@ -2172,46 +2214,6 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         with ui.row().classes("w-full max-w-7xl justify-end pb-3"):   # after the last answer
             ui.button("Confirm all", icon="done_all", on_click=confirm_all).props("outline color=positive") \
                 .mark("compare-confirm-all")
-
-    def zoom_dialog(view: View, marks, comments, hands, at: tuple[float, float] = (0.5, 0.5),
-                    start: float = ZOOM_START) -> None:
-        """The zoom tool: the answer read-only, opened at `start` (ZOOM_START) times the dialog's width and
-        scrolled to centre the tapped place `at` (shares of the image's width and height); pinched with
-        two fingers or enlarged with + / − (it then scrolls). The page button of answer pages opens it at
-        the dialog's width (start 1), at the top of the image (at y 0)."""
-        with ui.dialog().props("full-width") as dialog, ui.card().classes("w-full gap-2"):
-            with ui.row().classes("items-center w-full gap-1"):
-                ui.button(icon="zoom_out", on_click=lambda: resize(1 / 1.5)).props("flat dense" + big)
-                ui.button(icon="zoom_in", on_click=lambda: resize(1.5)).props("flat dense" + big)
-                ui.space()
-                ui.button(icon="close", on_click=dialog.close).props("flat dense" + big)
-            # one finger scrolls, two fingers enlarge the answer (not the page): below
-            with ui.element("div").classes("w-full overflow-auto").style(
-                    "max-height: 80vh; touch-action: pan-x pan-y") as box:
-                figure = answer_figure(view, marks, comments, hands, f"{100 * start:.0f}%")
-        # the width as a percentage of the box, 100–400 %
-        size = f"(f, k) => f.style.width = Math.max(100, Math.min(400, (parseFloat(f.style.width) || 100) * k)) + '%'"
-
-        def resize(k: float) -> None:
-            ui.run_javascript(f"({size})(getHtmlElement({figure.id}), {k})")
-        dialog.on("show", lambda: ui.run_javascript(f"""
-            const box = getHtmlElement({box.id}), fig = getHtmlElement({figure.id}), size = {size};
-            const gap = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX,
-                                        e.touches[0].clientY - e.touches[1].clientY);
-            let last = null;
-            box.addEventListener('touchstart', e => {{ if (e.touches.length == 2) last = gap(e); }}, {{passive: true}});
-            box.addEventListener('touchmove', e => {{
-              if (e.touches.length != 2 || !last) return;
-              e.preventDefault();
-              const now = gap(e); size(fig, now / last); last = now;
-            }}, {{passive: false}});
-            box.addEventListener('touchend', e => {{ if (e.touches.length < 2) last = null; }});
-            // the tapped place in the middle of the box (the browser keeps it within the scrollable part)
-            requestAnimationFrame(() => {{
-              box.scrollLeft = {at[0]} * fig.offsetWidth - box.clientWidth / 2;
-              box.scrollTop = {at[1]} * fig.offsetHeight - box.clientHeight / 2;
-            }});"""))
-        open_once(dialog)
 
     def done(action: tuple[str, int]) -> None:
         """An action on the current answer, for undo: ("mark", id) or ("hand", id)."""
