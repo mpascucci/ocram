@@ -8,7 +8,7 @@ from nicegui import run, ui
 from .. import grading as g, stats, snapshot
 from ..roster import DEFAULT_LABEL
 from ..examfolder import CORRECTION_PDF, EXPORT, exam_folder_of
-from ..export import BOOKMARKS_PDF, FORMATS, bookmarks_pdf, export_all, export_html, html_export_state, needs_new_key, password_of, preview_html, read_report
+from ..export import BOOKMARKS_PDF, FORMATS, bookmarks_pdf, export_all, export_html, html_export_state, index_page, needs_new_key, password_of, preview_html, read_report
 from ..export.htmlexport import ACCESS_DIR, HTML_DIR, MAX_BYTES, PASSWORDS
 from ..store import Store
 from . import settings, theme
@@ -22,7 +22,6 @@ from .page_helpers import remember
 def export_page() -> None:
     theme.apply("correct")
     header("Export")
-    ui.query(".nicegui-content").classes("max-w-4xl mx-auto")   # this page's content: centred, at most so wide
     if not need_work():
         return
     store = db()
@@ -121,7 +120,8 @@ def export_page() -> None:
                 result["summary"] = export_html(
                     store, out, CTX.layout, s["html_names"], s["html_password"], letters, s["html_percent"], options,
                     settings.COMMENT_FONTS[s["comment_font"]], new_key,
-                    progress=lambda done, total, who: progress("Writing the pages", done, total))
+                    progress=lambda done, total, who: progress("Writing the pages", done, total),
+                    line=(settings.ERROR_LINES[s["error_line_style"]], s["error_line_width"]))
                 # the results (and with them the keys) also go into the snapshot
                 result["snap"] = snapshot.add_results(folder, CTX.work, None, None, exam=grading_config(folder))
             finally:
@@ -168,14 +168,37 @@ def export_page() -> None:
                      "removed by hand.").classes("text-sm")
         open_once(dialog)
 
+    def html_index() -> bool:
+        """The exported pages: a temporary index with a link to each (written outside the export folder), opened in
+        the browser. False when nothing was exported yet."""
+        summary = read_report(out)
+        done = [r for r in summary.exported if (out / HTML_DIR / r.file).is_file()] if summary else []
+        if not done:
+            return False
+        entries = []
+        for r in done:
+            st = g.student(db(), r.identifier)
+            entries.append((f"{st['last_name']}, {st['first_name']}" if st else r.student or f"Copy {r.copy}", r.file))
+        entries.sort(key=lambda e: e[0].casefold())
+        page = Path(tempfile.mkdtemp(prefix="omr-index-")) / "index.html"
+        page.write_text(index_page(entries, out / HTML_DIR, (out / ACCESS_DIR / PASSWORDS).is_file()), encoding="utf-8")
+        open_path(page)
+        ui.notify(f"The index of the {len(entries)} exported pages opened in the browser")
+        return True
+
     async def html_preview() -> None:
-        """The first student's page, not encrypted, in the browser: to look at the layout."""
+        """Preview: the exported pages as an index with a link to each; before any export, the first student's page,
+        not encrypted, in the browser: to look at the layout."""
+        if html_index():
+            return
         n = ui.notification("Making the preview...", spinner=True, timeout=None)
         s = CTX.settings
         letters = html_letters()
         try:
             made = await run.io_bound(lambda: preview_html(Store(CTX.work), CTX.layout, letters, s["html_percent"],
-                                                           settings.COMMENT_FONTS[s["comment_font"]]))
+                                                           settings.COMMENT_FONTS[s["comment_font"]],
+                                                           (settings.ERROR_LINES[s["error_line_style"]],
+                                                            s["error_line_width"])))
         finally:
             n.dismiss()
         if made is None:
@@ -187,14 +210,14 @@ def export_page() -> None:
         open_path(path)
         ui.notify(f"The page of {who}, not encrypted, opened in the browser")
 
-    def password_toggle(row, label, button) -> None:
-        """The report's Show password / Hide password: derived on the spot, nothing is stored."""
-        if label.text:
-            label.set_text("")
-            button.set_text("Show password")
-        else:
-            label.set_text(password_of(db(), row.copy) or "")
-            button.set_text("Hide password")
+    def password_copy(row) -> None:
+        """The report's Copy: the password to the clipboard (derived on the spot, never shown)."""
+        ui.clipboard.write(password_of(db(), row.copy) or "")
+        ui.notify("Password copied", timeout=1500)
+
+    def password_show(row, label, visible: bool) -> None:
+        """The report's Show password: shown while the button is held down, derived on the spot, nothing is stored."""
+        label.set_text((password_of(db(), row.copy) or "") if visible else "")
 
     def html_last_report() -> None:
         """The last export's report again, with the passwords on request: no new export."""
@@ -209,8 +232,8 @@ def export_page() -> None:
         made, who was left out and why, the passwords on request."""
         passwords = (out / ACCESS_DIR / PASSWORDS).is_file()   # that export had passwords
         with card_html, theme.dialog("HTML pages exported", "lg") as dialog:
-            ui.label(f"{len(summary.exported)} pages in {out / HTML_DIR}").classes("font-bold")
-            ui.label(f"Send or upload the pages. Keep {ACCESS_DIR} on this computer: it names the students"
+            ui.label(f"{len(summary.exported)} pages exported.").classes("font-bold")
+            ui.label(f"Share the pages. The passwords are stored in {ACCESS_DIR} on this computer."
                      + (" and holds their passwords." if passwords else ".")).classes("text-sm")
             if snap:
                 ui.label(f"Results added to {snap.name} (archive it with the scans)").classes("text-sm")
@@ -219,20 +242,50 @@ def export_page() -> None:
                          ).classes("text-sm text-orange-9")
             if summary.skipped:
                 ui.label(f"Left out ({len(summary.skipped)}):").classes("text-orange-9 mt-2")
-                with ui.scroll_area().classes("h-40 w-full"):
+                # as tall as its content, up to 20rem, then it scrolls (a Quasar scroll area has a fixed height)
+                with ui.column().classes("w-full gap-0 max-h-80 overflow-y-auto"):
                     for r in summary.skipped:
                         ui.label(f"Copy {r.copy}" + (f", {r.student}" if r.student else "") + f": {r.reason}"
                                  ).classes("text-sm")
-                ui.button("Go to Identification", icon="badge", on_click=lambda: ui.navigate.to("/ident")).props("flat")
             if passwords and summary.exported:
                 ui.label("Passwords").classes("font-bold mt-2")
-                with ui.scroll_area().classes("h-48 w-full"):
-                    for r in summary.exported:
-                        with ui.row().classes("items-center gap-2 w-full no-wrap"):
-                            ui.label(r.student).classes("text-sm w-56")
-                            shown = ui.label().classes("text-sm font-mono w-20")
-                            toggle = ui.button("Show password").props("flat dense")
-                            toggle.on_click(lambda r=r, shown=shown, toggle=toggle: password_toggle(r, shown, toggle))
+                people = []   # (row, first name, last name): the names as the class list has them
+                for r in summary.exported:
+                    st = g.student(db(), r.identifier)
+                    people.append((r, st["first_name"], st["last_name"]) if st else (r, r.student, ""))
+                order = {"by": 2, "down": False}   # sorted by last name; a click on a header sorts by it, again reverses
+
+                def sort_by(column: int) -> None:
+                    order["down"] = not order["down"] if order["by"] == column else False
+                    order["by"] = column
+                    table.refresh()
+
+                @ui.refreshable
+                def table() -> None:
+                    """Drawn as a table: sortable First name and Last name, tight rows with a thin line between them,
+                    as tall as the content up to 24rem."""
+                    with ui.row().classes("items-center gap-2 w-full no-wrap border-t border-b py-0"):
+                        for column, label in ((1, "First name"), (2, "Last name")):
+                            arrow = ("arrow_downward" if order["down"] else "arrow_upward") if order["by"] == column else ""
+                            with ui.row().classes("items-center gap-0 no-wrap w-40 cursor-pointer") \
+                                    .on("click", lambda _, column=column: sort_by(column)):
+                                ui.label(label).classes("text-sm font-bold")
+                                if arrow:
+                                    ui.icon(arrow, size="xs")
+                        ui.label("Password").classes("text-sm font-bold")
+                    with ui.column().classes("w-full gap-0 max-h-96 overflow-y-auto"):
+                        for r, first, last in sorted(people, key=lambda p: p[order["by"]].casefold(), reverse=order["down"]):
+                            with ui.row().classes("items-center gap-2 w-full no-wrap border-b py-0"):
+                                ui.label(first).classes("text-sm w-40")
+                                ui.label(last).classes("text-sm w-40")
+                                shown = ui.label().classes("text-sm font-mono w-20")
+                                hold = ui.button("Show").props("flat dense size=sm").tooltip("Hold down to show the password")
+                                hold.on("mousedown", lambda _, r=r, shown=shown: password_show(r, shown, True))
+                                for release in ("mouseup", "mouseleave"):
+                                    hold.on(release, lambda _, r=r, shown=shown: password_show(r, shown, False))
+                                ui.button("Copy", on_click=lambda r=r: password_copy(r)).props("flat dense size=sm") \
+                                    .tooltip("Copy the password to the clipboard")
+                table()
             with ui.row().classes("w-full"):
                 ui.button("Open pages folder", icon="folder_open", on_click=lambda: open_path(out / HTML_DIR)).props("flat")
                 ui.button("Open access folder", icon="lock", on_click=lambda: open_path(out / ACCESS_DIR)).props("flat")
@@ -369,7 +422,8 @@ def export_page() -> None:
                 with ui.row().classes("w-full items-center"):
                     ui.space()
                     ui.button("Preview", icon="visibility", on_click=html_preview).props("outline").mark("html-preview") \
-                        .tooltip("The first student's page, not encrypted, in your browser")
+                        .tooltip("An index with a link to each exported page, in your browser (before the first export: "
+                                 "the first student's page, not encrypted)")
                     ui.button("Passwords", icon="key", on_click=html_last_report).props("outline").mark("html-report") \
                         .tooltip("The last export's report: the passwords, and the students left out")
                     ui.button("Open folder", icon="folder_open",
@@ -470,6 +524,17 @@ def statistics_card(store: Store, out: Path, why: str) -> None:
         ui.label("How reading, identification and the model's help went, and the time the correction took: "
                  "aggregates only, one file. Export after the final grades, then delete the detailed record "
                  f"({n_events} recorded actions).").classes("text-sm text-grey-7")
+        figures = stats.summary(store, CTX.layout) if n_events else []
+        if figures:   # what the export would hold now, to look at before exporting
+            ui.label("The figures now (the export also adds the context typed in its dialog and leaves out "
+                     "the students chosen there):").classes("text-sm text-grey-7")
+            shown = [("section", "Section"), ("measure", "Measure"), ("question_type", "Question type"),
+                     ("device", "Device"), ("n", "n"), ("value", "Value"), ("median", "Median"), ("q1", "Q1"),
+                     ("q3", "Q3"), ("min", "Min"), ("max", "Max")]
+            ui.table(columns=[{"name": k, "label": label, "field": k, "align": "left"} for k, label in shown],
+                     rows=[{k: "" if r[k] is None else r[k] for k, _ in shown} | {"id": i} for i, r in enumerate(figures)],
+                     row_key="id", pagination=0).props("dense flat bordered").classes("w-full") \
+                .style("max-height: 24rem").mark("statistics-table")
         with ui.row().classes("w-full items-center"):
             ui.space()
             ui.button("Delete detailed statistics", icon="delete", on_click=confirm_delete) \

@@ -58,14 +58,15 @@ def overview_page() -> None:
         return f"Total weight (without bonus): {sum(i.weight for i in items if not i.bonus):g}"
     total: list = []   # the label in the card's title row, updated when a weight changes
     with theme.card("Items", "list_alt",
-                    "Weight: the item's share of the total. "
-                    "Score = (points − errors) / points × weight.",
+                    "Error budget: errors that bring the score to 0. Weight: the item's share of the total. "
+                    "Score = (error budget − errors) / error budget × weight.",
                     right=lambda: total.append(ui.label(total_text(items)).classes("font-bold"))),             ui.grid().classes("compact items-stretch gap-0 w-full border border-grey-4").style(
-                "grid-template-columns: repeat(5, auto) 1fr"):
+                "grid-template-columns: repeat(6, auto) 1fr"):
         # Transcribed: answers transcribed by the local model (or by hand); Graded: a bar of the
         # share graded
-        for h in ("Item", "Weight", "Transcribed", "Graded", "", "Question"):
-            ui.label(h).classes("px-2 py-1 text-sm font-bold bg-grey-3 border-b border-grey-4")
+        for h in ("Item", "Error budget", "Weight", "Transcribed", "Graded", "", "Question"):
+            ui.label(h).classes("px-2 py-1 text-sm font-bold bg-grey-3 border-b border-grey-4"
+                                + (" text-center" if h in ("Error budget", "Weight") else ""))
         question, section, n = None, None, 0
         for item in items:
             base = "px-2 text-sm flex items-center border-b border-grey-3"
@@ -77,7 +78,7 @@ def overview_page() -> None:
             if sub and item.question != question:
                 head = base + " bg-blue-1 py-1 font-bold"
                 ui.label(f"Q{item.question}").classes(head + " whitespace-nowrap")
-                for _ in range(4):
+                for _ in range(5):
                     ui.element("div").classes(head)
                 ui.label(item.title).classes(head)
             question = item.question
@@ -88,18 +89,26 @@ def overview_page() -> None:
 
             def save(item=item, field=None, value=None, box=None):
                 current = next(i for i in g.items(db()) if i.key == item.key)
-                if value == current.weight:
+                if value == (current.error_budget if field == "error_budget" else current.weight):
                     return
 
                 def apply(rescale: bool = False) -> None:
-                    g.set_item_params(db(), current, current.error_budget, value, rescale)
+                    g.set_item_params(db(), current, value if field == "error_budget" else current.error_budget,
+                                      value if field == "weight" else current.weight, rescale)
                     total[0].set_text(total_text(g.items(db())))
-                weight_change(current, value, apply, lambda: box.set_value(current.weight))
+                if field == "weight":
+                    weight_change(current, value, apply, lambda: box.set_value(current.weight))
+                else:
+                    apply()
             dense = "dense borderless hide-bottom-space"
-            with ui.element("div").classes(cell):
+            with ui.element("div").classes(cell + " justify-center"):   # centred under its header
+                ui.number(value=item.error_budget, min=1, step=1,
+                          on_change=lambda e, item=item: e.value and save(item, "error_budget", e.value)
+                          ).classes("w-16").props(dense + " input-class=text-center")
+            with ui.element("div").classes(cell + " justify-center"):
                 ui.number(value=item.weight, min=0, step=0.5,
                           on_change=lambda e, item=item: e.value is not None and save(item, "weight", e.value, e.sender)
-                          ).classes("w-12").props(dense + " debounce=700")
+                          ).classes("w-12").props(dense + " debounce=700 input-class=text-center")
             with ui.element("div").classes(cell + " gap-2 whitespace-nowrap"):   # a bar like Graded's (none without written answers)
                 bar = ui.linear_progress(value=0, show_value=False, size="6px", color="positive").classes("w-16")
                 progress_labels[item.key] = (ui.label().classes("whitespace-nowrap"), bar)

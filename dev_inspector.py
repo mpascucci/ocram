@@ -8,6 +8,7 @@ the page asks the server for them by client and element id. Hold Alt to see the 
 Ctrl+Shift+click does the same and adds the element's HTML after the line.
 Ctrl+Alt+click (or Cmd+Alt+click on a Mac) copies a prompt asking to open, in the IDE, the line of code holding the element's
 text (found among the creating lines), to edit it by hand; an element without text: a request to support it.
+A container (Card, Row...) has no text of its own: the lines it shows are tried in turn against the creating lines.
 """
 
 import sys
@@ -64,7 +65,8 @@ JS = """
     if (!el) return;
     e.preventDefault(); e.stopPropagation();
     const id = el.id.slice(1);
-    const where = await fetch(`/_dev/inspect?client=${window.clientId}&id=${id}`).then(r => r.json());
+    const shown = (el.innerText || '').slice(0, 2000);   // for containers, which have no text of their own
+    const where = await fetch(`/_dev/inspect?client=${window.clientId}&id=${id}&shown=${encodeURIComponent(shown)}`).then(r => r.json());
     const tabs = [...document.querySelectorAll('.q-tab--active')].map(t => t.innerText.trim()).filter(Boolean);
     const text = (el.getAttribute('aria-label') || el.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 60);
     const line = '{' + [tabs.join(' > ') || '(no tab)', `${where.type} "${text}"`, where.site, `c${id}`].join(' | ') + '}';
@@ -123,12 +125,21 @@ def install() -> None:
     Element.__init__ = init
 
     @app.get('/_dev/inspect')
-    def inspect(client: str, id: int):
+    def inspect(client: str, id: int, shown: str = ''):
         element = Client.instances[client].elements.get(id) if client in Client.instances else None
         site = getattr(element, '_dev_site', '(unknown)')
         text = str(getattr(element, 'text', '') or '')
+        text_site = _text_site(site, text)
+        if not text:
+            # a container (Card, Row...) has no text of its own: the text it shows, line by line, as the
+            # page sent it; the first line found in the creating lines tells where its text is
+            for one in shown.splitlines():
+                text_site = _text_site(site, one)
+                if text_site:
+                    text = one.strip()
+                    break
         return {'site': site,
                 'type': type(element).__name__ if element is not None else '?',
-                'text': text, 'text_site': _text_site(site, text)}
+                'text': text, 'text_site': text_site}
 
     ui.add_head_html(JS, shared=True)

@@ -9,7 +9,7 @@ from .. import grading as g
 from ..layout import Layout
 from ..scanio import read_png
 from ..store import Store
-from .common import BLUE, NOTE_FILL, PT, RED, _fmt
+from .common import BLUE, PT, RED, _fmt
 
 
 def _anchor(layout: Layout, item: g.Item):
@@ -79,10 +79,53 @@ def _note_rect(layout: Layout, x: float, y: float, text: str, pt: float = 8) -> 
     return pymupdf.Rect(x * PT, y * PT, (x + width) * PT, (y + height) * PT)
 
 
-def score_line(score: g.SheetScore, grade_letter: str = "", percent: bool = True) -> str:
+NOTE_PAD = 1.5   # points of room around an inline comment's text
+
+
+def _tight_note_rect(layout: Layout, x: float, y: float, text: str, pt: float = 8) -> pymupdf.Rect:
+    """The box of an inline comment shrunk to its text: the words wrapped as the box of `_note_rect` would, then
+    the longest line's width and the lines' height (plus `NOTE_PAD` around), so a background behind it covers
+    nothing but the text."""
+    box = _note_rect(layout, x, y, text, pt)
+    limit = box.width - 2 * NOTE_PAD
+    lines: list[str] = []
+    for paragraph in text.split("\n"):
+        line = ""
+        for word in paragraph.split(" "):
+            trial = f"{line} {word}" if line else word
+            if line and pymupdf.get_text_length(trial, fontname="helv", fontsize=pt) > limit:
+                lines.append(line)
+                line = word
+            else:
+                line = trial
+        lines.append(line)
+    longest = max(pymupdf.get_text_length(line, fontname="helv", fontsize=pt) for line in lines)
+    return pymupdf.Rect(box.x0, box.y0, min(box.x1, box.x0 + longest + 2 * NOTE_PAD + 1),
+                        min(box.y1, box.y0 + len(lines) * pt * 1.25 + 2 * NOTE_PAD))
+
+
+def bonus_points(score: g.SheetScore, items: list[g.Item] | None) -> str:
+    """The points told apart when the exam has bonus questions (not absent): "12 / 14 points and 3 / 3 bonus. Total
+    score = 15 / 14" (the normal points over the total weight, the bonus over the bonus weight, then both over the
+    total weight); "" without bonus questions."""
+    bonus = [i for i in items or [] if i.bonus and score.status.get(i.key) != "absent"]
+    if not bonus:
+        return ""
+    got, out_of = sum(score.items[i.key] for i in bonus), sum(i.weight for i in bonus)
+    total = _fmt(score.total_weight)
+    return (f"{_fmt(score.raw - got)} / {total} points and {_fmt(got)} / {_fmt(out_of)} bonus. "
+            f"Total score = {_fmt(score.raw)} / {total}")
+
+
+def score_line(score: g.SheetScore, grade_letter: str = "", percent: bool = True,
+               items: list[g.Item] | None = None) -> str:
     """The total of an annotated PDF: "Score: 72.5%  Grade: B  (14.5 / 20 points)", without the
-    percent "Score: 14.5 / 20 points  Grade: B"; the grade only if given."""
+    percent "Score: 14.5 / 20 points  Grade: B"; the grade only if given. With bonus questions (`items`):
+    "12 / 14 points and 3 / 3 bonus. Total score = 15 / 14 = 107.1%  Grade: B"."""
     grade = f"  Grade: {grade_letter}" if grade_letter else ""
+    split = bonus_points(score, items)
+    if split:
+        return f"{split} = {score.percent:.1f}%{grade}" if percent else f"{split}{grade}"
     points = f"{_fmt(score.raw)} / {_fmt(score.total_weight)} points"
     return f"Score: {score.percent:.1f}%{grade}  ({points})" if percent else f"Score: {points}{grade}"
 
@@ -97,12 +140,12 @@ def annotated_pdf(store: Store, layout: Layout, copy: int, out: Path, items: lis
 
 def build_annotated(store: Store, layout: Layout, copy: int, items: list[g.Item] | None = None,
                     grade_letter: str = "", percent: bool = True, line: tuple[str, float] = ("dashed", 0.3),
-                    comment_pt: float = 8) -> pymupdf.Document:
+                    comment_pt: float = 8, note_opacity: float = 1.0) -> pymupdf.Document:
     """The scanned pages with the handwriting and the marks, the points of each item, the total (with the
     percent if `percent`, and the letter grade, if given) and the comments, as a document not yet saved."""
     items = items if items is not None else g.items(store)
     score = g.sheet_score(store, copy, items)
-    total = score_line(score, grade_letter, percent)
+    total = score_line(score, grade_letter, percent, items)
     images = store.page_images()
     doc = pymupdf.open()
     for n in range(1, layout.n_pages + 1):
@@ -162,9 +205,11 @@ def build_annotated(store: Store, layout: Layout, copy: int, items: list[g.Item]
             numbered.append((number[c["id"]], by_item.get((c["question"], c["part"])), c["text"]))
             page.insert_text((c["x"] * PT, c["y"] * PT), f"[{number[c['id']]}]", fontsize=10, fontname="hebo", color=RED)
         else:
-            annot = page.add_freetext_annot(_note_rect(layout, c["x"], c["y"], c["text"], comment_pt), c["text"],
-                                            fontsize=comment_pt,
-                                            fontname="helv", text_color=RED, fill_color=NOTE_FILL, border_width=0.5)
+            rect = _tight_note_rect(layout, c["x"], c["y"], c["text"], comment_pt)
+            # a white background exactly as big as the text (a drawn rectangle: it can be made transparent)
+            page.draw_rect(rect, color=None, fill=(1, 1, 1), fill_opacity=note_opacity)
+            annot = page.add_freetext_annot(rect, c["text"], fontsize=comment_pt, fontname="helv", text_color=RED,
+                                            fill_color=None, border_width=0)
             annot.set_flags(pymupdf.PDF_ANNOT_IS_PRINT)
             annot.update()
 

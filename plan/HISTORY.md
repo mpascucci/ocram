@@ -340,3 +340,43 @@
 2026-11-13 13:58 — Grading: syntax highlighting of the transcription boxes: a language selector (Off by default) right of the copy button, remembered per question until the app restarts; a language shows a CodeMirror twin kept equal to the box (the main box and the answer-page box); test
 2026-11-13 14:17 — Grading (PC): the open button of the answer header opens the whole copy as scanned (one PDF with every page) instead of one page; the tablet keeps its per-page links
 2026-11-13 14:17 — Settings: the Enable AI comment tools switch greys out the Comment suggestions group's model, timeout, answer length and variety while off, and enables them again without reloading (a closure bug fixed); test
+2026-11-13 14:23 — Dev inspector: Ctrl/Cmd+Alt+click supports containers without text of their own (Card, Row...): the lines they show are tried against the creating lines to find the line holding their text
+2026-11-13 14:27 — Export: the report's Left out list is as tall as its content (up to 10rem, then it scrolls) instead of a fixed-height scroll area
+2026-11-13 14:28 — Export: the HTML report's Show password button shows the password only while held down (no more Hide password)
+2026-11-13 14:29 — Export: the HTML report's passwords list drawn as a table (tight rows, thin lines between them, as tall as its content up to 12rem)
+2026-11-13 14:29 — Export: the HTML report dialog twice as tall (its Left out and Passwords lists scroll at 20rem and 24rem instead of 10rem and 12rem)
+2026-11-13 14:31 — Export: the HTML report's passwords table has First name and Last name columns (from the class list), sortable by clicking the header (default Last name)
+2026-11-13 14:32 — Export: in the HTML report the Show password button is now Show (hold), with a Copy button to its right that puts the password on the clipboard
+2026-11-13 14:42 — HTML export: with ID file names the file is <first-name>_<last-name>_<safe-id>.html (lower case, accents dropped, words joined by hyphens); tests and docs updated
+2026-11-13 14:52 — Overview: the error budget column restored in the Items table (labelled Error budget, editable), as it was before the Points column was removed
+2026-11-13 15:01 — Export > Statistics: the Grading statistics card shows a table of the figures the export would hold now (stats.summary over all copies), above the buttons; test
+2026-11-13 15:06 — Process panel: "N new files to read" now counts by file content like Read does (a moved, renamed or copied scan file is no longer shown as new); test
+2026-11-13 15:13 — Export page as wide as Scan and read (max-w-5xl); Process panel: the export note's date on a new line, absent count on a new line under Identified; export fingerprints (PDFs and HTML) name page images relative to the working folder, so a moved or renamed folder is no longer "changed since the last export" (old absolute form still accepted, TEMPORARY); tests
+2026-11-13 15:16 — Correction pages in two kinds: compact (Scan and read, Export: at most 1024 px) and wide (Overview, Identification, Flags, Grading on the PC, Results: at most 1200 px), set once in app.header (COMPACT_PAGES)
+2026-11-13 15:19 — Wide correction pages' content width raised from 1200 to 1800 px (the user: still too small)
+2026-11-13 15:21 — Overview: the error budget number box centred in its column
+2026-11-13 15:22 — Overview: the weight box and the Error budget and Weight headers centred too
+2026-11-13 15:24 — Grading: the question and solution card's header hover/focus shade lighter (class omr-info, opacity 0.02)
+2026-11-13 15:25 — Grading: thin vertical separators between the tool groups (X ~ | comment note | erase | finger), on the PC and the tablet
+2026-11-13 15:25 — Grading: a separator also between the Comment and Note tools (PC and tablet)
+2026-11-13 15:27 — Grading (PC): the tool buttons centred in the room left on the item bar's row
+2026-11-13 15:27 — Grading (PC): the Undo button has an icon and a blue label like the tool buttons, set apart by a separator line (the tablet keeps its icon button)
+2026-11-13 15:28 — Grading (PC): no separator line left of Undo (the gap stays)
+2026-11-13 15:28 — Grading (PC): the Undo button raised (white with a shadow, blue label)
+2026-11-13 15:30 — Grading: the answer header's button labels (Manual score, 0 points, Confirm) go icon-only when the header does not fit the sticky bar (measured in the browser, class omr-compact), not only by the window width, so they no longer overflow the card
+2026-11-13 15:33 — Grading: the icon-only rules for the answer header buttons now win against Quasar's .block { display: block !important } (the labels never hid, in the window-width rule either)
+2026-11-13 15:37 — Grading: when the answer header still does not fit with icons only, it wraps onto a second line (Quasar's no-wrap is !important, so the rule is too)
+2026-11-13 15:38 — Grading: the icon-only rules put in @layer overrides (NiceGUI layers Quasar's !important rules last, so an unlayered !important lost: the cause of the labels never hiding); the wrapping of the answer header removed again
+2026-11-13 15:42 — Grading: the answer header wraps between its three parts (copy, score, actions) when even the icons do not fit, each part in one piece; the app has a minimum window width of 700 px (a narrower window scrolls sideways), set in theme.min_window
+2026-11-13 15:46 — Grading on the PC: minimum window width 1103 px (the footer's measured width on one line; other pages keep 700)
+2026-11-13 15:48 — Correction header and Grading's footer (PC) never wrap (no-wrap); the tablet's footer still wraps
+2026-11-13 15:49 — Correction header and Grading's PC footer: nothing inside them wraps either (class omr-nowrap: no text wrapping, no flex wrapping, in @layer overrides)
+2026-11-13 15:55 — Minimum window width of the whole app 1303 px (the user's measured window), in place of 700 and Grading's own 1103
+2026-11-13 15:58 — Grading (PC): the folded question card shows the question's title and text on one line (ellipsis) above the solution line
+2026-11-13 16:04 — Grading: dragging an error marker no longer selects (turns blue) the answer image: user-select none on the answer images
+2026-11-13 16:16 — HTML export: dragged error lines now follow the Settings preference (dashed, continuous, wave; thickness) like the annotated PDFs (they were always dashed 0.3 mm); tests for both
+2026-11-13 16:53 — Export (annotated PDF and HTML): with bonus questions the total tells the points apart: "12 / 14 points and 3 / 3 bonus. Total score = 15 / 14 = 107.1%" (unchanged without bonus questions); test
+2026-11-13 16:56 — HTML export: Preview opens a temporary index (written in a temp folder, not the export folder) with a link to each exported page, sorted by last name; before the first export it keeps the first student's plain page; test
+2026-11-13 16:59 — Export (annotated PDF and HTML): inline comments are red text only, no background colour and no frame; test
+2026-11-13 17:06 — Export: inline comments get a white background exactly as big as their text (a drawn rectangle under the red text): opaque in the annotated PDF, 50% transparent on the HTML page; test
+2026-11-13 17:09 — Grading, Compare view: a multiple-choice answer read unclearly shows a shorter warning ("automatic reading not reliable", the full text in its tooltip) to the right of its life label; test

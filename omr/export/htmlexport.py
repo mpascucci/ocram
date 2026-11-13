@@ -19,9 +19,11 @@ import base64
 import csv
 import hashlib
 import hmac
+import html
 import os
 import re
 import secrets
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -66,6 +68,8 @@ class Row:
     file: str = ""
     size: int = 0                # bytes
     password: str = ""
+    first_name: str = ""         # from the class list, to build the file name (not written to the report)
+    last_name: str = ""
 
 
 @dataclass
@@ -117,6 +121,18 @@ def id_name(identifier: str) -> str:
     return re.sub(r"[^\w.\-]+", "_", identifier_key(identifier)).strip("_.")
 
 
+def _name_part(name: str) -> str:
+    """A name for a file name: lower case, accents dropped, words joined by hyphens ("Mary Ann" -> "mary-ann")."""
+    plain = unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii").lower()
+    return re.sub(r"[^a-z0-9]+", "-", plain).strip("-")
+
+
+def named_id(first_name: str, last_name: str, identifier: str) -> str:
+    """The file name by ID: `<first-name>_<last-name>_<safe-id>` (a missing name is left out)."""
+    parts = [_name_part(first_name), _name_part(last_name), id_name(identifier)]
+    return "_".join(p for p in parts if p) if parts[2] else ""
+
+
 def _existing_export(folder: Path) -> bool:
     return any((folder / HTML_DIR).glob("*.html")) or (folder / ACCESS_DIR / PASSWORDS).exists()
 
@@ -133,7 +149,8 @@ def select(store: Store) -> list[Row]:
         st = g.student(store, sh["identifier"]) if sh and sh["identifier"] else None
         who = (f"{st['first_name']} {st['last_name']}".strip() if st else "")
         ident = sh["identifier"] if sh and sh["identifier"] else ""
-        row = Row(copy, "skipped", student=who, identifier=ident)
+        row = Row(copy, "skipped", student=who, identifier=ident,
+                  first_name=st["first_name"] if st else "", last_name=st["last_name"] if st else "")
         if copy in unassigned:
             row.reason = UNASSIGNED
         elif copy in absent:
@@ -154,7 +171,7 @@ def _name_files(rows: list[Row], kind: str, token_key: bytes | None) -> None:
     for r in rows:
         if r.status != "exported":
             continue
-        name = token_of(token_key, r.identifier) if kind == "token" else id_name(r.identifier)
+        name = token_of(token_key, r.identifier) if kind == "token" else named_id(r.first_name, r.last_name, r.identifier)
         if name:
             r.file = f"{name}.html"
         else:
@@ -176,15 +193,20 @@ def _html_options(options: dict | None, kind: str, password: bool, letters: bool
 
 
 def html_results_hash(store: Store, options: dict | None = None, kind: str = "token", password: bool = True,
-                      letters: bool = False, percent: bool = True) -> str:
-    return results_hash(store, _html_options(options, kind, password, letters, percent))
+                      letters: bool = False, percent: bool = True, absolute: bool = False) -> str:
+    return results_hash(store, _html_options(options, kind, password, letters, percent), absolute)
 
 
 def html_export_state(store: Store, options: dict | None = None, kind: str = "token", password: bool = True,
                       letters: bool = False, percent: bool = True) -> str:
     """"none" (never exported), "current" or "changed" since the last HTML export."""
     row = store.db.execute("SELECT value FROM meta WHERE key = 'html_export_hash'").fetchone()
-    return "none" if not row else "current" if row[0] == html_results_hash(store, options, kind, password, letters, percent) else "changed"
+    if not row:
+        return "none"
+    # TEMPORARY (2026-11-13): fingerprints made before then held the pages' absolute image paths (see results_hash)
+    same = row[0] in (html_results_hash(store, options, kind, password, letters, percent),
+                      html_results_hash(store, options, kind, password, letters, percent, absolute=True))
+    return "current" if same else "changed"
 
 
 # -- the export ---------------------------------------------------------------------------------------------
@@ -197,14 +219,15 @@ def needs_new_key(store: Store, out_dir: Path, kind: str = "token", password: bo
 
 
 def preview_html(store: Store, layout: Layout | None = None, letters: dict | None = None, percent: bool = True,
-                 comment_pt: float = 8) -> tuple[str, str] | None:
+                 comment_pt: float = 8, line: tuple[str, float] = ("dashed", 0.3)) -> tuple[str, str] | None:
     """The plain (not encrypted) page of the first student that would be exported, to look at the layout:
-    (the page, the student), None if no student would be exported. Nothing is written and no key is made."""
+    (the page, the student), None if no student would be exported. Nothing is written and no key is made.
+    `line`: the type and thickness of a dragged error mark's line, as in the annotated PDFs."""
     first = next((r for r in select(store) if r.status == "exported"), None)
     if first is None:
         return None
     page = student_page(store, layout or layout_of(store), first.copy, (letters or {}).get(first.copy, ""),
-                        percent, comment_pt=comment_pt)
+                        percent, comment_pt=comment_pt, line=line)
     return render_plain(page), first.student
 
 
@@ -212,7 +235,7 @@ def export_html(store: Store, out_dir: Path, layout: Layout | None = None, kind:
                 letters: dict | None = None, percent: bool = True, options: dict | None = None,
                 comment_pt: float = 8, new_key: bool = False,
                 progress: Callable[[int, int, str], None] | None = None,
-                iterations: int | None = None) -> HtmlSummary:
+                iterations: int | None = None, line: tuple[str, float] = ("dashed", 0.3)) -> HtmlSummary:
     """Writes `out_dir/html/<name>.html` for each exported student and, in `out_dir/html_access/`, the
     passwords (with `password`) and the report. `kind`: "token" or "id" (the file names). `letters`
     {copy: letter grade}: given, the grade shows on the page, else not. `progress(done, total, text)` is called
@@ -245,7 +268,8 @@ def export_html(store: Store, out_dir: Path, layout: Layout | None = None, kind:
     items = g.items(store)
     kwargs = {} if iterations is None else {"iterations": iterations}
     for n, r in enumerate(todo):
-        page = student_page(store, layout, r.copy, (letters or {}).get(r.copy, ""), percent, items, comment_pt)
+        page = student_page(store, layout, r.copy, (letters or {}).get(r.copy, ""), percent, items, comment_pt,
+                            line=line)
         if password:
             r.password = derive_password(pkey, r.copy)
             text = protected_page(page, r.password, **kwargs)
@@ -279,6 +303,22 @@ def export_html(store: Store, out_dir: Path, layout: Layout | None = None, kind:
         store.db.execute("INSERT OR REPLACE INTO meta VALUES ('html_export_hash', ?)",
                          (html_results_hash(store, options, kind, password, bool(letters), percent),))
     return summary
+
+
+def index_page(entries: list[tuple[str, str]], html_dir: Path, protected: bool = True) -> str:
+    """A temporary index of the exported pages, to open in the browser and click through them: `entries`
+    (name shown, file name in `html_dir`), a link to each. It is written outside the export folder (nothing
+    to upload, and it names the students) and its links are the pages' addresses on this computer."""
+    esc = html.escape
+    rows = "".join(f'<li><a href="{esc(Path(html_dir, file).resolve().as_uri())}" target="_blank">{esc(name)}</a>'
+                   f' <span class="file">{esc(file)}</span></li>' for name, file in entries)
+    note = ("Each page asks for its password (the Passwords button of the Export tab)." if protected
+            else "The pages are not password protected.")
+    return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Exported pages</title><style>"
+            "body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem}"
+            "li{margin:.15rem 0}.file{color:#777;font-size:.8em;margin-left:.6em}.note{color:#555}"
+            f"</style></head><body><h1>Exported pages</h1><p class=\"note\">{len(entries)} pages. {esc(note)} "
+            f"Temporary index: it is not in the export folder.</p><ol>{rows}</ol></body></html>")
 
 
 def read_report(out_dir: Path) -> HtmlSummary | None:

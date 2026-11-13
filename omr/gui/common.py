@@ -98,7 +98,7 @@ def process_rows(steps: list[tuple[int, str, str, str, Path | str | None]]) -> N
                     text.classes("cursor-pointer underline decoration-dotted").on(
                         "click", lambda t=target: ui.navigate.to(t))
                 if note:
-                    ui.label(note).classes("text-xs " + ("text-negative" if state == "blocked" else
+                    ui.label(note).classes("text-xs whitespace-pre-line " + ("text-negative" if state == "blocked" else
                                                          "text-amber-9" if state == "warning" else
                                                          "text-orange-9" if state == "todo" and target
                                                          else "text-grey-7"))

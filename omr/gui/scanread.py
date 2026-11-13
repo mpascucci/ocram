@@ -35,7 +35,7 @@ from ..printing import read_copies
 from ..read import mcq_marks_to_clear, report_read, run_read
 from ..roster import load_roster, write_roster
 from ..scan import check_data_location, report, run_scan
-from ..scanio import count_images
+from ..scanio import count_images, sha256
 from ..store import Store
 
 SCAN_ADVICE = [
@@ -101,6 +101,34 @@ def scans_info(folder: Path) -> str:
     return f"{len(files)} file{'s' * (len(files) > 1)}, {sum(count_images(f) for f in files)} pages in scans/"
 
 
+_SHA_CACHE: dict[tuple[str, int, int], str] = {}   # (path, modified time, size) -> content hash
+
+
+def _sha_of(path: Path) -> str:
+    """A scan file's content hash, kept while the file is unchanged (the Process panel asks on every refresh)."""
+    st = path.stat()
+    key = (str(path), st.st_mtime_ns, st.st_size)
+    if key not in _SHA_CACHE:
+        _SHA_CACHE[key] = sha256(path)
+    return _SHA_CACHE[key]
+
+
+def new_files(store: Store, files: list[Path]) -> int:
+    """How many of the scans folder's files Read would still read. Like Read itself, a file counts as read by its
+    content (a moved, renamed or copied file is not new); the recorded path is only the quick check."""
+    rows = store.db.execute("SELECT path, sha256 FROM scan_files WHERE n_images IS NOT NULL").fetchall()
+    paths, shas = {Path(r["path"]) for r in rows}, {r["sha256"] for r in rows}
+    new = 0
+    for f in files:
+        if f.resolve() in paths:
+            continue
+        try:
+            new += _sha_of(f) not in shas
+        except OSError:
+            new += 1
+    return new
+
+
 def next_step(folder: Path) -> tuple[str, str] | None:
     """After Read, the page to go on with: Flags (to resolve), else Identification, else Grading,
     as (label, page); None before Read or once all three are done."""
@@ -125,11 +153,11 @@ def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | str | 
     snap = snapshot.current(folder)
     if snap:
         d = snapshot.info(snap)
-        steps.append((0, "Exam data file", "done", f"{snap.name}: {d['copies']} copies", None))
+        steps.append((0, "Exam data file", "done", f"Snapshot OK, {d['copies']} copies", None))
     else:
         steps.append((0, "Exam data file", "todo", "none: make the exam copies PDF in Generation", "/generate"))
     files = scan_files(folder / "scans")
-    steps.append((0, "Scans", "done" if files else "todo", f"{len(files)} files" if files else "none yet",
+    steps.append((0, "Scans", "done" if files else "todo", f"{len(files)} file(s)" if files else "none yet",
                   folder / "scans" if (folder / "scans").is_dir() else None))
     work = read_dir(folder)
     if not results_db(work).exists():
@@ -137,13 +165,16 @@ def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | str | 
                         (0, "Flags", "todo", "", None), (0, "Identified", "todo", "", None)] + later
     store = Store(work)
     try:
-        read = {Path(r["path"]) for r in store.db.execute("SELECT path FROM scan_files WHERE n_images IS NOT NULL")}
-        new = sum(1 for f in files if f.resolve() not in read)
+        new = new_files(store, files)
         copies = len(store.copies())
         try:
             confirmed = store.db.execute("SELECT COUNT(*) FROM sheets WHERE status IN ('confirmed', 'unassigned')").fetchone()[0]
         except Exception:   # scanned, not read yet
             confirmed = 0
+        try:
+            absent = len(store.absent_copies())
+        except Exception:   # scanned, not read yet
+            absent = 0
         flags, warnings = len(store.open_flags()), len(store.warnings())
         try:
             items = g.items(store)
@@ -160,7 +191,8 @@ def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | str | 
     steps.append((0, "Flags", "blocked" if flags else "warning" if warnings else "done",
                   note + (f", {warnings} warning{'s' * (warnings > 1)}" if warnings else ""), "/flags"))
     steps.append((0, "Identified", "done" if copies and confirmed == copies else "blocked",
-                  f"{confirmed} / {copies} confirmed" if confirmed == copies else f"{copies - confirmed} to confirm",
+                  (f"{confirmed} / {copies} confirmed" if confirmed == copies else f"{copies - confirmed} to confirm")
+                  + (f"\n{absent} absent" if absent else ""),
                   "/ident"))
     waiting = " and ".join(w for w, on in (("the flags", flags), ("identification", confirmed < copies)) if on)
     graded = sum(1 for s in status if s in ("done", "auto"))
@@ -176,7 +208,7 @@ def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | str | 
     else:
         when = f"{datetime.fromtimestamp(scores[-1].stat().st_mtime):%d %b %H:%M}"
         steps.append((0, "Export results", "done" if exported == "current" else "warning",
-                      f"exported {when}" if exported == "current" else f"changed since the last export ({when})",
+                      f"exported {when}" if exported == "current" else f"changed since the last export\n({when})",
                       "/export" if confirmed == copies else None))   # Export waits for identification
     return steps
 
@@ -379,7 +411,6 @@ def register() -> None:
     async def scan_page() -> None:
         theme.apply("correct")
         A.header("Scan and read")
-        ui.query(".nicegui-content").classes("max-w-5xl mx-auto")   # this page's content: centred, at most so wide
         folder = exam_dir()
 
         # 1. scanning on the copier: folded or not, remembered

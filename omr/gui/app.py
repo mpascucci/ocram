@@ -274,9 +274,16 @@ def pause_button() -> None:
         "Grading statistics are recorded for this exam. Pause during a break: its time is not counted.")
 
 
+# the two kinds of correction pages: compact ones (the steps around the work: a column of cards, at most
+# 1024 px) and wide ones (all the others, which hold images and tables, content at most 1800 px); centred.
+# The cap is on `.nicegui-content`, which has 16 px of padding on each side: 1800 + 32 for an 1800 px content.
+COMPACT_PAGES = ("Scan and read", "Export")
+COMPACT_WIDTH, WIDE_WIDTH = "max-w-5xl", "max-w-[1832px]"
+
+
 def header(active: str, touch: str = "") -> None:
     """`touch`: Grading on a tablet ("tablet": a paired device) or its preview on the PC ("preview"):
-    no tabs, Process panel or settings, only Grading (tablet.py)."""
+    no tabs, Process panel or settings, only Grading (tablet.py). Also sets the page's content width."""
     if touch:
         with ui.header().classes("items-center gap-3 bg-blue-8"):
             ui.icon("tablet_mac", size="sm")
@@ -288,9 +295,11 @@ def header(active: str, touch: str = "") -> None:
                 ui.button("Leave tablet view", icon="close", on_click=lambda: ui.navigate.to("/grade")) \
                     .props("flat dense no-caps color=white")
         return
+    ui.query(".nicegui-content").classes(
+        (COMPACT_WIDTH if active in COMPACT_PAGES else WIDE_WIDTH) + " mx-auto")
     from .scanread import process_panel   # it uses this module
     drawer = process_panel(active)
-    with ui.header().classes("items-center gap-4 bg-blue-8"):
+    with ui.header().classes("items-center gap-4 bg-blue-8 no-wrap omr-nowrap"):   # never on two lines, nor its children
         home_button()
         tabs(active)
         seen = {"state": (has_work(), blocked(), results_blocked(), overview_blocked())}

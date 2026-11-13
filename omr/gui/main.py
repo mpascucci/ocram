@@ -18,6 +18,7 @@ from .. import printconfig
 from ..convert import ram_gb
 from .. import ollamasetup
 from . import app as A
+from . import theme
 from . import aggregate_page, calibration, editor, generate, page_helpers, tablet   # their pages register on import (calibration: the home card)
 from .common import open_once, settings_button
 from .modelsetup import comfortable_size, gpu_memory_gb, setup_dialog
@@ -59,6 +60,7 @@ def reset_calibration() -> None:
 
 @ui.page("/")
 def home_page() -> None:
+    theme.min_window()
     with ui.header().classes("items-center gap-4 bg-grey-9"):
         ui.label("omr").classes("text-lg font-bold")
         ui.label("exams with offline optical reading").classes("text-sm")

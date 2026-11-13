@@ -173,6 +173,16 @@ def solution_line_html(db, text: str) -> str:
     return '<span style="margin: 0 0.6em 0 0.1em">;</span>'.join(mathtext.html_line(db, line) for line in one_line(text))
 
 
+def question_line_html(db, it: g.Item) -> str:
+    """The folded card's first line: the question's title in bold, then its text (the title it starts with
+    left out) on one line, a space between its lines; formulas as MathML."""
+    text = it.text
+    if it.title and text.startswith(it.title):
+        text = text[len(it.title):].lstrip(". ").lstrip()
+    body = " ".join(mathtext.html_line(db, line) for line in one_line(text))
+    return (f"<b>{html.escape(it.title)}</b> " if it.title else "") + body
+
+
 # the pen tool's handwriting (plan/10-tablet.md T3): the canvas at twice the scan resolution, the ink
 # red and HAND_PEN_MM wide on the page (about a bold letter of the question text) with Bold, half without;
 # the dialog's eraser wider
@@ -423,9 +433,16 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     # the answer header: on one line (scrolling sideways if needed), on a tablet wrapping
     # the tools in groups, a space before each: errors (X ~ stamp), comments (comment note pen), eraser
     # (the buttons' order in TOUCH_TOOLS, and in TOOLS on a computer)
-    ui.add_css(""".omr-groups-touch .q-btn:nth-child(4), .omr-groups-touch .q-btn:nth-child(7),
-                  .omr-groups-pc .q-btn:nth-child(3), .omr-groups-pc .q-btn:nth-child(5),
-                  .omr-groups-pc .q-btn:nth-child(6) { margin-left: 18px; }""")
+    ui.add_css(""".omr-groups-touch .q-btn:nth-child(4), .omr-groups-touch .q-btn:nth-child(5),
+                  .omr-groups-touch .q-btn:nth-child(7), .omr-groups-pc .q-btn:nth-child(3),
+                  .omr-groups-pc .q-btn:nth-child(4), .omr-groups-pc .q-btn:nth-child(5),
+                  .omr-groups-pc .q-btn:nth-child(6), .omr-sep { margin-left: 18px; }
+                  /* a thin vertical line in the middle of each gap between the groups */
+                  .omr-groups-touch .q-btn:nth-child(4)::after, .omr-groups-touch .q-btn:nth-child(5)::after,
+                  .omr-groups-touch .q-btn:nth-child(7)::after, .omr-groups-pc .q-btn:nth-child(3)::after,
+                  .omr-groups-pc .q-btn:nth-child(4)::after, .omr-groups-pc .q-btn:nth-child(5)::after,
+                  .omr-groups-pc .q-btn:nth-child(6)::after { content: ''; position: absolute; left: -9px; top: 20%;
+                      height: 60%; width: 1px; background: #bdbdbd; pointer-events: none; }""")
     head_classes = "items-center gap-2 w-full" if mode else "omr-answer-head items-center gap-1 w-full no-wrap"
     if mode == "tablet":   # Add to Home Screen: the app's name, blue icon, no browser bars
         ui.add_head_html(tablet.PWA_HEAD)
@@ -437,6 +454,9 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                       .q-tooltip { display: none !important; }
                       .omr-tools { gap: 8px; box-shadow: none; }
                       .omr-tools .q-btn { border-radius: 4px !important; box-shadow: 0 1px 3px rgba(0,0,0,.25); }""")
+    # dragging an error marker over an answer (X and ~ tools) must not select the image: no blue selection
+    ui.add_css(".omr-answer-image, .omr-answer-image * { user-select: none; -webkit-user-select: none; "
+               "-webkit-user-drag: none; }")
     # the answer header never squeezed: nothing shrinks or wraps, the page scrolls sideways instead
     ui.add_css(""".omr-answer-head { min-width: max-content; }
                   .omr-answer-head > * { flex-shrink: 0; white-space: nowrap; }""")
@@ -820,9 +840,10 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
 
     def copy_nav(copy: int) -> None:
         """The left of the answer header: previous / next copy, which copy of how many."""
-        ui.button(icon="arrow_back", on_click=lambda: arrow(go, -1)).props("flat dense" + big)
-        ui.label(f"Copy {copy}/{len(db().graded_copies())}").classes("text-lg font-bold")
-        ui.button(icon="arrow_forward", on_click=lambda: arrow(go, 1)).props("flat dense" + big)
+        with ui.row().classes("items-center gap-1 no-wrap"):
+            ui.button(icon="arrow_back", on_click=lambda: arrow(go, -1)).props("flat dense" + big)
+            ui.label(f"Copy {copy}/{len(db().graded_copies())}").classes("text-lg font-bold")
+            ui.button(icon="arrow_forward", on_click=lambda: arrow(go, 1)).props("flat dense" + big)
 
     @ui.refreshable
     def answer_head() -> None:
@@ -846,55 +867,59 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         with ui.row().classes(head_classes):
             copy_nav(copy)
             ui.space()
-            # the points as a life bar: green while kept, red where lost; the errors in its tooltip
             manual = g.manual_score(store, copy, it)
-            if it.separate:   # on a separate sheet: the manual score only, no bar
-                state["hearts"] = None
-                ui.icon("description", color="primary" if manual is not None else "grey-6", size="sm") \
-                    .tooltip("Answered on a separate sheet: type its score with Manual score (d)")
-            elif manual is not None:   # a manual score: a lightning in place of the bar
-                state["hearts"] = None
-                ui.icon("bolt", color="primary", size="sm").tooltip("Manual score: the marks don't count")
-            elif hearts_style():
-                with ui.element("div"):
-                    state["hearts"] = ui.html("", sanitize=False)
-                    state["errors"] = ui.tooltip()
-            else:
-                state["hearts"] = None
-                with ui.element("div").classes("w-48 h-3 rounded-full bg-red-5 overflow-hidden"):
-                    state["kept"] = ui.element("div").classes("h-full bg-positive")
-                    state["errors"] = ui.tooltip()
-            # a fixed width with the hearts: the centred bar doesn't move when the label's text changes
-            state["points"] = ui.label().classes("text-sm font-bold ml-2" + (" w-64 whitespace-nowrap" if hearts_style() else "")) \
-                .tooltip("weighted points = points × weight")
-            score_bar(score, it)
-            state["points"].set_visibility(not (mode and state["hearts"] is not None))   # hearts on the tablet: no label
+            # the three parts of the header are each in one piece (a no-wrap row): when the window is too
+            # small even for icons, the header wraps between them (class omr-wrap), never inside one
+            with ui.row().classes("items-center gap-1 no-wrap"):
+                # the points as a life bar: green while kept, red where lost; the errors in its tooltip
+                if it.separate:   # on a separate sheet: the manual score only, no bar
+                    state["hearts"] = None
+                    ui.icon("description", color="primary" if manual is not None else "grey-6", size="sm") \
+                        .tooltip("Answered on a separate sheet: type its score with Manual score (d)")
+                elif manual is not None:   # a manual score: a lightning in place of the bar
+                    state["hearts"] = None
+                    ui.icon("bolt", color="primary", size="sm").tooltip("Manual score: the marks don't count")
+                elif hearts_style():
+                    with ui.element("div"):
+                        state["hearts"] = ui.html("", sanitize=False)
+                        state["errors"] = ui.tooltip()
+                else:
+                    state["hearts"] = None
+                    with ui.element("div").classes("w-48 h-3 rounded-full bg-red-5 overflow-hidden"):
+                        state["kept"] = ui.element("div").classes("h-full bg-positive")
+                        state["errors"] = ui.tooltip()
+                # a fixed width with the hearts: the centred bar doesn't move when the label's text changes
+                state["points"] = ui.label().classes("text-sm font-bold ml-2" + (" w-64 whitespace-nowrap" if hearts_style() else "")) \
+                    .tooltip("weighted points = points × weight")
+                score_bar(score, it)
+                state["points"].set_visibility(not (mode and state["hearts"] is not None))   # hearts on the tablet: no label
             ui.space()
             pages = [] if it.separate else sorted({v.page for v in views}) or item_pages(it)
-            if mode:   # on the tablet: a link per page (a tab opened from the server would be blocked as a pop-up)
-                for page in pages:
-                    ui.button("" if len(pages) == 1 else f"p. {page}", icon="open_in_new").props(
-                        f'flat dense{big} href="/grade/page/{copy}/{page}.pdf" target="_blank"') \
-                        .tooltip(f"Open page {page}: the whole page as scanned, in a new tab")
-            elif pages:   # on the PC: the whole copy as scanned, every page, in the PDF viewer
-                ui.button(icon="open_in_new", on_click=lambda: open_whole_copy(copy)).props("flat dense") \
-                    .mark("open-copy").tooltip("Open the whole copy as scanned, in your PDF viewer")
             zero = g.is_zero(store, copy, it)
-            # icons only, to fit any window width (the tooltips say what they are)
-            bookmark_button(copy, it, big, "bookmark")
-            ui.button("" if mode else "Manual score", icon="bolt", on_click=lambda: toggle_manual(copy, it, refresh_answer)) \
-                .props(("unelevated color=primary" if manual is not None else "outline color=grey-8") + big) \
-                .classes("omr-resp").mark("manual").tooltip("Type the score of this answer, in place of the marks (d)")
-            if not it.separate:   # on a separate sheet: 0 is a manual score
-                zero_button(zero, manual is not None, big, "" if mode else "0 points", "zero",
-                            lambda: set_zero(not zero))
             done = score.status[it.key] == "done"
-            state["done_button"] = ui.button("" if mode else "Confirm", icon="check",
-                                             on_click=lambda: set_done(not done)) \
-                .classes("omr-resp").mark("confirm") \
-                .props("color=positive" + big + ("" if g.can_confirm(store, copy, it) else " disable")) \
-                .tooltip("Confirm the score typed (Enter or c)" if it.separate else
-                         "This answer is checked: confirm its marks (Enter or c)")
+            with ui.row().classes("items-center gap-1 no-wrap"):   # the actions
+                if mode:   # on the tablet: a link per page (a tab opened from the server would be blocked as a pop-up)
+                    for page in pages:
+                        ui.button("" if len(pages) == 1 else f"p. {page}", icon="open_in_new").props(
+                            f'flat dense{big} href="/grade/page/{copy}/{page}.pdf" target="_blank"') \
+                            .tooltip(f"Open page {page}: the whole page as scanned, in a new tab")
+                elif pages:   # on the PC: the whole copy as scanned, every page, in the PDF viewer
+                    ui.button(icon="open_in_new", on_click=lambda: open_whole_copy(copy)).props("flat dense") \
+                        .mark("open-copy").tooltip("Open the whole copy as scanned, in your PDF viewer")
+                # icons only, to fit any window width (the tooltips say what they are)
+                bookmark_button(copy, it, big, "bookmark")
+                ui.button("" if mode else "Manual score", icon="bolt", on_click=lambda: toggle_manual(copy, it, refresh_answer)) \
+                    .props(("unelevated color=primary" if manual is not None else "outline color=grey-8") + big) \
+                    .classes("omr-resp").mark("manual").tooltip("Type the score of this answer, in place of the marks (d)")
+                if not it.separate:   # on a separate sheet: 0 is a manual score
+                    zero_button(zero, manual is not None, big, "" if mode else "0 points", "zero",
+                                lambda: set_zero(not zero))
+                state["done_button"] = ui.button("" if mode else "Confirm", icon="check",
+                                                 on_click=lambda: set_done(not done)) \
+                    .classes("omr-resp").mark("confirm") \
+                    .props("color=positive" + big + ("" if g.can_confirm(store, copy, it) else " disable")) \
+                    .tooltip("Confirm the score typed (Enter or c)" if it.separate else
+                             "This answer is checked: confirm its marks (Enter or c)")
             done_look(state["done_button"], done)
             info_look(done)
         if st:   # the student, on a line of their own below
@@ -903,18 +928,66 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     # the bar that stays under the header while the answer scrolls: item, progress, tools; then
     # the answer header (its top: the header's height, set in the browser)
     ui.add_css(".omr-sticky { position: sticky; top: var(--omr-header, 56px); z-index: 10; }")
+    # the question and solution card's header: a lighter hover and focus shade than Quasar's (too close to the page grey)
+    ui.add_css(".omr-info .q-item:hover > .q-focus-helper, .omr-info .q-item.q-manual-focusable--focused > .q-focus-helper"
+               " { opacity: 0.02 !important; }")
     # the highlighted transcription (CodeMirror): as tall as its text, like the box it replaces
     ui.add_css(".omr-trans.nicegui-codemirror, .omr-trans .cm-editor { height: auto !important; }"
                ".omr-trans .cm-editor { background: #ffffff; border: 1px solid #c2c2c2; border-radius: 4px; }"
                ".omr-trans .cm-content { font-size: 0.875rem; }"
                ".omr-trans-tall .cm-editor { min-height: 12rem; max-height: 40vh; }")
     # buttons that lose their text in a small window (icon only, their tooltip says what they are)
-    ui.add_css("@media (max-width: 1280px) { .omr-resp .q-btn__content > span.block { display: none; } "
-               ".omr-resp .q-icon.on-left { margin-right: 0; } }")
+    # (inside `@layer overrides`: NiceGUI puts Quasar's `!important` rules, `.block { display: block !important }`,
+    # in a later layer, and among important declarations an earlier layer wins, an unlayered one loses)
+    ui.add_css("@layer overrides { @media (max-width: 1280px) { .omr-resp .q-btn__content > span.block "
+               "{ display: none !important; } .omr-resp .q-icon.on-left { margin-right: 0; } } }")
+    # and when the answer header does not fit the sticky bar (the Process panel, the page's maximum width, a long
+    # label): the browser measures it and puts the class `omr-compact` on the bar (it remembers the width the
+    # header had with its labels, to bring them back once the bar is that wide again)
+    # and when even the icons do not fit: the header wraps between its three parts (class `omr-wrap`)
+    ui.add_css("@layer overrides { .omr-bar.omr-compact .omr-resp .q-btn__content > span.block "
+               "{ display: none !important; } .omr-bar.omr-compact .omr-resp .q-icon.on-left { margin-right: 0; } "
+               ".omr-bar.omr-wrap .omr-answer-head { min-width: 0 !important; flex-wrap: wrap !important; "
+               "row-gap: 4px; } }")
     client.on_connect(lambda: client.run_javascript("""const h = document.querySelector('.q-header');
       if (h) new ResizeObserver(() => document.documentElement.style.setProperty('--omr-header',
-        h.offsetHeight + 'px')).observe(h);"""))
-    with ui.column().classes("omr-sticky w-full gap-1 bg-white border-b shadow-sm px-2 py-1"):
+        h.offsetHeight + 'px')).observe(h);
+      const bar = document.querySelector('.omr-bar');
+      if (bar) {
+        let queued = false;
+        const fit = () => {
+          queued = false;
+          const head = bar.querySelector('.omr-answer-head');
+          if (!head) return;
+          // three states: labels and icons; icons only (omr-compact); icons only and wrapped (omr-wrap). The
+          // header grows to its content, so it is wider than the room when it does not fit; each step remembers
+          // the width it needed, to go back once the bar is that wide again
+          const compact = bar.classList.contains('omr-compact');
+          const wrapped = bar.classList.contains('omr-wrap');
+          const room = bar.clientWidth - 16;   // the bar's inner width (px-2)
+          const wide = head.offsetWidth > room + 1;
+          let changed = true;
+          if (!compact && wide) {
+            bar.dataset.full = head.offsetWidth;
+            bar.classList.add('omr-compact');
+          } else if (compact && !wrapped && wide) {
+            bar.dataset.compactFull = head.offsetWidth;
+            bar.classList.add('omr-wrap');
+          } else if (wrapped && room >= Number(bar.dataset.compactFull || 0)) {
+            bar.classList.remove('omr-wrap');
+          } else if (compact && !wrapped && room >= Number(bar.dataset.full || 0)) {
+            bar.classList.remove('omr-compact');
+          } else {
+            changed = false;
+          }
+          if (changed) later();   // look again with the new state
+        };
+        const later = () => { if (!queued) { queued = true; requestAnimationFrame(fit); } };
+        new ResizeObserver(later).observe(bar);
+        new MutationObserver(later).observe(bar, {childList: true, subtree: true});
+        later();
+      }"""))
+    with ui.column().classes("omr-sticky omr-bar w-full gap-1 bg-white border-b shadow-sm px-2 py-1"):
         with ui.row().classes("items-center w-full " + ("gap-2" if mode else "gap-4")):
             with ui.row().classes("items-center gap-0 no-wrap"):
                 ui.button(icon="arrow_upward", on_click=lambda: arrow(step_item, -1)).props("flat dense" + big).tooltip("Previous item (↑)")
@@ -927,6 +1000,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             progress()
             compare = ui.switch("Compare", value=False, on_change=lambda e: set_compare(e.value)) \
                 .tooltip("Every copy's answer to this item, one below the other; click one to grade it (v)")
+            if not mode:
+                ui.space()   # with the one after Undo: the tools centred in the room left on the row
             # on the tablet: large buttons for the finger or the pen, short labels and icons
             tool = (IconToggle(TOUCH_TOOLS, value="stamp", on_change=lambda e: pick_tool(e.value, look))
                     .props("size=lg").classes("omr-tools omr-groups-touch") if mode   # apart, not one bar (CSS above)
@@ -935,8 +1010,12 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                                     on_change=lambda e: (state.update(tool=e.value), tell_tool(e.value), remember_view())
                                     ).classes("omr-groups-pc").tooltip("No tool: finger (a click on the page's background)"))
             look = None
-            ui.button(icon="undo", on_click=lambda: undo_mark()).props("flat dense" + big) \
-                .mark("undo").tooltip("Undo the last mark or handwriting (z)")
+            if mode:
+                ui.button(icon="undo", on_click=lambda: undo_mark()).props("flat dense" + big) \
+                    .mark("undo").tooltip("Undo the last mark or handwriting (z)")
+            else:   # like the tool buttons beside it: icon and blue label, set apart by a line
+                ui.button("Undo", icon="undo", on_click=lambda: undo_mark()).props("color=white text-color=primary") \
+                    .classes("omr-sep").mark("undo").tooltip("Undo the last mark or handwriting (z)")
             ui.space()
             if mode:   # one tool at a time over the two groups
                 look = IconToggle(LOOK_TOOLS, value=None, on_change=lambda e: pick_tool(e.value, tool)) \
@@ -971,7 +1050,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     def info() -> None:
         it = state["item"]
         with ui.expansion(f"{it.label}: question and solution   (points {it.error_budget:g}, weight {it.weight:g})",
-                          value=False).classes("w-full bg-white").props("switch-toggle-side") as box:   # arrow first
+                          value=False).classes("w-full bg-white omr-info").props("switch-toggle-side") as box:   # arrow first
             state["info_box"] = box   # green while the answer is confirmed (info_look)
             info_look(state["copy"] is not None and g.answer_status(db(), state["copy"], it) == "done")
             # the item's error budget and weight, for every copy (as in Overview), in place of the
@@ -986,13 +1065,19 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                                                 on_change=lambda e: set_item_param("weight", e.value)) \
                     .props("dense debounce=700").classes("w-20").tooltip("The weight of this item in the total, for every copy") \
                     .on("click.stop", lambda: None).on("keyup.stop", lambda: None)
-                # folded, on the PC (not touch): the solution on one line, cut with an ellipsis (it starts 0 wide,
-                # basis-0, so it never pushes the card wider)
-                if not mode and it.solution:
-                    ui.html(solution_line_html(db().db, it.solution), sanitize=False) \
-                        .classes("text-sm text-green-9 truncate min-w-0 flex-1 basis-0") \
-                        .tooltip(it.solution).mark("solution-line") \
-                        .bind_visibility_from(box, "value", backward=lambda opened: not opened)
+                # folded, on the PC (not touch): the question (title and text) and, below it, the solution, each
+                # on one line cut with an ellipsis (the column starts 0 wide, basis-0, so it never pushes the
+                # card wider)
+                if not mode and (it.solution or it.text or it.title):
+                    with ui.column().classes("min-w-0 flex-1 basis-0 gap-0") \
+                            .bind_visibility_from(box, "value", backward=lambda opened: not opened):
+                        if it.text or it.title:
+                            ui.html(question_line_html(db().db, it), sanitize=False) \
+                                .classes("text-sm truncate w-full").tooltip(question_markdown(it)).mark("question-line")
+                        if it.solution:
+                            ui.html(solution_line_html(db().db, it.solution), sanitize=False) \
+                                .classes("text-sm text-green-9 truncate w-full") \
+                                .tooltip(it.solution).mark("solution-line")
             with ui.row().classes("w-full no-wrap gap-6"):
                 ui.markdown(math_md(question_markdown(it))).classes("w-1/2 text-sm")
                 ui.markdown(math_md(f"**Solution**\n\n{it.solution or '_no solution_'}"),
@@ -1644,6 +1729,14 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                                 ui.label(life_label(score.errors[it.key], it.error_budget, points)).classes("text-sm")
                         else:
                             ui.label(f"{points:.2f} / {it.weight:g} w.pts").classes("text-sm")
+                        # multiple choice read unclearly: the same warning as in the single view, shorter (its full
+                        # text in the tooltip)
+                        warning = g.answer_warning(store, c, it)
+                        if warning:
+                            with ui.row().classes("items-center gap-1 no-wrap ml-2").mark(f"warning-{c}"):
+                                ui.icon("warning", color="negative", size="xs")
+                                ui.label("automatic reading not reliable").classes("text-sm text-negative font-bold")
+                                ui.tooltip(warning)
                         ui.space()
                         bookmark_button(c, it, "dense" + big, f"bookmark-{c}")
                         ui.button(icon="bolt", on_click=lambda: toggle_manual(c, it, lambda: redraw(c))) \
@@ -2602,7 +2695,7 @@ def settings_footer(on_display, grading: bool = False, extra: Callable | None = 
         if delay:
             delay.set_enabled(value)
     delay = None
-    with ui.footer().classes("bg-grey-2 text-black items-center gap-x-6 gap-y-1 py-1 flex-wrap"):
+    with ui.footer().classes("bg-grey-2 text-black items-center gap-x-6 gap-y-1 py-1 " + ("flex-wrap" if touch else "no-wrap omr-nowrap")):   # the PC's never on two lines, nor its children (its minimum width); the tablet's may
         if not touch:   # on a tablet the answers take the width they need, at most the screen's
             settings_select("display", "Image size", on_display).classes("w-32")
         if extra:

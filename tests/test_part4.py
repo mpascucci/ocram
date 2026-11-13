@@ -180,6 +180,90 @@ def test_dragged_mark_has_a_dashed_segment(store, tmp_path):
     assert all(m["id"] != mid for m in g.marks_of(store, 3, q))
 
 
+def test_inline_comment_has_a_background_as_big_as_its_text(store):
+    """A white background behind an inline comment, no bigger than its text (smaller than the comment's box, which
+    is sized by an estimate): opaque in the annotated PDF, half transparent on the HTML page; the red text stays
+    visible above it."""
+    from omr.export import PT, layout_of
+    from omr.export.pdfs import _note_rect, _tight_note_rect, build_annotated
+    q = item(store, "6b")
+    text = "Short inline note, a few words more to wrap."
+    cid = g.add_comment(store, 2, q, 4, 40, 150, text, "inline")
+    try:
+        layout = layout_of(store)
+        tight, box = _tight_note_rect(layout, 40, 150, text), _note_rect(layout, 40, 150, text)
+        assert 0 < tight.width <= box.width and 0 < tight.height <= box.height and tight.width < box.width
+        for opacity in (1.0, 0.5):
+            doc = build_annotated(store, layout, 2, [q], note_opacity=opacity)
+            page = doc[3]
+            white = [d for d in page.get_drawings() if d.get("fill") == (1.0, 1.0, 1.0) and abs(d["rect"].x0 - tight.x0) < 0.5
+                     and abs(d["rect"].width - tight.width) < 0.5]
+            assert white and abs(white[0]["fill_opacity"] - opacity) < 0.01
+            pix = page.get_pixmap(clip=tight, alpha=False)      # the red text is drawn over the background
+            reds = sum(1 for i in range(0, len(pix.samples), 3)
+                       if pix.samples[i] > 150 and pix.samples[i + 1] < 90 and pix.samples[i + 2] < 90)
+            assert reds > 20, opacity
+            doc.close()
+    finally:
+        store.db.execute("DELETE FROM comments WHERE id = ?", (cid,))
+        store.db.commit()
+
+
+def test_score_line_tells_bonus_points_apart():
+    """With bonus questions the total reads "12 / 14 points and 3 / 3 bonus. Total score = 15 / 14 = 107.1%": the
+    normal points over the total weight, the bonus over the bonus weight; without bonus questions it is as before."""
+    from omr.export import score_line
+    from omr.export.pdfs import bonus_points
+    normal = g.Item("1", "", 3, 14, False, "", "", "")
+    extra = g.Item("2", "", 3, 3, True, "", "", "")
+    score = g.SheetScore(1, items={normal.key: 12, extra.key: 3}, status={normal.key: "done", extra.key: "done"},
+                         raw=15, total_weight=14)
+    assert bonus_points(score, [normal, extra]) == "12 / 14 points and 3 / 3 bonus. Total score = 15 / 14"
+    assert score_line(score, "A", True, [normal, extra]) == \
+        "12 / 14 points and 3 / 3 bonus. Total score = 15 / 14 = 107.1%  Grade: A"
+    assert score_line(score, "", False, [normal, extra]) == "12 / 14 points and 3 / 3 bonus. Total score = 15 / 14"
+    assert score_line(score, "A", True, [normal]) == "Score: 107.1%  Grade: A  (15 / 14 points)"   # no bonus question
+    score.status[extra.key] = "absent"
+    assert bonus_points(score, [normal, extra]) == ""
+
+
+def test_dragged_mark_line_follows_the_preference(store, tmp_path):
+    """The annotated PDF draws the dragged segment as the user chose: dashed, continuous or wave, and as thick."""
+    from omr.export import PT, annotated_pdf, layout_of
+    q = next(i for i in g.items(store) if any(m["kind"] == "X" for m in g.marks_of(store, 3, i)))
+    mid = g.add_mark(store, 3, q, 1, 0, 0, "X", segment=(40, 100, 60, 100))
+    try:
+        found = {}
+        for style, width in (("dashed", 0.5), ("continuous", 0.5), ("wave", 0.5)):
+            annotated_pdf(store, layout_of(store), 3, tmp_path / f"{style}.pdf", items=[q], line=(style, width))
+            # the segment: a stroke 20 mm long (40 to 60) and as wide as chosen, on the mark's page
+            strokes = [d for d in pymupdf.open(tmp_path / f"{style}.pdf")[0].get_drawings()
+                       if abs(d["width"] - 0.5 * PT) < 1e-3 and abs(d["rect"].width - 20 * PT) < 2]
+            assert strokes, style
+            found[style] = strokes[0]
+        assert found["dashed"]["dashes"] not in (None, "", "[] 0")
+        assert found["continuous"]["dashes"] in (None, "", "[] 0") and len(found["continuous"]["items"]) == 1
+        assert len(found["wave"]["items"]) > 5 and found["wave"]["rect"].height > 0.5 * PT   # it undulates
+    finally:
+        g.delete_mark(store, mid)
+
+
+def test_html_page_gets_the_line_preference(store, monkeypatch):
+    """The HTML export draws the dragged segments with the same preference as the annotated PDFs: it reaches
+    build_annotated (it was left at the default, dashed, before)."""
+    from omr.export import html
+    seen = {}
+    real = html.build_annotated
+
+    def spy(*args, **kwargs):
+        seen["args"] = args
+        return real(*args, **kwargs)
+    monkeypatch.setattr(html, "build_annotated", spy)
+    from omr.export import layout_of
+    html.student_page(store, layout_of(store), 3, line=("wave", 0.7))
+    assert ("wave", 0.7) in seen["args"]
+
+
 def test_comments_and_library(store):
     q = item(store, "4a")
     c1 = g.add_comment(store, 2, q, 2, 60, 80, "Slicing excludes the end index.", "inline")
@@ -228,8 +312,9 @@ def test_exports(store, tmp_path):
     doc = pymupdf.open(copy2)
     assert len(doc) == 7 + 1                                   # 7 pages + feedback sheet
     assert "[1]" in doc[3].get_text() and "else clause" in doc[7].get_text()
-    annots = [a for p in doc for a in p.annots()]
-    assert [a.info["content"] for a in annots] == ["Short inline note."]
+    annots = [(a.info["content"], a.colors.get("fill"), a.border["width"]) for p in doc for a in p.annots()]
+    assert [a[0] for a in annots] == ["Short inline note."]
+    assert not annots[0][1] and annots[0][2] == 0              # red text only: no background colour, no frame
     assert "Score:" in doc[0].get_text()
     copy3 = next(p for p in summary.pdfs if p.name.endswith("_c003.pdf"))
     assert len(pymupdf.open(copy3)) == 7                       # no numbered comment: no feedback sheet
@@ -364,6 +449,23 @@ def test_export_fingerprint_covers_what_the_export_reads(store, tmp_path):
     assert export_state(store, options) == "current"
     assert export_state(store, {**options, "grade_scale": grades.DEFAULT}) == "changed"
     assert export_state(store, {**options, "export_pdfs": False}) == "changed"
+
+
+def test_export_state_survives_moving_the_working_folder(store, tmp_path):
+    """The fingerprint doesn't hold the working folder's path: the same exam opened from another place (another
+    computer's OneDrive path, a renamed folder) is still "current"."""
+    import shutil
+    from omr.export import export_all, export_state
+    export_all(store, tmp_path / "export")
+    store.db.commit()
+    assert export_state(store) == "current"
+    moved = tmp_path / "elsewhere" / "exam copy"
+    shutil.copytree(store.work, moved)
+    other = Store(moved)
+    try:
+        assert export_state(other) == "current"
+    finally:
+        other.close()
 
 
 def test_handwriting(store, tmp_path):

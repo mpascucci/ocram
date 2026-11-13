@@ -159,10 +159,23 @@ ui.add_head_html(f'<link rel="stylesheet" href="{PAGE_CSS}">', shared=True)
 BLUE_DARK = "#5898d4"   # the correction section's primary in the dark theme: brighter, the header's blue is too dark there
 
 
+MIN_WINDOW_PX = 1303   # the app is not laid out for less (the user's window, measured 2026-11-13): a narrower window scrolls sideways
+
+
+def min_window(px: int = MIN_WINDOW_PX) -> None:
+    """Every page: a minimum width, so that a narrow window scrolls sideways instead of squeezing the page.
+    A page that needs more (Grading's footer) calls it again after `apply` with its own width."""
+    ui.add_css(f"html, body {{ min-width: {px}px; }}")
+
+
 def apply(section: str) -> None:
     """The section's colour as the primary colour (buttons, card borders); in the dark theme the
     correction section's is brighter (BLUE_DARK)."""
     ui.colors(primary=BLUE_DARK if section == "correct" and dark_theme() else SECTIONS[section])
+    min_window()
+    # a bar that never wraps (class omr-nowrap on the header or footer): nor does anything inside it
+    # (`@layer overrides`: Quasar's `!important` rules are in a later layer, see Gotchas)
+    ui.add_css("@layer overrides { .omr-nowrap, .omr-nowrap * { white-space: nowrap; flex-wrap: nowrap !important; } }")
     # every tab (ui.tabs) with a faint background in the section's colour, a stronger one when active
     ui.add_css(".q-tabs .q-tab { background: color-mix(in srgb, var(--q-primary) 7%, transparent); "
                "border-radius: 6px 6px 0 0; } "

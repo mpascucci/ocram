@@ -327,6 +327,8 @@ def test_grading_clicks(work):
         await user.should_see(marker="solution-line")   # the card folded: the solution on one line
         line = user.find(marker="solution-line").elements.pop().content   # ui.html: formulas as MathML
         assert line and "\n" not in line
+        question = user.find(marker="question-line").elements.pop().content   # the question above it: title in bold
+        assert question and "\n" not in question and "<b>" in question
         await user.should_see("expression, float")   # gap 1's solution, beside its transcription
         UserInteraction(user, {images[0]}, None).trigger("mouse", {"type": "click", "image_x": 300, "image_y": 60})
         await user.should_see("1 / 8 errors")         # the X counts as one error
@@ -379,6 +381,27 @@ def test_grading_statistics_recorded(work, tmp_path):
 
 KEY = {"action": "keydown", "repeat": False, "altKey": False, "ctrlKey": False, "metaKey": False,
        "shiftKey": False, "location": 0}
+
+
+def test_process_new_files_counts_by_content(tmp_path):
+    """The Process panel's "new files to read" follows Read: a file read before counts by its content, so a
+    moved, renamed or copied one is not new; only a file with other content is."""
+    from omr.gui.scanread import new_files
+    scans = tmp_path / "scans"
+    scans.mkdir()
+    (scans / "a.pdf").write_bytes(b"first scan")
+    (scans / "b.pdf").write_bytes(b"first scan")        # a copy of a.pdf under another name
+    (scans / "c.pdf").write_bytes(b"another scan")
+    from omr.scanio import sha256
+    store = Store(tmp_path / "work")
+    try:
+        file_id = store.start_file(tmp_path / "elsewhere" / "old-name.pdf", sha256(scans / "a.pdf"))
+        store.finish_file(file_id, 1)                    # read once, from a path that is not in scans/
+        assert new_files(store, sorted(scans.iterdir())) == 1      # only c.pdf
+        (scans / "c.pdf").write_bytes(b"first scan")
+        assert new_files(store, sorted(scans.iterdir())) == 0      # the cache sees the changed file
+    finally:
+        store.close()
 
 
 def test_statistics_pause(work, tmp_path):
@@ -437,6 +460,8 @@ def test_statistics_export_and_delete(work, tmp_path):
         await user.open("/export")
         user.find(kind=ui.tab, content="Statistics").click()
         await user.should_see("Grading statistics")
+        table = user.find(marker="statistics-table").elements.pop()   # the figures now, before exporting
+        assert any(r["measure"] == "copies_included" and r["value"] == 3 for r in table.rows)   # all three copies: nobody left out yet
         user.find(marker="statistics").click()
         await user.should_see("Export grading statistics")
         user.find(kind=ui.input, content="Course code").type("Course A")
@@ -1072,10 +1097,13 @@ def test_overview_edits_flags_and_export(work):
     async def scenario(user):
         await user.open("/overview")
         numbers = sorted(user.find(ui.number).elements, key=lambda e: e.id)
-        numbers[0].set_value(3)                      # weight of the first item (Q1)
+        numbers[1].set_value(3)                      # weight of the first item (Q1): its error budget comes first
         # multiple choice read unclearly (copy 3: two answers to Q1): a warning in Grading, not a flag
         await user.open("/grade?item=1&copy=3")
         await user.should_see("2 answers marked (B, C) where one is asked")
+        user.find(kind=ui.switch, content="Compare").click()     # Compare: the same warning, shorter, on that copy's row
+        await user.should_see("automatic reading not reliable")
+        user.find(kind=ui.switch, content="Compare").click()
         await user.open("/grade?item=1&copy=1")
         await user.should_not_see("Also to check:")
         await user.open("/results")
@@ -1139,19 +1167,19 @@ def test_html_export_card(work):
         await user.should_not_see(warning)
         user.find(marker="export-html").click()
         await user.should_see("HTML pages exported", retries=200)
-        await user.should_see("Show password")
+        await user.should_see("Passwords")
         user.find(content="Close").click()
-        # the report again, without exporting: Show password shows the password, then Hide password hides it
+        # the report again, without exporting: the password shows while Show password is held down
         before = sorted(p.stat().st_mtime_ns for p in (work.parent.parent / "export" / "html").glob("*.html"))
         user.find(marker="html-report").click()
         await user.should_see("HTML pages exported")
-        user.find(content="Show password").click()
-        await user.should_see("Hide password")
+        user.find(content="Show").trigger("mousedown")
         shown = (work.parent.parent / "export" / "html_access" / "passwords.csv").read_text(encoding="utf-8")
         assert any(line.split(",")[-1] in {e.text for e in user.find(kind=ui.label).elements}
                    for line in shown.splitlines()[1:])
-        user.find(content="Hide password").click()
-        await user.should_see("Show password")
+        user.find(content="Show").trigger("mouseup")
+        assert not any(line.split(",")[-1] in {e.text for e in user.find(kind=ui.label).elements}
+                       for line in shown.splitlines()[1:])
         assert before == sorted(p.stat().st_mtime_ns for p in (work.parent.parent / "export" / "html").glob("*.html"))
     run_gui(work, scenario)
     export = work.parent.parent / "export"

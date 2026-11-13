@@ -179,10 +179,21 @@ def test_derived_password_is_stable_and_in_the_alphabet():
     assert sum(ALPHABET.index(c) * 39 ** i for i, c in enumerate(reversed(pw))) == n
 
 
+def test_index_page_links_the_exported_pages(tmp_path):
+    """The temporary index: a link to each exported page (its address on this computer), the names escaped."""
+    from omr.export import index_page
+    pages = tmp_path / "html"
+    page = index_page([("Lopez, Ana", "ana_lopez_x.html"), ("O'Brien <b>, Tim", "t o.html")], pages)
+    assert page.count("<li>") == 2 and "2 pages" in page and "password" in page
+    assert f'href="{(pages / "ana_lopez_x.html").resolve().as_uri()}"' in page
+    assert "t%20o.html" in page and "&lt;b&gt;" in page and "<b>" not in page   # a name can't inject markup
+    assert "not password protected" in index_page([("A", "a.html")], pages, protected=False)
+
+
 def test_export_by_student_id(sheets, tmp_path):
     from omr.export.protect import derive_password, open_protected
     summary = export(sheets, tmp_path, kind="id")
-    assert [r.file for r in summary.exported] == ["ana.lopez26.html", "bob.marino26.html", "chiara.desantis26.html"]
+    assert [r.file for r in summary.exported] == ["ana_lopez_ana.lopez26.html", "bob_marino_bob.marino26.html", "chiara_de-santis_chiara.desantis26.html"]
     assert sorted(p.name for p in (tmp_path / "html").iterdir()) == sorted(r.file for r in summary.exported)
     assert "html_token_key" not in summary.new_keys and summary.new_keys == ["html_password_key"]   # no token key
     assert sheets.db.execute("SELECT 1 FROM meta WHERE key = 'html_token_key'").fetchone() is None
@@ -198,7 +209,7 @@ def test_export_by_student_id(sheets, tmp_path):
     # the access folder names the students; the pages' folder holds nothing else
     lines = (tmp_path / "html_access" / "passwords.csv").read_text(encoding="utf-8").splitlines()
     assert lines[0] == "file,student,identifier,email,password" and len(lines) == 4
-    assert "ana.lopez26.html,Ana Lopez,ana.lopez26@example.edu,ana.lopez26@example.edu," + first.password in lines
+    assert "ana_lopez_ana.lopez26.html,Ana Lopez,ana.lopez26@example.edu,ana.lopez26@example.edu," + first.password in lines
     assert len((tmp_path / "html_access" / "export_report.csv").read_text(encoding="utf-8").splitlines()) == 4
 
 
@@ -213,7 +224,7 @@ def test_token_names_are_stable_and_hide_the_student(sheets, tmp_path):
     assert [r.password for r in b.exported] == [r.password for r in a.exported]
     # the same students under another kind of name: the old pages are replaced, not kept
     export(sheets, tmp_path, kind="id")
-    assert sorted(p.name for p in (tmp_path / "html").iterdir()) == ["ana.lopez26.html", "bob.marino26.html", "chiara.desantis26.html"]
+    assert sorted(p.name for p in (tmp_path / "html").iterdir()) == ["ana_lopez_ana.lopez26.html", "bob_marino_bob.marino26.html", "chiara_de-santis_chiara.desantis26.html"]
 
 
 def test_not_confirmed_is_skipped(store, tmp_path):
@@ -238,9 +249,9 @@ def test_absent_unassigned_and_typed_students_are_skipped(sheets, tmp_path):
 
 
 def test_same_id_name_skips_both(sheets, tmp_path):
-    """Two students whose identifiers give the same file name (the part before the @) are both left out."""
+    """Two students with the same names whose identifiers give the same file name (the part before the @) are both left out."""
     with sheets.db:
-        sheets.db.execute("INSERT INTO students VALUES ('ana.lopez26@other.edu', 'Ana', 'Other', 9)")
+        sheets.db.execute("INSERT INTO students VALUES ('ana.lopez26@other.edu', 'Ana', 'Lopez', 9)")
         sheets.db.execute("UPDATE sheets SET identifier = 'ana.lopez26@other.edu' WHERE copy = 2")
     try:
         summary = export(sheets, tmp_path, kind="id")
@@ -254,7 +265,7 @@ def test_same_id_name_skips_both(sheets, tmp_path):
 
 def test_without_password_the_page_is_plain(sheets, tmp_path):
     summary = export(sheets, tmp_path, kind="id", password=False)
-    page = (tmp_path / "html" / "ana.lopez26.html").read_text(encoding="utf-8")
+    page = (tmp_path / "html" / "ana_lopez_ana.lopez26.html").read_text(encoding="utf-8")
     assert "Ana Lopez" in page and "omr-payload" not in page
     assert not (tmp_path / "html_access" / "passwords.csv").exists()
     assert summary.new_keys == [] and all(r.password == "" for r in summary.exported)
@@ -332,3 +343,10 @@ def test_bookmarks_pdf(store, tmp_path):
     assert f"Q{items[0].question}" in text and "copy 1" in text and "copy 2" in text
     g.set_bookmark(store, 1, items[0], False)
     assert g.bookmarked(store) == [(2, items[0].question, items[0].part)]
+
+
+def test_named_id_file_name():
+    from omr.export.htmlexport import named_id
+    assert named_id("Mary Ann", "O'Brien", "m.obrien@x.edu") == "mary-ann_o-brien_m.obrien"
+    assert named_id("Matas", "Česnavičius", "s123") == "matas_cesnavicius_s123"
+    assert named_id("", "", "s123") == "s123" and named_id("Ana", "Lopez", "") == ""

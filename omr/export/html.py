@@ -23,13 +23,14 @@ from ..items import heading
 from ..layout import Layout
 from ..store import Store
 from .common import PT, _fmt
-from .pdfs import build_annotated
+from .pdfs import bonus_points, build_annotated
 
 BOX_KINDS = ("answer-area", "choice", "multichoice", "text-block")   # what places a question on a page
 IDENT_KINDS = ("firstname", "lastname", "identifier")
 HEADER_MM = 9.0       # the running header of pages 2 and up, under the corner markers (omr.typ)
 BELOW_MM = PAD_MM     # below a question's last box: the crops' margin (their 9 mm would show the next question's title)
 SIDE_MM = 3.0        # the bands keep the page's width, less this on each side
+NOTE_OPACITY = 0.5   # the white behind an inline comment: half transparent on the page (opaque in the annotated PDF)
 NOTE_MM = 15.0        # the room an inline comment takes below its anchor
 MARK_MM = 4.0         # ...and a mark
 WIDTH_PX = 1200       # the width of a band's image (the page is up to 1100 px wide)
@@ -158,19 +159,24 @@ def _reach(store: Store, copy: int, items: list[g.Item]) -> dict[tuple[int, str]
 
 def student_page(store: Store, layout: Layout, copy: int, grade_letter: str = "", percent: bool = True,
                  items: list[g.Item] | None = None, comment_pt: float = 8, width_px: int = WIDTH_PX,
-                 quality: int = JPEG_QUALITY) -> StudentPage:
+                 quality: int = JPEG_QUALITY, line: tuple[str, float] = ("dashed", 0.3)) -> StudentPage:
     """The page of a copy: the summary, a card per question with its band images (the annotated scan
-    cut in bands, the letter grade not drawn on them) and the numbered comments as text."""
+    cut in bands, the letter grade not drawn on them) and the numbered comments as text. `line`: the type
+    and thickness of a dragged error mark's line, as in the annotated PDFs."""
     items = items if items is not None else g.items(store)
     score = g.sheet_score(store, copy, items)
-    doc = build_annotated(store, layout, copy, items, "", percent, comment_pt=comment_pt)
+    doc = build_annotated(store, layout, copy, items, "", percent, line, comment_pt, NOTE_OPACITY)
     sh = g.sheet(store, copy)
     st = g.student(store, sh["identifier"]) if sh else None
     course, title = heading(layout.path.with_name(layout.path.name.removesuffix(".omr.csv") + ".items.json"))
+    split = bonus_points(score, items)   # with bonus questions: the normal and the bonus points told apart
     points = f"{_fmt(score.raw)} / {_fmt(score.total_weight)} points"
-    total = f"{score.percent:.1f}%" if percent else points
-    if percent:
-        total += f"  ({points})"
+    if split:
+        total = f"{split} = {score.percent:.1f}%" if percent else split
+    else:
+        total = f"{score.percent:.1f}%" if percent else points
+        if percent:
+            total += f"  ({points})"
     if grade_letter:
         total += f"  ·  Grade {grade_letter}"
     page = StudentPage(course, title, f"{st['first_name']} {st['last_name']}" if st else f"Copy {copy}", total)

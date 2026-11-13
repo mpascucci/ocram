@@ -118,9 +118,12 @@ EXPORT_KEYS = ("export_format", "export_grade_sheet", "export_plots", "export_pe
                "error_line_style", "error_line_width", "comment_font")
 
 
-def results_hash(store: Store, options: dict | None = None) -> str:
+def results_hash(store: Store, options: dict | None = None, absolute: bool = False) -> str:
     """Fingerprint of what the export is made from (rows in any order), the scan used for each page,
-    and `options`, made outside the store (the grading and the export choices)."""
+    and `options`, made outside the store (the grading and the export choices). The page images are
+    named relative to the working folder, so that the same exam opened from another path (another
+    computer, a renamed folder) is not "changed"; `absolute` is the form fingerprints had before
+    2026-11-13 (TEMPORARY, see `export_state`)."""
     h = hashlib.sha256()
     for sql in EXPORTED:
         rows = sorted(repr(tuple(r)) for r in store.db.execute(sql))
@@ -129,7 +132,8 @@ def results_hash(store: Store, options: dict | None = None) -> str:
         for row in rows:
             h.update(row.encode())
         h.update(b"\0")
-    h.update(repr(sorted((k, str(v)) for k, v in store.page_images().items())).encode())
+    images = store.page_images()
+    h.update(repr(sorted((k, str(v if absolute else v.relative_to(store.work))) for k, v in images.items())).encode())
     h.update(repr(sorted((k, str(v)) for k, v in (options or {}).items())).encode())
     return h.hexdigest()
 
@@ -137,4 +141,8 @@ def results_hash(store: Store, options: dict | None = None) -> str:
 def export_state(store: Store, options: dict | None = None) -> str:
     """"none" (never exported), "current" or "changed" since the last export (`options` as given to it)."""
     row = store.db.execute("SELECT value FROM meta WHERE key = 'export_hash'").fetchone()
-    return "none" if not row else "current" if row[0] == results_hash(store, options) else "changed"
+    if not row:
+        return "none"
+    # TEMPORARY (2026-11-13): exports made before then fingerprinted the pages' absolute image paths
+    same = row[0] in (results_hash(store, options), results_hash(store, options, absolute=True))
+    return "current" if same else "changed"
