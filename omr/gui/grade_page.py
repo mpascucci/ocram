@@ -1100,6 +1100,70 @@ def handwriting_dialog(copy: int, it: g.Item, view: View, *, big: str, state: di
     open_once(dialog)
 
 
+def show_verdict(box, copy: int, it: g.Item, view: View) -> None:
+    """The comment box tinted red, with a "Model: wrong" label, while it holds the comment of a
+    model that judged the answer wrong (a hint only: it changes no mark and asks for no check)."""
+    if g.verdict(db(), copy, it, view.n) is False:
+        box.props('bg-color=red-1 label="Model: wrong"')
+    else:
+        box.props(remove="bg-color label")
+
+
+def copy_button(text) -> ui.button:
+    """An icon-only button right of a Transcribe button: `text()`, the transcription shown, goes to the clipboard."""
+    def copy_it() -> None:
+        ui.clipboard.write(text() or "")
+        ui.notify("Transcription copied", timeout=1000)
+    return ui.button(icon="content_copy", on_click=copy_it).props("flat dense round") \
+        .mark("copy-transcription").tooltip("Copy the transcription to the clipboard")
+
+
+def toggle_manual(copy: int, it: g.Item, after: Callable[[], None]) -> None:
+    """The manual score button (or `d`): off, a dialog asks the score; on, it is removed and
+    the marks count again. `after` redraws."""
+    ui.run_javascript("document.activeElement && document.activeElement.blur()")
+    # the item as stored: its weight may have changed since the button was drawn (the slider's maximum)
+    it = next(i for i in g.items(db()) if i.key == it.key)
+    if g.manual_score(db(), copy, it) is not None:
+        g.set_manual_score(db(), copy, it, None)
+        after()
+        return
+
+    def ok() -> None:
+        g.set_manual_score(db(), copy, it, slider.value)
+        dialog.close()
+        after()
+
+    def precision(label: str) -> None:
+        """The slider's step: 1, 0.5 or 0.25 (the Precision control, remembered in the user
+        settings); the value kept on the step."""
+        if label != CTX.settings["manual_precision"]:
+            remember("manual_precision", label)
+        step = settings.MANUAL_PRECISION[label]
+        slider.props(f"step={step}")
+        slider.set_value(min(round(slider.value / step) * step, it.weight))
+    with ui.dialog() as dialog, ui.card().classes("w-[24rem] max-w-full"):
+        ui.label(f"Manual score: {it.label}, copy {copy}").classes("text-lg font-bold")
+        ui.label("In place of the marks, which stay shown but are not counted until the manual score is "
+                 "turned off.").classes("text-sm text-grey-8")
+        with ui.row().classes("w-full items-baseline gap-2"):
+            shown = ui.label().classes("text-2xl font-bold text-primary")
+            ui.label(f"/ {it.weight:g} w.pts").classes("text-grey-8")
+            ui.space()
+            ui.label("Precision").classes("text-sm text-grey-8")
+            ui.toggle(list(settings.MANUAL_PRECISION), value=CTX.settings["manual_precision"],
+                      on_change=lambda e: precision(e.value)).props("dense no-caps size=sm") \
+                .mark("manual-precision").tooltip("The steps of the score, in weighted points")
+        slider = ui.slider(min=0, max=it.weight, step=settings.MANUAL_PRECISION[CTX.settings["manual_precision"]],
+                           value=it.weight).props("snap").mark("manual-slider")
+        shown.bind_text_from(slider, "value", backward=lambda v: f"{v:g}")
+        with ui.row().classes("w-full"):
+            ui.space()
+            ui.button("Cancel", on_click=dialog.close).props("flat")
+            ui.button("OK", icon="bolt", on_click=ok).props("color=primary")
+    open_once(dialog)
+
+
 @ui.page("/grade")
 def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     theme.apply("correct")
@@ -1264,51 +1328,6 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         ui.run_javascript("document.activeElement && document.activeElement.blur()")
         g.set_zero(db(), state["copy"], state["item"], on)
         refresh_answer()
-
-    def toggle_manual(copy: int, it: g.Item, after: Callable[[], None]) -> None:
-        """The manual score button (or `d`): off, a dialog asks the score; on, it is removed and
-        the marks count again. `after` redraws."""
-        ui.run_javascript("document.activeElement && document.activeElement.blur()")
-        # the item as stored: its weight may have changed since the button was drawn (the slider's maximum)
-        it = next(i for i in g.items(db()) if i.key == it.key)
-        if g.manual_score(db(), copy, it) is not None:
-            g.set_manual_score(db(), copy, it, None)
-            after()
-            return
-
-        def ok() -> None:
-            g.set_manual_score(db(), copy, it, slider.value)
-            dialog.close()
-            after()
-
-        def precision(label: str) -> None:
-            """The slider's step: 1, 0.5 or 0.25 (the Precision control, remembered in the user
-            settings); the value kept on the step."""
-            if label != CTX.settings["manual_precision"]:
-                remember("manual_precision", label)
-            step = settings.MANUAL_PRECISION[label]
-            slider.props(f"step={step}")
-            slider.set_value(min(round(slider.value / step) * step, it.weight))
-        with ui.dialog() as dialog, ui.card().classes("w-[24rem] max-w-full"):
-            ui.label(f"Manual score: {it.label}, copy {copy}").classes("text-lg font-bold")
-            ui.label("In place of the marks, which stay shown but are not counted until the manual score is "
-                     "turned off.").classes("text-sm text-grey-8")
-            with ui.row().classes("w-full items-baseline gap-2"):
-                shown = ui.label().classes("text-2xl font-bold text-primary")
-                ui.label(f"/ {it.weight:g} w.pts").classes("text-grey-8")
-                ui.space()
-                ui.label("Precision").classes("text-sm text-grey-8")
-                ui.toggle(list(settings.MANUAL_PRECISION), value=CTX.settings["manual_precision"],
-                          on_change=lambda e: precision(e.value)).props("dense no-caps size=sm") \
-                    .mark("manual-precision").tooltip("The steps of the score, in weighted points")
-            slider = ui.slider(min=0, max=it.weight, step=settings.MANUAL_PRECISION[CTX.settings["manual_precision"]],
-                               value=it.weight).props("snap").mark("manual-slider")
-            shown.bind_text_from(slider, "value", backward=lambda v: f"{v:g}")
-            with ui.row().classes("w-full"):
-                ui.space()
-                ui.button("Cancel", on_click=dialog.close).props("flat")
-                ui.button("OK", icon="bolt", on_click=ok).props("color=primary")
-        open_once(dialog)
 
     def done_look(button: ui.button, done: bool) -> None:
         """The Confirm button: filled green once the answer is confirmed (done), outlined before."""
@@ -1882,14 +1901,6 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 .tooltip("Syntax highlighting of the transcription (kept for this question until the app restarts)")
         return selector
 
-    def copy_button(text) -> ui.button:
-        """An icon-only button right of a Transcribe button: `text()`, the transcription shown, goes to the clipboard."""
-        def copy_it() -> None:
-            ui.clipboard.write(text() or "")
-            ui.notify("Transcription copied", timeout=1000)
-        return ui.button(icon="content_copy", on_click=copy_it).props("flat dense round") \
-            .mark("copy-transcription").tooltip("Copy the transcription to the clipboard")
-
     def gap_list(copy: int, it: g.Item, view: View, buttons: list, retouch=lambda: None) -> None:
         """A fill the gaps: a table, one line per gap: its number, its solution in green and its
         transcription (editable; faintly red when it is empty or differs from the solution, a
@@ -2446,14 +2457,6 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         show_ghost_text(text)
         tool.set_value("comment")
         ui.notify("Click on the answer where the comment goes", timeout=2500)
-
-    def show_verdict(box, copy: int, it: g.Item, view: View) -> None:
-        """The comment box tinted red, with a "Model: wrong" label, while it holds the comment of a
-        model that judged the answer wrong (a hint only: it changes no mark and asks for no check)."""
-        if g.verdict(db(), copy, it, view.n) is False:
-            box.props('bg-color=red-1 label="Model: wrong"')
-        else:
-            box.props(remove="bg-color label")
 
     def comment_edited(text: str | None, copy: int, it: g.Item, view: View, box) -> None:
         g.set_draft(db(), copy, it, view.n, text or "")
