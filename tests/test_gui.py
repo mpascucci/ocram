@@ -97,8 +97,10 @@ def test_pages_open(work):
         await user.should_see("Local model")
         await user.should_see("Q10")
         await user.open("/flags")
-        await user.should_see("Problems with the scanned pages")
-        await user.open("/grade?item=10")            # students not confirmed yet: grading waits
+        await user.should_see("possible problems with the scanned pages")
+        user.find(marker="update-flags").click()     # the flags checked again
+        await user.should_see("Flags updated")
+        await user.open("/grade?item=10")          # students not confirmed yet: grading waits
         await user.should_see("Confirm every student first")
         await user.open("/scan")                     # no working folder chosen in the test settings
         await user.should_see("How to scan")
@@ -134,17 +136,28 @@ def test_settings(work):
         await user.should_see("Student identification")
         timeouts = sorted((n for n in user.find(ui.number).elements if n.props.get("label") == "Timeout"),
                           key=lambda e: e.id)
-        assert [t.value for t in timeouts] == [120, 10]   # transcription, comments (identification has its own)
+        assert [t.value for t in timeouts] == [10, 10]   # transcription, comments (identification has its own)
         timeouts[1].set_value(25)                    # comment timeout
         (variety,) = user.find(ui.slider).elements   # comment variety: the model's temperature
         assert variety.value == 0.7
         variety.set_value(0.4)
+        auto = user.find(marker="transcribe-auto-timeout").elements.pop()   # the batch's automatic timeout: on
+        assert auto.value is True
+        auto.set_value(False)
+        # the comment group's controls are greyed out while the AI comment tools are off, and come back with them
+        tools = user.find(marker="ai-comment-tools").elements.pop()   # (the tests' settings file has them on)
+        assert tools.value is True and timeouts[1].enabled and variety.enabled
+        tools.set_value(False)
+        assert not timeouts[1].enabled and not variety.enabled and timeouts[0].enabled   # transcription: not affected
+        tools.set_value(True)                                        # and enabled again, without reloading the page
+        assert timeouts[1].enabled and variety.enabled
     run_gui(work, scenario)
     saved = settings.load()
     assert saved["comment_timeout"] == 25 and saved["comment_model"] == "qwen2.5-coder:3b"
-    assert saved["comment_variety"] == 0.4
+    assert saved["comment_variety"] == 0.4 and saved["transcribe_auto_timeout"] is False
     saved["comment_timeout"] = settings.DEFAULTS["comment_timeout"]
     saved["comment_variety"] = settings.DEFAULTS["comment_variety"]
+    saved["transcribe_auto_timeout"] = settings.DEFAULTS["transcribe_auto_timeout"]
     settings.save(saved)
 
 
@@ -317,7 +330,7 @@ def test_grading_clicks(work):
         await user.should_see("expression, float")   # gap 1's solution, beside its transcription
         UserInteraction(user, {images[0]}, None).trigger("mouse", {"type": "click", "image_x": 300, "image_y": 60})
         await user.should_see("1 / 8 errors")         # the X counts as one error
-        await user.should_see("Open page")
+        await user.should_see("Open the whole copy")
         user.find(marker="shortcuts").click()              # the keyboard button
         await user.should_see("Keyboard shortcuts")
         await user.should_see("next question")
@@ -326,7 +339,7 @@ def test_grading_clicks(work):
                     "shiftKey": False, "key": "e", "code": "KeyE", "location": 0})
         assert user.find(ui.toggle).elements.pop().value == "X"   # shortcuts off while the list is shown
         user.find(kind=ui.button, content="Close").click()
-        user.find(kind=ui.button, content="Confirm").click()   # the next answer opens (footer setting)
+        user.find(marker="confirm").click()   # the next answer opens (footer setting)
         await user.should_see("Copy 3", retries=30)        # after a short pause showing Confirm filled
     run_gui(work, scenario)
     marks = query(work, "SELECT * FROM marks WHERE copy = 2 AND question = '2' AND source = 'manual'")
@@ -347,7 +360,7 @@ def test_grading_statistics_recorded(work, tmp_path):
 
     async def scenario(user):
         await user.open("/flags")
-        await user.should_see("Problems with the scanned pages")
+        await user.should_see("possible problems with the scanned pages")
         await user.open("/grade?item=2&copy=2")
         await user.should_see("Copy 2")
         image = sorted(user.find(ui.interactive_image).elements, key=lambda e: e.id)[0]
@@ -719,6 +732,107 @@ def dialog_text(user):
     return UserInteraction(user, {box}, None)
 
 
+def test_grading_remembers_where_it_was_left(work):
+    """Leaving Grading for another tab and coming back through the header (no item or copy in the link) returns
+    to the same item and copy, tool, filters and Compare; a link with an item still goes there."""
+    async def scenario(user):
+        await user.open("/grade?item=10&copy=2")
+        await user.should_see("Copy 2/")
+        set_tool(user, "~")
+        user.find(kind=ui.switch, content="Show names").elements.pop().set_value(True)
+        user.find(kind=ui.switch, content="Compare").click()
+        await user.should_see(marker="compare-2")
+        await user.open("/overview")
+        await user.should_see("Local model")
+        await user.open("/grade")                                # the header tab: back where it was left
+        await user.should_see(marker="compare-2")                # Compare again
+        assert user.find(marker="item").elements.pop().value == "10"
+        assert [t.value for t in user.find(ui.toggle).elements if "~" in t.options] == ["~"]
+        assert user.find(kind=ui.switch, content="Show names").elements.pop().value is True
+        user.find(kind=ui.switch, content="Compare").click()    # off: the answer of copy 2 is shown alone
+        await user.should_see("Copy 2/")
+        await user.open("/grade?item=2&copy=1")                  # a link with an item and a copy: obeyed
+        await user.should_see("Copy 1/")
+        assert user.find(marker="item").elements.pop().value == "2"
+    run_gui(work, scenario)
+
+
+def test_grading_open_button_opens_the_whole_copy(work):
+    """The open button of the answer header (PC) is one button for the whole copy, not one per page."""
+    async def scenario(user):
+        await user.open("/grade?item=10&copy=2")
+        await user.should_see("Copy 2/")
+        (button,) = user.find(marker="open-copy").elements        # one button, whatever the item's pages
+        await user.should_see("Open the whole copy")              # its tooltip
+    run_gui(work, scenario)
+
+
+def test_transcription_syntax_highlighting(work):
+    """A language selector beside the copy button: Off by default; a language shows a CodeMirror twin in place
+    of the transcription box (kept equal to it, and saved through it), remembered for that question only."""
+    from omr.gui import grade_page
+    keys = [r["question"] + r["part"] for r in query(work, "SELECT question, part FROM items ORDER BY rowid")
+            if r["question"] + r["part"] != "10"]
+
+    async def scenario(user):
+        await user.open("/grade?item=10&copy=1")
+        await user.should_see("Copy 1/")
+        box = next(t for t in user.find(ui.textarea).elements if "font-mono" in t.classes)   # the transcription
+        assert box.visible and user.find(marker="highlight-language").elements.pop().value == ""   # Off: the plain box
+        user.find(marker="highlight-language").elements.pop().set_value("Python")
+        twin = user.find(ui.codemirror).elements.pop()
+        assert twin.visible and not box.visible and twin.language == "Python"
+        twin.set_value("x = 1\nprint(x)")                         # typed in the twin: the box, and the saved text
+        assert box.value == "x = 1\nprint(x)"
+        box.set_value("y = 2")                                    # a new transcription arrives in the box
+        assert twin.value == "y = 2"
+        await user.open("/grade?item=10&copy=2")                  # another copy, same question: still Python
+        await user.should_see("Copy 2/")
+        assert user.find(marker="highlight-language").elements.pop().value == "Python"
+        for other in keys:                                        # another written question: Off (its own memory)
+            await user.open(f"/grade?item={other}&copy=1")
+            await asyncio.sleep(0.2)
+            try:
+                selector = user.find(marker="highlight-language").elements.pop()
+            except AssertionError:
+                continue                                          # not a written answer: no selector
+            assert selector.value == ""
+            break
+        else:
+            raise AssertionError("no other question with a transcription box")
+    try:
+        run_gui(work, scenario)
+    finally:
+        grade_page.TRANSCRIPTION_LANGUAGE.clear()
+    saved = query(work, "SELECT text FROM transcriptions WHERE copy = 1 AND question = '10'")
+    assert [r["text"] for r in saved] == ["y = 2"]
+
+
+def test_held_key_repeats_only_the_arrows(work):
+    """A shortcut acts once per press: the repeats of a held key are ignored, except the arrows'."""
+    def press(user, key, code, repeat):
+        UserInteraction(user, set(user.find(ui.keyboard).elements), None).trigger(
+            "key", {"action": "keydown", "repeat": repeat, "altKey": False, "ctrlKey": False, "metaKey": False,
+                    "shiftKey": False, "key": key, "code": code, "location": 0})
+
+    async def scenario(user):
+        await user.open("/grade?item=10&copy=2")
+        await user.should_see("Copy 2/")
+        toggle = next(t for t in user.find(ui.toggle).elements if "X" in t.options)
+        press(user, "e", "KeyE", True)                           # a repeat of a held E: ignored
+        await asyncio.sleep(0.2)
+        assert toggle.value == "X"
+        press(user, "e", "KeyE", False)                          # the press itself: the eraser
+        await asyncio.sleep(0.2)
+        assert toggle.value == "erase"
+        press(user, "x", "KeyX", True)                           # held X: ignored
+        await asyncio.sleep(0.2)
+        assert toggle.value == "erase"
+        press(user, "ArrowRight", "ArrowRight", True)            # a held arrow repeats: the next copy
+        await user.should_see("Copy 3/")
+    run_gui(work, scenario)
+
+
 def test_comment_and_erase(work):
     async def scenario(user):
         await user.open("/grade?item=10&copy=1")
@@ -746,6 +860,41 @@ def test_comment_and_erase(work):
     rows = query(work, "SELECT * FROM comments WHERE copy = 1 AND question = '10'")
     assert [r["text"] for r in rows] == ["Missing the length check."]
     assert rows[0]["mode"] == "inline" and rows[0]["source"] == "manual"
+
+
+def test_shift_click_with_error_tool_places_mark_and_comment(work):
+    """Shift+click with the X tool: the mark and, to the right of it, the box of an inline comment; the
+    comment kept with Enter, or cancelled with Escape (the mark stays either way)."""
+    def shift_click(user, x, y):
+        image = sorted(user.find(ui.interactive_image).elements, key=lambda e: e.id)[0]
+        UserInteraction(user, {image}, None).trigger(
+            "mouse", {"type": "click", "image_x": x, "image_y": y, "shiftKey": True})
+
+    async def scenario(user):
+        await user.open("/grade?item=10&copy=1")
+        await user.should_see("Copy 1")
+        set_tool(user, "X")
+        image = sorted(user.find(ui.interactive_image).elements, key=lambda e: e.id)[0]
+        before = image.content
+        shift_click(user, 400, 200)
+        await user.should_see(marker="live-comment")             # the box, beside the mark just placed
+        assert image.content != before                           # the mark is drawn at once, under the box
+        user.find(marker="live-comment").type("Wrong order.").trigger("keydown.enter")
+        await user.should_see("Wrong order.")
+        await user.should_not_see(marker="live-comment")
+        shift_click(user, 500, 300)
+        await user.should_see(marker="live-comment")
+        user.find(marker="live-comment").type("Not kept").trigger("keydown.escape")
+        await user.should_not_see(marker="live-comment")
+        click_image(user, 600, 100)                              # a plain click: the mark only, no box
+        await asyncio.sleep(0.2)
+        await user.should_not_see(marker="live-comment")
+    sql_marks = "SELECT * FROM marks WHERE copy = 1 AND question = '10' AND source = 'manual'"
+    before_marks = len(query(work, sql_marks))   # (the working folder is shared with earlier tests)
+    run_gui(work, scenario)
+    assert len(query(work, sql_marks)) == before_marks + 3   # the three clicks each placed an X
+    texts = [r["text"] for r in query(work, "SELECT * FROM comments WHERE copy = 1 AND question = '10'")]
+    assert "Wrong order." in texts and "Not kept" not in texts
 
 
 def test_live_comment_offers_used_comments(work):
@@ -923,7 +1072,7 @@ def test_overview_edits_flags_and_export(work):
     async def scenario(user):
         await user.open("/overview")
         numbers = sorted(user.find(ui.number).elements, key=lambda e: e.id)
-        numbers[0].set_value(3)                      # error budget of the first item (Q1)
+        numbers[0].set_value(3)                      # weight of the first item (Q1)
         # multiple choice read unclearly (copy 3: two answers to Q1): a warning in Grading, not a flag
         await user.open("/grade?item=1&copy=3")
         await user.should_see("2 answers marked (B, C) where one is asked")
@@ -949,8 +1098,8 @@ def test_overview_edits_flags_and_export(work):
         user.find(marker="export-pdfs").click()              # then the PDFs: the table stays
         await user.should_see("annotated PDFs", retries=50)
     run_gui(work, scenario)
-    q1 = query(work, "SELECT error_budget, edited FROM items WHERE question = '1'")[0]
-    assert q1 == {"error_budget": 3, "edited": 1}
+    q1 = query(work, "SELECT weight, edited FROM items WHERE question = '1'")[0]
+    assert q1 == {"weight": 3, "edited": 1}
     export = work.parent.parent / "export"           # in the working folder, next to build/
     assert (export / "CP1_Midterm_Exam_Fall_2026_scores.xlsx").exists()   # Excel by default
     assert len(list((export / "correction-pdf").glob("*.pdf"))) == 3
@@ -1300,7 +1449,10 @@ def test_compare_view(work, tmp_path):
     before = len(query(own, sql))
 
     def confirm_button(user) -> bool:
-        return any(b.props.get("label") == "Confirm" for b in user.find(kind=ui.button).elements)
+        try:   # the grading view's Confirm button (find raises when there is none)
+            return bool(user.find(marker="confirm").elements)
+        except AssertionError:
+            return False
 
     async def scenario(user):
         await user.open("/grade?item=10&copy=1")
@@ -1319,6 +1471,10 @@ def test_compare_view(work, tmp_path):
         confirm.set_value(True)
         await asyncio.sleep(0.2)
         assert query(own, "SELECT * FROM answers_done WHERE copy = 2 AND question = '10'")
+        user.find(marker="compare-confirm-all").click()   # the button after the last answer: every one confirmed
+        await asyncio.sleep(0.3)
+        confirmed = {r["copy"] for r in query(own, "SELECT copy FROM answers_done WHERE question = '10'")}
+        assert len(confirmed) > 1 and 2 in confirmed
         user.find(marker="open-2").click()
         await user.should_see("Copy 2/")
         assert confirm_button(user)
@@ -1345,6 +1501,9 @@ def test_grade_scale_and_export_tab(work):
         # a boundary of the scale dragged on the plot and released (drag_plot.js's event): B from 89.5
         from omr.gui.grading_scale import DragPlot
         plot = user.find(kind=DragPlot).elements.pop()
+        assert 'data-bottom="50"' in plot._props["svg"]          # the axis starts 10% under the F threshold
+        user.find(marker="full-plot").elements.pop().set_value(True)
+        assert 'data-bottom="0"' in plot._props["svg"]           # the full plot: from 0
         UserInteraction(user, {plot}, None).trigger("moved", {"key": "scale:1", "value": 89.5})
         assert "B=89.5" in config(folder)["grade_scale"]
         user.find(kind=ui.toggle).elements.pop().set_value("distribution")   # on a curve: the shares
@@ -1370,7 +1529,7 @@ def test_grade_scale_and_export_tab(work):
         from omr.gui import settings
         sheet = user.find(kind=ui.checkbox, content="Letter grades in a separate sheet").elements.pop()
         assert sheet.parent_slot.parent.visible                  # Excel by default: the workbook's choices
-        fmt = user.find(kind=ui.toggle).elements.pop()
+        fmt = user.find(marker="export-format").elements.pop()
         fmt.set_value("csv")
         assert settings.load()["export_format"] == "csv" and not sheet.parent_slot.parent.visible
         fmt.set_value("ods")
@@ -1380,7 +1539,7 @@ def test_grade_scale_and_export_tab(work):
         plots.set_value(False)
         assert settings.load()["export_plots"] is False
         plots.set_value(True)
-        percent = user.find(kind=ui.checkbox, content="Add percent score").elements.pop()
+        percent = user.find(marker="export-percent-pdfs").elements.pop()   # the PDFs' card (the HTML card has its own)
         percent.set_value(False)
         assert settings.load()["export_percent_pdfs"] is False
         percent.set_value(True)

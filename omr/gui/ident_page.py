@@ -119,7 +119,8 @@ def ident_page() -> None:
                     ui.icon("person_off", color="negative", size="sm").tooltip("Absent: scores 0%").mark(f"absent-icon-{copy}")
                 ui.space()
                 ui.button("Show", icon="expand_more",
-                          on_click=lambda: (shown.add(copy), sheet_list.refresh())).props("flat dense")
+                          on_click=lambda: (shown.add(copy), sheet_list.refresh())).props("flat dense no-wrap") \
+                    .classes("shrink-0 whitespace-nowrap")   # never wrapped: the name is cut instead
 
     def group_of(s, note: str) -> str:
         """The group of a sheet: no name read (or page 1 missing), a match to check (unclear, or
@@ -157,8 +158,7 @@ def ident_page() -> None:
         n_open = len(store.copies()) - n_confirmed
         with ui.row().classes("w-full items-center gap-4"):
             if listed:
-                ui.label("Check each name against the proposed student, then confirm. Sheets needing attention "
-                         "come first.")
+                ui.label("Check each name against the proposed student, then confirm.")
             else:
                 ui.label("No class list: type each student's name as written, starting from what the model read "
                          "(the ID only if the student wrote one), then confirm.").classes("text-orange-9")

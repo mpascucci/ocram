@@ -58,13 +58,13 @@ def overview_page() -> None:
         return f"Total weight (without bonus): {sum(i.weight for i in items if not i.bonus):g}"
     total: list = []   # the label in the card's title row, updated when a weight changes
     with theme.card("Items", "list_alt",
-                    "Points: errors that bring the score to 0. Weight: the item's share of the total. "
+                    "Weight: the item's share of the total. "
                     "Score = (points − errors) / points × weight.",
                     right=lambda: total.append(ui.label(total_text(items)).classes("font-bold"))),             ui.grid().classes("compact items-stretch gap-0 w-full border border-grey-4").style(
-                "grid-template-columns: repeat(6, auto) 1fr"):
+                "grid-template-columns: repeat(5, auto) 1fr"):
         # Transcribed: answers transcribed by the local model (or by hand); Graded: a bar of the
         # share graded
-        for h in ("Item", "Points", "Weight", "Transcribed", "Graded", "", "Question"):
+        for h in ("Item", "Weight", "Transcribed", "Graded", "", "Question"):
             ui.label(h).classes("px-2 py-1 text-sm font-bold bg-grey-3 border-b border-grey-4")
         question, section, n = None, None, 0
         for item in items:
@@ -77,7 +77,7 @@ def overview_page() -> None:
             if sub and item.question != question:
                 head = base + " bg-blue-1 py-1 font-bold"
                 ui.label(f"Q{item.question}").classes(head + " whitespace-nowrap")
-                for _ in range(5):
+                for _ in range(4):
                     ui.element("div").classes(head)
                 ui.label(item.title).classes(head)
             question = item.question
@@ -88,22 +88,14 @@ def overview_page() -> None:
 
             def save(item=item, field=None, value=None, box=None):
                 current = next(i for i in g.items(db()) if i.key == item.key)
-                if value == (current.error_budget if field == "error_budget" else current.weight):
+                if value == current.weight:
                     return
 
                 def apply(rescale: bool = False) -> None:
-                    g.set_item_params(db(), current, value if field == "error_budget" else current.error_budget,
-                                      value if field == "weight" else current.weight, rescale)
+                    g.set_item_params(db(), current, current.error_budget, value, rescale)
                     total[0].set_text(total_text(g.items(db())))
-                if field == "weight":
-                    weight_change(current, value, apply, lambda: box.set_value(current.weight))
-                else:
-                    apply()
+                weight_change(current, value, apply, lambda: box.set_value(current.weight))
             dense = "dense borderless hide-bottom-space"
-            with ui.element("div").classes(cell):
-                ui.number(value=item.error_budget, min=1, step=1,
-                          on_change=lambda e, item=item: e.value and save(item, "error_budget", e.value)
-                          ).classes("w-12").props(dense)
             with ui.element("div").classes(cell):
                 ui.number(value=item.weight, min=0, step=0.5,
                           on_change=lambda e, item=item: e.value is not None and save(item, "weight", e.value, e.sender)

@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS pages (
     ink           REAL,
     problem       TEXT,             -- why the page was not recognised (copy NULL)
     scan_problem  TEXT,             -- aligned only approximately: few corner markers, or an alignment error
-    ignored_by    TEXT,             -- status 'ignored': 'user', or 'auto' (a better scan of the page kept)
+    ignored_by    TEXT,             -- status 'ignored': 'user', or 'auto' (a better scan kept: earlier versions only, TEMPORARY)
     assigned      TEXT,             -- 'manual': copy and page chosen by the user
     footer        TEXT,             -- "copy/page" read by the model on the footer of a page not
                                     -- recognised ("" nothing usable): omr/footer.py

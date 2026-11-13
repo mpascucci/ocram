@@ -13,6 +13,7 @@ from .. import grading as g, stats, snapshot
 from ..align import crop_mm
 from ..assist import raw_suggestion, suggest_comment, suggest_sketch_comment, transcribe
 from ..examfolder import exam_folder_of
+from ..ident import estimate_timeout
 from ..read import identify_again, read_copy
 from ..footer import PROMPT as FOOTER_PROMPT, SCHEMA as FOOTER_SCHEMA, footer_crop, has_footer, parse, save_footer
 from ..ollama import OllamaCancelled, OllamaError, OllamaTimeout
@@ -117,9 +118,17 @@ def assign_dialog(page_id: int, done) -> None:
             ui.label(f["message"]).classes("text-sm text-orange-9")
         with ui.row().classes("items-center gap-2"):
             ui.label(f"Page {row['idx'] + 1} of {file.name}").classes("text-sm")
-            ui.button("Open the scan file", icon="open_in_new",
-                      on_click=lambda: open_path(file) if file.exists() else ui.notify(
-                          f"{file} is no longer there", type="warning")).props("flat dense")
+            def open_page() -> None:
+                """This page only: its image (as the flag's Open does), else, with none, the scan file."""
+                image = CTX.work / row["image"] if row["image"] else None
+                if image and image.exists():
+                    open_path(image)
+                elif file.exists():
+                    open_path(file)
+                else:
+                    ui.notify(f"{file} is no longer there", type="warning")
+            ui.button("Open the page", icon="open_in_new", on_click=open_page).props("flat dense") \
+                .tooltip("This page of the scan file, as an image")
         crops = page_crops(row)
         if crops:
             ui.label("Header (the student's name)").classes("text-xs text-grey-8")
@@ -200,7 +209,12 @@ def assign_dialog(page_id: int, done) -> None:
         def save() -> None:
             s = db()
             footer = s.db.execute("SELECT footer FROM pages WHERE id = ?", (page_id,)).fetchone()["footer"]
+            unfiled = None   # the copy of a page filed by hand and now ignored: read again without it
             if ignore.value:
+                before = s.db.execute("SELECT copy, assigned FROM pages WHERE id = ?", (page_id,)).fetchone()
+                if before["assigned"] == "manual" and before["copy"] is not None:
+                    unfiled = before["copy"]
+                    s.unfile_page(page_id)   # no longer a scan of that page: no duplicate left
                 s.ignore_page(page_id)
                 stats.record(s, "flag", flag_kind="unrecognised", action="ignored", footer=bool(footer))
                 what = "ignored"
@@ -219,6 +233,8 @@ def assign_dialog(page_id: int, done) -> None:
             if not ignore.value:   # used at once: no Read needed
                 read_now(int(copy.value))
                 what += ". " + read_note(int(copy.value), int(page.value))
+            elif unfiled is not None:   # the copy's own scan of that page is read again
+                read_now(unfiled)
             # before closing: the closed dialog is deleted, and the notification needs its context
             ui.notify(f"Page {what}", type="positive", multi_line=True)
             dialog.close()
@@ -269,19 +285,28 @@ def weight_change(it: g.Item, weight: float, apply: Callable[[bool], None], canc
     open_once(d)
 
 
-async def transcription_of(copy: int, it: g.Item, view: View, again: bool = False) -> str:
+async def transcription_of(copy: int, it: g.Item, view: View, again: bool = False,
+                           times: list[float] | None = None) -> str:
     """Transcription of one answer area, made now (with the chosen model and image quality) if missing;
-    a fill the gaps: each gap's (made if missing), one line per gap (gaps_answer)."""
+    a fill the gaps: each gap's (made if missing), one line per gap (gaps_answer). `times`: the seconds
+    of this question's answers made so far in a batch; with the automatic timeout, once there are enough of
+    them the request's timeout is estimated from them (ident.estimate_timeout, even below the configured
+    one) and the new time is added."""
     if view.gaps:
         for gap in view.gaps:
-            await transcription_of(copy, it, gap, again)
+            await transcription_of(copy, it, gap, again, times)
         return gaps_answer(copy, it, view)
     t = None if again else g.transcription(db(), copy, it, view.n)
     if t is None:
         model = CTX.settings["transcribe_model"]
-        t, seconds, version = await run.io_bound(transcribe, A.ollama("transcribe"), model,
+        client = A.ollama("transcribe")
+        if times is not None and CTX.settings["transcribe_auto_timeout"]:
+            client.timeout = estimate_timeout(times, client.timeout)   # the configured one until 3 answers
+        t, seconds, version = await run.io_bound(transcribe, client, model,
                                                  read_png(view.image), QUALITY[CTX.settings["quality"]])
         g.save_transcription(db(), copy, it, view.n, t, model, version, seconds)
+        if times is not None:
+            times.append(seconds)
     return t
 
 
@@ -341,12 +366,13 @@ def start_job(what: str, items: list[g.Item], label: str) -> None:
         try:
             answers = await run.io_bound(todo)
             job["total"] = len(answers)
+            times: dict[str, list[float]] = {}   # the seconds of each question's answers made so far: its own timeout
             for c, it, v in answers:
                 if job["cancel"]:
                     break
                 try:
                     if what == "transcribe":
-                        await transcription_of(c, it, v)
+                        await transcription_of(c, it, v, times=times.setdefault(it.key, []))
                     elif not g.draft(db(), c, it, v.n)["text"]:
                         pages = views_of(c, it)
                         if page_mode(it, pages):   # answer pages: the comment is written from every page

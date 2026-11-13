@@ -23,7 +23,8 @@ from ..align import PX_PER_MM
 from ..crops import GAP_PAD_Y_MM
 from ..ollama import OllamaCancelled, OllamaError, OllamaTimeout
 from . import settings, tablet, theme
-from .common import open_once, open_path
+from .ident_page import open_copy as open_whole_copy   # the whole copy as scanned, in the PDF viewer
+from .common import open_once
 from .settings import DISPLAY
 from .app import (
     blocked_card, claim_model, CTX, db, has_work, header, LINE_GAP_MM, media, model_buttons, need_work, on_job_end,
@@ -91,6 +92,16 @@ PIN_PATH = ("M0,0 C-4,-10 -11,-16 -11,-25 a11,11 0 1 1 22,0 C11,-16 4,-10 0,0 Z"
 
 
 FADE_MS = 250     # a new answer fades in
+# the syntax highlighting of the transcription boxes: the language chosen for each question (item key), kept until
+# the app closes; "" (Off) by default. The names are those of ui.codemirror.
+HIGHLIGHT_LANGUAGES = {"": "Off", **{n: n for n in (
+    "Python", "Java", "C", "C++", "C#", "JavaScript", "TypeScript", "SQL", "HTML", "CSS", "JSON", "XML", "YAML",
+    "Shell", "Rust", "Go", "PHP", "Ruby", "R", "Haskell", "Kotlin", "Swift", "Lua", "Perl", "Pascal", "Markdown")}}
+TRANSCRIPTION_LANGUAGE: dict[str, str] = {}
+# where the grading page was left (the item, the copy, the tool, the filters, Compare), per working folder and
+# until the app closes: opening /grade from the header, with no item or copy in the link, comes back to it
+LAST_VIEW: dict = {}
+MARK_COMMENT_DX_MM, MARK_COMMENT_DY_MM = 3.0, 2.0   # Shift+tap with X or ~: the comment box starts this far to the right of the mark and above it
 DRAG_MM = 2.0     # a press and release further apart than this (X and ~ tools) trace a dashed segment: a drag, not a tap
 
 
@@ -388,7 +399,7 @@ def zero_button(zero: bool, manual: bool, props: str, label: str, mark: str, on_
     return ui.button(label, icon="block", on_click=on_click) \
         .props(("unelevated color=negative" if zero else "outline color=grey-8") + " " + props
                + (" disable" if manual else "")) \
-        .mark(mark).tooltip("No points for this answer: struck through (0)")
+        .classes("omr-resp").mark(mark).tooltip("No points for this answer: struck through (0)")
 
 
 @app.get("/grade/page/{copy}/{page}.pdf")
@@ -448,8 +459,13 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         blocked_card("flag" if flags else "badge", "Grading isn't open yet", f"{why}: it opens once that is done.",
                      "Go to Flags" if flags else "Go to Identification", "/flags" if flags else "/ident")
         return
-    state = {"item": next((i for i in items if i.key == item), items[0]), "copy": copy or None,
-             "tool": "stamp" if mode else "X", "only_todo": False, "names": False, "compare": False}
+    # a link with an item or a copy (Overview, Flags...) is obeyed; the header tab comes back to where it was left
+    back = LAST_VIEW if LAST_VIEW.get("work") == CTX.work and not item and not copy else {}
+    pc_tools = [*TOOLS, "finger"]   # the tools of the PC's toggle
+    state = {"item": next((i for i in items if i.key == (item or back.get("item"))), items[0]),
+             "copy": copy or back.get("copy"),
+             "tool": "stamp" if mode else back["tool"] if back.get("tool") in pc_tools else "X",
+             "only_todo": bool(back.get("only_todo")), "names": bool(back.get("names")), "compare": False}
 
     def to_grade(store, c: int, it: g.Item) -> bool:
         """Not confirmed yet (multiple choice read automatically included), and on a scanned page."""
@@ -524,13 +540,6 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         go(0)
         if state.pop("land_last", False):   # ← from the first copy: the last copy of this question
             go_edge(True)
-
-    def open_page(copy: int, page: int) -> None:
-        pdf = page_pdf_file(copy, page)
-        if pdf is None:
-            ui.notify(f"Copy {copy} page {page} wasn't scanned", type="warning")
-        else:
-            open_path(pdf)
 
     def set_item_param(field: str, value) -> None:
         """The Error budget and Weight boxes of the question and solution card: the item's error budget (errors
@@ -711,8 +720,6 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             ui.label(f"{graded} / {len(statuses)}" + ("" if mode else " confirmed")).classes("text-sm")
             ui.linear_progress(value=graded / len(statuses) if statuses else 0, show_value=False, size="6px",
                                color="positive" if complete else "grey-6").classes("w-32")
-            ui.button(icon="grid_view", on_click=lambda: status_grid()).props("flat dense" + big) \
-                .mark("status-grid").tooltip("Every question of every copy: confirmed or not")
 
     def grid_table(here: tuple[str, int] | None = None) -> str:
         """The grid's table: every item (a row) of every copy (a column), a square each: green
@@ -783,8 +790,14 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             state["copy"] = cs[0] if cs else None
         return state["item"], cs, state["copy"]
 
+    def remember_view() -> None:
+        """Where the page is, for the next visit (LAST_VIEW)."""
+        LAST_VIEW.update(work=CTX.work, item=state["item"].key, copy=state["copy"], tool=state["tool"],
+                         only_todo=state["only_todo"], names=state["names"], compare=state["compare"])
+
     def refresh_answer() -> None:
         """The answer header (in the sticky bar) and the answer below it, drawn again together."""
+        remember_view()
         answer_head.refresh()
         answer.refresh()
 
@@ -858,28 +871,27 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             state["points"].set_visibility(not (mode and state["hearts"] is not None))   # hearts on the tablet: no label
             ui.space()
             pages = [] if it.separate else sorted({v.page for v in views}) or item_pages(it)
-            for page in pages:
-                label = "" if len(pages) == 1 else f"p. {page}"
-                if mode:   # on the tablet: a link (a tab opened from the server would be blocked as a pop-up)
-                    ui.button(label, icon="open_in_new").props(
+            if mode:   # on the tablet: a link per page (a tab opened from the server would be blocked as a pop-up)
+                for page in pages:
+                    ui.button("" if len(pages) == 1 else f"p. {page}", icon="open_in_new").props(
                         f'flat dense{big} href="/grade/page/{copy}/{page}.pdf" target="_blank"') \
                         .tooltip(f"Open page {page}: the whole page as scanned, in a new tab")
-                else:
-                    ui.button(label, icon="open_in_new", on_click=lambda page=page: open_page(copy, page)) \
-                        .props("flat dense").tooltip(f"Open page {page}: the whole page as scanned, in your PDF viewer")
+            elif pages:   # on the PC: the whole copy as scanned, every page, in the PDF viewer
+                ui.button(icon="open_in_new", on_click=lambda: open_whole_copy(copy)).props("flat dense") \
+                    .mark("open-copy").tooltip("Open the whole copy as scanned, in your PDF viewer")
             zero = g.is_zero(store, copy, it)
-            # on the tablet: icons only, to fit
+            # icons only, to fit any window width (the tooltips say what they are)
             bookmark_button(copy, it, big, "bookmark")
             ui.button("" if mode else "Manual score", icon="bolt", on_click=lambda: toggle_manual(copy, it, refresh_answer)) \
                 .props(("unelevated color=primary" if manual is not None else "outline color=grey-8") + big) \
-                .mark("manual").tooltip("Type the score of this answer, in place of the marks (d)")
+                .classes("omr-resp").mark("manual").tooltip("Type the score of this answer, in place of the marks (d)")
             if not it.separate:   # on a separate sheet: 0 is a manual score
                 zero_button(zero, manual is not None, big, "" if mode else "0 points", "zero",
                             lambda: set_zero(not zero))
             done = score.status[it.key] == "done"
             state["done_button"] = ui.button("" if mode else "Confirm", icon="check",
                                              on_click=lambda: set_done(not done)) \
-                .mark("confirm") \
+                .classes("omr-resp").mark("confirm") \
                 .props("color=positive" + big + ("" if g.can_confirm(store, copy, it) else " disable")) \
                 .tooltip("Confirm the score typed (Enter or c)" if it.separate else
                          "This answer is checked: confirm its marks (Enter or c)")
@@ -891,6 +903,14 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     # the bar that stays under the header while the answer scrolls: item, progress, tools; then
     # the answer header (its top: the header's height, set in the browser)
     ui.add_css(".omr-sticky { position: sticky; top: var(--omr-header, 56px); z-index: 10; }")
+    # the highlighted transcription (CodeMirror): as tall as its text, like the box it replaces
+    ui.add_css(".omr-trans.nicegui-codemirror, .omr-trans .cm-editor { height: auto !important; }"
+               ".omr-trans .cm-editor { background: #ffffff; border: 1px solid #c2c2c2; border-radius: 4px; }"
+               ".omr-trans .cm-content { font-size: 0.875rem; }"
+               ".omr-trans-tall .cm-editor { min-height: 12rem; max-height: 40vh; }")
+    # buttons that lose their text in a small window (icon only, their tooltip says what they are)
+    ui.add_css("@media (max-width: 1280px) { .omr-resp .q-btn__content > span.block { display: none; } "
+               ".omr-resp .q-icon.on-left { margin-right: 0; } }")
     client.on_connect(lambda: client.run_javascript("""const h = document.querySelector('.q-header');
       if (h) new ResizeObserver(() => document.documentElement.style.setProperty('--omr-header',
         h.offsetHeight + 'px')).observe(h);"""))
@@ -902,6 +922,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                                      on_change=lambda e: set_item(e.value)).mark("item") \
                     .classes("w-64" if mode else "w-80")
                 ui.button(icon="arrow_downward", on_click=lambda: arrow(step_item, 1)).props("flat dense" + big).tooltip("Next item (↓)")
+            ui.button(icon="grid_view", on_click=lambda: status_grid()).props("flat dense" + big) \
+                .mark("status-grid").tooltip("Every question of every copy: confirmed or not")   # right of the item selector
             progress()
             compare = ui.switch("Compare", value=False, on_change=lambda e: set_compare(e.value)) \
                 .tooltip("Every copy's answer to this item, one below the other; click one to grade it (v)")
@@ -909,7 +931,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             tool = (IconToggle(TOUCH_TOOLS, value="stamp", on_change=lambda e: pick_tool(e.value, look))
                     .props("size=lg").classes("omr-tools omr-groups-touch") if mode   # apart, not one bar (CSS above)
                     else IconToggle({**{k: (v, None) for k, v in TOOLS.items()}, **{"finger": LOOK_TOOLS["finger"]}},
-                                    value="X", on_change=lambda e: (state.update(tool=e.value), tell_tool(e.value))
+                                    value=state["tool"],
+                                    on_change=lambda e: (state.update(tool=e.value), tell_tool(e.value), remember_view())
                                     ).classes("omr-groups-pc").tooltip("No tool: finger (a click on the page's background)"))
             look = None
             ui.button(icon="undo", on_click=lambda: undo_mark()).props("flat dense" + big) \
@@ -953,7 +976,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             info_look(state["copy"] is not None and g.answer_status(db(), state["copy"], it) == "done")
             # the item's error budget and weight, for every copy (as in Overview), in place of the
             # label's figures; a click or key in a box doesn't fold the card
-            with box.add_slot("header"), ui.row().classes("items-center gap-4 w-full no-wrap"):
+            with box.add_slot("header"), ui.row().classes("items-center gap-4 w-full no-wrap min-w-0 overflow-hidden"):
                 ui.label(f"{it.label}: question and solution")
                 ui.number("Error budget", value=it.error_budget, min=1, step=1,
                           on_change=lambda e: set_item_param("error_budget", e.value)) \
@@ -963,9 +986,11 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                                                 on_change=lambda e: set_item_param("weight", e.value)) \
                     .props("dense debounce=700").classes("w-20").tooltip("The weight of this item in the total, for every copy") \
                     .on("click.stop", lambda: None).on("keyup.stop", lambda: None)
-                if not mode and it.solution:   # folded, on the PC (not touch): the solution on one line
+                # folded, on the PC (not touch): the solution on one line, cut with an ellipsis (it starts 0 wide,
+                # basis-0, so it never pushes the card wider)
+                if not mode and it.solution:
                     ui.html(solution_line_html(db().db, it.solution), sanitize=False) \
-                        .classes("text-sm text-green-9 truncate min-w-0 grow") \
+                        .classes("text-sm text-green-9 truncate min-w-0 flex-1 basis-0") \
                         .tooltip(it.solution).mark("solution-line") \
                         .bind_visibility_from(box, "value", backward=lambda opened: not opened)
             with ui.row().classes("w-full no-wrap gap-6"):
@@ -1094,8 +1119,12 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     # transcription and comment as a pair: each box grows with its content; the pair is one
                     # item of the wrapping row (it goes below the image as a whole), its columns stacking
                     # only when the window is narrower than both
-                    side = "w-72" if mode else "w-[27rem]"   # the text columns: wider on the desktop
-                    with ui.row().classes("gap-4 items-start" + ("" if ai_tools() else " grow")):   # no comment box: the inputs widen, beside the image
+                    # the text columns: on the desktop they share the width left beside the image (flex-1, at least
+                    # 20rem each; the pair goes below the image as a whole when 2 x 20rem don't fit)
+                    side = "w-72" if mode else "flex-1 min-w-[20rem]" if not view.gaps else "w-[27rem]"
+                    flexible = not mode and not view.gaps   # (a gap list keeps its own layout)
+                    with ui.row().classes("gap-4 items-start" + (" grow " + ("min-w-[42rem]" if ai_tools() else "min-w-[22rem]")
+                                                                 if flexible else "" if ai_tools() else " grow")):
                         if view.gaps:   # a fill the gaps: each gap's transcription beside its solution
                             gap_list(copy, it, view, buttons, retouch)
                         elif not view.sketch:   # a drawing: commented from its image, not transcribed
@@ -1107,11 +1136,13 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                                                        db(), copy, it, view.n, e.value or "")
                                                    ).classes("w-full text-sm font-mono") \
                                     .props("outlined dense autogrow")
+                                highlight_selector = highlighted(it, tbox)
                                 with ui.row().classes("items-center gap-1"):
                                     buttons.append(ui.button("Transcribe", icon="subject",
                                                              on_click=lambda view=view: transcribe_one(copy, it, view)
                                                              ).props("flat dense"))
                                     copy_button(lambda tbox=tbox: tbox.value)
+                                    highlight_selector()
                         if ai_tools():   # the comment box and its buttons: shown by the AI comment tools switch
                             with ui.column().classes(f"{side} gap-1"):
                                 ui.label("Comment (placed with the Comment tool)").classes("text-xs text-grey-7")
@@ -1148,6 +1179,30 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 ui.button("Type the score" if manual is None else "Remove the score", icon="bolt",
                           on_click=lambda: toggle_manual(copy, it, refresh_answer)) \
                     .props("outline color=primary").tooltip("The manual score (d)")
+
+    def highlighted(it: g.Item, tbox: ui.textarea, tall: bool = False) -> Callable[[], None]:
+        """Syntax highlighting for a transcription box: a CodeMirror twin of `tbox`, shown in its place while the
+        question's language (TRANSCRIPTION_LANGUAGE) is not Off. `tbox` stays the field everything reads and saves; the
+        two are kept equal. Returns what adds the language selector, to call in the row of buttons."""
+        lang = TRANSCRIPTION_LANGUAGE.get(it.key, "")
+        twin = ui.codemirror(tbox.value or "", language=lang or None, line_wrapping=True,
+                             on_change=lambda e: tbox.set_value(e.value or "") if (e.value or "") != (tbox.value or "")
+                             else None).classes("w-full omr-trans" + (" omr-trans-tall" if tall else ""))
+        twin.set_visibility(bool(lang))
+        tbox.set_visibility(not lang)
+        tbox.on_value_change(lambda e: twin.set_value(e.value or "") if (e.value or "") != (twin.value or "") else None)
+
+        def chosen(value: str | None) -> None:
+            TRANSCRIPTION_LANGUAGE[it.key] = value or ""
+            twin.set_language(value or None)
+            twin.set_visibility(bool(value))
+            tbox.set_visibility(not value)
+
+        def selector() -> None:
+            ui.select(HIGHLIGHT_LANGUAGES, value=lang, on_change=lambda e: chosen(e.value)) \
+                .props("dense borderless options-dense").classes("w-28 text-xs").mark("highlight-language") \
+                .tooltip("Syntax highlighting of the transcription (kept for this question until the app restarts)")
+        return selector
 
     def copy_button(text) -> ui.button:
         """An icon-only button right of a Transcribe button: `text()`, the transcription shown, goes to the clipboard."""
@@ -1248,10 +1303,12 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                                             on_change=lambda e: g.edit_transcription(db(), copy, it, view.n, e.value or "")
                                             ).classes("w-full text-sm font-mono") \
                                     .props('outlined dense autogrow input-style="min-height: 12rem; max-height: 40vh"')
+                                highlight_selector = highlighted(it, page_box, tall=True)
                                 with ui.row().classes("items-center gap-1"):
                                     buttons.append(ui.button("Transcribe", icon="subject",
                                                              on_click=lambda: transcribe_one(copy, it, view)).props("flat dense"))
                                     copy_button(lambda: page_box.value)
+                                    highlight_selector()
                 if not last and ai_tools():
                     ui.label("The comment is on the last page.").classes("text-xs text-grey-7")
                 if last and ai_tools():   # the comment: shown by the AI comment tools switch
@@ -1371,11 +1428,11 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     state["dragged_at"] = time.monotonic()   # the click that follows a drag is not a tap
                     use_tool(copy, it, view, *start, host, end=(e.image_x, e.image_y))
             elif time.monotonic() - state.get("dragged_at", -9.0) > 0.5:
-                use_tool(copy, it, view, e.image_x, e.image_y, host)
+                use_tool(copy, it, view, e.image_x, e.image_y, host, shift=e.shift, image=e.sender)
         return handle
 
     def use_tool(copy: int, it: g.Item, view: View, px: float, py: float, host=None,
-                 end: tuple[float, float] | None = None) -> None:
+                 end: tuple[float, float] | None = None, shift: bool = False, image=None) -> None:
         """A tap on an answer at (px, py) of its image, in Grading or Compare: the chosen tool.
         `host` is the element holding the image (the live comment box goes in it). `end`: where a drag
         from (px, py) was released (X and ~: a dashed segment, the mark at its middle)."""
@@ -1393,7 +1450,17 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 return
             segment = (x, y, *view.to_page(*end)) if end is not None else None
             done(("mark", g.add_mark(db(), copy, it, view.page, x, y, state["tool"], segment)))
-            redraw(copy)
+            if shift and end is None and host is not None:
+                # Shift+tap: the mark and, to the right of it, the box of an inline comment. The mark is drawn at
+                # once on the image (its overlay, in place: the answer isn't rebuilt, the box lives in it); the
+                # rest of the answer (score, bars) is drawn again when the box closes, kept or cancelled
+                if image is not None:
+                    store = db()
+                    image.set_content(svg_overlay(view, g.shown_marks(store, copy, it), g.comments_of(store, copy, it),
+                                                  g.handwriting_of(store, copy, it)))
+                live_comment(copy, it, view, x + MARK_COMMENT_DX_MM, y - MARK_COMMENT_DY_MM, host, redraw_always=True)
+            else:
+                redraw(copy)
         elif state["tool"] in ("comment", "note"):
             near = [c for c in g.comments_of(db(), copy, it)
                     if c["page"] == view.page and abs(c["x"] - x) + abs(c["y"] - y) < 6]
@@ -1460,6 +1527,23 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                         .mark("gap-bar-tick"):
                     ui.icon("check").style(f"color: {TICK_GREEN}; font-size: 1.4rem; font-weight: bold")
         state["gap_bar"] = bar
+        # a click anywhere outside the bar closes it (the image's own clicks close it too, in use_tool)
+        ui.run_javascript(f"""
+            const close = (ev) => {{
+              const bar = document.getElementById('c{bar.id}');
+              if (bar && bar.contains(ev.target)) return;
+              document.removeEventListener('pointerdown', close, true);
+              emitEvent('gap_bar_outside', {{id: {bar.id}}});
+            }};
+            setTimeout(() => document.addEventListener('pointerdown', close, true), 0);
+        """)
+
+    def outside_gap_bar(e) -> None:
+        """A click outside the bar (JS above): closes it, if it is still the bar that was open."""
+        bar = state.get("gap_bar")
+        if bar is not None and bar.id == e.args.get("id"):
+            close_gap_bar()
+    ui.on("gap_bar_outside", outside_gap_bar)
 
     def redraw(copy: int) -> None:
         """After a change on `copy`: in Compare only its row, else the answer and its header."""
@@ -1510,8 +1594,9 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
 
         def tapped(c: int, view: View, e) -> None:
             state["copy"] = c   # the copy worked on: undo, and the one shown on leaving Compare
-            fx, fy = e.args
-            use_tool(c, it, view, fx * view.w * PX_PER_MM, fy * view.sh * PX_PER_MM, e.sender)
+            fx, fy, *modifiers = e.args   # the browser adds whether Shift was held
+            use_tool(c, it, view, fx * view.w * PX_PER_MM, fy * view.sh * PX_PER_MM, e.sender,
+                     shift=bool(modifiers and modifiers[0]))
 
         def switched(c: int, what: str, on: bool) -> None:
             state["copy"] = c
@@ -1586,9 +1671,23 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                             .style("max-width: 100%").classes("cursor-crosshair omr-answer-image").mark(f"figure-{c}") \
                             .on("click", lambda e, view=view: tapped(c, view, e),
                                 js_handler="(e) => { const r = e.currentTarget.getBoundingClientRect(); "
-                                           "emit((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); }")
+                                           "emit((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, e.shiftKey); }")
             row()
             state["compare_rows"][c] = row
+
+        def confirm_all() -> None:
+            """Confirms every answer shown that can be confirmed and isn't yet (as each row's Confirm switch)."""
+            store = db()
+            todo = [c for c in cs if scanned(store, c, it) and g.can_confirm(store, c, it)
+                    and g.sheet_score(store, c, [it]).status[it.key] != "done"]
+            for c in todo:
+                state["copy"] = c
+                g.set_done(store, c, it, True)
+                redraw(c)
+            ui.notify(f"{len(todo)} answer{'s' * (len(todo) != 1)} confirmed", type="positive")
+        with ui.row().classes("w-full max-w-7xl justify-end pb-3"):   # after the last answer
+            ui.button("Confirm all", icon="done_all", on_click=confirm_all).props("outline color=positive") \
+                .mark("compare-confirm-all")
 
     def answer_figure(view: View, marks, comments, hands, width: str):
         """The answer image with its marks and comments drawn over it, read-only, `width` wide."""
@@ -1833,10 +1932,13 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         tool.set_value("comment")
         ui.notify("Click on the answer where the comment goes", timeout=2500)
 
-    def live_comment(copy: int, it: g.Item, view: View, x: float, y: float, host, existing=None) -> None:
+    def live_comment(copy: int, it: g.Item, view: View, x: float, y: float, host, existing=None,
+                     redraw_always: bool = False) -> None:
         """An inline comment written on the image, like a text area on a slide: a box at the click
         (the comment's place for an existing one), Enter or leaving it saves, Escape cancels. A
-        comment sent by the box beside the Auto comment doesn't come here (use_tool puts it as it is)."""
+        comment sent by the box beside the Auto comment doesn't come here (use_tool puts it as it is).
+        `redraw_always`: the answer is drawn again when the box closes, even cancelled (a mark was placed
+        with it, Shift+tap)."""
         if existing:
             x, y = existing["x"], existing["y"]
         px, py = view.to_px(x, y)
@@ -1937,6 +2039,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 dialog.close()
             (box if mode else wrap).delete()   # on the image: the box with its matches
             if not (save and text):
+                if redraw_always:
+                    redraw(copy)
                 return
             g.remember_comment(RECENT_COMMENTS, text, origin["text"])
             if existing:
@@ -2123,6 +2227,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         if not e.action.keydown or state.get("shortcuts_open") or state.get("locked") or client.id in PAUSED:
             return
         key = str(e.key.name if hasattr(e.key, "name") else e.key)
+        if e.action.repeat and not key.startswith("Arrow"):
+            return   # a key held down repeats only the arrows: a shortcut acts once per press
         if (e.modifiers.ctrl or e.modifiers.meta) and not e.modifiers.alt and not e.modifiers.shift and key in ("z", "Z"):
             undo_mark()   # Ctrl+Z (⌘Z): like the Undo button (not in a text box: ui.keyboard skips those)
         elif e.modifiers.ctrl or e.modifiers.meta or e.modifiers.alt:
@@ -2191,7 +2297,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     # to the image as shown
     ui.add_body_html(f"""<script>
     (() => {{
-      window.omrTool = '{"stamp" if mode else "X"}';
+      window.omrTool = '{state["tool"]}';
       const ghost = document.createElement('div');
       ghost.style.cssText = 'position: fixed; pointer-events: none; opacity: 0.5; display: none; z-index: 9000';
       document.addEventListener('DOMContentLoaded', () => document.body.appendChild(ghost));
@@ -2228,7 +2334,9 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         }}
         return hit;
       }};
-      document.addEventListener('pointermove', e => {{
+      // X or ~ with Shift held: the mark and, beside it, the comment the click will also open (use_tool)
+      const withComment = {{x: {MARK_COMMENT_DX_MM * PX_PER_MM:.1f}, y: {-MARK_COMMENT_DY_MM * PX_PER_MM:.1f}}};
+      const show = (e, shift) => {{
         const hit = overGap(e);
         const area = !hit && e.pointerType != 'touch' && e.buttons == 0 && shapes[window.omrTool]
                      && e.target.closest && e.target.closest('.omr-answer-image');
@@ -2236,9 +2344,17 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         if (!img || !img.naturalWidth) {{ ghost.style.display = 'none'; return; }}
         const k = area.getBoundingClientRect().width / img.naturalWidth, half = 100 * k;
         const shape = shapes[window.omrTool];
-        ghost.innerHTML = `<svg width="${{2 * half}}" height="${{2 * half}}" viewBox="-100 -100 200 200" style="overflow: visible">${{typeof shape == 'function' ? shape() : shape}}</svg>`;
+        let drawn = typeof shape == 'function' ? shape() : shape;
+        if (shift && ['X', '~'].includes(window.omrTool))
+          drawn += `<g transform="translate(${{withComment.x}}, ${{withComment.y}})">${{shapes.comment()}}</g>`;
+        ghost.innerHTML = `<svg width="${{2 * half}}" height="${{2 * half}}" viewBox="-100 -100 200 200" style="overflow: visible">${{drawn}}</svg>`;
         Object.assign(ghost.style, {{display: 'block', left: (e.clientX - half) + 'px', top: (e.clientY - half) + 'px'}});
-      }});
+      }};
+      let lastMove = null;
+      document.addEventListener('pointermove', e => {{ lastMove = e; show(e, e.shiftKey); }});
+      // Shift pressed or released without the mouse moving: the preview changes at once
+      for (const type of ['keydown', 'keyup'])
+        document.addEventListener(type, e => {{ if (e.key == 'Shift' && lastMove) show(lastMove, e.type == 'keydown'); }});
       document.addEventListener('pointerleave', () => {{ ghost.style.display = 'none'; }});
       // X and ~: while the button is down and the pointer moves over an answer, the dashed segment
       // that will be traced (an overlay on the screen, not the SVG: the mark is placed on release)
@@ -2402,6 +2518,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             ui.switch("Show names", value=state["names"], on_change=names)
 
     settings_footer(on_display=refresh_answer, grading=True, extra=filters, touch=bool(mode))
+    if back.get("compare"):   # left in Compare: back in it (its switch needs the footer's Hide confirmed, built above)
+        compare.set_value(True)
 
 
 def grading_lock(client, state: dict, refresh_answer: Callable[[], None]) -> None:

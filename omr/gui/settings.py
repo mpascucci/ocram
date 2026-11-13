@@ -55,7 +55,10 @@ HTML_NAMES = {"id": "Student ID", "token": "Token"}   # the HTML pages' file nam
 IDENT_FILTERS = {"to_confirm": "To confirm", "confirmed": "Confirmed", "all": "All"}
 DEFAULTS = {"display": "real", "quality": "original",
             "stats_grader": "", "stats_hardware": "",   # the grading statistics' export dialog: remembered
-            "transcribe_model": "qwen3.5:4b", "transcribe_timeout": 120, "transcribe_tokens": 1024,
+            "transcribe_model": "qwen3.5:4b", "transcribe_timeout": 10, "transcribe_tokens": 1024,
+            # the batch (Transcribe all): after 3 answers of a question the timeout is estimated from their times
+            # (ident.estimate_timeout; transcribe_timeout serves until then); reset for each question
+            "transcribe_auto_timeout": True,
             "comment_model": "qwen2.5-coder:3b", "comment_timeout": 10, "comment_tokens": 200,
             "comment_variety": 0.7,   # the model's temperature, 0-1: 0 the same comment at each click
                                       # (transcription and identification stay at 0)

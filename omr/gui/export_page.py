@@ -302,7 +302,7 @@ def export_page() -> None:
                     ui.label("Format").classes("text-sm")
                     ui.toggle(settings.EXPORT_FORMATS, value=CTX.settings["export_format"],
                               on_change=lambda e: option("export_format", e.value)).props("dense no-caps") \
-                        .tooltip("OpenOffice: an OpenDocument spreadsheet (.ods), also for LibreOffice")
+                        .mark("export-format").tooltip("OpenOffice: an OpenDocument spreadsheet (.ods), also for LibreOffice")
                 with ui.column().classes("gap-0") as book_options:   # a workbook's sheets: not with CSV
                     check("Letter grades in a separate sheet", "export_grade_sheet")
                     check("Charts sheet", "export_plots", "The statistics of the scores, the chart of their distribution and "
@@ -316,7 +316,8 @@ def export_page() -> None:
                 ui.label("Annotated PDFs for students").classes("font-bold") \
                     .tooltip("One PDF per student: the scanned pages with the marks, the points and the comments")
                 with ui.column().classes("gap-0"):
-                    check("Add percent score", "export_percent_pdfs", "The total as a percent beside the points")
+                    check("Add percent score", "export_percent_pdfs", "The total as a percent beside the points") \
+                        .mark("export-percent-pdfs")
                     check("Add letter grades", "export_grade_pdfs")
                 export_button(False, True)
 
@@ -331,9 +332,6 @@ def export_page() -> None:
                          ).classes("text-sm text-grey-7")
                 with ui.row().classes("w-full items-center"):
                     ui.space()
-                    ui.button("Open", icon="picture_as_pdf",
-                              on_click=lambda: open_path(out / BOOKMARKS_PDF) if (out / BOOKMARKS_PDF).exists()
-                              else ui.notify("No bookmarks PDF exported yet")).props("outline").mark("open-bookmarks")
                     bookmarks_button = ui.button("Export", icon="download", on_click=lambda: bookmarks_start()) \
                         .mark("export-bookmarks")
                     if not n_marked:   # not blocked by unfinished grading: a working document, graded so far
@@ -343,7 +341,6 @@ def export_page() -> None:
                 # both at once, with the choices above
                 ui.separator()
                 ui.label("All documents").classes("font-bold")
-                ui.label(f"Documents are exported in {out}").classes("text-sm text-grey-7")
                 export_button(True, True)
         with ui.tab_panel(html_tab).classes("p-0 pt-4"):
             # the HTML pages, one per student: opened in a browser, with or without a password

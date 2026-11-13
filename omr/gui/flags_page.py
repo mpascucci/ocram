@@ -19,7 +19,7 @@ FLAG_INFO = {
     "duplicate": ("Duplicate page", "a page of a copy scanned more than once: keep one scan"),
     "missing-page": ("Missing page", "a page of a copy with no scan: find it and scan it"),
     "scan-problem": ("Scan problem", "the page could only be straightened approximately: answers may be cut off; "
-                                     "scan it again (the better scan is used)"),
+                                     "scan it again, then keep the better scan in the duplicate flag"),
 }
 
 
@@ -29,11 +29,21 @@ def flags_page() -> None:
     header("Flags")
     if not need_work():
         return
-    ui.label("Problems with the scanned pages. A flag to resolve stays open until its cause is gone or you resolve "
-             "it; resolved flags stay listed, in green, and can be changed. Warnings go away only with a new scan "
+    ui.label("This page displays possible problems with the scanned pages. A flag to resolve stays open until its cause is gone or you resolve "
+             "it; resolved flags stay listed, and can be changed. Warnings go away only with a new scan "
              "of the page.").classes("text-grey-7")
     stats.record(db(), "shown")
     n_pages = CTX.layout.n_pages
+
+    toggled: set = set()   # the flags whose card the user folded or unfolded (kind, copy, page, page id), kept while the page is open
+
+    def update_flags() -> None:
+        """The page flags checked again from the pages as they are now."""
+        db().recompute_page_flags(n_pages)
+        flag_list.refresh()
+        ui.notify("Flags updated")
+    ui.button("Update flags", icon="refresh", on_click=update_flags).props("outline").mark("update-flags") \
+        .tooltip("Check the flags again from the scanned pages as they are now")
 
     def changed(message: str, dialog) -> None:
         """After a change in a dialog: flags recomputed, the message shown (before closing: the
@@ -125,14 +135,23 @@ def flags_page() -> None:
         """A flag: a red cross while open, an orange sign for a warning, a green tick once resolved."""
         name, explanation = FLAG_INFO.get(f["kind"], (f["kind"], ""))
         warning = f["kind"] in WARNINGS
+        key = (f["kind"], f["copy"], f["page"], f["page_id"])
+        # a collapsed card: the badge, the title and the buttons only; resolved flags start collapsed
+        folded = bool(f["resolved"]) != (key in toggled)
+
+        def fold() -> None:
+            toggled.symmetric_difference_update({key})
+            flag_list.refresh()
         with ui.card().classes("w-full max-w-5xl"):
             with ui.row().classes("items-center w-full no-wrap gap-3"):
+                ui.button(icon="chevron_right" if folded else "expand_more", on_click=fold) \
+                    .props("flat dense round size=sm").tooltip("Show the details" if folded else "Hide the details")
                 # the page at a glance (blank, upside down...); a click opens it in the system's viewer
-                image = flag_image(f)
+                image = None if folded else flag_image(f)
                 if image:
                     ui.image(thumbnail(image)).classes("w-[70px] shrink-0 border cursor-pointer") \
                         .on("click", lambda: open_scan(f)).tooltip("Open the page")
-                else:
+                elif not folded:
                     ui.label("not scanned").classes("w-[70px] h-[99px] shrink-0 border bg-grey-3 text-xs "
                                                     "text-grey-7 flex items-center justify-center")
                 if f["resolved"]:
@@ -143,7 +162,8 @@ def flags_page() -> None:
                     ui.icon("cancel", color="negative", size="sm")
                 with ui.column().classes("grow gap-0"):
                     ui.label(f"{name}: {explanation}").classes("font-bold" if not f["resolved"] else "")
-                    ui.label(f["message"]).classes("text-sm text-grey-8")
+                    if not folded:
+                        ui.label(f["message"]).classes("text-sm text-grey-8")
                 if f["page_id"] and f["kind"] in ("unrecognised", "scan-problem"):
                     ui.button("Open", icon="open_in_new", on_click=lambda: open_scan(f)).props("flat dense")
                 if not warning:
@@ -152,21 +172,27 @@ def flags_page() -> None:
     @ui.refreshable
     def flag_list() -> None:
         flags = db().flags()
-        to_resolve = [f for f in flags if f["kind"] not in WARNINGS]
-        warnings = [f for f in flags if f["kind"] in WARNINGS]
-        ui.label("To resolve").classes("text-lg font-bold mt-2")
-        if not any(not f["resolved"] for f in to_resolve):
-            ui.label("No open flags.").classes("text-positive")
-        for f in to_resolve:
-            flag_card(f)
-        ui.label("Warnings").classes("text-lg font-bold mt-4")
-        if warnings:
-            ui.label("To clear one, scan the page again and put the new file in the scans folder, next to the "
-                     "others (don't remove the old scan files), then run Read in Scan and read.").classes(
-                "text-sm text-grey-7")
-        else:
-            ui.label("No warnings.").classes("text-positive")
-        for f in warnings:
-            flag_card(f)
+        to_resolve = [f for f in flags if f["kind"] not in WARNINGS and not f["resolved"]]
+        warnings = [f for f in flags if f["kind"] in WARNINGS and not f["resolved"]]
+        resolved = [f for f in flags if f["resolved"]]   # below the other two sections
+
+        def section(title: str, color: str, items: list) -> None:
+            """A section as in Identification: a coloured dot and the title with its count; none without items."""
+            if not items:
+                return
+            with ui.row().classes("items-center gap-3 mt-3"):
+                ui.icon("circle", color=color, size="xs")
+                ui.label(f"{title} ({len(items)})").classes("text-lg font-bold")
+            if title == "Warnings":
+                ui.label("To clear one, scan the page again and put the new file in the scans folder, next to the "
+                         "others (don't remove the old scan files), then run Read in Scan and read; the two scans "
+                         "raise a duplicate flag: keep the better one there.").classes("text-sm text-grey-7")
+            for f in items:
+                flag_card(f)
+        if not to_resolve and not warnings:
+            ui.label("No open flags.").classes("text-positive mt-3")
+        section("To resolve", "negative", to_resolve)
+        section("Warnings", "orange", warnings)
+        section("Resolved", "positive", resolved)
 
     flag_list()

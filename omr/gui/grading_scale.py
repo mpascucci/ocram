@@ -198,7 +198,8 @@ class DragPlot(Element, component="drag_plot.js"):
         self.update()
 
 
-PLOT_W, PLOT_H = 420, 230              # the grading plot, in px
+PLOT_W, PLOT_H = 420, 230              # the plots of a curve, in px
+PLOT_VW, PLOT_VH = 170, 230            # the scale plot (vertical), in px
 
 
 PLOT_INK, PLOT_MUTED, PLOT_BAR = "#37474f", "#90a4ae", "#1565c0"   # text and lines; the data (section blue)
@@ -221,60 +222,69 @@ def grade_color(rank: float, lightness: float = 0.6) -> str:
     return f"#{round(r * 255):02x}{round(g_ * 255):02x}{round(b * 255):02x}"
 
 
-def grading_svg(spec: dict, scores: dict | None) -> str:
-    """A grade scale as a picture: a colour bar from 0 to 100%, red (the lowest letter) to green, the
-    sheets' scores as ticks below (every sheet, as its letter: the answers to grade count 0), its
-    boundaries to drag (the plot of a curve: to rebuild, TO_DO)."""
+def grading_svg(spec: dict, scores: dict | None, full: bool = False) -> str:
+    """A grade scale as a vertical picture: a colour bar from 0 (bottom) to 100% (top), red (the lowest
+    letter) to green, the letters beside it, the sheets' scores as ticks (every sheet, as its letter: the
+    answers to grade count 0), its boundaries to drag up and down (the plot of a curve: to rebuild, TO_DO)."""
     percents = [s.graded_percent for s in scores.values()] if scores else []
     top = max([100.0] + [p for p in percents if p > 100])
-    left, right, base = 28, PLOT_W - 10, PLOT_H - 28
-
-    def x(p: float) -> float:
-        return left + (right - left) * p / top
-
-    # the axis for the lines dragged in the browser (drag_plot.js): pixels of 0 and of `top`
-    # as wide as its place, keeping its proportions (up to a height)
-    out = [f'<svg class="omr-plot" width="100%" viewBox="0 0 {PLOT_W} {PLOT_H}" style="display: block; max-height: 360px" '
-           f'font-family="sans-serif" font-size="11" data-x0="{left}" data-x1="{right}" data-top="{top:g}">']
-
-    def draggable(key: str, value: float, low: float, high: float, y_top: float, y_bottom: float,
-                  drawn: str) -> str:
-        """`drawn` (a line, its label) to drag sideways between `low` and `high`, with a wider
-        invisible line to catch the pointer."""
-        return (f'<g data-drag="{key}" data-value="{value:g}" data-min="{low:g}" data-max="{high:g}" '
-                f'style="cursor: ew-resize">{drawn}<line x1="{x(value):.1f}" y1="{y_top}" x2="{x(value):.1f}" '
-                f'y2="{y_bottom}" stroke="#000" stroke-opacity="0" stroke-width="12"/>'
-                f'<title>drag to move</title></g>')
-    for p in range(0, int(top) + 1, 10):   # the axis: 0 to 100 %
-        out.append(f'<line x1="{x(p):.1f}" y1="{base}" x2="{x(p):.1f}" y2="{base + 4}" stroke="{PLOT_MUTED}"/>'
-                   f'<text x="{x(p):.1f}" y="{base + 16}" text-anchor="middle" fill="{PLOT_MUTED}">{p}</text>')
-    out.append(f'<line x1="{left}" y1="{base}" x2="{right}" y2="{base}" stroke="{PLOT_MUTED}"/>'
-               f'<text x="{right}" y="{base + 27}" text-anchor="end" fill="{PLOT_MUTED}">score %</text>')
     scale = grades.parse(spec["grade_scale"])
-    y0, y1 = base - 125, base - 70
-    labels = []
+    # the axis starts 10% under the F threshold (where F begins: the lowest boundary); the full plot: at 0
+    bottom = 0.0 if full or len(scale) < 2 else max(0.0, scale[-2][1] - 10)
+    y_top, y_base = 22, PLOT_VH - 8        # the pixels of `top` and of `bottom`
+    axis_x, bar_x0, bar_x1 = 38, 46, 76    # the axis, the colour bar
+
+    def y(p: float) -> float:   # a score under the axis is drawn at its bottom
+        return y_base - (y_base - y_top) * (max(p, bottom) - bottom) / (top - bottom)
+
+    # the axis for the lines dragged in the browser (drag_plot.js): pixels of `bottom` and of `top`, vertical;
+    # a height of 28.8rem (at least 16rem), as wide as its proportions give
+    out = [f'<svg class="omr-plot" viewBox="0 0 {PLOT_VW} {PLOT_VH}" '
+           f'style="display: block; height: 28.8rem; min-height: 16rem; width: auto" '
+           f'font-family="sans-serif" font-size="11" data-vertical="1" data-y0="{y_base}" data-y1="{y_top}" '
+           f'data-bottom="{bottom:g}" data-top="{top:g}">']
+
+    def draggable(key: str, value: float, low: float, high: float, drawn: str) -> str:
+        """`drawn` (a line) to drag up and down between `low` and `high`, with a wider invisible
+        line to catch the pointer."""
+        return (f'<g data-drag="{key}" data-value="{value:g}" data-min="{low:g}" data-max="{high:g}" '
+                f'style="cursor: ns-resize">{drawn}<line x1="{bar_x0 - 4}" y1="{y(value):.1f}" x2="{bar_x1 + 4}" '
+                f'y2="{y(value):.1f}" stroke="#000" stroke-opacity="0" stroke-width="12"/>'
+                f'<title>drag to move</title></g>')
+    for p in range(-(-int(bottom) // 10) * 10, int(top) + 1, 10):   # the axis, a tick every 10 %
+        out.append(f'<line x1="{axis_x - 4}" y1="{y(p):.1f}" x2="{axis_x}" y2="{y(p):.1f}" stroke="{PLOT_MUTED}"/>'
+                   f'<text x="{axis_x - 7}" y="{y(p) + 4:.1f}" text-anchor="end" fill="{PLOT_MUTED}">{p}</text>')
+    out.append(f'<line x1="{axis_x}" y1="{y_top}" x2="{axis_x}" y2="{y_base}" stroke="{PLOT_MUTED}"/>'
+               f'<text x="6" y="11" fill="{PLOT_MUTED}">score %</text>')
+    labels, colors = [], {}   # the letters, and the colour of each one's band
     for k, (name, low) in enumerate(scale):
         high = top if k == 0 else scale[k - 1][1]
         low = max(0.0, min(low, top)) if k < len(scale) - 1 else 0.0
         if high <= low:
             continue
         # from red (the lowest letter) to green (the highest)
-        out.append(f'<rect x="{x(low):.1f}" y="{y0}" width="{max(0.0, x(high) - x(low) - 1):.1f}" '
-                   f'height="{y1 - y0}" fill="{grade_color(1 - k / max(1, len(scale) - 1))}">'
+        colors[name] = grade_color(1 - k / max(1, len(scale) - 1))
+        out.append(f'<rect x="{bar_x0}" y="{y(high):.1f}" width="{bar_x1 - bar_x0}" '
+                   f'height="{max(0.0, y(low) - y(high)):.1f}" fill="{colors[name]}">'
                    f'<title>{html.escape(name)}: from {low:g}%</title></rect>')
-        labels.append(((x(low) + x(high)) / 2, name))
-    for lx, name, row in staggered(labels):   # above the bar, on more rows where they are close
-        out.append(f'<text x="{lx:.1f}" y="{y0 - 6 - 13 * row}" text-anchor="middle" fill="{PLOT_INK}" '
-                   f'font-weight="bold">{html.escape(name)}</text>')
+        labels.append(((y(low) + y(high)) / 2, name))
+    for ly, name, row in staggered(labels, 13):   # right of the bar, in more columns where they are close
+        lx, tip = bar_x1 + 24 + 22 * row, bar_x1 + 2
+        out.append(f'<text x="{lx}" y="{ly + 4:.1f}" fill="{colors[name]}" '
+                   f'font-size="9.9" font-weight="bold">{html.escape(name)}</text>'
+                   # a tiny arrow from the letter to the middle of its area
+                   f'<line x1="{lx - 3}" y1="{ly:.1f}" x2="{tip + 4}" y2="{ly:.1f}" stroke="{colors[name]}"/>'
+                   f'<polygon points="{tip},{ly:.1f} {tip + 5},{ly - 2.5:.1f} {tip + 5},{ly + 2.5:.1f}" '
+                   f'fill="{colors[name]}"/>')
     # each boundary between two letters, to drag between its neighbours (the last letter starts at 0)
     for k, (name, low) in enumerate(scale[:-1]):
         if 0 < low < top:
             high = scale[k - 1][1] if k else top
-            out.append(draggable(f"scale:{k}", low, scale[k + 1][1] + 0.1, high - 0.1, y0 - 4, y1 + 4,
-                                 f'<line x1="{x(low):.1f}" y1="{y0 - 4}" x2="{x(low):.1f}" y2="{y1 + 4}" '
-                                 f'stroke="{PLOT_INK}" stroke-width="2"/>'))
-    for p in percents:   # each sheet, under the bar
-        out.append(f'<line x1="{x(p):.1f}" y1="{y1 + 4}" x2="{x(p):.1f}" y2="{y1 + 14}" stroke="{PLOT_INK}"/>')
+            out.append(draggable(f"scale:{k}", low, max(scale[k + 1][1] + 0.1, bottom), high - 0.1,
+                                 f'<line x1="{bar_x0 - 4}" y1="{y(low):.1f}" x2="{bar_x1 + 4}" y2="{y(low):.1f}" '
+                                 f'stroke="{PLOT_INK}" stroke-width="1.5"/>'))
+    for p in percents:   # each sheet, beside the bar
+        out.append(f'<line x1="{bar_x1 + 4}" y1="{y(p):.1f}" x2="{bar_x1 + 14}" y2="{y(p):.1f}" stroke="{PLOT_INK}"/>')
     out.append("</svg>")
     return "".join(out)
 
@@ -429,12 +439,18 @@ def grading_editor(spec: dict, on_change: Callable[[dict], None], scores: dict |
     then the histogram of the scores)."""
     spec = dict(spec)
     drawn: dict = {}   # the plot beside the settings, drawn again at each change
+    full_plot = {"on": False}   # the scale plot's axis from 0% (not kept: the plot opens zoomed again)
+
+    def full_changed(on: bool) -> None:
+        full_plot["on"] = on
+        if "plot" in drawn:
+            drawn["plot"].set_svg(grading_svg(spec, scores, on))
 
     def set_value(key: str, value) -> None:
         spec[key] = value
         on_change(dict(spec))
         if "plot" in drawn:
-            drawn["plot"].set_svg(grading_svg(spec, scores))
+            drawn["plot"].set_svg(grading_svg(spec, scores, full_plot["on"]))
         if "curve" in drawn:
             drawn["curve"].set_svg(curve_svg(spec))
             if "histogram" in drawn:
@@ -446,15 +462,15 @@ def grading_editor(spec: dict, on_change: Callable[[dict], None], scores: dict |
         width (a scale: its colour bar, its boundaries to drag; a curve: two plots, not interactive)."""
         scale = spec["grade_method"] == "scale"
         drawn.clear()
-        ui.label("Fixed thresholds: each letter from its lowest percentage up." if scale else
-                 "On a curve: the hard thresholds first, then each letter takes its share of the other "
-                 "students, best first (equal scores: the same letter). F only below its threshold.") \
-            .classes("text-sm text-grey-7")
+        if not scale:   # a scale needs no explanation
+            ui.label("Grade based on the exam result fixing the grades distribution.") \
+                .classes("text-sm text-grey-7")
         with ui.row().classes("w-full items-start gap-8 no-wrap"):
             with ui.column().classes("gap-2 shrink-0"):
                 if scale:
                     pairs_editor(spec["grade_scale"], lambda text: set_value("grade_scale", text), False)
                 else:
+                    ui.label("Rigid thresholds (outliers):").classes("text-sm text-grey-7")
                     with ui.row().classes("items-center gap-4"):
                         ui.number("A from", value=grades.number(spec["grade_a_from"], 95), min=0, step=1,
                                   suffix="%", on_change=lambda e: e.value is not None
@@ -462,9 +478,14 @@ def grading_editor(spec: dict, on_change: Callable[[dict], None], scores: dict |
                         ui.number("F below", value=grades.number(spec["grade_f_below"], 50), min=0, step=1,
                                   suffix="%", on_change=lambda e: e.value is not None
                                   and set_value("grade_f_below", f"{e.value:g}")).props("dense").classes("w-28")
+                    ui.label("Distribution shares:").classes("text-sm text-grey-7")
                     pairs_editor(spec["grade_shares"], lambda text: set_value("grade_shares", text), True)
             if scale:
-                drawn["plot"] = DragPlot(grading_svg(spec, scores), moved).classes("grow min-w-0")
+                with ui.column().classes("shrink-0 gap-1"):
+                    drawn["plot"] = DragPlot(grading_svg(spec, scores, full_plot["on"]), moved)
+                    ui.switch("Full plot", value=full_plot["on"], on_change=lambda e: full_changed(e.value)) \
+                        .props("dense").mark("full-plot") \
+                        .tooltip("The axis from 0%; off: from 10% under the F threshold")
             else:
                 with ui.column().classes("grow min-w-0 gap-1"):
                     ui.label("The shares on a Gaussian").classes("text-xs text-grey-7")

@@ -48,7 +48,7 @@ def settings_page() -> None:
         CTX.settings[key] = value
         settings.save(CTX.settings)
 
-    def model(key: str, label: str, none: bool = False, vision: bool = False) -> None:
+    def model(key: str, label: str, none: bool = False, vision: bool = False) -> ui.select:
         # the installed models (ollama list); a remembered one that is missing stays shown. `vision`: only the
         # models that can read images (Ollama says: /api/show), unless it doesn't say
         options = {m: m for m in installed}
@@ -212,9 +212,13 @@ def settings_page() -> None:
                                 "for 0.9834). More digits than the solution are accepted without this switch if "
                                 "they round to it (0.98341 for 0.9834). Needs the loose match for numbers.")
                             fewer.set_enabled(CTX.settings["loose_numbers"])
+                    comment_controls: list = []   # the comment group's controls, greyed out while the tools are off
                     if use == "comment":   # shows / hides the model's buttons and boxes in Grading
                         ui.switch("Enable AI comment tools", value=CTX.settings["ai_comment_tools"],
-                                  on_change=lambda e: save("ai_comment_tools", bool(e.value))
+                                  # (the list bound here: the loop makes a new one for each group)
+                                  on_change=lambda e, controls=comment_controls: (
+                                      save("ai_comment_tools", bool(e.value)),
+                                      [c.set_enabled(bool(e.value)) for c in controls])
                                   ).mark("ai-comment-tools").tooltip(
                             "Off: Grading shows no comment box and no Comment or Auto comment button (Transcribe stays). "
                             "Applies when Grading is opened again.")
@@ -228,7 +232,9 @@ def settings_page() -> None:
                                                            second.set_enabled(bool(e.value)))
                                       ).mark("ident-use-model2")
                         else:
-                            model(f"{use}_model", "Model", vision=use == "transcribe")
+                            chosen_model = model(f"{use}_model", "Model", vision=use == "transcribe")
+                            if use == "comment":
+                                comment_controls.append(chosen_model)
                         if use == "transcribe":
                             # original, 1/2, 1/3: the answer images are shrunk before they are sent to the model
                             settings_select("quality", "Image size for the model").classes("w-48")
@@ -236,9 +242,10 @@ def settings_page() -> None:
                             # the model's temperature: 0 the same comment at each click, up to 1 more varied
                             with ui.column().classes("gap-0 w-56"):
                                 ui.label("Variety").classes("text-xs text-grey-7")
-                                ui.slider(min=0, max=1, step=0.1, value=CTX.settings["comment_variety"],
-                                          on_change=lambda e: save("comment_variety", round(float(e.value), 1))
-                                          ).props("label")
+                                comment_controls.append(
+                                    ui.slider(min=0, max=1, step=0.1, value=CTX.settings["comment_variety"],
+                                              on_change=lambda e: save("comment_variety", round(float(e.value), 1))
+                                              ).props("label"))
                                 ui.label("0 = none · 0.7 = some · 1 = more").classes("text-xs text-grey-7")
                     with ui.row().classes("items-center gap-4"):
                         if use == "ident":
@@ -258,8 +265,22 @@ def settings_page() -> None:
                             for field in fields:
                                 field.set_enabled(not CTX.settings["ident_auto_timeout"])
                         else:
-                            number(f"{use}_timeout", "Timeout", "s", 1, 3600)
-                        number(f"{use}_tokens", "Max answer length", "tokens", 16, 32768)
+                            timeout_box = number(f"{use}_timeout", "Timeout", "s", 1, 3600)
+                            if use == "comment":
+                                comment_controls.append(timeout_box)
+                            if use == "transcribe":
+                                with ui.switch("Automatic timeout (batch)", value=CTX.settings["transcribe_auto_timeout"],
+                                               on_change=lambda e: save("transcribe_auto_timeout", bool(e.value))
+                                               ).mark("transcribe-auto-timeout"):
+                                    ui.tooltip("In Transcribe all, the timeout at the left is used for the first 3 answers "
+                                               "of a question; then the timeout of each request is estimated from "
+                                               "their times (mean + 3 standard deviations, at least twice the mean). "
+                                               "It starts again for each question.").classes("text-sm max-w-md")
+                        tokens_box = number(f"{use}_tokens", "Max answer length", "tokens", 16, 32768)
+                        if use == "comment":
+                            comment_controls.append(tokens_box)
+                    for control in comment_controls:   # greyed out while the AI comment tools are off
+                        control.set_enabled(bool(CTX.settings["ai_comment_tools"]))
 
             with panel(tab["Identification matches"],
                        "How a proposed student is judged against what the model read on the sheet."):

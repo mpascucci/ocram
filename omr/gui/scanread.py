@@ -302,9 +302,12 @@ def statistics_switch(folder: Path) -> None:
         stats.set_on(folder, on)
         ui.navigate.to("/scan")
 
-    ui.switch("Record grading statistics", value=stats.folder_on(folder), on_change=lambda e: turn(e.value))         .props("dense").mark("statistics")
-    ui.label("Times and decisions during the correction, kept in this exam's folder; exported from Export as "
-             "aggregates only (no names, no answers). Turn it on before Identification.").classes("text-xs text-grey-7")
+    with ui.row().classes("items-center gap-3"):
+        ui.switch("Record grading statistics", value=stats.folder_on(folder), on_change=lambda e: turn(e.value)) \
+            .props("dense").mark("statistics")
+        with ui.icon("info_outline", size="xs", color="grey-6").classes("cursor-help"):
+            ui.tooltip("Log usage statisticcs for app benchmark. These stay on your computer in then exam folder and are never shared."
+                       ).classes("text-sm max-w-md")
 
 
 def class_list_choice(folder: Path) -> None:

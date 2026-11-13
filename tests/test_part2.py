@@ -289,6 +289,33 @@ def test_duplicate_and_unaligned_pages_ignored(own, layout):
     assert len(flags_of(work, "duplicate")) == 1
 
 
+def test_page_filed_by_hand_then_ignored_leaves_no_duplicate(own):
+    """An unrecognised page filed by hand under a page that has a scan raises a duplicate; ignored
+    again (unfiled first, as Flags does), the duplicate is gone and the page is an ignored unrecognised
+    one."""
+    work, _ = own
+    (unrec,) = flags_of(work, "unrecognised")
+    store = Store(work)
+    try:
+        copy, page = tuple(store.db.execute(
+            "SELECT copy, page FROM pages WHERE copy IS NOT NULL GROUP BY copy, page HAVING COUNT(*) = 1").fetchone())
+        # filed by hand (the page isn't even aligned): the user's choice is not set aside for the good scan
+        store.set_page(unrec["page_id"], copy, page, assigned="manual")
+        store.recompute_page_flags()
+        assert [f for f in store.open_flags() if f["kind"] == "duplicate" and (f["copy"], f["page"]) == (copy, page)]
+        assert store.db.execute("SELECT status FROM pages WHERE id = ?", (unrec["page_id"],)).fetchone()[0] != "ignored"
+        store.unfile_page(unrec["page_id"])
+        store.ignore_page(unrec["page_id"])
+        store.recompute_page_flags()
+        assert not [f for f in store.flags() if f["kind"] == "duplicate" and (f["copy"], f["page"]) == (copy, page)]
+        row = store.db.execute("SELECT * FROM pages WHERE id = ?", (unrec["page_id"],)).fetchone()
+        assert row["copy"] is None and row["status"] == "ignored"
+        assert any(f["kind"] == "unrecognised" and f["resolved"] and f["message"].endswith("ignored")
+                   for f in store.flags())
+    finally:
+        store.close()
+
+
 def without_bottom_markers(layout, print_pdf: Path, copy: int, page: int) -> np.ndarray:
     """A page whose two bottom corner markers are lost (a phone photo cut short): found with
     two markers only, it is aligned approximately."""
@@ -301,7 +328,7 @@ def without_bottom_markers(layout, print_pdf: Path, copy: int, page: int) -> np.
 
 def test_scan_problem(own, layout):
     """A page aligned approximately: a scan problem, a warning (not a flag to resolve);
-    scanned again well, the good scan is kept automatically, with no duplicate flag."""
+    scanned again, the duplicate is flagged (never set aside by itself)."""
     work, folder = own
     (c, p), = MISSING
     write_png(folder / "photo.png", without_bottom_markers(layout, work.parent / "print.pdf", c, p))
@@ -315,18 +342,17 @@ def test_scan_problem(own, layout):
         assert [f["kind"] for f in store.warnings() if (f["copy"], f["page"]) == (c, p)] == ["scan-problem"]
     finally:
         store.close()
-    # a page already scanned well, photographed again badly: the good scan stays, silently
+    # a page already scanned well, photographed again badly: nothing is set aside by itself, a duplicate
+    # to resolve, the good scan suggested
     write_png(folder / "photo2.png", without_bottom_markers(layout, work.parent / "print.pdf", 1, 5))
     run_scan(layout, work, [folder], log=lambda _: None, drop_missing=True)
-    assert not [f for f in flags_of(work, "duplicate") if (f["copy"], f["page"]) == (1, 5)]
-    assert not [f for f in flags_of(work, "scan-problem") if (f["copy"], f["page"]) == (1, 5)]
+    assert len([f for f in flags_of(work, "duplicate") if (f["copy"], f["page"]) == (1, 5)]) == 1
     store = Store(work)
     try:
-        scans = store.db.execute("SELECT status, ignored_by, scan_problem FROM pages WHERE copy = 1 AND page = 5"
-                                 ).fetchall()
-        assert sorted((r["status"], r["ignored_by"], bool(r["scan_problem"])) for r in scans) == \
-            [("ignored", "auto", True), ("ok", None, False)]
-        assert not [f for f in store.flags() if (f["copy"], f["page"]) == (1, 5)]   # not even resolved
+        scans = store.db.execute("SELECT id, status, scan_problem FROM pages WHERE copy = 1 AND page = 5").fetchall()
+        assert len(scans) == 2 and not any(r["status"] == "ignored" for r in scans)
+        good = next(r["id"] for r in scans if not r["scan_problem"])
+        assert store.best_scan(1, 5) == good
     finally:
         store.close()
 

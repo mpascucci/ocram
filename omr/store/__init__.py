@@ -170,32 +170,17 @@ class Store:
                ORDER BY p.copy IS NULL, p.copy, p.page, f.path, p.idx""").fetchall()
 
     # -- copies and flags -----------------------------------------------------
-    def keep_good_scans(self) -> None:
-        """A page scanned more than once, some scans with a scan problem (or not aligned, filed
-        by hand) and some without: the good ones are kept, the others ignored (by 'auto': no flag)."""
-        groups: dict[tuple[int, int], list] = {}
-        for r in self.db.execute(f"SELECT * FROM pages WHERE copy IS NOT NULL AND {USED} ORDER BY id"):
-            groups.setdefault((r["copy"], r["page"]), []).append(r)
-        for (copy, page), rows in groups.items():
-            bad = [r for r in rows if r["scan_problem"] or not r["aligned"]]
-            if bad and len(bad) < len(rows):
-                self.invalidate(copy, page)   # read again, from the good scan
-                with self.db:
-                    self.db.executemany("UPDATE pages SET status = 'ignored', ignored_by = 'auto' WHERE id = ?",
-                                        [(r["id"],) for r in bad])
-
     def recompute_page_flags(self, n_pages: int | None = None) -> None:
-        """The flags, open and resolved, from all the pages (first keeping the good scan of a
-        page scanned again after a scan problem):
+        """The flags, open and resolved, from all the pages. The app never sets a scan aside by
+        itself: a page with several scans in use is a duplicate to resolve, whatever the scans.
         - unrecognised: a page without copy and page; resolved once filed by hand or ignored;
         - duplicate: one per (copy, page) with several scans in use, on the scan suggested
-          (BEST_SCAN); resolved once one is kept;
+          (BEST_SCAN); resolved once the user keeps one (the others are ignored);
         - missing-page (a warning): a page of a copy with no scan, or only a scan that couldn't be
           aligned (filed by hand: nothing can be read from it);
         - scan-problem (a warning): a page in use aligned only approximately."""
         if n_pages is None:
             n_pages = int(self.db.execute("SELECT value FROM meta WHERE key = 'n_pages'").fetchone()[0])
-        self.keep_good_scans()
         name = lambda r: f"{Path(r['path']).name} page {r['idx'] + 1}"
         new: list[tuple] = []   # (page_id, copy, page, kind, message, resolved)
         groups: dict[tuple[int, int], list] = {}
@@ -205,13 +190,14 @@ class Store:
             if r["copy"] is None and not ignored:
                 new.append((r["id"], None, None, "unrecognised", f"{name(r)}: {r['problem'] or 'reason unknown'}", 0))
             elif r["assigned"] == "manual" or (ignored and r["ignored_by"] == "user" and r["copy"] is None):
+                # TEMPORARY: 'auto' (a scan set aside by the app, earlier versions), no longer made
                 what = (f"set aside: a better scan of copy {r['copy']} page {r['page']} was found"
                         if ignored and r["ignored_by"] == "auto" else
                         "ignored" if ignored else f"filed as copy {r['copy']} page {r['page']}")
                 new.append((r["id"], r["copy"], r["page"], "unrecognised", f"{name(r)}: {what}", 1))
             if r["scan_problem"] and r["copy"] is not None and not ignored:
                 new.append((r["id"], r["copy"], r["page"], "scan-problem", f"{name(r)}: {r['scan_problem']}", 0))
-            if r["copy"] is not None and r["ignored_by"] != "auto":
+            if r["copy"] is not None and r["ignored_by"] != "auto":   # TEMPORARY: 'auto', as above
                 groups.setdefault((r["copy"], r["page"]), []).append(r)
         for (copy, page), rows in sorted(groups.items()):
             used = [r for r in rows if r["status"] != "ignored"]
@@ -279,10 +265,19 @@ class Store:
         self.invalidate(row["copy"], row["page"])
         with self.db:
             self.db.execute("""UPDATE pages SET copy = ?, page = ?, image = ?, problem = NULL, assigned = ?,
-                                   qr_text = COALESCE(?, qr_text), status = ? WHERE id = ?""",
+                                   qr_text = COALESCE(?, qr_text), status = ?, ignored_by = NULL WHERE id = ?""",
                             (copy, page, image, assigned, qr_text, "flagged" if row["scan_problem"] else "ok",
                              page_id))
         self.invalidate(copy, page)
+
+    def unfile_page(self, page_id: int) -> None:
+        """A page filed by hand and then ignored: back to a page with no copy and page (an
+        unrecognised page, ignored), so it is no longer a scan of that copy's page (no duplicate);
+        what was read from that copy and page is invalidated."""
+        row = self.db.execute("SELECT * FROM pages WHERE id = ?", (page_id,)).fetchone()
+        self.invalidate(row["copy"], row["page"])
+        with self.db:
+            self.db.execute("UPDATE pages SET copy = NULL, page = NULL, assigned = NULL WHERE id = ?", (page_id,))
 
     def ignore_page(self, page_id: int, ignore: bool = True) -> None:
         """Leave a page out of everything, by the user's choice (or take it back)."""

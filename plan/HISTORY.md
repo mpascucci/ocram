@@ -301,3 +301,42 @@
 2026-11-13 10:35 — Dev inspector: the copied identifier is enclosed in {}; Ctrl+Shift+click also appends the element's HTML
 2026-11-13 10:56 — Generation page: five joined lines in gui/generate.py split back into proper chains (no behaviour change)
 2026-11-13 11:07 — Docs: plan 16 stage 5 (HTML export for students in workflow.md, README, COMMANDS, ARCHITECTURE)
+2026-11-13 11:25 — Export: the bookmarks card's Open button removed (the PDF already opens after every export)
+2026-11-13 11:30 — Overview: the Points (error budget) column removed from the Items grid; weight stays editable; test adapted
+2026-11-13 11:32 — Export: the "Documents are exported in …" label removed from All documents
+2026-11-13 11:36 — Dev inspector: Ctrl+Alt+click copies a prompt to open in the IDE the line of code holding the element's text (or a request to support an element without text)
+2026-11-13 11:41 — Dev inspector: Cmd+Alt+click (Mac) works like Ctrl+Alt+click
+2026-11-13 11:46 — Scan and read: the statistics switch and its explanation in one row (also splits the joined switch line)
+2026-11-13 11:47 — Scan and read: the statistics explanation is an (i) bubble beside the switch
+2026-11-13 11:55 — Grading scale editor: the scale plot is vertical (0 at the bottom, drag up and down; drag_plot.js has a vertical mode), min-height 16rem; shown on Results, Settings and Aggregate
+2026-11-13 11:58 — Grading scale plot: height 28.8rem (min 16rem); test_grade_scale_and_export_tab picks the format toggle and the PDFs' percent checkbox by marker (it was arbitrary)
+2026-11-13 11:59 — Grading scale plot: the 'score %' label no longer cut (starts at the left edge with padding)
+2026-11-13 12:00 — Grading scale plot: the vertical axis starts 10% under the F threshold (not 0); scores below it sit on the bottom edge
+2026-11-13 12:01 — Grading scale plot: a "Full plot" switch below it (axis from 0%; off: from 10% under the F threshold); test
+2026-11-13 12:03 — Grading scale plot: the letters take the colour of their area, with a tiny arrow pointing to it
+2026-11-13 12:04 — Grading scale plot: letter font size reduced by 10% (11 to 9.9)
+2026-11-13 12:04 — Grading scale plot: draggable lines 0.5 thinner (2 to 1.5)
+2026-11-13 12:05 — Grading scale plot: the areas touch (the 1 px gap between them, hidden before by the thicker lines, removed)
+2026-11-13 12:05 — Grading scale plot: boundaries are dragged by whole percents (drag_plot.js; the curve plot is unchanged)
+2026-11-13 12:06 — Grading scale editor: the scale's "Fixed thresholds…" label removed (the curve's explanation stays)
+2026-11-13 12:16 — Flags: an "Update flags" button under the intro (checks the page flags again); tests follow the intro's new wording
+2026-11-13 12:22 — Flags: an unrecognised page filed by hand and then ignored again is unfiled (no copy and page), so its duplicate flag goes; the copy is read again (store.unfile_page); test
+2026-11-13 12:25 — Flags, Which copy and page: the button opens this page's image (Open the page), not the whole scan file
+2026-11-13 12:33 — Flags: a scan filed by hand is never set aside by a better scan; the app no longer sets any scan aside by itself (every page with several scans is a duplicate to resolve, the best scan suggested); Flags texts and tests follow; old 'auto' set-asides still read (TEMPORARY)
+2026-11-13 12:33 — Flags: cards collapsible (chevron): collapsed, only the badge, the title and the buttons; resolved flags start collapsed
+2026-11-13 12:35 — Flags: sections To resolve / Warnings / Resolved drawn as in Identification (dot, title, count), hidden when empty; resolved flags in their own section at the bottom
+2026-11-13 12:41 — Transcribe all: automatic timeout (setting transcribe_auto_timeout, Settings switch): after 3 answers of a question the timeout is estimated as in identification (ident.estimate_timeout), never below the configured one, reset for each question
+2026-11-13 12:44 — Transcribe all: the automatic timeout may go below the set one after the 3rd answer of a question; default transcription timeout 10 s
+2026-11-13 12:47 — Grading: a click outside the gap bar (X ~ tick) closes it; Identification: the Show button of a confirmed row never wraps
+2026-11-13 13:00 — Compare: a Confirm all button after the last answer; Grading: the Confirm, Manual score and 0 points buttons lose their text (icon only) in windows under 1280 px (they overflowed a small window; CSS .omr-resp); tests use the confirm marker
+2026-11-13 13:02 — Grading: the folded question card's solution line can't overflow the card (flex-1 basis-0, the row min-w-0 and overflow hidden; cut with an ellipsis)
+2026-11-13 13:10 — Grading and Compare: Shift+click with the X or ~ tool places the mark and opens an inline comment box to the right of it (the answer is drawn again when it closes, kept or cancelled); test
+2026-11-13 13:11 — Grading and Compare: the hover preview of the X or ~ tool also shows the comment preview beside it while Shift is held (updates when Shift is pressed or released)
+2026-11-13 13:11 — Grading: after Shift+click the mark is drawn at once (the image's overlay updated in place) and the comment box opens over it; Compare keeps drawing the mark when the box closes
+2026-11-13 13:14 — Grading remembers where it was left (item, copy, tool, Hide confirmed, Show names, Compare) per working folder until the app closes; the header tab restores it, a link with an item or copy is obeyed; test. The Shift+click test no longer depends on earlier tests' marks and comments
+2026-11-13 13:15 — Grading: the status grid button moved from the progress bar to the right of the item selector row
+2026-11-13 13:30 — Grading: a held key no longer repeats a shortcut (only the arrows repeat); test
+2026-11-13 13:42 — Grading: the transcription and comment boxes share the width left beside the image (flex-1, at least 20rem each; the pair goes below the image when it doesn't fit)
+2026-11-13 13:58 — Grading: syntax highlighting of the transcription boxes: a language selector (Off by default) right of the copy button, remembered per question until the app restarts; a language shows a CodeMirror twin kept equal to the box (the main box and the answer-page box); test
+2026-11-13 14:17 — Grading (PC): the open button of the answer header opens the whole copy as scanned (one PDF with every page) instead of one page; the tablet keeps its per-page links
+2026-11-13 14:17 — Settings: the Enable AI comment tools switch greys out the Comment suggestions group's model, timeout, answer length and variety while off, and enables them again without reloading (a closure bug fixed); test

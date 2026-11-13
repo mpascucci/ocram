@@ -6,6 +6,8 @@ the app copies one line saying what it is and where the code that made it is, to
 Every NiceGUI element records the omr/ lines that created it (the first frames outside NiceGUI);
 the page asks the server for them by client and element id. Hold Alt to see the element outlined.
 Ctrl+Shift+click does the same and adds the element's HTML after the line.
+Ctrl+Alt+click (or Cmd+Alt+click on a Mac) copies a prompt asking to open, in the IDE, the line of code holding the element's
+text (found among the creating lines), to edit it by hand; an element without text: a request to support it.
 """
 
 import sys
@@ -29,6 +31,25 @@ JS = """
   const target = (e) => e.target.closest('[id^="c"]');
   const clear = () => { if (last) last.classList.remove('dev-inspect-hover'); last = null; };
   const asked = (e) => e.altKey || (e.ctrlKey && e.shiftKey);   // Alt, or Ctrl+Shift (which adds the HTML)
+  const copy = async (text, note) => {
+    try { await navigator.clipboard.writeText(text); } catch (err) { console.log('clipboard refused', err); }
+    console.log(text);
+    window.Quasar && window.Quasar.Notify.create({message: note, timeout: 4000});
+  };
+  // Ctrl+Alt+click: copies a prompt that asks Claude to open, in the IDE, the line of code holding the
+  // element's text, to edit it by hand. An element without text: a request to support it.
+  const editText = async (line, where) => {
+    if (!where.text) {
+      await copy('The dev inspector (Ctrl+Alt+click, dev_inspector.py) found no text in this ' + where.type +
+                 ' element: support it too, then open in the IDE the line holding its text: ' + line,
+                 'Copied: a request to support ' + where.type + ' elements');
+      return;
+    }
+    const found = where.text_site ? where.text_site : where.site + ' (the text is not on these lines: built from variables or a helper)';
+    await copy('Open in the IDE (VS Code, code -g) the line of code holding the text ' + JSON.stringify(where.text) +
+               ': ' + found + ' ; I will edit it there. Element: ' + line,
+               'Copied: open ' + (where.text_site || where.site));
+  };
   document.addEventListener('mouseover', (e) => {
     clear();
     if (!asked(e)) return;
@@ -48,6 +69,7 @@ JS = """
     const text = (el.getAttribute('aria-label') || el.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 60);
     const line = '{' + [tabs.join(' > ') || '(no tab)', `${where.type} "${text}"`, where.site, `c${id}`].join(' | ') + '}';
     // Ctrl+Shift+click: the element's HTML follows the line (cut at 4000 characters)
+    if ((e.ctrlKey || e.metaKey) && e.altKey) { await editText(line, where); return; }   // Ctrl/Cmd+Alt+click: the text's line
     const copied = withHtml ? line + '\\n' + el.outerHTML.slice(0, 4000) : line;
     try { await navigator.clipboard.writeText(copied); } catch (err) { console.log('clipboard refused', err); }
     console.log(copied);
@@ -70,6 +92,25 @@ def _site() -> str:
     return " <- ".join(sites) or "(not from omr/)"
 
 
+def _text_site(site: str, text: str) -> str:
+    """Of the creating lines (`file:line <- file:line`), the first whose source, or one of the 3 lines
+    after it (a call over several lines), holds the start of the text: `file:line` of that line; else ''."""
+    probe = text.strip()[:25]
+    if not probe:
+        return ""
+    for one in site.split(" <- "):
+        name, _, number = one.rpartition(":")
+        try:
+            lines = (HERE / name).read_text(encoding="utf-8").splitlines()
+            first = int(number) - 1
+        except (OSError, ValueError):
+            continue
+        for k in range(first, min(first + 4, len(lines))):
+            if probe in lines[k]:
+                return f"{name}:{k + 1}"
+    return ""
+
+
 def install() -> None:
     """Patch NiceGUI so that each element remembers where it was made, add the page script and the
     route that answers it. Called once, from dev_gui.py."""
@@ -84,7 +125,10 @@ def install() -> None:
     @app.get('/_dev/inspect')
     def inspect(client: str, id: int):
         element = Client.instances[client].elements.get(id) if client in Client.instances else None
-        return {'site': getattr(element, '_dev_site', '(unknown)'),
-                'type': type(element).__name__ if element is not None else '?'}
+        site = getattr(element, '_dev_site', '(unknown)')
+        text = str(getattr(element, 'text', '') or '')
+        return {'site': site,
+                'type': type(element).__name__ if element is not None else '?',
+                'text': text, 'text_site': _text_site(site, text)}
 
     ui.add_head_html(JS, shared=True)
