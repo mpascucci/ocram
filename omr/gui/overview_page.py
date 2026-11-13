@@ -60,7 +60,8 @@ def overview_page() -> None:
     with theme.card("Items", "list_alt",
                     "Error budget: errors that bring the score to 0. Weight: the item's share of the total. "
                     "Score = (error budget − errors) / error budget × weight.",
-                    right=lambda: total.append(ui.label(total_text(items)).classes("font-bold"))),             ui.grid().classes("compact items-stretch gap-0 w-full border border-grey-4").style(
+                    right=lambda: total.append(ui.label(total_text(items)).classes("font-bold"))), \
+            ui.grid().classes("compact items-stretch gap-0 w-full border border-grey-4").style(
                 "grid-template-columns: repeat(6, auto) 1fr"):
         # Transcribed: answers transcribed by the local model (or by hand); Graded: a bar of the
         # share graded

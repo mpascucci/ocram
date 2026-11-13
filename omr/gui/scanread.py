@@ -378,7 +378,7 @@ def class_list_choice(folder: Path) -> None:
         save_config(folder, exam_config(folder) | {"read_class_list": value})
         ui.navigate.to("/scan")
 
-    def take(students: list, _label: str) -> None:
+    def take(students: list, *_) -> None:   # the dialog also passes the printed label, unused here
         def apply() -> None:
             write_roster(students, folder / CLASS_LIST)
             save_config(folder, exam_config(folder) | {"read_class_list": "folder"})

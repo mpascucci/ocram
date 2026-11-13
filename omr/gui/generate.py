@@ -17,16 +17,17 @@ from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
+import pymupdf
 from nicegui import ui
 
 from . import app as A, settings, theme
 from .. import convert, editor, items, printconfig, snapshot
-from ..build import exam_color
+from ..build import exam_color, identifier_label
 from .common import (ROSTER_EXT, build, capital_code, class_list_dialog, open_once, open_path, pick_path, process_rows, run_step,
                      settings_button, step_status)
 from ..exam_codes import EXAM_KINDS, TERMS
 from ..examfolder import (BUILD, clear_folder, clear_problem, EXPORT, STYLE, STYLE_SOURCE, ExamInfo, config as exam_config, copies_file,
-                          exam_source, id_label, import_typ, init_exam, init_problem, items_file, layout_file as layout_file_of,
+                          ensure_password_key, exam_source, import_typ, init_exam, init_problem, items_file, layout_file as layout_file_of,
                           print_pdf as print_name, compiled_copy, roster_path, save_class_list, save_config, typ_files)
 from .importexam import convert_dialog
 from ..layout import load_layout
@@ -142,8 +143,27 @@ def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | None]]
     elif not all_built or not newer(copies, compiled[0][1], roster):
         steps.append((0, "Exam copies", "todo", "older than the compiled exam or the class list", folder / EXPORT))
     else:
-        steps.append((0, "Exam copies", "done", copies.relative_to(folder).as_posix(), folder / EXPORT))
+        n = copies_count(folder, copies, compiled[0][1])
+        steps.append((0, "Exam copies", "done", f"exported {n} cop{'y' if n == 1 else 'ies'}" if n else "exported",
+                      folder / EXPORT))
     return steps
+
+
+def copies_count(folder: Path, copies: Path, compiled: Path) -> int:
+    """How many copies the exam copies PDF holds: the snapshot's count, else its pages over the pages of the
+    proof-reading exam PDF (`compiled`); 0 if neither is known."""
+    snap = snapshot.current(folder)
+    try:
+        n = int(snapshot.info(snap).get("copies", 0)) if snap else 0
+    except (OSError, ValueError, KeyError):
+        n = 0
+    if n:
+        return n
+    try:
+        with pymupdf.open(copies) as c, pymupdf.open(compiled) as p:
+            return c.page_count // p.page_count if p.page_count else 0
+    except (OSError, RuntimeError, ValueError):
+        return 0
 
 
 def signature(folder: Path | None) -> tuple:
@@ -572,13 +592,13 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
                 try:
                     students, warnings = students_of(str(current_roster))
                     theme.status("ok", f"{current_roster.name}: {len(students)} students. Label on the sheet: "
-                                       f"{id_label(folder)}")
+                                       f"{identifier_label(folder)}")
                     for w in warnings:
                         theme.status("warning", w)
                 except (OSError, ValueError) as e:
                     theme.status("error", str(e))
             else:
-                theme.status("info", f"No class list: the sheet asks for the \"{id_label(folder)}\".")
+                theme.status("info", f"No class list: the sheet asks for the \"{identifier_label(folder)}\" (change it in the editor, under Exam).")
             with ui.row().classes("items-center gap-2 mt-auto w-full justify-end"):   # bottom right of the card (cards 3 and 4 same height)
                 ui.button("Import class list", icon="upload_file", on_click=lambda: pick_path(
                     str(folder), lambda p: class_list_dialog(Path(p), change_class_list, with_label=True),
@@ -743,7 +763,8 @@ def print_pdf(source: Path, out: Path, students: list, blank: int, roster: Path 
             pdf = printconfig.prepared_pdf(layout.pdf_path(), embedding, Path(tmp))
             if embedding != "as-built":
                 log("fonts: pages as images")
-            make_print_pdf(layout, pdf, copies, out, progress=progress, students=per_copy)
+            make_print_pdf(layout, pdf, copies, out, progress=progress, students=per_copy,
+                           password_key=ensure_password_key(source.parent))
         copies_csv = source.parent / BUILD / "copies.csv"
         for old in {copies_file(source), copies_csv}:
             old.unlink(missing_ok=True)   # an old list would identify the wrong students

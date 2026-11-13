@@ -154,6 +154,18 @@ def make(folder: Path, source: Path, layout: Layout, print_pdf: Path, copies: in
     return out
 
 
+def entry_text(folder: Path, name: str) -> str | None:
+    """The text of an entry of the snapshot (`build/exam.key`...); None without a snapshot or without the entry."""
+    snap = current(folder)
+    if snap is None:
+        return None
+    try:
+        with zipfile.ZipFile(snap) as z:
+            return z.read(name).decode("utf-8")
+    except (KeyError, OSError, zipfile.BadZipFile):
+        return None
+
+
 def exam_config(folder: Path) -> dict:
     """The snapshot's copy of exam.toml (the grading scales of the last export included); {} without one."""
     snap = current(folder)

@@ -77,6 +77,14 @@ class Layout:
     def boxes_on(self, page: int, kind: str | None = None) -> list[Box]:
         return [b for b in self.boxes if b.page == page and (kind is None or b.kind == kind)]
 
+    @property
+    def body_right(self) -> float:
+        """The right edge (mm) of the exam's body: the identifier line's, which runs to the end of the line; the
+        style's old margin (23 mm) in a layout without one. The margin differs between exams made at different
+        times, so it is read here, not assumed."""
+        line = self.boxes_on(1, "identifier")
+        return line[0].x + line[0].w if line else self.width - 23.0
+
     def markers(self, page: int = 1) -> dict[int, Box]:
         """Corner markers by ArUco ID. They are the same on every page."""
         return {int(b.label): b for b in self.boxes_on(page, "marker")}

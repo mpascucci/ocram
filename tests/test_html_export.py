@@ -168,15 +168,15 @@ def reasons(summary):
 
 def test_derived_password_is_stable_and_in_the_alphabet():
     from omr.export.protect import ALPHABET, derive_password
-    assert len(ALPHABET) == 39 and len(set(ALPHABET)) == 39 and not set("IOQ") & set(ALPHABET)
+    assert len(ALPHABET) == 35 and len(set(ALPHABET)) == 35 and not set("IOQ01&+=?") & set(ALPHABET)
     key = bytes(range(32))
     pw = derive_password(key, 7)
     assert pw == derive_password(key, 7) and len(pw) == 6 and set(pw) <= set(ALPHABET)
     assert pw != derive_password(key, 8) and pw != derive_password(bytes(32), 7)
     # known answer, worked out by hand from the definition
     import hashlib, hmac
-    n = int.from_bytes(hmac.new(key, b"7", hashlib.sha256).digest()[:8], "big") % 39 ** 6
-    assert sum(ALPHABET.index(c) * 39 ** i for i, c in enumerate(reversed(pw))) == n
+    n = int.from_bytes(hmac.new(key, b"7", hashlib.sha256).digest()[:8], "big") % 35 ** 6
+    assert sum(ALPHABET.index(c) * 35 ** i for i, c in enumerate(reversed(pw))) == n
 
 
 def test_index_page_links_the_exported_pages(tmp_path):

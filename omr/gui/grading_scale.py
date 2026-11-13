@@ -80,7 +80,8 @@ def final_letters(store: Store, spec: dict, scores: dict) -> dict:
     """{copy: letter} as exported: the letter chosen in Results' Override column, else the computed one;
     `scores` are the graded sheets, the absent students' sheets are added (`absent_letter`)."""
     absent = {c: absent_letter(spec) for c in store.absent_copies()}
-    return sheet_letters(spec, scores) | absent |         {c: m for c, m in g.grade_overrides(store).items() if c in scores or c in absent}
+    overrides = {c: m for c, m in g.grade_overrides(store).items() if c in scores or c in absent}
+    return sheet_letters(spec, scores) | absent | overrides
 
 
 def pairs_editor(text: str, on_change: Callable[[str], None], shares: bool) -> None:

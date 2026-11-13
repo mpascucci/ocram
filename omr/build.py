@@ -24,9 +24,10 @@ import pymupdf
 import typst
 
 from . import printconfig
-from .examfolder import (BUILD, EXAM_FILE, EXPORT, STYLE, STYLE_SOURCE, config, exam_file, id_label, items_file,
+from .examfolder import (BUILD, EXAM_FILE, EXPORT, STYLE, STYLE_SOURCE, config, exam_file, items_file,
                          layout_file, save_config)
 from .gui import settings
+from .roster import DEFAULT_LABEL
 
 PT_PER_MM = 72 / 25.4
 COLUMNS = ["page", "question", "part", "kind", "label", "x", "y", "w", "h", "correct", "error_budget", "weight", "bonus"]
@@ -55,6 +56,13 @@ def exam_color(folder: Path) -> str:
     return color if color in settings.EXAM_COLORS else settings.load()["exam_color"]
 
 
+def identifier_label(folder: Path) -> str:
+    """The label printed before the identifier line: id_label in the exam's exam.toml (chosen with the class
+    list, or with the editor's ID / Email switch), else the user settings' id_label (the default of new exams)."""
+    label = config(folder).get("id_label") or settings.load()["id_label"]
+    return label if label else DEFAULT_LABEL
+
+
 def inputs(folder: Path, solutions: bool) -> dict[str, str]:
     """sys.inputs of the style: the print settings, the label of the identifier line, the
     exam's main colour (exam_color: its exam.toml, else the user settings' default) with the dark one
@@ -62,7 +70,7 @@ def inputs(folder: Path, solutions: bool) -> dict[str, str]:
     user = settings.load()
     accent = exam_color(folder)
     values = printconfig.typst_inputs(printconfig.load()) | {
-        "id-label": id_label(folder), "accent": accent, "accent-dark": settings.dark_color(accent),
+        "id-label": identifier_label(folder), "accent": accent, "accent-dark": settings.dark_color(accent),
         "accent-light": "1" if settings.light_color(accent) else "0",
         "gap-char": str(user["gap_char"]), "gap-min": str(user["gap_min"]), "gap-round": str(user["gap_round"]), "gap-pad": str(user["gap_pad"]),
         "gap-height": str(user["gap_height"]), "gap-boxed": "1" if user["gap_boxed"] else "0",
@@ -103,6 +111,8 @@ def build(source: Path, solutions: bool = False) -> Built:
             built.warnings.append(f"{BUILD}/{EXAM_FILE} was missing: made from the source")
         if not config(folder).get("exam_color"):   # the colour it was built with: the exam's from now on
             save_config(folder, config(folder) | {"exam_color": exam_color(folder)})
+        if not config(folder).get("id_label"):   # likewise the label it was built with (the scores' header too)
+            save_config(folder, config(folder) | {"id_label": identifier_label(folder)})
     return built
 
 

@@ -19,6 +19,7 @@ from pathlib import Path
 import pymupdf
 import segno
 
+from .export.protect import derive_password
 from .layout import Layout
 from .qrcodes import format_code
 from .roster import Student
@@ -68,6 +69,31 @@ def stamp_footer(page: pymupdf.Page, box, text: str) -> None:
     # baseline: the box's height above its bottom is mostly the digits' height
     page.insert_text((cx - width / 2, top + 0.75 * (bottom - top)), text, fontname="helv", fontsize=FOOTER_SIZE,
                      color=MUTED)
+
+
+COPY_ID_SIZE = 9.0          # pt
+COPY_ID_GAP_MM = 3.0        # from the stamp's baseline to the top of the title box
+COPY_ID_FALLBACK_MM = 27.0  # the baseline when the title box is not found
+
+
+def header_top(pdf: Path) -> float | None:
+    """The top (mm) of the title box on page 1 of the proof-reading exam PDF (vector, also when the copies are
+    printed as images): the topmost filled rectangle wider than half the page and narrower than the page."""
+    with pymupdf.open(pdf) as doc:
+        page = doc[0]
+        wide = [d["rect"] for d in page.get_drawings() if d.get("fill") is not None
+                and page.rect.width / 2 < d["rect"].width < 0.95 * page.rect.width]
+    return min(r.y0 for r in wide) / PT_PER_MM if wide else None
+
+
+def stamp_copy_id(page: pymupdf.Page, code: str, right: float, baseline: float) -> None:
+    """"Copy ID: XXXXXX" on page 1, in the footer's size and gray, its right end at `right` (mm) and its
+    baseline at `baseline` (mm): the copy's password for the HTML pages, in the white space above the title box.
+    Read ignores it (it reads by the layout's positions and the QR codes)."""
+    text = f"Copy ID: {code}"
+    width = pymupdf.get_text_length(text, fontname="helv", fontsize=COPY_ID_SIZE)
+    page.insert_text((right * PT_PER_MM - width, baseline * PT_PER_MM), text, fontname="helv",
+                     fontsize=COPY_ID_SIZE, color=MUTED)
 
 
 BANNER = "Write in CAPITAL LETTERS"   # the start of the identification's banner (omr.typ: identification)
@@ -136,9 +162,11 @@ def read_copies(path: Path) -> dict[int, str]:
 
 def make_print_pdf(layout: Layout, student_pdf: Path, copies: int, out: Path,
                    first_copy: int = 1, progress: Callable[[str, int, int], None] | None = None,
-                   students: list[Student | None] | None = None) -> None:
+                   students: list[Student | None] | None = None, password_key: bytes | None = None) -> None:
     """`progress(phase, done, total)` is called after each copy (GUI progress bar).
-    `students`: one per copy (None for a copy without name), printed on page 1."""
+    `students`: one per copy (None for a copy without name), printed on page 1.
+    `password_key`: the exam's key (`examfolder.ensure_password_key`): each copy's password is printed on page 1
+    as "Copy ID: XXXXXX" (none without a key)."""
     if students is not None and len(students) != copies:
         raise ValueError(f"{len(students)} students for {copies} copies")
     src = pymupdf.open(student_pdf)
@@ -150,6 +178,9 @@ def make_print_pdf(layout: Layout, student_pdf: Path, copies: int, out: Path,
         raise ValueError(f"{student_pdf}: page size does not match the layout file")
 
     banner = id_banner(layout.pdf_path() if layout.pdf_path().exists() else student_pdf) if students else None
+    id_right = layout.body_right   # the content's right edge
+    top = header_top(layout.pdf_path() if layout.pdf_path().exists() else student_pdf) if password_key else None
+    id_baseline = top - COPY_ID_GAP_MM if top else COPY_ID_FALLBACK_MM
     doc = pymupdf.open()
     for copy in range(first_copy, first_copy + copies):
         doc.insert_pdf(src)
@@ -161,6 +192,8 @@ def make_print_pdf(layout: Layout, student_pdf: Path, copies: int, out: Path,
             footer = layout.boxes_on(page_no, "footer")   # none in layouts built before 2026-10-25
             if footer:
                 stamp_footer(page, footer[0], footer_text(copy, page_no, layout.n_pages))
+        if password_key:
+            stamp_copy_id(doc[len(doc) - layout.n_pages], derive_password(password_key, copy), id_right, id_baseline)
         student = students[copy - first_copy] if students else None
         if student:
             fill_identity(doc[len(doc) - layout.n_pages], layout, student, banner)

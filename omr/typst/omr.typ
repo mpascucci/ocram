@@ -269,9 +269,9 @@
 
 // ---- Answer space -------------------------------------------------------------
 #let line-gap = 9mm   // between answer lines
-#let page-top = 32mm      // margins of the exam pages (#exam): a drawing fits between them
-#let page-bottom = 30mm
-#let page-x = 23mm
+#let page-top = 29mm      // margins of the exam pages (#exam): a drawing fits between them. Was 32 and 30 mm: the running
+#let page-bottom = 27mm   // header (3 mm above the body) stays under the corner squares (end at 20 mm); the body ends 3 mm above the QR square (273 mm)
+#let page-x = 17.5mm   // was 23 mm (body 164 mm): 175 mm wide, the corner markers (10-20 mm) are in the bands above and below it
 
 #let solution-block(body) = block(width: 100%, inset: (left: 8pt, y: 4pt),
   stroke: (left: 2pt + solution-red), fill: solution-red.lighten(95%),
@@ -926,15 +926,15 @@
 // The first and last name boxes, with their labels
 #let name-boxes() = grid(columns: (1fr, auto), row-gutter: 1mm,
   small-label[First name], small-label[Last name],
-  id-boxes("firstname", 20), id-boxes("lastname", 20))
+  id-boxes("firstname", 21), id-boxes("lastname", 21))   // was 20 each: the 175 mm body leaves an 11 mm gap between them
 
 // The line for the student identifier, after its label, to the end of the line
-#let identifier-line(label) = block(width: 100%, {
+#let identifier-line(label) = block(width: 100%, above: 0mm, {
   small-label(label)
   h(0.5em)
-  // the writing room above the line, and 1.5 mm below it
-  box(width: 1fr, height: 9.5mm, baseline: 1.5mm, {
-    layout(size => record("identifier", size.width, 9.5mm))
+  // the writing room above the line (8 mm: capitals fit with room to spare), and 1.5 mm below it
+  box(width: 1fr, height: 8mm, baseline: 1.5mm, {
+    layout(size => record("identifier", size.width, 8mm))
     place(bottom + left, dy: -1.5mm, line(length: 100%, stroke: 0.5pt + box-gray))
   })
 })
@@ -943,7 +943,7 @@
   block(width: 100%, fill: accent.lighten(90%), inset: (x: 6pt, y: 5pt), radius: 2pt,
     align(center, text(fill: accent-text, weight: "bold")[Write in CAPITAL LETTERS: one letter per box, starting from the left.]))
   name-boxes()
-  v(2mm)
+  v(4mm)
   identifier-line(id-label)
 }
 
@@ -1099,7 +1099,7 @@
   }
   set text(font: font, size: 11pt, fill: ink)
   set par(justify: true, leading: 0.7em, spacing: 1em)
-  set page(paper: "a4", margin: (x: page-x, top: page-top, bottom: page-bottom), header-ascent: 6mm,
+  set page(paper: "a4", margin: (x: page-x, top: page-top, bottom: page-bottom), header-ascent: 3mm,
     header: context if here().page() > 1 {
       set text(size: 0.85em, fill: muted)
       short

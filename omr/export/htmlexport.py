@@ -28,7 +28,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import grading as g
+from .. import examfolder, grading as g
 from ..layout import Layout
 from ..roster import identifier_key, normalize_identifier
 from ..store import Store
@@ -104,9 +104,16 @@ def _make_key(store: Store, name: str) -> bytes:
     return key
 
 
+def _password_key(store: Store) -> bytes | None:
+    """The exam's key (exam.toml, made at init: the same that gives the copy ID printed on the copies), else the
+    one in the store's `meta`. TEMPORARY: the store's is the form of working folders made before; remove with
+    `examfolder.password_key`'s fallback (before the release)."""
+    return examfolder.password_key(examfolder.exam_folder_of(store.work)) or _read_key(store, PASSWORD_KEY)
+
+
 def password_of(store: Store, copy: int) -> str | None:
-    """The password of a copy (for the report's "Show password"), None while no export made the key."""
-    key = _read_key(store, PASSWORD_KEY)
+    """The password of a copy (for the report's "Show password"), None while there is no key."""
+    key = _password_key(store)
     return derive_password(key, copy) if key else None
 
 
@@ -213,7 +220,7 @@ def html_export_state(store: Store, options: dict | None = None, kind: str = "to
 def needs_new_key(store: Store, out_dir: Path, kind: str = "token", password: bool = True) -> bool:
     """A key this export needs is missing while an earlier export exists: exporting would make a new key and
     stop the earlier passwords and file names working (the Export tab asks before it, `new_key=True`)."""
-    missing = ((password and _read_key(store, PASSWORD_KEY) is None) or
+    missing = ((password and _password_key(store) is None) or
                (kind == "token" and _read_key(store, TOKEN_KEY) is None))
     return bool(missing) and _existing_export(out_dir)
 
@@ -245,7 +252,7 @@ def export_html(store: Store, out_dir: Path, layout: Layout | None = None, kind:
     if kind not in NAME_KINDS:
         raise ValueError(f"unknown kind of file name {kind!r} (one of {', '.join(NAME_KINDS)})")
     layout = layout or layout_of(store)
-    pkey = _read_key(store, PASSWORD_KEY) if password else None
+    pkey = _password_key(store) if password else None
     tkey = _read_key(store, TOKEN_KEY) if kind == "token" else None
     if needs_new_key(store, out_dir, kind, password) and not new_key:
         raise KeyLostError("the secret key of the earlier HTML export is missing from the results: a new one would "

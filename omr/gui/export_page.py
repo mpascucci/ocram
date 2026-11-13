@@ -233,8 +233,9 @@ def export_page() -> None:
         passwords = (out / ACCESS_DIR / PASSWORDS).is_file()   # that export had passwords
         with card_html, theme.dialog("HTML pages exported", "lg") as dialog:
             ui.label(f"{len(summary.exported)} pages exported.").classes("font-bold")
-            ui.label(f"Share the pages. The passwords are stored in {ACCESS_DIR} on this computer."
-                     + (" and holds their passwords." if passwords else ".")).classes("text-sm")
+            ui.label("Share the pages."
+                     + (f" Their passwords are stored in the {ACCESS_DIR} folder, on this computer."
+                        if passwords else "")).classes("text-sm")
             if snap:
                 ui.label(f"Results added to {snap.name} (archive it with the scans)").classes("text-sm")
             for r in summary.too_big:

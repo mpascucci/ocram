@@ -36,6 +36,8 @@ COMMENT_FONTS = {f"{pt} pt": pt for pt in (6, 7, 8, 9, 10, 11, 12, 14)}
 ERROR_LINES = {"Dashed": "dashed", "Continuous": "continuous", "Wave": "wave"}
 # the main colour of the exam PDFs (titles, numbers, the heading band), a light and a dark version
 # of each; the style writes in a darker shade of a light colour, and in black on it (white on a dark one)
+ID_LABELS = ("ID", "Email")   # what the identifier line can ask for when no class list decides it (the editor's switch)
+
 EXAM_COLORS = {
     "#EF4444": "Red (light)", "#991B1B": "Red (dark)",
     "#F97316": "Orange (light)", "#9A3412": "Orange (dark)",
@@ -99,6 +101,7 @@ DEFAULTS = {"display": "real", "quality": "original",
             "editor_split": 0.55,     # exam editor: the cards' share of the width, the rest the preview
             "code_in_title": True,   # the exam PDFs' big title starts with the course code (and session): CP1-2 – Title
             "exam_color": "#1E40AF",   # the main colour of the exam PDFs (EXAM_COLORS)
+            "id_label": "ID",   # the label of the identifier line without a class list (ID_LABELS): the default of new exams
             "print_named_copies": False,   # Generate, card 4 (with a class list): print the students' names on the copies
             # the note printed in place of the answer space of separate-sheet: true ("": this default)
             "separate_note": "Answer on a separate sheet",

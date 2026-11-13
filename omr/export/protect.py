@@ -35,14 +35,16 @@ def normalise_password(typed: str) -> str:
     return "".join(typed.split()).upper()
 
 
-# 39 characters: the capitals without the look-alikes I, O and Q, the digits 2 to 9, eight symbols (~31.7 bits in 6)
-ALPHABET = "ABCDEFGHJKLMNPRSTUVWXYZ" + "23456789" + "#$%&+=?@"
+# 35 characters: the capitals without the look-alikes I, O and Q, the digits 2 to 9, four symbols (~30.8 bits in 6).
+# Changed 2026-11-13 (was 39, with `& + = ?` too: hard to tell apart when read aloud or copied): the passwords of an
+# exam exported before are no longer derived the same; the ones given out stay valid for the pages already on a host.
+ALPHABET = "ABCDEFGHJKLMNPRSTUVWXYZ" + "23456789" + "#$%@"
 PASSWORD_LENGTH = 6
 
 
 def derive_password(key: bytes, copy: int) -> str:
     """The password of a copy: HMAC-SHA256 of the copy number under the store's secret `key`, the first 8 bytes
-    as a number taken modulo 39^6 (the bias, 2^64 against 3.6 billion, is negligible) written in base 39, six
+    as a number taken modulo 35^6 (the bias, 2^64 against 1.8 billion, is negligible) written in base 35, six
     characters with the leading ones kept. Derived, never stored: a re-export gives the same password."""
     digest = hmac.new(key, str(copy).encode("ascii"), hashlib.sha256).digest()
     n = int.from_bytes(digest[:8], "big") % len(ALPHABET) ** PASSWORD_LENGTH

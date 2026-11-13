@@ -14,7 +14,8 @@ import pytest
 
 from omr.align import PX_PER_MM, read_qr
 from omr.layout import load_layout
-from omr.printing import make_print_pdf
+from omr.export.protect import derive_password
+from omr.printing import PT_PER_MM, header_top, make_print_pdf
 from omr.qrcodes import PageCode, format_code, parse_code
 from omr import grading as g
 from omr.scan import PROJECT_DIR, check_data_location, run_scan
@@ -57,7 +58,7 @@ def test_layout(layout):
     assert (layout.width, layout.height) == (210, 297)
     assert sorted(layout.markers()) == [0, 1, 2, 3]
     assert layout.pdf_path().exists()
-    assert len(layout.boxes_on(1, "firstname")) == 20
+    assert len(layout.boxes_on(1, "firstname")) == 21 and len(layout.boxes_on(1, "lastname")) == 21
 
 
 # -- exam copies PDF -----------------------------------------------------------------
@@ -75,6 +76,34 @@ def test_print_pdf_has_one_numbered_qr_per_page(layout, tmp_path):
         assert not ok or len([t for t in texts if t]) <= 1  # one QR code per page
 
 
+KEY = bytes(range(32))
+
+
+def test_copy_id_is_printed_on_page_one_clear_of_everything(layout, tmp_path):
+    """"Copy ID: XXXXXX" (the copy's password) on page 1 of every copy only, right-aligned on the content's right
+    edge, above the title box, touching no box of the layout (markers, QR square, answer areas)."""
+    out = tmp_path / "print.pdf"
+    make_print_pdf(layout, layout.pdf_path(), COPIES, out, first_copy=5, password_key=KEY)
+    doc = pymupdf.open(out)
+    ident = layout.boxes_on(1, "identifier")[0]
+    for i in range(len(doc)):
+        copy, page_no = 5 + i // layout.n_pages, 1 + i % layout.n_pages
+        found = doc[i].search_for("Copy ID:")
+        if page_no > 1:
+            assert not found
+            continue
+        text = next(b for b in doc[i].get_text("blocks") if "Copy ID:" in b[4])
+        assert text[4].strip() == f"Copy ID: {derive_password(KEY, copy)}"
+        rect = pymupdf.Rect(text[:4]) / PT_PER_MM   # mm
+        assert abs(rect.x1 - (ident.x + ident.w)) < 1.0
+        assert rect.y1 < header_top(layout.pdf_path())
+        for box in (b for b in layout.boxes if b.page == 1 and b.kind != "page"):
+            assert not rect.intersects(pymupdf.Rect(box.x, box.y, box.x + box.w, box.y + box.h)), box.kind
+    # without a key, nothing is printed
+    make_print_pdf(layout, layout.pdf_path(), 1, tmp_path / "plain.pdf")
+    assert not pymupdf.open(tmp_path / "plain.pdf")[0].search_for("Copy ID:")
+
+
 # -- scanning ------------------------------------------------------------------
 
 @pytest.fixture(scope="module")
@@ -82,7 +111,7 @@ def scanned(layout, tmp_path_factory):
     """Fake scans of 2 copies in three formats, scanned once; returns the work folder,
     the truth per (file name, index), and the scans folder."""
     base = tmp_path_factory.mktemp("part2")
-    make_print_pdf(layout, layout.pdf_path(), COPIES, base / "print.pdf")
+    make_print_pdf(layout, layout.pdf_path(), COPIES, base / "print.pdf", password_key=KEY)   # Read ignores the Copy ID
     rng = np.random.default_rng(7)
     scans = make_fake_scans(layout, base / "print.pdf", COPIES, rng, missing=MISSING,
                             duplicates=DUPLICATE, upside_down=UPSIDE_DOWN, blanks=1, extra_writing=1)

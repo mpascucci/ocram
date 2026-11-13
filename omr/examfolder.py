@@ -28,7 +28,9 @@ export/exam_info/) still work: their files are found where they are, or moved wh
 import datetime
 import json
 import re
+import secrets
 import shutil
+import sqlite3
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -171,6 +173,42 @@ def init_exam(folder: Path, name: str, info: ExamInfo, instructions: str | None 
     return source
 
 
+def password_key(folder: Path) -> bytes | None:
+    """The exam's secret key, from the snapshot's build/exam.key (the snapshot is the truth once it exists), else
+    the one an HTML export made in the results store (`meta`, `html_password_key`). TEMPORARY: the store's is the
+    form of working folders made before the key was in the snapshot; remove in the refactoring before the
+    release (only the snapshot's)."""
+    from . import snapshot   # snapshot imports this module
+    key = snapshot.entry_text(folder, f"{BUILD}/{KEY_FILE}")
+    if key and key.strip():
+        return bytes.fromhex(key.strip())
+    db = folder / BUILD / READ / "results.sqlite"   # TEMPORARY
+    if db.exists():
+        try:
+            with sqlite3.connect(db) as con:
+                row = con.execute("SELECT value FROM meta WHERE key = 'html_password_key'").fetchone()
+        except sqlite3.Error:
+            return None
+        return bytes.fromhex(row[0]) if row else None
+    return None
+
+
+def ensure_password_key(folder: Path) -> bytes:
+    """`password_key`, or a new one when the exam has none yet: made when the copies are printed (the first time
+    the snapshot is made), as the copy ID on them is derived from it, and written to build/exam.key, which the
+    snapshot made right after keeps (it holds all of build/ but read/). A printed-again exam keeps the snapshot's
+    key; one found in the results store (an exam exported before) is copied, so that the passwords already given
+    out stay valid."""
+    key = password_key(folder)
+    if key is None:
+        key = secrets.token_bytes(32)
+    path = folder / BUILD / KEY_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists() or path.read_text(encoding="utf-8").strip() != key.hex():
+        path.write_text(key.hex() + "\n", encoding="utf-8")
+    return key
+
+
 FILE_REF = re.compile(r'"([^"\n]+)"')
 
 
@@ -271,6 +309,11 @@ def _old_exam_files(folder: Path) -> list[Path]:
 # files: the exam codes from the header, the class list from class_list.csv, the copies from the PDF)
 KEPT = ("source", "exam_color", "id_label", "read_class_list", "statistics",
         "grade_method", "grade_scale", "grade_shares", "grade_a_from", "grade_f_below")
+
+KEY_FILE = "exam.key"   # build/: the exam's secret (hex), made when the copies are first printed and kept in the
+                        # snapshot; the copy IDs and the HTML export's passwords derive from it
+                        # (`export.protect.derive_password`). A file of its own: exam.toml is rewritten from dicts
+                        # that keep only KEPT keys.
 
 
 def config(folder: Path) -> dict:
@@ -376,11 +419,6 @@ def roster_path(folder: Path) -> Path | None:
     """The class list of the folder: class_list.csv, if it is there."""
     path = folder / CLASS_LIST
     return path if path.exists() else None
-
-
-def id_label(folder: Path) -> str:
-    """The label printed before the identifier line (chosen with the class list)."""
-    return config(folder).get("id_label") or DEFAULT_LABEL
 
 
 def save_class_list(folder: Path, students: list[Student] | None, label: str = DEFAULT_LABEL) -> None:

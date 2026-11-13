@@ -435,10 +435,10 @@ def test_drawing_height(tmp_path):
     pages = [p.get_text() for p in pymupdf.open(source.with_suffix(".pdf"))]
     assert "Some text kept with it." in pages[sketches["3"].page - 1] and "Explain the drawing" in pages[sketches["3"].page]
     assert abs(sketches["1"].h - 50) < 0.01
-    for q in ("2", "3"):   # each on a page of its own, down to the bottom margin (297 - 30 mm)
+    for q in ("2", "3"):   # each on a page of its own, down to the bottom margin (297 - 27 mm)
         b = sketches[q]
         assert b.page not in {o.page for o in sketches.values() if o is not b}
-        assert 260 < b.y + b.h <= 267
+        assert 260 < b.y + b.h <= 270
     assert json.loads(items_file(source).read_text(encoding="utf-8"))["items"][0]["sketches"] == [True]
 
 
@@ -614,7 +614,8 @@ def test_copied_source_gets_the_style(tmp_path):
     built = build(source)
     assert built.warnings == ["build/omr.typ was missing: omr's style copied",
                               "build/exam.toml was missing: made from the source"]
-    assert config(folder) == {"source": "exam.typ", "exam_color": settings.load()["exam_color"]}
+    assert config(folder) == {"source": "exam.typ", "exam_color": settings.load()["exam_color"],
+                              "id_label": settings.load()["id_label"]}   # what it was built with, kept
     assert (folder / "build" / "omr.typ").exists() and (folder / "exam.pdf").exists()
     (folder / "build" / "omr.typ").write_text((folder / "build" / "omr.typ").read_text(encoding="utf-8")
                                              + "\n// kept\n", encoding="utf-8")
@@ -779,3 +780,40 @@ def test_code_problem_and_capitals():
     assert code_problem("") == "Capitals and digits only"
     assert code_problem("a b-c") == "Not allowed: space, '-'. Capitals A-Z and digits only"
     assert code_problem("é1") == "Not allowed: 'É'. Capitals A-Z and digits only"
+
+
+def test_password_key(tmp_path):
+    """The exam's key is made when the copies are printed and read from the snapshot only; an exam printed again
+    keeps it; an exam exported before keeps the key its results store holds (the passwords given out)."""
+    import sqlite3
+    import zipfile
+
+    from omr.examfolder import ensure_password_key, password_key
+
+    folder = tmp_path / "quiz"
+    init_exam(folder, "quiz.typ", QUIZ)
+    assert password_key(folder) is None and not (folder / "build" / "exam.key").exists()   # nothing made at init
+    key = ensure_password_key(folder)   # Print: made, written to build/exam.key (the snapshot made next keeps it)
+    assert len(key) == 32 and (folder / "build" / "exam.key").read_text().strip() == key.hex()
+    assert password_key(folder) is None   # only the snapshot counts: not made yet
+    with zipfile.ZipFile(folder / "quiz_snapshot_1.zip", "w") as z:   # the snapshot made right after
+        z.writestr("build/exam.key", (folder / "build" / "exam.key").read_text())
+    assert password_key(folder) == key
+    (folder / "build" / "exam.key").write_text((b"\x01" * 32).hex())   # the working copy differs (or is gone)
+    assert password_key(folder) == key                                  # the snapshot's is the truth
+    assert ensure_password_key(folder) == key and (folder / "build" / "exam.key").read_text().strip() == key.hex()
+    save_config(folder, config(folder) | {"exam_color": "blue"})        # exam.toml changes never touch it
+    assert (folder / "build" / "exam.key").read_text().strip() == key.hex()
+
+    old = tmp_path / "old"   # exported before: no key in the snapshot, one in the results store
+    init_exam(old, "quiz.typ", QUIZ)
+    with zipfile.ZipFile(old / "quiz_snapshot_1.zip", "w") as z:
+        z.writestr("exam.json", "{}")
+    assert password_key(old) is None
+    (old / "build" / "read").mkdir()
+    with sqlite3.connect(old / "build" / "read" / "results.sqlite") as con:
+        con.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+        con.execute("INSERT INTO meta VALUES ('html_password_key', ?)", ((b"\x07" * 32).hex(),))
+    assert password_key(old) == b"\x07" * 32
+    assert ensure_password_key(old) == b"\x07" * 32 and (old / "build" / "exam.key").read_text().strip() == (
+        b"\x07" * 32).hex()

@@ -1879,6 +1879,54 @@ def test_exam_editor_choice_form(tmp_path):
     run_gui(tmp_path, scenario)
 
 
+def test_exam_editor_id_label_switch(tmp_path):
+    """The header's ID / Email switch: the label of the identifier line, kept in exam.toml and as the user
+    settings' default of new exams, the exam built again with it; locked once copies were made; with a class list
+    its own label is shown, no switch."""
+    import pymupdf
+    from omr.build import identifier_label
+    from omr.examfolder import ExamInfo, config, init_exam, print_pdf, save_class_list
+    from omr.gui import app as A, settings
+    from omr.roster import Student
+    before = settings.load()                           # the switch changes the user settings: restored at the end
+    settings.save(before | {"id_label": "ID"})
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+    assert identifier_label(tmp_path) == "ID"          # the user settings' default
+
+    async def scenario(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("Q1")
+        user.find(marker="header-id-label").elements.pop().value = "Email"
+        await user.should_see("Built: the proof-reading exam PDF", retries=200)
+        assert config(tmp_path)["id_label"] == "Email" and A.CTX.settings["id_label"] == "Email"
+        assert identifier_label(tmp_path) == "Email"
+        assert ("EMAIL" in pymupdf.open(source.with_suffix(".pdf"))[0].get_text().upper())
+
+    run_gui(tmp_path, scenario)
+
+    print_pdf(source).parent.mkdir(exist_ok=True)       # copies were made: locked
+    print_pdf(source).write_bytes(b"%PDF copies")
+
+    async def locked(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("Q1")
+        assert not user.find(marker="header-id-label").elements.pop().enabled
+
+    run_gui(tmp_path, locked)
+
+    print_pdf(source).unlink()                          # a class list: its label, no switch
+    save_class_list(tmp_path, [Student("Ada", "Lovelace", "ada@x.edu", 2)], "Student ID")
+
+    async def listed(user: UserInteraction):
+        await user.open("/generate/edit")
+        await user.should_see("Student ID (the class list's label)")
+
+    try:
+        run_gui(tmp_path, listed)
+    finally:
+        settings.save(before)
+
+
 def test_exam_editor_save_deletes_copies(tmp_path):
     """Saving a changed source deletes the exam copies PDF in export/ (no longer matching it), and so
     does every build (even of an unchanged source); saving an unchanged one without building keeps it."""
@@ -2667,12 +2715,15 @@ def test_exam_editor_header(tmp_path):
         await user.should_see("Q8")
         await user.should_see("CS999-S27-Q")                     # the summary, folded
         user.find(marker="header-fold").elements.pop().value = True
-        user.find(marker="header-title").elements.pop().value = "Final"
         assert user.find(marker="header-code-in-title").elements.pop().value is True   # the user setting, on by default
-        user.find(marker="header-code-in-title").elements.pop().value = False
-        from omr.gui import settings
+        user.find(marker="header-code-in-title").elements.pop().value = False   # builds again (nothing edited yet)
+        await user.should_see("Built: the proof-reading exam PDF", retries=200)
+        from omr.gui import app as A, settings
         assert settings.load()["code_in_title"] is False   # remembered
-        user.find(marker="header-code-in-title").elements.pop().value = True
+        A.CTX.settings["code_in_title"] = True             # back to the default, without a second build running
+        settings.save(A.CTX.settings)                      # while the test goes on
+        assert source.read_text(encoding="utf-8") == original
+        user.find(marker="header-title").elements.pop().value = "Final"
         user.find(marker="header-date").elements.pop().value = "2026-12"      # not whole: not written
         user.find(marker="header-date").elements.pop().value = "2026-12-15"
         user.find(marker="header-code-language").elements.pop().value = "java"   # the exam's code language
@@ -3410,3 +3461,35 @@ def test_bookmarks_export_needs_no_finished_grading(work, tmp_path):
         await user.should_see("1 bookmarked answer.")
         assert "disable" not in user.find(marker="export-bookmarks").elements.pop().props
     run_gui(own, scenario)
+
+
+def test_exam_copies_step_says_how_many_copies_were_exported(tmp_path):
+    """The "Exam copies" step of the process list says "exported N copies" (1: "copy"): N from the snapshot, else
+    the copies PDF's pages over the proof-reading exam PDF's."""
+    import json
+    import zipfile
+
+    import pymupdf
+    from omr.examfolder import ExamInfo, init_exam, print_pdf
+    from omr.gui.generate import copies_count, process
+    from omr.snapshot import EXAM_JSON
+
+    source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
+    from omr.build import build
+    build(source)
+    build(source, True)
+    compiled = source.with_suffix(".pdf")
+    pages = pymupdf.open(compiled).page_count
+    copies = print_pdf(source)
+    copies.parent.mkdir(exist_ok=True)
+    doc = pymupdf.open()
+    for _ in range(3):                                   # three copies' pages, no snapshot yet
+        doc.insert_pdf(pymupdf.open(compiled))
+    doc.save(copies)
+    assert copies_count(tmp_path, copies, compiled) == 3
+    note = next(s[3] for s in process(tmp_path) if s[1] == "Exam copies")
+    assert note == "exported 3 copies"
+    with zipfile.ZipFile(tmp_path / "quiz_CS999-S27_snapshot_20261113-000000.zip", "w") as z:   # the snapshot's count
+        z.writestr(EXAM_JSON, json.dumps({"copies": 1, "print_pdf": copies.relative_to(tmp_path).as_posix()}))
+    assert copies_count(tmp_path, copies, compiled) == 1
+    assert next(s[3] for s in process(tmp_path) if s[1] == "Exam copies") == "exported 1 copy"

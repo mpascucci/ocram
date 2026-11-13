@@ -287,7 +287,9 @@ def main() -> None:
     per_copy += [None] * (args.copies - named)
     print_pdf = out / "export" / f"{exam.stem}_copies_to_print.pdf"
     print_pdf.parent.mkdir(exist_ok=True)
-    make_print_pdf(layout, layout.pdf_path(), args.copies, print_pdf, students=per_copy if named else None)
+    from omr.examfolder import ensure_password_key
+    make_print_pdf(layout, layout.pdf_path(), args.copies, print_pdf, students=per_copy if named else None,
+                   password_key=ensure_password_key(out))
     if named:
         write_copies(out / BUILD / "copies.csv", per_copy)
     filled = fill_print_pdf(layout, print_pdf, exam, students, args.copies, out, seed=args.seed, named=named)

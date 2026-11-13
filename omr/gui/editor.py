@@ -31,7 +31,8 @@ from .. import convert, editor as E, snapshot
 from .common import capital_code, open_once, run_step, settings_button, step_dialog, STEP
 from .generate import build_both, color_select, copies_pdf, guide_dialog, tabs
 from .importexam import convert_dialog
-from ..examfolder import BUILD, TEMPLATE, compiled_copy, exam_source, print_pdf
+from ..build import identifier_label
+from ..examfolder import BUILD, TEMPLATE, compiled_copy, config, exam_source, print_pdf, roster_path, save_config
 
 LOG = logging.getLogger(__name__)
 
@@ -910,6 +911,43 @@ def edit_page() -> None:
         def identifier() -> str:
             return E.exam_identifier(text(), "?")
 
+        def id_label_row() -> None:
+            """What the identifier line on page 1 asks for, ID or Email, where the class list doesn't decide it (no
+            class list, copies without names, a list without that column): exam.toml's id_label, and the user
+            settings' default of new exams. With a class list its own label is shown instead (chosen with the
+            list). Locked with the codes once copies were made (the label's width moves the identifier box); a
+            new one builds again."""
+            folder = source.parent
+            current = identifier_label(folder)
+
+            def pick(value: str) -> None:
+                if value == current:
+                    return
+                save_config(folder, config(folder) | {"id_label": value})
+                A.CTX.settings["id_label"] = value   # the default of the next new exam
+                settings.save(A.CTX.settings)
+                fields.refresh()
+                if not STEP["running"]:
+                    save_source(build=True)
+            with ui.row().classes("items-center gap-3 no-wrap pb-1"):
+                ui.label("Students write their").classes("text-sm text-grey-8")
+                if roster_path(folder) is not None:
+                    ui.label(f"{current} (the class list's label)").classes("text-sm font-medium") \
+                        .mark("header-id-label").tooltip("Chosen with the class list (Generate > Class list)")
+                    return
+                toggle = ui.toggle(list(settings.ID_LABELS), value=current if current in settings.ID_LABELS else None,
+                                   on_change=lambda e: e.value and pick(e.value)) \
+                    .props("dense no-caps unelevated spread").classes("w-36 border border-grey-5") \
+                    .mark("header-id-label")
+                if locked():
+                    toggle.disable()
+                with toggle:
+                    ui.tooltip("Copies were made with this label: changing it now would move the identifier box "
+                               "they are read with (unlock the codes to change it)" if locked() else
+                               "What the line under the names asks for. Used when no class list decides it "
+                               "(no class list, copies without names, a list without that column); remembered "
+                               "for new exams. Changing it builds again")
+
         @ui.refreshable
         def fields() -> None:
             args = E.header_args(text())
@@ -923,10 +961,12 @@ def edit_page() -> None:
                 def code_in_title(e) -> None:
                     A.CTX.settings["code_in_title"] = bool(e.value)
                     settings.save(A.CTX.settings)
+                    if not STEP["running"]:
+                        save_source(build=True)
                 ui.switch("Code in the title", value=A.CTX.settings["code_in_title"], on_change=code_in_title) \
                     .props("dense").classes("shrink-0 pb-5").mark("header-code-in-title") \
                     .tooltip("On: the title printed on page 1 starts with the course code (and the session): "
-                             "CP1-2 — Title. A user setting, for every exam, used the next time an exam is built")
+                             "CP1-2 — Title. A user setting, for every exam; changing it builds again")
             with ui.row().classes("w-full gap-3 no-wrap"):
                 string_field("title", "Subtitle", "grow min-w-0", "Printed under the course, on page 1",
                              "Subtitle above the main title")
@@ -934,6 +974,7 @@ def edit_page() -> None:
                              "Printed at the top of every page after the first, before the Name line",
                              "Header")
                 date_field()
+            id_label_row()
             group_title("Exam identifier", "in the QR code of every page")
             with ui.row().classes("items-center gap-2 no-wrap"):
                 shown = []   # the identifier's label, after the fields
