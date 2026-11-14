@@ -109,3 +109,4 @@
 2026-11-14 02:21 — Exam editor: a round badge on the Save button replaces "Unsaved changes" (Save stays enabled, it also builds).
 2026-11-14 02:24 — Grading: a one-page essay gets the answer-pages panel too (`page_mode`).
 2026-11-14 02:34 — Process panel: Export results has PDF and HTML sub-rows with their own states (HTML amber without a password); the father is green once one is done.
+2026-11-14 18:45 — Rename omr → OCRAM (plan/17-rename-ocram.md, branch `rename-ocram`): package `ocram/`, commands `ocram` and `ocram-<command>`, settings folder `~/.config/ocram/` (a fresh start, no fallback), the name OCRAM in the GUI, messages and docs; working-folder names (`build/omr.typ`, `.omr.csv`, Typst labels) and front-end names kept.

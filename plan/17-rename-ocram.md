@@ -1,6 +1,6 @@
 # 17. Rename: `omr` → OCRAM
 
-**Status: planned 2026-11-14, every decision of section 2 confirmed by the user that day (9-11 and the step 1 corrections added the same day, on the branch `rename-ocram`). Step 0 (baseline) done; step 1 next.**
+**Status: planned 2026-11-14, every decision of section 2 confirmed by the user that day (9-11 and the step 1 corrections added the same day, on the branch `rename-ocram`). Steps 0-5 done on the branch `rename-ocram` (2026-11-14); next: section 5 after the merge, then section 8.**
 
 The app takes its final name before the first release: **OCRAM, "Offline Correction, Reading And Marking"**. Until now the package, the commands and the app were called `omr`. No exam is graded between now and the December 2026 finals, so the app may change now. The rename comes before the other release work (README, docs, screenshots), so that those are written once, with the final name.
 
