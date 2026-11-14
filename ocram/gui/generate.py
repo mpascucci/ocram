@@ -1,4 +1,4 @@
-"""Exam generation section (orange) of the app (main.py): /generate, omr generate-gui.
+"""Exam generation section (orange) of the app (main.py): /generate, ocram generate-gui.
 
 One page, in order: the working folder, initialized when it has no exam source (the exam source
 from the package's template, the style, exam.toml, scans/: ocram/examfolder.py);

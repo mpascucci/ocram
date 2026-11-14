@@ -1,5 +1,5 @@
-"""Command line: python -m omr <command> ... (installed: omr <command> ..., or
-omr-<command> ..., e.g. omr-correct-gui: ocram/run.py)
+"""Command line: python -m ocram <command> ... (installed: ocram <command> ..., or
+ocram-<command> ..., e.g. ocram-correct-gui: ocram/run.py)
 
     init           make a new exam in a working folder without one (default: the current folder)
     build          build the proof-reading exam PDF and the solutions PDF of a working folder
@@ -28,10 +28,10 @@ def cmd_init(args: argparse.Namespace) -> None:
         info = ExamInfo(course_code=args.code.upper(), course_title=args.course, kind=args.exam, term=args.term,
                         year=args.year, number=args.number)
     except ValueError as e:
-        sys.exit(f"omr init: {e}")
+        sys.exit(f"ocram init: {e}")
     source = init_exam(folder, args.name or info.file_name(), info, empty=args.empty)
-    print(f"{source}: write the questions, then build with omr build {folder} "
-          f"(or omr generate-gui); the steps are in {folder / 'README.md'}")
+    print(f"{source}: write the questions, then build with ocram build {folder} "
+          f"(or ocram generate-gui); the steps are in {folder / 'README.md'}")
 
 
 def cmd_build(args: argparse.Namespace) -> None:
@@ -40,7 +40,7 @@ def cmd_build(args: argparse.Namespace) -> None:
     folder = Path(args.folder)
     source = exam_source(folder)
     if source is None:
-        sys.exit(f"omr build: no exam source (.typ) in {folder.resolve()}")
+        sys.exit(f"ocram build: no exam source (.typ) in {folder.resolve()}")
     try:
         for solutions in (False, True):
             built = build(source, solutions)
@@ -49,7 +49,7 @@ def cmd_build(args: argparse.Namespace) -> None:
             print(f"built {built.pdf}" + ("" if solutions else f" and {layout_file(source)}; total weight of "
                                           f"the graded items: {built.total_weight:g}"))
     except BuildError as e:
-        sys.exit(f"omr build: {e}")
+        sys.exit(f"ocram build: {e}")
 
 
 def cmd_gui(args: argparse.Namespace) -> None:
@@ -65,15 +65,15 @@ def cmd_gui(args: argparse.Namespace) -> None:
 
 
 def main(argv: list[str] | None = None, command: str | None = None, dev: bool = False) -> None:
-    """`command`: run only that one (omr-<command>, ocram/run.py); argv are its arguments. `dev`:
+    """`command`: run only that one (ocram-<command>, ocram/run.py); argv are its arguments. `dev`:
     development mode of the gui commands, only from dev_gui.py (not an option: never in normal use)."""
-    parser = argparse.ArgumentParser(prog="python -m omr", description=__doc__,
+    parser = argparse.ArgumentParser(prog="python -m ocram", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
 
     def add(name: str, **kwargs) -> argparse.ArgumentParser:
-        # its own name in the help of omr-<command>
-        return sub.add_parser(name, prog=f"omr-{name}" if name == command else None, **kwargs)
+        # its own name in the help of ocram-<command>
+        return sub.add_parser(name, prog=f"ocram-{name}" if name == command else None, **kwargs)
 
     p = add("init", help="make a new exam in a working folder without one")
     p.add_argument("folder", nargs="?", default=".",

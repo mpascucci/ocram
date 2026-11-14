@@ -371,7 +371,7 @@ def pairing_dialog() -> None:
             ui.label("The app was started with --local-only: it accepts this computer's browser only. To pair "
                      "a tablet, start it without that option (the tablet and this computer on the same "
                      "network, the port open):").classes("text-sm")
-            ui.label("python -m omr gui").classes("font-mono text-sm bg-grey-2 px-2 py-1")
+            ui.label("python -m ocram gui").classes("font-mono text-sm bg-grey-2 px-2 py-1")
             ui.label("The tablet then opens Grading only, after scanning a one-time code shown here. The "
                      "connection is plain HTTP: use it on a trusted network (the university's, at home), "
                      "not on a public Wi-Fi.").classes("text-sm text-grey-8")

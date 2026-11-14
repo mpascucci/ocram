@@ -1,4 +1,4 @@
-"""The command line: omr <command> and the omr-<command> entry points (ocram/run.py)."""
+"""The command line: ocram <command> and the ocram-<command> entry points (ocram/run.py)."""
 
 import tomllib
 from pathlib import Path
@@ -13,7 +13,7 @@ def test_single_command_help(capsys):
     with pytest.raises(SystemExit) as e:
         main(["--help"], command="build")
     assert e.value.code == 0
-    assert capsys.readouterr().out.startswith("usage: omr-build ")
+    assert capsys.readouterr().out.startswith("usage: ocram-build ")
 
 
 def test_entry_points_exist():
@@ -22,4 +22,5 @@ def test_entry_points_exist():
         module, func = target.split(":")
         if module == "ocram.run":
             assert callable(getattr(run, func)), name
-    assert set(scripts) == {"omr", "omr-init", "omr-build", "omr-gui", "omr-generate-gui", "omr-correct-gui"}
+    assert set(scripts) == {"ocram", "ocram-init", "ocram-build", "ocram-gui", "ocram-generate-gui",
+                            "ocram-correct-gui"}

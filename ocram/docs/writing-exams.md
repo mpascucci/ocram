@@ -65,7 +65,7 @@ Rules:
 
 ## Skeleton
 
-A new working folder starts from a template with one question of each kind (`omr init` or Initialize in the generation app). Its structure:
+A new working folder starts from a template with one question of each kind (`ocram init` or Initialize in the generation app). Its structure:
 
 ```typst
 #import "build/omr.typ": *
@@ -244,7 +244,7 @@ Usually none are needed, since sub-questions never split. To force one: `#pagebr
 
 ## Building
 
-**Save** in the generation app's Exam editor (with **Build on save**, on by default), or `omr build` in the working folder. Both PDFs land next to the source; the layout and items files in `build/`. Errors in the source (a misspelled function, a missing bracket) are shown with the line. **Check both PDFs after editing.**
+**Save** in the generation app's Exam editor (with **Build on save**, on by default), or `ocram build` in the working folder. Both PDFs land next to the source; the layout and items files in `build/`. Errors in the source (a misspelled function, a missing bracket) are shown with the line. **Check both PDFs after editing.**
 
 ## Editing after printing
 

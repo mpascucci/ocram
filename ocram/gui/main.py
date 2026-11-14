@@ -3,7 +3,7 @@ exam generation (generate.py, orange, /generate), exam correction (app.py, the *
 /scan, /flags, /overview, /ident, /grade, /results, /export), aggregation of graded exams (aggregate_page.py,
 green, /aggregate), and printer and scanner calibration in
 a card of the home screen (calibration.py, teal); the models and display in /settings. The home
-screen (/) leads to them. omr gui, or a section directly: omr generate-gui, correct-gui.
+screen (/) leads to them. ocram gui, or a section directly: ocram generate-gui, correct-gui.
 """
 
 import asyncio

@@ -1,5 +1,5 @@
 """Entry points of the installed package (pyproject.toml, [project.scripts]): one
-command per step, omr-<command>, the same as python -m omr <command>."""
+command per step, ocram-<command>, the same as python -m ocram <command>."""
 
 from .__main__ import main
 

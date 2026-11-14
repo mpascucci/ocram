@@ -31,7 +31,7 @@ def test_init_exam(tmp_path):
     source = init_exam(folder, QUIZ.file_name(), QUIZ)
     assert (folder / "build" / "omr.typ").exists() and (folder / "scans").is_dir()
     readme = (folder / "README.md").read_text(encoding="utf-8")
-    assert "quiz-2_CS999-S27_copies_to_print.pdf" in readme and "omr correct-gui" in readme
+    assert "quiz-2_CS999-S27_copies_to_print.pdf" in readme and "ocram correct-gui" in readme
     assert "quiz-2_CS999-S27.typ" in readme and "@" + "STEM@" not in readme
     text = source.read_text(encoding="utf-8")
     assert "@" not in text

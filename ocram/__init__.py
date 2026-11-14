@@ -6,5 +6,5 @@ Parts (see plan/optical_reading.md):
     3. optical reading (first pass)                             -> not yet implemented
     4. GUI                                                      -> not yet implemented
 
-Command line: python -m omr --help
+Command line: python -m ocram --help
 """
