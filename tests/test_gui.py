@@ -1509,6 +1509,32 @@ def test_compare_view(work, tmp_path):
     run_gui(own, scenario)
 
 
+def test_compare_shift_click_marks_before_the_comment_box(work, tmp_path):
+    """Compare, Shift+tap with the X tool: as in the grading view, the mark is drawn at once and the
+    inline comment box opens beside it; the comment is kept, the mark too."""
+    own = copy_exam(work, tmp_path)
+    sql = "SELECT * FROM marks WHERE copy = 2 AND question = '10' AND source = 'manual'"
+    before = len(query(own, sql))
+
+    async def scenario(user):
+        await user.open("/grade?item=10&copy=1")
+        await user.should_see("Copy 1/")
+        set_tool(user, "X")
+        user.find(kind=ui.switch, content="Compare").click()
+        await user.should_see("Copy 2", kind=ui.label)
+        (figure,) = user.find(marker="figure-2").elements
+        html = figure.default_slot.children[-1]
+        content = html.content
+        UserInteraction(user, {figure}, None).trigger("click", [0.5, 0.5, True])   # Shift held
+        await user.should_see(marker="live-comment")
+        assert html.content != content                          # the mark is drawn, under the box
+        user.find(marker="live-comment").type("Wrong order.").trigger("keydown.enter")
+        await asyncio.sleep(0.3)
+    run_gui(own, scenario)
+    assert len(query(own, sql)) == before + 1
+    assert "Wrong order." in [r["text"] for r in query(own, "SELECT * FROM comments WHERE copy = 2 AND question = '10'")]
+
+
 def test_grade_scale_and_export_tab(work):
     """Results: the grade scale (the default of Settings), a change kept for the next Export (the
     snapshot's exam.toml) and shown in the Grade column; Export: the choices, remembered in the user settings."""
@@ -2308,11 +2334,12 @@ def test_exam_editor_discard(tmp_path):
         await user.open("/generate/edit")
         await user.should_see("Q1")
         title_field(user, "Multiple choice").value = "Data types"
-        await user.should_see("Unsaved changes")
+        await user.should_see(marker="save-badge")
         user.find(marker="discard").click()
         await user.should_see("Discard the unsaved changes?")
         user.find(marker="discard-confirm").click()
-        await user.should_not_see("Unsaved changes")
+        await user.should_not_see(marker="save-badge")
+        await asyncio.sleep(0.3)                                  # the cards drawn again
         assert title_field(user, "Multiple choice") and source.read_text(encoding="utf-8") == original
 
     run_gui(tmp_path, scenario)
@@ -2860,7 +2887,7 @@ def test_exam_editor(tmp_path):
         assert user.find(marker="q8-0-pages").elements.pop().value == "1"
         title = title_field(user, "Multiple choice")
         title.value = "Data types"
-        await user.should_see("Unsaved changes")
+        await user.should_see(marker="save-badge")
         user.find(marker="q2-fold").elements.pop().value = True   # its buttons: opened only
         user.find(marker="q2-down").click()            # Mark all that apply below Fill the gaps
         user.find(marker="q1-drag").trigger("dragstart")   # Data types dropped on Fill the gaps (now Q2):
@@ -3035,7 +3062,7 @@ def test_exam_editor_clear(tmp_path):
         user.find(marker="clear").click()
         await user.should_see("Clear the exam?")
         user.find(marker="clear-confirm").click()
-        await user.should_see("Unsaved changes")
+        await user.should_see(marker="save-badge")
         await user.should_not_see("Q3")
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
@@ -3499,3 +3526,45 @@ def test_exam_copies_step_says_how_many_copies_were_exported(tmp_path):
         z.writestr(EXAM_JSON, json.dumps({"copies": 1, "print_pdf": copies.relative_to(tmp_path).as_posix()}))
     assert copies_count(tmp_path, copies, compiled) == 1
     assert next(s[3] for s in process(tmp_path) if s[1] == "Exam copies") == "exported 1 copy"
+
+
+def test_page_mode_includes_a_one_page_essay(monkeypatch):
+    """An answer area about as tall as the page, alone, is an item of answer pages (a one-page essay: the
+    transcription and comment panel); a short area, or a drawing, is not."""
+    from pathlib import Path
+    from types import SimpleNamespace
+    from omr.gui import answer_views as AV
+    monkeypatch.setattr(AV.CTX, "layout", SimpleNamespace(height=297.0), raising=False)
+
+    def item(n_areas: int):
+        return SimpleNamespace(areas=tuple(("", "") for _ in range(n_areas)))
+
+    def view(n: int, h: float, page: int = 2, sketch: bool = False):
+        return AV.View(Path("x.png"), page, 10, 20, 190, h, n, sketch)
+    assert AV.page_mode(item(1), [view(1, 250)])                                    # one page
+    assert AV.page_mode(item(2), [view(1, 250, 2), view(2, 250, 3)])                # several pages
+    assert not AV.page_mode(item(1), [view(1, 60)])                                 # lines: short
+    assert not AV.page_mode(item(1), [view(1, 250, sketch=True)])                   # a drawing
+    assert not AV.page_mode(item(2), [view(1, 250, 2), view(2, 250, 2)])            # same page twice
+    assert not AV.page_mode(item(1), [])
+
+
+def test_process_export_rows(work, tmp_path, monkeypatch):
+    """The Process panel's Export results: a PDF and an HTML row, each with its own state; the father is
+    green once one is done; HTML exported without a password is amber, with a note."""
+    from omr.gui import app as A, scanread
+    from omr.export.htmlexport import HTML_DIR
+    copy_exam(work, tmp_path)
+    rows = {r[1]: r for r in scanread.process(tmp_path)}
+    assert rows["PDF"][0] == rows["HTML"][0] == 1 and rows["Export results"][0] == 0
+    assert rows["Export results"][2] == "todo"
+    (tmp_path / "export" / HTML_DIR).mkdir(parents=True, exist_ok=True)
+    (tmp_path / "export" / HTML_DIR / "a.html").write_text("<html></html>")
+    monkeypatch.setattr(scanread, "html_export_state", lambda *a, **k: "current")
+    monkeypatch.setitem(A.CTX.settings, "html_password", True)
+    rows = {r[1]: r for r in scanread.process(tmp_path)}
+    assert rows["HTML"][2] == "done" and rows["Export results"][2] == "done"
+    monkeypatch.setitem(A.CTX.settings, "html_password", False)
+    rows = {r[1]: r for r in scanread.process(tmp_path)}
+    assert rows["HTML"][2] == "warning" and "without password" in rows["HTML"][3]
+    assert rows["Export results"][2] == "warning"

@@ -26,7 +26,8 @@ from .settings import NO_IDENT_MODEL, ident_fallback, ident_timeouts
 from .. import grading as g, snapshot, stats
 from .common import (ROSTER_EXT, check_folder, class_list_dialog, open_once, open_path, pick_path, process_rows,
                      run_step, scan_files, step_dialog)
-from ..export import FORMATS, export_state
+from ..export import FORMATS, export_state, html_export_state
+from ..export.htmlexport import HTML_DIR
 from ..examfolder import CLASS_LIST, EXPORT, config as exam_config, exam_source, items_file, \
     read_dir, results_db, roster_path, save_config
 from ..items import heading
@@ -179,9 +180,12 @@ def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | str | 
         try:
             items = g.items(store)
             status = [s for c in store.graded_copies() for s in g.sheet_score(store, c, items).status.values()]
-            exported = export_state(store, grading_scale.export_options(folder))
+            options, s = grading_scale.export_options(folder), A.CTX.settings
+            exported = export_state(store, options)
+            html_exported = html_export_state(store, options, s["html_names"], s["html_password"],
+                                              bool(s["html_letters"]), s["html_percent"])
         except Exception:   # scanned, not read yet
-            status, exported = [], "none"
+            status, exported, html_exported = [], "none", "none"
     finally:
         store.close()
     steps.append((0, "Read", "todo" if new else "done",
@@ -201,16 +205,24 @@ def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | str | 
                   f"after {waiting}" if waiting else f"{graded} / {graded + left} answers graded",
                   None if waiting else "/grade"))
     waiting = waiting or ("grading" if left else "")   # the export also waits for every answer graded
+    # Export results: a PDF row (the scores and the annotated PDFs) and an HTML row (the students' pages), each
+    # with its own state; the father's icon is green as soon as one is done (amber if one changed, else open)
     scores = sorted(scores_files(folder), key=lambda p: p.stat().st_mtime)
-    if exported == "none" or not scores:
-        steps.append((0, "Export results", "todo", f"after {waiting}" if waiting else "not yet",
-                      None if waiting else "/export"))
-    else:
-        when = f"{datetime.fromtimestamp(scores[-1].stat().st_mtime):%d %b %H:%M}"
-        steps.append((0, "Export results", "done" if exported == "current" else "warning",
-                      f"exported {when}" if exported == "current" else f"changed since the last export\n({when})",
-                      "/export" if confirmed == copies else None))   # Export waits for identification
-    return steps
+    pages = sorted((folder / EXPORT / HTML_DIR).glob("*.html"), key=lambda p: p.stat().st_mtime)
+    rows = []
+    for label, state, files in (("PDF", exported, scores), ("HTML", html_exported, pages)):
+        if state == "none" or not files:
+            rows.append((1, label, "todo", f"after {waiting}" if waiting else "not yet", None if waiting else "/export"))
+        else:
+            when = f"{datetime.fromtimestamp(files[-1].stat().st_mtime):%d %b %H:%M}"
+            open_pages = label == "HTML" and state == "current" and not A.CTX.settings["html_password"]
+            rows.append((1, label, "done" if state == "current" and not open_pages else "warning",
+                         f"exported {when}" + ("\nwithout password" if open_pages else "") if state == "current"
+                         else f"changed since the last export\n({when})",
+                         "/export" if confirmed == copies else None))   # Export waits for identification
+    states = [r[2] for r in rows]
+    father = "done" if "done" in states else "warning" if "warning" in states else "todo"
+    return steps + [(0, "Export results", father, "", None)] + rows
 
 
 def scores_files(folder: Path) -> list[Path]:
@@ -224,6 +236,7 @@ def process_signature(folder: Path | None) -> tuple:
         return ()
     paths = [p for p in folder.iterdir() if p.is_file()] if folder.is_dir() else []
     paths += [p for p in scan_files(folder / "scans")] + scores_files(folder)
+    paths += list((folder / EXPORT / HTML_DIR).glob("*.html"))   # the HTML pages: the HTML row
     db = results_db(read_dir(folder))
     paths += [db] if db.exists() else []
     return tuple(sorted((str(p), p.stat().st_mtime) for p in paths))

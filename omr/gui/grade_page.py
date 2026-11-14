@@ -107,7 +107,7 @@ DRAG_MM = 2.0     # a press and release further apart than this (X and ~ tools) 
 
 # the grading page's shortcuts, as listed by H (not while typing in a text box)
 SHORTCUTS = [("1 or x", "X tool: one error"), ("2", "~ tool: half an error"), ("m", "comment tool"),
-             ("e", "erase tool"), ("z, Backspace or Ctrl+Z", "undo the last mark or handwriting"), ("0", "0 points on / off"), ("d", "manual score on / off"), ("Enter or c", "Confirm on / off"),
+             ("e", "erase tool"), ("z, Backspace or Ctrl+Z", "undo the last mark or handwriting"), ("0", "0 points on / off"), ("d", "manual score on / off (not in Compare)"), ("Enter or c", "Confirm on / off"),
              ("→ or n", "next answer (after the last copy: the next question)"),
              ("← or p", "previous answer (before the first copy: the previous question)"),
              ("Home / End", "first / last answer of this question"),
@@ -426,13 +426,14 @@ def page_pdf_route(copy: int, page: int):
 # the tools in groups, a space before each: errors (X ~ stamp), comments (comment note pen), eraser
 # (the buttons' order in TOUCH_TOOLS, and in TOOLS on a computer)
 TOOL_GROUPS_CSS = """.omr-groups-touch .q-btn:nth-child(4), .omr-groups-touch .q-btn:nth-child(5),
-                  .omr-groups-touch .q-btn:nth-child(7), .omr-groups-pc .q-btn:nth-child(3),
-                  .omr-groups-pc .q-btn:nth-child(4), .omr-groups-pc .q-btn:nth-child(5),
-                  .omr-groups-pc .q-btn:nth-child(6), .omr-sep { margin-left: 18px; }
+                  .omr-groups-touch .q-btn:nth-child(7), .omr-groups-pc .q-btn:nth-child(2),
+                  .omr-groups-pc .q-btn:nth-child(3), .omr-groups-pc .q-btn:nth-child(4),
+                  .omr-groups-pc .q-btn:nth-child(5), .omr-groups-pc .q-btn:nth-child(6), .omr-sep { margin-left: 18px; }
                   /* a thin vertical line in the middle of each gap between the groups */
                   .omr-groups-touch .q-btn:nth-child(4)::after, .omr-groups-touch .q-btn:nth-child(5)::after,
-                  .omr-groups-touch .q-btn:nth-child(7)::after, .omr-groups-pc .q-btn:nth-child(3)::after,
-                  .omr-groups-pc .q-btn:nth-child(4)::after, .omr-groups-pc .q-btn:nth-child(5)::after,
+                  .omr-groups-touch .q-btn:nth-child(7)::after, .omr-groups-pc .q-btn:nth-child(2)::after,
+                  .omr-groups-pc .q-btn:nth-child(3)::after, .omr-groups-pc .q-btn:nth-child(4)::after,
+                  .omr-groups-pc .q-btn:nth-child(5)::after,
                   .omr-groups-pc .q-btn:nth-child(6)::after { content: ''; position: absolute; left: -9px; top: 20%;
                       height: 60%; width: 1px; background: #bdbdbd; pointer-events: none; }"""
 # a tablet (or its preview): no hover on a tablet, a tooltip would stay after a tap;
@@ -470,14 +471,12 @@ TRANSCRIPTION_CSS = (".omr-trans.nicegui-codemirror, .omr-trans .cm-editor { hei
                      ".omr-trans .cm-editor { background: #ffffff; border: 1px solid #c2c2c2; border-radius: 4px; }"
                      ".omr-trans .cm-content { font-size: 0.875rem; }"
                      ".omr-trans-tall .cm-editor { min-height: 12rem; max-height: 40vh; }")
-# buttons that lose their text in a small window (icon only, their tooltip says what they are)
-# (inside `@layer overrides`: NiceGUI puts Quasar's `!important` rules, `.block { display: block !important }`,
-# in a later layer, and among important declarations an earlier layer wins, an unlayered one loses)
-RESPONSIVE_CSS = ("@layer overrides { @media (max-width: 1280px) { .omr-resp .q-btn__content > span.block "
-                  "{ display: none !important; } .omr-resp .q-icon.on-left { margin-right: 0; } } }")
-# and when the answer header does not fit the sticky bar (the Process panel, the page's maximum width, a long
-# label): the browser measures it and puts the class `omr-compact` on the bar (it remembers the width the
-# header had with its labels, to bring them back once the bar is that wide again)
+# buttons that lose their text (icon only, their tooltip says what they are) when the answer header does not fit
+# the sticky bar (the Process panel, the page's maximum width, a long label): the browser measures it and puts
+# the class `omr-compact` on the bar (it remembers the width the header had with its labels, to bring them
+# back once the bar is that wide again). Inside `@layer overrides`: NiceGUI puts Quasar's `!important` rules,
+# `.block { display: block !important }`, in a later layer, and among important declarations an earlier layer
+# wins, an unlayered one loses. (No window-width rule: the window's minimum width, MIN_WINDOW_PX, is wider.)
 # and when even the icons do not fit: the header wraps between its three parts (class `omr-wrap`)
 COMPACT_CSS = ("@layer overrides { .omr-bar.omr-compact .omr-resp .q-btn__content > span.block "
                "{ display: none !important; } .omr-bar.omr-compact .omr-resp .q-icon.on-left { margin-right: 0; } "
@@ -884,6 +883,22 @@ def saved_comment_select(it: g.Item, box) -> None:
     select.set_enabled(bool(library))
 
 
+def figure_svg(view: View, overlay: str) -> str:
+    """The `svg_overlay` of an answer in its own <svg>, over a figure of `answer_figure`."""
+    return (f'<svg viewBox="0 0 {view.w * PX_PER_MM:.0f} {view.sh * PX_PER_MM:.0f}" preserveAspectRatio="none" '
+            f'class="absolute inset-0 w-full h-full">{overlay}</svg>')
+
+
+class FigureOverlay:
+    """What `use_tool` redraws in place (`set_content`) when it puts a mark before the comment box opens:
+    the overlay of a Compare figure."""
+    def __init__(self, figure: ui.element, view: View) -> None:
+        self.html, self.view = figure.default_slot.children[-1], view
+
+    def set_content(self, overlay: str) -> None:
+        self.html.set_content(figure_svg(self.view, overlay))
+
+
 def answer_figure(view: View, marks, comments, hands, width: str):
     """The answer image with its marks and comments drawn over it, read-only, `width` wide."""
     w, h = view.w * PX_PER_MM, view.sh * PX_PER_MM
@@ -891,9 +906,8 @@ def answer_figure(view: View, marks, comments, hands, width: str):
             f"width: {width}; aspect-ratio: {w:.0f} / {h:.0f}") as figure:
         ui.element("img").props(f'src="{media(view.shown)}" loading="lazy"') \
             .classes("absolute inset-0 w-full h-full")
-        ui.html(f'<svg viewBox="0 0 {w:.0f} {h:.0f}" preserveAspectRatio="none" '
-                f'class="absolute inset-0 w-full h-full">{svg_overlay(view, marks, comments, hands)}</svg>',
-                sanitize=False).classes("absolute inset-0 w-full h-full")
+        ui.html(figure_svg(view, svg_overlay(view, marks, comments, hands)),
+                sanitize=False).classes("absolute inset-0 w-full h-full")   # the last child: FigureOverlay
     return figure
 
 
@@ -1671,7 +1685,6 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     ui.add_css(STICKY_CSS)
     ui.add_css(INFO_HOVER_CSS)
     ui.add_css(TRANSCRIPTION_CSS)
-    ui.add_css(RESPONSIVE_CSS)
     ui.add_css(COMPACT_CSS)
     client.on_connect(lambda: client.run_javascript(FIT_SCRIPT))
     with ui.column().classes("omr-sticky omr-bar w-full gap-1 bg-white border-b shadow-sm px-2 py-1"):
@@ -2326,7 +2339,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             state["copy"] = c   # the copy worked on: undo, and the one shown on leaving Compare
             fx, fy, *modifiers = e.args   # the browser adds whether Shift was held
             use_tool(c, it, view, fx * view.w * PX_PER_MM, fy * view.sh * PX_PER_MM, e.sender,
-                     shift=bool(modifiers and modifiers[0]))
+                     shift=bool(modifiers and modifiers[0]), image=FigureOverlay(e.sender, view))   # the mark drawn before the box opens
 
         def switched(c: int, what: str, on: bool) -> None:
             state["copy"] = c
@@ -2585,7 +2598,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         elif key == "0" and state["copy"] is not None and not state["item"].separate \
                 and g.manual_score(db(), state["copy"], state["item"]) is None:
             set_zero(not g.is_zero(db(), state["copy"], state["item"]))
-        elif key == "d" and state["copy"] is not None:
+        elif key == "d" and state["copy"] is not None and not state["compare"]:   # in Compare: which answer?
             toggle_manual(state["copy"], state["item"], refresh_answer)
         elif (key == "c" or e.key.enter) and state.get("done_button"):
             # (ignored while typing in a comment or transcription box: ui.keyboard's default)

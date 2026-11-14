@@ -129,9 +129,13 @@ def row_mode(it: g.Item, views: list) -> bool:
 
 def page_mode(it: g.Item, views: list) -> bool:
     """An item made of answer pages (`pages:` of an open question): several areas, each on a page of its own
-    and about as tall as the page. Grading shows one page at a time, the comment on the last one."""
-    return (len(views) > 1 and row_mode(it, views) and len({v.page for v in views}) == len(views)
-            and CTX.layout is not None and all(v.h >= 0.5 * CTX.layout.height for v in views))
+    and about as tall as the page; also one such area alone (an essay of one page: its transcription and
+    comment panel beside the page; not a drawing). Grading shows one page at a time, the comment on the last."""
+    if CTX.layout is None or not views or any(v.h < 0.5 * CTX.layout.height for v in views):
+        return False
+    if len(views) == 1:
+        return len(it.areas) == 1 and views[0].n == 1 and not views[0].sketch
+    return row_mode(it, views) and len({v.page for v in views}) == len(views)
 
 
 def gaps_answer(copy: int, it: g.Item, view: View) -> str:

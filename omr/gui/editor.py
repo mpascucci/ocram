@@ -805,8 +805,10 @@ def gaps_field(sub: E.Sub, text: str, update, name: str) -> None:
         return ""
 
     def colours(value: str) -> list[dict]:
+        # the gaps, code and math from `gap_marks`; bold, italic and sections as in the other text fields
+        look = [m for m in E.markup_marks(value) if m[2] in ("bold", "italic", "dim", "sec")]
         return [{"kind": "mark", "from": a, "to": z, "class": "typ-" + c}
-                for a, z, c in E.gap_marks(value, E.delimiters(sub))]
+                for a, z, c in sorted(E.gap_marks(value, E.delimiters(sub)) + look)]
 
     def changed(value: str) -> None:
         problem = ""   # the Typst the text makes can't be written (an unclosed `$`...): said under the field
@@ -937,16 +939,15 @@ def sub_args(sub: E.Sub, nm: str, write, block_list) -> None:
         return bool(value)
 
     def field(key: str, label: str, pattern: str = r"\d+(\.\d+)?", unit: str = "",
-              tip: str = "", clears: ui.input | None = None, default: str = "", step: float = 1,
+              tip: str = "", default: str = "", step: float = 1,
               zero: bool = False) -> ui.input:
         """`zero`: 0 is a value (the default: written as no argument)."""
         value = sub.arg(key) or ""
         if unit and value.endswith(unit):
             value = value[:-len(unit)]
 
-        def changed(e) -> None:   # pages: and lines: (height:) exclude each other
-            if number(key, e.value, pattern, unit, zero) and clears is not None and clears.value:
-                clears.value = ""
+        def changed(e) -> None:
+            number(key, e.value, pattern, unit, zero)
 
         def bump(delta: float) -> None:
             """The arrows: the value (empty: its default, or 0) plus or minus `step`, kept above 0."""
@@ -973,7 +974,7 @@ def sub_args(sub: E.Sub, nm: str, write, block_list) -> None:
         return box
 
     budget_default = {"multiple-choice": ("1 per correct option", "the number of correct options, one point per option"),
-                      "fill-gaps": ("1 point per gap", "the number of gaps, one point per gap")}.get(sub.func, ("1", "1"))
+                      "fill-gaps": ("1 per gap", "the number of gaps, one point per gap")}.get(sub.func, ("1", "1"))
     field("error-budget", "Error budget", default=budget_default[0],
           tip="The errors the grader can take away before it scores 0.\n" + f"Empty: {budget_default[1]}.")
     field("weight", "Weight", default="1", step=0.5,
@@ -1031,15 +1032,24 @@ def sub_args(sub: E.Sub, nm: str, write, block_list) -> None:
         font_buttons = ui.refreshable(font_buttons)
         font_buttons()
     if sub.func in ("open-question", "drawing") and sub.arg("separate-sheet") != "true":
+        space_key, space_pattern, space_unit = ("lines", r"\d+", "") if sub.func == "open-question" \
+            else ("height", r"\d+(\.\d+)?", "cm")
         space = field("lines", "Lines", pattern=r"\d+", default="2", tip="Ruled lines.\nEmpty: 2.") if sub.func == "open-question" \
             else field("height", "Height (cm)", unit="cm", step=0.5, tip="The frame's height (at most one page)")
-        pages = field("pages", "Pages", pattern=r"\d+", clears=space, default="0", zero=True,
+        pages = field("pages", "Pages", pattern=r"\d+", default="0", zero=True,
                       tip="Full answer pages after the question, only when it is alone in its question.\n"
                           "0 (or empty): none. With pages, the lines (or the height) are off.")
 
-        def pages_on(e=None) -> None:   # pages above 0: the lines (the height) off
+        def pages_on(e=None) -> None:
+            """Pages above 0: the lines (the height) off, out of the source but their value kept in
+            the box; back to 0: written again."""
             on = (pages.value or "").strip().isdigit() and int(pages.value) > 0
             space.props(add="disable") if on else space.props(remove="disable")
+            if e is not None:   # a change, not the first call
+                if on:
+                    set_arg(space_key, None)
+                else:
+                    number(space_key, space.value, space_pattern, space_unit)
         pages.on_value_change(pages_on)
         pages_on()
         if sub.func == "open-question":   # the frame's look: ruled: and grid: exclude each other
@@ -2162,7 +2172,7 @@ def edit_page() -> None:
         state.update(source_text=value, paint=True)
         if not state["dirty"]:
             state["dirty"] = True
-            unsaved_changes.refresh()
+            sync_save()
 
     def paint() -> None:
         """The Source view's colours (and the line of the last build error), a moment after typing."""
@@ -2193,7 +2203,7 @@ def edit_page() -> None:
         old = dict(zip(map(id, state["blocks"]), state["keys"]))
         state.update(blocks=blocks, keys=[old.get(id(b)) or next(KEYS) for b in blocks], dirty=True)
         block_list.refresh()
-        unsaved_changes.refresh()
+        sync_save()
 
     def edit(k: int, block: E.Block) -> None:
         """A field edited: block k replaced (no redraw, the focus stays)."""
@@ -2201,12 +2211,12 @@ def edit_page() -> None:
             state["blocks"][k] = block
             if not state["dirty"]:
                 state["dirty"] = True
-                unsaved_changes.refresh()
+                sync_save()
 
-    @ui.refreshable
-    def unsaved_changes() -> None:
-        if state["dirty"]:
-            ui.label("Unsaved changes").classes("text-sm text-orange-9")
+    def sync_save() -> None:
+        """The badge on the Save button (a dot on its corner: the button's size doesn't change) shows
+        while there are unsaved changes. Save stays enabled: it also builds."""
+        save_badge.set_visibility(state["dirty"])
 
     @ui.refreshable
     def error_status() -> None:
@@ -2697,7 +2707,7 @@ def edit_page() -> None:
             stale_copies()
         remember_instructions(text)
         state.update(text=text, source_text=text, mtime=source.stat().st_mtime, dirty=False)
-        unsaved_changes.refresh()
+        sync_save()
         if not build:
             ui.notify(f"Saved {source.name}")
             return
@@ -2759,7 +2769,7 @@ def edit_page() -> None:
         code.value = text
         show_mode()
         block_list.refresh()
-        unsaved_changes.refresh()
+        sync_save()
         source_status.refresh()
         ui.notify(f"The last version that built is loaded: Save to keep it ({source.name} is unchanged "
                   "until then)", multi_line=True)
@@ -2811,7 +2821,7 @@ def edit_page() -> None:
         load()
         code.value = state["source_text"]
         block_list.refresh()
-        unsaved_changes.refresh()
+        sync_save()
         source_status.refresh()
         if state["problem"]:
             problem_dialog(state["problem"])
@@ -2839,7 +2849,7 @@ def edit_page() -> None:
                 return
             changed(blocks)
         state["dirty"] = True
-        unsaved_changes.refresh()
+        sync_save()
         save_source(build=True)
 
     def clear() -> None:
@@ -2861,7 +2871,7 @@ def edit_page() -> None:
                 state.update(source_text=text, paint=True)
                 code.value = text
                 state["dirty"] = True
-                unsaved_changes.refresh()
+                sync_save()
             else:
                 changed([b for b in state["blocks"] if b.kind == "header"])
             ui.notify("Cleared: Save to keep it, Discard to undo")
@@ -2940,6 +2950,12 @@ def edit_page() -> None:
                              on_click=lambda: save_source(build=A.CTX.settings["editor_build_on_save"])) \
                 .tooltip("Ctrl+S (⌘S on the Mac)").mark("save")
             buttons.append(save)
+            with save:
+                save_badge = ui.badge().props("floating rounded color=white").style("border: 2px solid var(--q-primary); box-sizing: border-box; width: 14px; height: 14px; "
+                                                                         "min-width: 0; min-height: 0; padding: 0; border-radius: 50%") \
+                    .mark("save-badge") \
+                    .tooltip("Unsaved changes")
+            sync_save()
             discard_button = ui.button("Discard", icon="undo", on_click=discard).props("outline") \
                 .tooltip("Drop the unsaved changes: back to the file as last saved").mark("discard")
             buttons.append(discard_button)
@@ -2950,7 +2966,6 @@ def edit_page() -> None:
             ui.button("Import", icon="auto_fix_high", on_click=lambda: convert_dialog(source, append_converted, current_text)) \
                 .props("outline no-caps").mark("convert") \
                 .tooltip("Import an existing exam (Word, PDF, text...): its questions converted by a language model")
-            unsaved_changes() # unsaved changes label
             with ui.row().classes("items-center gap-1 no-wrap"):
                 ui.label("Editor:").classes("text-sm text-grey-8")
                 mode_toggle = ui.toggle({"visual": "Visual", "source": "Source"}, value=state["mode"],
