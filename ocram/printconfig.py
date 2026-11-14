@@ -1,6 +1,6 @@
 """Print settings from the calibration (plan/5-calibration.md): one setup per user,
-in print.toml next to the GUI settings (%APPDATA%\\omr on Windows, ~/.config/omr
-elsewhere; with OMR_CONFIG set, next to that file).
+in print.toml next to the GUI settings (%APPDATA%\\ocram on Windows, ~/.config/ocram
+elsewhere; with OCRAM_CONFIG set, next to that file).
 
 What they change: the exam font and how fonts are embedded in the exam copies PDF, the
 outline colours and thickness (sys.inputs of the style at each build, ocram/build.py),
@@ -65,10 +65,10 @@ class PrintConfig:
 
 
 def path() -> Path:
-    if os.environ.get("OMR_CONFIG"):
-        return Path(os.environ["OMR_CONFIG"]).with_name("print.toml")
+    if os.environ.get("OCRAM_CONFIG"):
+        return Path(os.environ["OCRAM_CONFIG"]).with_name("print.toml")
     base = Path(os.environ["APPDATA"]) if os.name == "nt" and os.environ.get("APPDATA") else Path.home() / ".config"
-    return base / "omr" / "print.toml"
+    return base / "ocram" / "print.toml"
 
 
 def load() -> PrintConfig | None:

@@ -71,7 +71,7 @@ def run_gui(work: Path, scenario, expected_errors: int = 0) -> None:
     loaded = {k: m for k, m in sys.modules.items() if k == "ocram" or k.startswith("ocram.")}
 
     async def main():
-        os.environ["OMR_GUI_TEST_WORK"] = str(work)
+        os.environ["OCRAM_GUI_TEST_WORK"] = str(work)
         async with user_simulation(main_file=GUI_MAIN) as user:
             await scenario(user)
     try:
@@ -1000,7 +1000,7 @@ def test_comment_button_fills_the_transcription(work, tmp_path, monkeypatch):
     with s.db:
         s.db.execute("DELETE FROM transcriptions WHERE copy = 1 AND question = '10'")
     s.close()
-    monkeypatch.setenv("OMR_GUI_TEST_FAKE_MODEL", "1")
+    monkeypatch.setenv("OCRAM_GUI_TEST_FAKE_MODEL", "1")
 
     async def scenario(user):
         await user.open("/grade?item=10&copy=1")
@@ -1035,7 +1035,7 @@ def test_fill_gaps_comment_on_every_gap(work, tmp_path, monkeypatch):
     with s.db:
         s.db.execute("DELETE FROM transcriptions WHERE copy = 1 AND question = '2'")
     s.close()
-    monkeypatch.setenv("OMR_GUI_TEST_FAKE_MODEL", "1")
+    monkeypatch.setenv("OCRAM_GUI_TEST_FAKE_MODEL", "1")
     expected = "Comment on: " + "\n".join(f"gap {k}: x = input()" for k in range(1, 9))
 
     async def scenario(user):
@@ -1069,7 +1069,7 @@ def test_sketch_comment_from_the_image(work, tmp_path, monkeypatch):
     s.close()
     from ocram.scanio import read_png
     h, w = read_png(own / crop["image"]).shape[:2]
-    monkeypatch.setenv("OMR_GUI_TEST_FAKE_MODEL", "1")
+    monkeypatch.setenv("OCRAM_GUI_TEST_FAKE_MODEL", "1")
     seen = {}
 
     async def scenario(user):
@@ -1820,9 +1820,9 @@ def test_model_setup_dialog(work, monkeypatch):
         await user.should_see(f"{fits} is ready", retries=30)
         assert all(settings.load()[k] == fits for k in keys)
     try:
-        monkeypatch.setenv("OMR_GUI_TEST_FAKE_OLLAMA", "1")
+        monkeypatch.setenv("OCRAM_GUI_TEST_FAKE_OLLAMA", "1")
         run_gui(work, installed)
-        monkeypatch.setenv("OMR_GUI_TEST_FAKE_OLLAMA", "empty")
+        monkeypatch.setenv("OCRAM_GUI_TEST_FAKE_OLLAMA", "empty")
         run_gui(work, none_yet)
     finally:
         settings.save(settings.load() | before)

@@ -25,7 +25,7 @@ All the steps are done in one app in the browser, `ocram gui`: its home screen l
 
 ## 0. Calibrate (once per printer and scanner)
 
-Calibration (the Printer and scanner calibration card of the home screen, its Calibrate button): name the printer and scanner, download the one-page test sheet, print it, fill it in as it asks, scan it and read it. It finds the fonts your printer handles, whether its QR code reads back, the outline darkness that survives scanning and the bubble thresholds for your pen and scanner, and benchmarks the local identification models on your handwriting. The settings are saved for your user (`%APPDATA%\omr\print.toml` on Windows, `~/.config/omr/print.toml` elsewhere) and used by Build, Make exam copies PDF and Read.
+Calibration (the Printer and scanner calibration card of the home screen, its Calibrate button): name the printer and scanner, download the one-page test sheet, print it, fill it in as it asks, scan it and read it. It finds the fonts your printer handles, whether its QR code reads back, the outline darkness that survives scanning and the bubble thresholds for your pen and scanner, and benchmarks the local identification models on your handwriting. The settings are saved for your user (`%APPDATA%\ocram\print.toml` on Windows, `~/.config/ocram/print.toml` elsewhere) and used by Build, Make exam copies PDF and Read.
 
 ## 1. Generate
 
@@ -72,8 +72,8 @@ The local models (identification, transcription, comments) are chosen in Setting
 `tests/synth.py` makes a demo working folder with fake filled-in scans: the template exam, 3 copies, 2 with the name printed and 1 with the name handwritten.
 
 ```sh
-python tests/synth.py --out ~/omr-demo
-ocram correct-gui      # Scan and read: choose ~/omr-demo, then Read
+python tests/synth.py --out ~/ocram-demo
+ocram correct-gui      # Scan and read: choose ~/ocram-demo, then Read
 ```
 
 ## Student data

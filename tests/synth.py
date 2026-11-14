@@ -8,7 +8,7 @@ reference raster to the scan, so alignment can be checked independently.
 
 Also runnable, to produce a demo working folder for the correction app:
 
-    python tests/synth.py --out ~/Downloads/omr-demo
+    python tests/synth.py --out ~/Downloads/ocram-demo
 
 By default: the exam template (one question of each kind) built with Typst, 3
 copies, the first two printed with the student's name, the last one with the name
@@ -17,7 +17,7 @@ built instead; --copies and --named change the counts. --graded also reads the
 scans (no model: every name printed, so it implies --named = --copies) and grades
 them at random, to look at Results:
 
-    python tests/synth.py --out ~/Downloads/omr-results-demo --copies 18 --graded
+    python tests/synth.py --out ~/Downloads/ocram-results-demo --copies 18 --graded
 
 (demos go in Downloads: local, not synced by OneDrive)
 """

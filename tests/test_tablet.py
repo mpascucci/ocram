@@ -78,7 +78,7 @@ def test_gate():
     assert call("/_nicegui_ws/socket.io/", cookie=cookie, kind="websocket")["passed"]
     r = call("/results", cookie=cookie)                                  # not Grading: back to it
     assert not r["passed"] and r["status"] == 303 and r["headers"]["location"] == "/grade"
-    assert not call("/grade", cookie="omr_tablet=forged")["passed"]
+    assert not call("/grade", cookie="ocram_tablet=forged")["passed"]
     assert call("/pair")["status"] == 403                                # code used: closed again
     assert call("/grade", cookie=cookie)["passed"]                       # the paired device still gets in
     T.new_code()

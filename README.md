@@ -44,11 +44,11 @@ pip install .
 Try it on fake filled-in scans, then open the app:
 
 ```sh
-python tests/synth.py --out ~/omr-demo   # a demo exam with 3 scanned copies
+python tests/synth.py --out ~/ocram-demo # a demo exam with 3 scanned copies
 ocram gui                                # home screen: generation, correction, calibration
 ```
 
-In Correct an exam, choose `~/omr-demo` in Scan and read, then grade; in Generate an exam, start your own exam. `ocram generate-gui` and `ocram correct-gui` open the app on that section.
+In Correct an exam, choose `~/ocram-demo` in Scan and read, then grade; in Generate an exam, start your own exam. `ocram generate-gui` and `ocram correct-gui` open the app on that section.
 
 Run the tests with `pip install ".[test]"` and `pytest`; they don't need Ollama.
 

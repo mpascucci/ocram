@@ -3,10 +3,10 @@
 # settings. Relative paths are relative to this file.
 
 # what to read
-exam = "C:/Users/marco.pascucci/Downloads/omr-demo"      # working folder (its snapshot: layout and class list)
+exam = "C:/Users/marco.pascucci/Downloads/ocram-demo"    # working folder (its snapshot: layout and class list)
 # layout = "demo.omr.csv"                                # or the layout file, without exam
 # class_list = "class_list.csv"                          # default: the snapshot's
-scans = ["C:/Users/marco.pascucci/Downloads/omr-demo/scans"]
+scans = ["C:/Users/marco.pascucci/Downloads/ocram-demo/scans"]
 any_page = false              # true: every aligned page is taken for a first page
 # csv = "bench-results.csv"   # write the results
 

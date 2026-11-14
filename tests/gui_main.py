@@ -1,7 +1,7 @@
 """Entry point of the GUI for the tests (NiceGUI user simulation, tests/test_gui.py).
 
 The simulation resets NiceGUI's routes, so the app's modules are reloaded here to
-register their pages again. OMR_GUI_TEST_WORK is a work folder with a results store
+register their pages again. OCRAM_GUI_TEST_WORK is a work folder with a results store
 (correction), or else the working folder of an exam (generation), kept in memory only.
 """
 
@@ -41,16 +41,16 @@ for module in (gui_answer_views, gui_grading_scale, gui_page_helpers, gui_overvi
 # modelsetup too: a test may have imported it with an earlier app module (its `A`, without the fakes)
 for module in (gui_calibration, gui_importexam, gui_generate, gui_editor, gui_main, gui_modelsetup):
     importlib.reload(module)
-if os.environ.get("OMR_GUI_TEST_FAKE_MODEL"):   # fixed answers instead of the local model
+if os.environ.get("OCRAM_GUI_TEST_FAKE_MODEL"):   # fixed answers instead of the local model
     gui_page_helpers.transcribe = lambda *a, **k: ("x = input()", 0.1, "test")
     gui_page_helpers.suggest_comment = lambda ollama, model, item, answer: (f"Comment on: {answer}", 0.1, False)
     gui_page_helpers.suggest_sketch_comment = lambda ollama, model, item, image, scale: (
         f"Sketch comment by {model}, image {image.shape[1]}x{image.shape[0]}", 0.1, None)
-if os.environ.get("OMR_GUI_TEST_FAKE_OLLAMA"):   # the model setup dialog: a running Ollama, one model or none
+if os.environ.get("OCRAM_GUI_TEST_FAKE_OLLAMA"):   # the model setup dialog: a running Ollama, one model or none
 
     class FakeOllama:
         def models(self):
-            return set() if os.environ["OMR_GUI_TEST_FAKE_OLLAMA"] == "empty" else {"have:4b"}
+            return set() if os.environ["OCRAM_GUI_TEST_FAKE_OLLAMA"] == "empty" else {"have:4b"}
 
         def capabilities(self, model):
             return {"completion", "vision"}
@@ -60,7 +60,7 @@ if os.environ.get("OMR_GUI_TEST_FAKE_OLLAMA"):   # the model setup dialog: a run
                 if progress:
                     progress("pulling", done, 100)
     gui_app.ollama = lambda use="": FakeOllama()
-work = Path(os.environ["OMR_GUI_TEST_WORK"])
+work = Path(os.environ["OCRAM_GUI_TEST_WORK"])
 if results_db(work).exists():
     gui_app.setup(work)
 else:

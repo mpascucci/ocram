@@ -2,7 +2,7 @@
 paired across reloads (ocram/gui/tablet.py, keep_pairings). Not part of the installed package, so
 not available in normal use; any normal start deletes the kept pairings.
 
-    ~/virtualenvs/omr/bin/python dev_gui.py gui --port 8091 --work ~/Downloads/omr-demo/build/read
+    ~/virtualenvs/omr/bin/python dev_gui.py gui --port 8091 --work ~/Downloads/ocram-demo/build/read
 
 The arguments are those of python -m ocram gui (or generate-gui, correct-gui).
 NiceGUI's reload runs this file again in the server process, hence the guard below.

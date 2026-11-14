@@ -8,7 +8,7 @@ build/read/exam/ as Read does). Development tool, not part of the package.
     python tests/bench_ident.py --config bench.toml
 
 The models, the timeout, the longest answer and the second model's switch are those of the user settings
-(`gui.toml`, or the file named by OMR_CONFIG). The strategy, a sheet being "uncertain" until its proposal is
+(`gui.toml`, or the file named by OCRAM_CONFIG). The strategy, a sheet being "uncertain" until its proposal is
 clear (a good match, the runner-up far enough behind; without a class list, any reading):
   pass 1  fast model on every sheet, the image shrunk by each downscaling factor in turn (3, then 2),
           stopping at the first clear proposal; timeout `timeout_downscaled`

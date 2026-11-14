@@ -1,6 +1,6 @@
 """GUI settings remembered between sessions, in a user config file (not in the
-work folder, not in this project): %APPDATA%\\omr\\gui.toml on Windows,
-~/.config/omr/gui.toml elsewhere; OMR_CONFIG overrides the path.
+work folder, not in this project): %APPDATA%\\ocram\\gui.toml on Windows,
+~/.config/ocram/gui.toml elsewhere; OCRAM_CONFIG overrides the path.
 
 Model settings (Settings tab), one group per use of the local model: answer
 transcription, comment suggestions, student identification. Timeouts are in
@@ -199,10 +199,10 @@ def dark_color(color: str) -> str:
 
 
 def path() -> Path:
-    if os.environ.get("OMR_CONFIG"):
-        return Path(os.environ["OMR_CONFIG"])
+    if os.environ.get("OCRAM_CONFIG"):
+        return Path(os.environ["OCRAM_CONFIG"])
     base = Path(os.environ["APPDATA"]) if os.name == "nt" and os.environ.get("APPDATA") else Path.home() / ".config"
-    return base / "omr" / "gui.toml"
+    return base / "ocram" / "gui.toml"
 
 
 def load() -> dict:

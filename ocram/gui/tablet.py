@@ -29,7 +29,7 @@ from dataclasses import asdict, dataclass, field
 from http.cookies import SimpleCookie
 from pathlib import Path
 
-COOKIE = "omr_tablet"
+COOKIE = "ocram_tablet"
 CODE_MINUTES = 5
 MAX_ATTEMPTS = 10
 CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O, 1/I: easy to type

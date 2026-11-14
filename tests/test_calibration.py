@@ -180,7 +180,7 @@ def test_not_a_calibration_scan(tmp_path):
 
 
 def test_config_roundtrip_and_typst(tmp_path, monkeypatch):
-    monkeypatch.setenv("OMR_CONFIG", str(tmp_path / "gui.toml"))
+    monkeypatch.setenv("OCRAM_CONFIG", str(tmp_path / "gui.toml"))
     assert printconfig.load() is None
     cfg = printconfig.PrintConfig(printer="Office Ricoh", date="2026-10-24T16:00", font="newcm",
                                   embedding="image", outline=3, line=2, filled_min=0.3,
