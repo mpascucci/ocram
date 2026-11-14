@@ -1,6 +1,6 @@
 # 17. Rename: `omr` → OCRAM
 
-**Status: planned 2026-11-14, every decision of section 2 confirmed by the user that day. Not started.**
+**Status: planned 2026-11-14, every decision of section 2 confirmed by the user that day (9-11 and the step 1 corrections added the same day, on the branch `rename-ocram`). Step 0 (baseline) done; step 1 next.**
 
 The app takes its final name before the first release: **OCRAM, "Offline Correction, Reading And Marking"**. Until now the package, the commands and the app were called `omr`. No exam is graded between now and the December 2026 finals, so the app may change now. The rename comes before the other release work (README, docs, screenshots), so that those are written once, with the final name.
 
@@ -29,12 +29,15 @@ The string has six different meanings. **Each occurrence belongs to exactly one,
 6. **Class F, the rest.** Cookie `omr_tablet` → `ocram_tablet` (sessions are in memory: nothing to migrate). Demo folder default `omr-demo` → `ocram-demo` (the user deletes the old demos). The venv (`~/virtualenvs/omr`, `%USERPROFILE%\venvs\omr`) and the project folder (`~/Dev/optical-exams`) **stay**.
 7. **The other files of `plan/` are not touched**: they are history, written when the app was called `omr`. This file is the record of the name change. `plan/HISTORY.md` gets its usual line.
 8. **The `TEMPORARY` fallbacks are removed before the first release** (the user: no real exam is left to grade with the current version, so nothing needs backward compatibility). It is a **separate task, after the rename** (section 8): not mixed into the rename's commits.
+9. **Download names shown to the user are class C, renamed** (2026-11-14): `omr-calibration.pdf` → `ocram-calibration.pdf` (`gui/calibration.py`), `omr-syntax.md` / `omr-syntax-basic.md` → `ocram-syntax.md` / `ocram-syntax-basic.md` and the heading "The omr exam syntax" (`convert.py`, strings only, no files; `tests/test_convert.py` follows). The calibration sheet's exam id `omr-calibration` (its QR code `omr-calibration/1`, `calibration.typ`, its `.omr.csv`, `tests/test_calibration.py`) is printed and read back from paper: **kept**, like class D.
+10. **The HTML export's format tag `omr-html-1`** (`export/protect.py`, `export/shell.js`): **kept**, an internal format name; pages already exported stay readable.
+11. **Temporary folder prefixes** `omr-index-`, `omr-import-`, `omr-cal-`, `omr-print-` (only given to `mkdtemp`, nothing looks for them): **renamed** `ocram-…`, in step 4.
 
 ## 3. Rules for the session
 
-- The project's rules apply (`CLAUDE.md`): the user does every git operation; never start the app; edit with the Edit tool, never a script in a heredoc; ask before running the whole test suite at the start, and say why (here: the baseline the rename is checked against).
+- The project's rules apply (`CLAUDE.md`): on the branch `rename-ocram` only, Claude may `git mv`, stage and commit (never push), reading the staged diff before each commit; never start the app; edit with the Edit tool, never a script in a heredoc; ask before running the whole test suite at the start, and say why (here: the baseline the rename is checked against).
 - **A branch**: ask the user to create `rename-ocram` before the first change. Off `main`, `CLAUDE.md` and `no_git/` are not edited, except `no_git/BRANCH_RENAME_OCRAM.md` (the branch's notes). The notes that name `omr` (section 5) are updated after the merge.
-- **Moving the folder**: the user runs `git mv omr ocram` (a git command that writes), or Claude moves it with a plain `mv` and the user stages it; ask which. Do not copy and delete file by file.
+- **Moving the folder**: Claude runs `git mv omr ocram`. Do not copy and delete file by file.
 - **Mechanical replacement is allowed for class A only**, with a pattern anchored on Python syntax (`from omr.`, `from omr import`, `import omr`), and the diff read afterwards. Classes B, C and F are edited occurrence by occurrence. Classes D and E are not touched: if a replacement changes one of them, undo it.
 - **No change of behaviour**: no refactoring, no rewording beyond the name, no reformatting. A commit that mixes the rename with anything else can't be reviewed.
 - When unsure which class an occurrence belongs to, stop and ask (one question at a time).
@@ -42,10 +45,10 @@ The string has six different meanings. **Each occurrence belongs to exactly one,
 ## 4. Steps (one commit each; the suite green before the next)
 
 0. **Baseline.** Record the test result on `main` (number passed) and the counts of section 1.
-1. **The package (class A).** Move `omr/` → `ocram/`. Update the imports in `ocram/`, `tests/`, `dev_gui.py`, `dev_inspector.py` (its `HERE / "omr"`), the `sys.modules` checks in `tests/test_gui.py` and `tests/test_pick_path.py`, and `pyproject.toml` (`name`, `include`, the package-data key, the script targets `ocram.__main__:main`, `ocram.run:...`). Check every place the package is named in a string: `tests/test_offline.py`, package-data lookups (`PACKAGE_DIR`, `importlib.resources`), subprocess calls with `-m omr`. Then the user reinstalls (`~/virtualenvs/omr/bin/python -m pip install -e .`) and deletes the stale `omr.egg-info/` and the old `omr*` launchers in the venv's `bin/` (they keep "working" otherwise and hide a broken rename). Suite.
-2. **The commands (class B).** `[project.scripts]`, `ocram/run.py`, `ocram/__main__.py` (the program name in the help and the error messages), `tests/test_cli.py`, every `python -m omr` and `omr <command>` in messages and docs. Reinstall again. Suite.
+1. **The package (class A).** Move `omr/` → `ocram/`. Update the imports in `ocram/`, `tests/`, `dev_gui.py`, `dev_inspector.py` (its `HERE / "omr"`), the `sys.modules` checks in `tests/test_gui.py` and `tests/test_pick_path.py`, and `pyproject.toml` (`name`, `include`, the package-data key, the script targets `ocram.__main__:main`, `ocram.run:...`). Check every place the package is named in a string (grep `["']omr[."']`, the anchored pattern misses them): `tests/test_offline.py` (`walk_packages(..., 'omr.')`), the `sys.modules["omr...."]` lookups in `tests/test_gui.py`, `module == "omr.run"` in `tests/test_cli.py`, `monkeypatch`/`patch` targets, `import_module`, logger names, package-data lookups (`PACKAGE_DIR`, `importlib.resources`), subprocess calls with `-m omr`. `.gitignore`: `!omr/export/` → `!ocram/export/` (it keeps the package's export code tracked despite the `export/` rule; left as it is, new files there are silently ignored). Then Claude uninstalls the old distribution first (`~/virtualenvs/omr/bin/python -m pip uninstall -y omr`: the name changes, so `pip install -e .` would not remove it), reinstalls (`~/virtualenvs/omr/bin/python -m pip install -e .`), deletes the stale `omr.egg-info/` and lists the venv's `bin/`. The commands are still called `omr*` until step 2: the launchers made now point to `ocram.*` and must stay. Suite.
+2. **The commands (class B).** `[project.scripts]`, `ocram/run.py`, `ocram/__main__.py` (the program name in the help and the error messages), `tests/test_cli.py`, every `python -m omr` and `omr <command>` in messages and docs. Reinstall again (same distribution: pip replaces the `omr*` launchers by the `ocram*` ones); list `bin/` to check that no `omr*` launcher is left. Suite.
 3. **The user's machine (class F).** The settings folder (no fallback: the two `path()` functions, `gui/settings.py` and `printconfig.py`, and their docstrings), the variables, the cookie, the demo folder default. Suite.
-4. **The name in text (class C).** GUI title and labels, messages, docstrings, comments, `README.md`, `docs/workflow.md`, `ocram/docs/writing-exams.md`, `ocram/templates/README.md`, the description in `pyproject.toml`, `requirements.txt` comments. Where the text means a class D name (`build/omr.typ`, `.omr.csv`), it stays. Suite (some tests assert on messages).
+4. **The name in text (class C).** GUI title and labels, messages, docstrings, comments, `README.md`, `docs/workflow.md`, `ocram/docs/writing-exams.md`, `ocram/templates/README.md`, the description in `pyproject.toml`, `requirements.txt` comments, the download names and temporary folder prefixes (decisions 9 and 11). Where the text means a class D name (`build/omr.typ`, `.omr.csv`), it stays. Suite (some tests assert on messages).
 5. **Final check** (section 6), then `plan/HISTORY.md`: one line, and this file's status.
 
 ## 5. After the merge (on `main`; the notes, not the app)
@@ -57,7 +60,7 @@ The string has six different meanings. **Each occurrence belongs to exactly one,
 
 - The whole suite passes with the same number of tests as the baseline.
 - `git grep -nwi omr` (whole word) leaves only: class D names, the venv paths, `plan/`, and prose where "OMR" means optical mark recognition. Read the whole remaining list; it is the review.
-- `git grep -n "omr-"` leaves only class D and class E names, and no command.
+- `git grep -n "omr-"` leaves only class D and class E names, the calibration sheet's id `omr-calibration` (decision 9) and the format tag `omr-html-1` (decision 10, still the same in `protect.py` and `shell.js`), and no command.
 - No stray joined lines from the edits: `grep -nE "\S {6,}\S"` on the files with chained NiceGUI calls that were touched.
 - `ocram --help` and `python -m ocram --help` answer; `omr` no longer exists in the venv.
 - A demo folder made by `python tests/synth.py --out <new folder>` builds.
