@@ -1,4 +1,4 @@
-"""omr works offline only: no package with telemetry or network clients gets loaded
+"""OCRAM works offline only: no package with telemetry or network clients gets loaded
 (PyMuPDF 2.0 pulled in onnxruntime, whose telemetry hung the demo at exit: pinned below 2)."""
 
 import subprocess
@@ -10,7 +10,7 @@ FORBIDDEN = ("onnxruntime", "pymupdf4llm", "pymupdf.layout")
 
 
 def test_no_telemetry_packages_loaded():
-    # a fresh interpreter: every omr module, the two apps included
+    # a fresh interpreter: every ocram module, the two apps included
     code = ("import pkgutil, sys, ocram, importlib\n"
             "for m in pkgutil.walk_packages(ocram.__path__, 'ocram.'):\n"
             "    importlib.import_module(m.name)\n"

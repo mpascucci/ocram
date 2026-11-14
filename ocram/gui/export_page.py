@@ -187,7 +187,7 @@ def export_page() -> None:
             st = g.student(db(), r.identifier)
             entries.append((f"{st['last_name']}, {st['first_name']}" if st else r.student or f"Copy {r.copy}", r.file))
         entries.sort(key=lambda e: e[0].casefold())
-        page = Path(tempfile.mkdtemp(prefix="omr-index-")) / "index.html"
+        page = Path(tempfile.mkdtemp(prefix="ocram-index-")) / "index.html"
         page.write_text(index_page(entries, out / HTML_DIR, (out / ACCESS_DIR / PASSWORDS).is_file()), encoding="utf-8")
         open_path(page)
         ui.notify(f"The index of the {len(entries)} exported pages opened in the browser")

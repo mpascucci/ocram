@@ -603,7 +603,7 @@ def test_separate_sheet(tmp_path):
 
 def test_copied_source_gets_the_style(tmp_path):
     from ocram.gui import settings
-    """A source copied into a folder of its own (no build/omr.typ, no exam.toml): the build copies omr's
+    """A source copied into a folder of its own (no build/omr.typ, no exam.toml): the build copies OCRAM's
     style there and writes build/exam.toml (the source), says so, and builds;
     an existing style is left as it is."""
     init = init_exam(tmp_path / "init", "exam.typ", QUIZ, empty=True)
@@ -612,7 +612,7 @@ def test_copied_source_gets_the_style(tmp_path):
     source = folder / "exam.typ"
     shutil.copy2(init, source)
     built = build(source)
-    assert built.warnings == ["build/omr.typ was missing: omr's style copied",
+    assert built.warnings == ["build/omr.typ was missing: OCRAM's style copied",
                               "build/exam.toml was missing: made from the source"]
     assert config(folder) == {"source": "exam.typ", "exam_color": settings.load()["exam_color"],
                               "id_label": settings.load()["id_label"]}   # what it was built with, kept

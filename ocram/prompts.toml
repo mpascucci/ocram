@@ -1,4 +1,4 @@
-# Prompts for the local model (Ollama), read when omr starts: restart the apps after a change.
+# Prompts for the local model (Ollama), read when OCRAM starts: restart the apps after a change.
 # Change a prompt's version when you change its text (it is stored with what the model wrote).
 
 [transcription]
@@ -90,14 +90,14 @@ Follow these rules for the comment:
 - If nothing is drawn ("correct": false), only say "No answer."."""
 
 [conversion]
-# Converting an existing exam into the omr syntax (ocram/convert.py, the Exam editor's Convert
+# Converting an existing exam into the OCRAM syntax (ocram/convert.py, the Exam editor's Convert
 # dialog). `text` comes first, then the rule on the output (`output_...`), the rule on solutions (`exam_solutions`, or `model_solutions`),
 # the rules of `basic` (the basic prompt: small models, the local one) or of `complete` (the
 # complete prompt: large chat models), then the syntax guide (the cheat
 # sheet, or the guide's sections), then the exam: pasted by the app for the local model, given by
 # the user in a chat.
-version = "10"
-text = """Convert an existing exam into Typst for the omr exam tool. Follow the syntax guide after
+version = "11"
+text = """Convert an existing exam into Typst for the OCRAM exam tool. Follow the syntax guide after
 these instructions exactly.
 - One #question-block per question of the exam, in the same order, with a short title; the parts
   of a question are its sub-questions, in the same #question-block.

@@ -1,4 +1,4 @@
-# omr: paper exams, graded on your computer
+# OCRAM: paper exams, graded on your computer
 
 Write exams in Typst, print numbered copies, scan the stack of completed exams, and grade them on screen. Multiple choice is read automatically, handwritten answers are graded question by question, and students are identified from their handwriting by a local vision model. **Nothing leaves your computer.**
 
@@ -12,7 +12,7 @@ Write exams in Typst, print numbered copies, scan the stack of completed exams, 
 
 ## Why
 
-Paper exams are still the norm for many courses, but grading them is slow, and the tools that speed it up either focus on multiple choice or send your students' work to a cloud service. omr does the whole cycle locally:
+Paper exams are still the norm for many courses, but grading them is slow, and the tools that speed it up either focus on multiple choice or send your students' work to a cloud service. OCRAM does the whole cycle locally:
 
 - **Open, handwritten answers** are graded on screen, one question at a time across all copies, with marks and comments that end up on each student's annotated PDF. Written code works too.
 - **Local AI only**: student identification, handwriting transcription and comment suggestions run on your computer with [Ollama](https://ollama.com). No student data goes to an online service, which matters under GDPR or FERPA.
@@ -35,7 +35,7 @@ Related tools: [Auto Multiple Choice](https://www.auto-multiple-choice.net/) (La
 Requirements: Python 3.11+ (Typst, which builds the exams, is installed with the package), and, for the offline AI features, [Ollama](https://ollama.com) with a vision model (see [Offline AI features](#offline-ai-features)).
 
 ```sh
-git clone <repository URL> omr && cd omr
+git clone <repository URL> ocram && cd ocram
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install .
@@ -56,7 +56,7 @@ Run the tests with `pip install ".[test]"` and `pytest`; they don't need Ollama.
 
 Some features use language models that run offline, on your computer: reading the students' names, transcribing handwritten answers, suggesting comments and importing existing exams. Everything else works without them. To turn them on:
 
-omr starts Ollama by itself (Mac and Windows) when it is installed. The home screen's setup wizard (also in Settings: Setup wizard) does steps 2 to 4 for you: it starts Ollama, downloads a model through it with a progress bar, and sets it for every task. By hand:
+OCRAM starts Ollama by itself (Mac and Windows) when it is installed. The home screen's setup wizard (also in Settings: Setup wizard) does steps 2 to 4 for you: it starts Ollama, downloads a model through it with a progress bar, and sets it for every task. By hand:
 
 1. Install and start Ollama, the program that runs the models: [Download Ollama](https://ollama.com/download) · [Quickstart](https://docs.ollama.com/quickstart).
 2. Download at least one [vision model](https://ollama.com/search?c=local&c=vision) to read handwriting. To download, open a terminal and type:
@@ -95,7 +95,7 @@ Details: [Workflow](docs/workflow.md).
 
 ## Privacy
 
-Scans, class lists and results contain student data. omr keeps all of it in the exam's working folder on your disk and never sends it anywhere: the app runs on `127.0.0.1` and the models run locally in Ollama. Keep working folders outside cloud-synced folders.
+Scans, class lists and results contain student data. OCRAM keeps all of it in the exam's working folder on your disk and never sends it anywhere: the app runs on `127.0.0.1` and the models run locally in Ollama. Keep working folders outside cloud-synced folders.
 
 ## AI disclosure
 

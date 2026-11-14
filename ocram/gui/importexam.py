@@ -15,7 +15,7 @@ ANSWER_CSS = (".omr-convert-answer .cm-editor { height: 12rem; font-size: 12px; 
 
 
 def convert_dialog(source: Path, on_append, base_text, browse: Path | None = None) -> ui.dialog:
-    """Convert an existing exam into the omr syntax (plan/13-conversion.md): a Chat tab (the
+    """Convert an existing exam into the OCRAM syntax (plan/13-conversion.md): a Chat tab (the
     prompts to copy, the syntax guides to download: the user gives the exam to a chat model
     themselves), an Offline model tab (a file or pasted text, an Ollama model chosen and
     remembered, one call), then the answer, shared: pasted or written by the model, Check (the

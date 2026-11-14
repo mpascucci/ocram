@@ -40,7 +40,7 @@ def test_prompts():
     assert basic.endswith("(pasted or attached).")
     assert C.prompt(False, "Q1. What is 2+2?").endswith("The exam to convert:\n\nQ1. What is 2+2?\n")
     name, text = C.guide_file(True)
-    assert name == "omr-syntax.md" and "## Page breaks" in text and "Convert" not in text.split("\n")[0]
+    assert name == "ocram-syntax.md" and "## Page breaks" in text and "Convert" not in text.split("\n")[0]
     assert C.default_model() in ("qwen3.5:4b", "qwen3.5:9b")
 
 

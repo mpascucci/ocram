@@ -10,7 +10,7 @@
 #let truth = cal.truth
 #let sample-text = "Q1 0123 @ àé fill"
 
-#set document(title: "omr calibration sheet")
+#set document(title: "OCRAM calibration sheet")
 #set text(font: "Libertinus Serif", size: 11pt, fill: ink)
 #set par(spacing: 0.9em)
 #set page(paper: "a4", margin: (x: 23mm, top: 32mm, bottom: 30mm), foreground: page-marks("omr-calibration"))

@@ -76,7 +76,7 @@ def inputs() -> dict[str, str]:
 
 
 def main() -> None:
-    with tempfile.TemporaryDirectory(prefix="omr-cal-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="ocram-cal-") as tmp:
         tmp = Path(tmp)
         pdf = tmp / "calibration.pdf"
         source, args = str(CAL / "calibration.typ"), dict(root=str(PACKAGE), sys_inputs=inputs())

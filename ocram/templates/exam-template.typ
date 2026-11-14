@@ -1,5 +1,5 @@
 // @TITLE@ – @CODE@ @COURSE@ (@TERM@)
-// Created by `ocram init` (or Initialize in the exam generation app) from the omr
+// Created by `ocram init` (or Initialize in the exam generation app) from the ocram
 // package's template: replace the example questions. build/omr.typ (the style)
 // was copied into this folder, so it builds on its own: Build in the generation
 // app. README.md has the steps from here to the grades.

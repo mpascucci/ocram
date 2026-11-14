@@ -242,7 +242,7 @@ def exams_root(settings: dict) -> Path:
 def save(settings: dict) -> None:
     p = path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    lines = ["# omr grading GUI settings (written by the GUI)"]
+    lines = ["# OCRAM grading GUI settings (written by the GUI)"]
     # literal strings ('...'): Windows paths keep their backslashes
     lines += [f"{key} = {str(settings[key]).lower()}" if key in BOOLS else
               f"{key} = {settings[key]}" if key in NUMBERS | FRACTIONS | set(GAP_RANGES) else

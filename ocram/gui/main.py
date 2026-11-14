@@ -62,7 +62,7 @@ def reset_calibration() -> None:
 def home_page() -> None:
     theme.min_window()
     with ui.header().classes("items-center gap-4 bg-grey-9"):
-        ui.label("omr").classes("text-lg font-bold")
+        ui.label("OCRAM").classes("text-lg font-bold")
         ui.label("exams with offline optical reading").classes("text-sm")
         ui.space()
         A.model_indicator()   # the calibration's benchmark uses the local model
@@ -223,7 +223,7 @@ def local_models_card() -> None:
         if state == "missing":
             off("Ollama not installed")
             return
-        if state == "installed":   # Linux: no start from omr, the wizard says how
+        if state == "installed":   # Linux: no start from OCRAM, the wizard says how
             off("Ollama is not running", start=ollamasetup.can_start())
             return
         models = await run.io_bound(client.models)
@@ -259,7 +259,7 @@ def local_models_card() -> None:
 
 
 def start_ollama_quietly() -> None:
-    """At omr's start: Ollama's app, without its window, if it is installed and not running (Mac and
+    """At OCRAM's start: Ollama's app, without its window, if it is installed and not running (Mac and
     Windows; on Linux a service). A failure is only printed: the home card says Ollama isn't running."""
     try:
         if ollamasetup.can_start() and ollamasetup.state(A.ollama()) == "installed":
@@ -296,6 +296,6 @@ def start(page: str = "/", work: Path | None = None, port: int = 8080, model: st
         app.add_middleware(tablet.Gate)
         print(f"Tablet grading: pair a tablet with the tablet button in Grading "
               f"(this computer: {', '.join(tablet.addresses())}, port {port}; --local-only to turn it off)")
-    ui.run(host="0.0.0.0" if tablet_grading else "127.0.0.1", port=port, title="omr", show=page if show else False,
+    ui.run(host="0.0.0.0" if tablet_grading else "127.0.0.1", port=port, title="OCRAM", show=page if show else False,
            show_welcome_message=True, favicon="📝",
            reload=dev, uvicorn_reload_dirs=str(Path(__file__).resolve().parent.parent))

@@ -1,4 +1,4 @@
-"""Converting an existing exam into the omr syntax with a language model (plan/13-conversion.md):
+"""Converting an existing exam into the OCRAM syntax with a language model (plan/13-conversion.md):
 the prompts (the instructions of prompts.toml with the syntax guide, basic or complete), the exam
 read from a file for the local model, the model's answer cleaned (its Typst only, the comment
 block of #fill-gaps removed) and checked by a trial build before it is appended to the source.
@@ -29,7 +29,7 @@ GUIDE = Path(__file__).with_name("docs") / "writing-exams.md"
 TEXT_TYPES = (".txt", ".md", ".tex", ".typ")
 FILE_TYPES = TEXT_TYPES + (".pdf", ".docx")
 NUM_CTX = 16384   # tokens: the prompt (about 2,000 with the cheat sheet) and an exam, and the answer
-CHECK_NAME = ".omr-convert-check.typ"   # the trial build's source, next to the exam's (its #import), removed after
+CHECK_NAME = ".ocram-convert-check.typ"   # the trial build's source, next to the exam's (its #import), removed after
 MAX_CHECKS = 12   # trial builds: one more after each question found broken
 
 
@@ -54,8 +54,8 @@ def guide(complete: bool) -> str:
 def guide_file(complete: bool) -> tuple[str, str]:
     """The guide as a Markdown file to download: (name, text)."""
     kind = "complete" if complete else "basic"
-    return ("omr-syntax.md" if complete else "omr-syntax-basic.md",
-            f"# The omr exam syntax ({kind})\n\nExams for the omr exam tool are Typst documents; "
+    return ("ocram-syntax.md" if complete else "ocram-syntax-basic.md",
+            f"# The OCRAM exam syntax ({kind})\n\nExams for the OCRAM exam tool are Typst documents; "
             f"their questions are written with the functions below.\n\n{guide(complete)}")
 
 

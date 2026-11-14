@@ -108,7 +108,7 @@ def _toml(value) -> str:
 def save(cfg: PrintConfig) -> Path:
     p = path()
     p.parent.mkdir(parents=True, exist_ok=True)
-    lines = ["# omr print settings, from the calibration (Settings tab of the correction app)"]
+    lines = ["# OCRAM print settings, from the calibration (Settings tab of the correction app)"]
     data = asdict(cfg)
     bench = data.pop("benchmark")
     lines += [f"{key} = {_toml(value)}" for key, value in data.items()]
@@ -146,4 +146,4 @@ def prepared_pdf(pdf: Path, embedding: str, tmp: Path) -> Path:
 
 
 def temp_dir() -> tempfile.TemporaryDirectory:
-    return tempfile.TemporaryDirectory(prefix="omr-print-")
+    return tempfile.TemporaryDirectory(prefix="ocram-print-")

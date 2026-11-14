@@ -124,7 +124,7 @@ def wizard() -> None:
                 ui.label("Download the calibration sheet, and print it at 100% (no \"fit to page\") "
                          "as you will print exams.").classes("text-sm")
                 ui.button("Download calibration sheet", icon="download",
-                          on_click=lambda: ui.download(calibrate.SHEET_PDF, "omr-calibration.pdf")).props("outline")
+                          on_click=lambda: ui.download(calibrate.SHEET_PDF, "ocram-calibration.pdf")).props("outline")
                 nav(next_mark="next-print")
 
             with ui.step("Fill it in", icon="edit"):

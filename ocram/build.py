@@ -85,7 +85,7 @@ def build(source: Path, solutions: bool = False) -> Built:
     folder = source.parent
     pdf = solutions_pdf(source) if solutions else source.with_suffix(".pdf")
     args = dict(root=str(folder), sys_inputs=inputs(folder, solutions))
-    # a source copied into a folder of its own (not initialized): omr's style where it imports it;
+    # a source copied into a folder of its own (not initialized): OCRAM's style where it imports it;
     # an existing build/omr.typ is never replaced (the generation app's Update the style does it)
     style = folder / BUILD / STYLE
     added = not style.exists()
@@ -98,7 +98,7 @@ def build(source: Path, solutions: bool = False) -> Built:
     except typst.TypstError as e:
         # the diagnostic shows where: file, line and the source line with a pointer
         raise BuildError((getattr(e, "diagnostic", "") or str(e)).strip()) from None
-    built = Built(pdf, [f"{BUILD}/{STYLE} was missing: omr's style copied"] * added + [str(w.message) for w in warnings])
+    built = Built(pdf, [f"{BUILD}/{STYLE} was missing: OCRAM's style copied"] * added + [str(w.message) for w in warnings])
     if not solutions:
         check_text_blocks(records, pdf)
         built.warnings += check(records) + check_margin(records, pdf)

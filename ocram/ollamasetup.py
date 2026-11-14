@@ -1,8 +1,8 @@
 """Setting up the local models (`plan/14-model-wizard.md`): whether Ollama is installed and running,
-starting its app without its window (Mac, Windows; on Linux it runs as a service, never started by omr), and the list of
+starting its app without its window (Mac, Windows; on Linux it runs as a service, never started by OCRAM), and the list of
 models offered for download (`models.csv`, package data: not a user setting).
 
-Installing Ollama itself stays manual (the official installer): it needs rights omr shouldn't ask for.
+Installing Ollama itself stays manual (the official installer): it needs rights OCRAM shouldn't ask for.
 """
 
 import csv
@@ -50,7 +50,7 @@ def state(client: Ollama) -> str:
 
 
 def can_start() -> bool:
-    """Mac and Windows: omr can start the app; Linux: a service, started by the user (plan 14)."""
+    """Mac and Windows: OCRAM can start the app; Linux: a service, started by the user (plan 14)."""
     return sys.platform in ("darwin", "win32") and any(p.exists() for p in app_paths())
 
 
