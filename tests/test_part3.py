@@ -573,8 +573,5 @@ def test_match_thresholds(read_run):
         from ocram.ident import is_perfect
         assert not is_perfect(sheet) and is_perfect({**sheet, "distance": 0.04}) and is_perfect(sheet, 80, 30)
         assert not is_perfect({**sheet, "distance": 0.04, "margin": 0.10})   # the runner-up too close
-        sheet["note"] = "unclear match: best A B (0.40)"   # an older folder's stored wording is not shown
-        assert sheet_note(store, sheet) == "" or "%" in sheet_note(store, sheet)
-        assert "0.40" not in sheet_note(store, sheet, 95, 30)
     finally:
         store.close()

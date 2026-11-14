@@ -40,15 +40,10 @@ def layout():
 # -- QR codes and layout -------------------------------------------------------
 
 def test_qr_codes_round_trip():
-    assert format_code("CP1-F26-M", "1", 3, 17) == "CP1-F26-M/17/3"
+    assert format_code("CP1-F26-M", 3, 17) == "CP1-F26-M/17/3"
     assert parse_code("CP1-F26-M/17/3") == PageCode("CP1-F26-M", "1", 3, 17)
     assert parse_code("CP1-F26-M/3") == PageCode("CP1-F26-M", "1", 3, None)
-    # older exams: their format is kept when printed again
-    old = format_code("CP2-F26-midterm", "1", 3, 17, legacy=True)
-    assert old == "CP2-F26-midterm|v1|c17|p3"
-    assert parse_code(old) == PageCode("CP2-F26-midterm", "1", 3, 17, legacy=True)
-    assert parse_code("CP2-F26-midterm|v1|p3") == PageCode("CP2-F26-midterm", "1", 3, None, legacy=True)
-    for junk in ("", "hello", "X|v1", "X|v1|pthree", "X|v1|p1|p2", "https://example.com", "X/", "/3",
+    for junk in ("", "hello", "X|v1", "CP2-F26-midterm|v1|c17|p3", "X|v1|pthree", "X|v1|p1|p2", "https://example.com", "X/", "/3",
                  "X/1/2/3", "X/a/3", "https://example.com/3", "a b/3"):
         assert parse_code(junk) is None, junk
 
@@ -71,7 +66,7 @@ def test_print_pdf_has_one_numbered_qr_per_page(layout, tmp_path):
     for i in range(len(doc)):
         copy, page = 5 + i // layout.n_pages, 1 + i % layout.n_pages
         img = render(doc, i)
-        assert read_qr(img, layout) == format_code(layout.exam, layout.version, page, copy, legacy=layout.legacy_qr)
+        assert read_qr(img, layout) == format_code(layout.exam, page, copy)
         ok, texts, _, _ = cv2.QRCodeDetector().detectAndDecodeMulti(img)
         assert not ok or len([t for t in texts if t]) <= 1  # one QR code per page
 

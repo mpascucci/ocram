@@ -354,8 +354,6 @@ def sheet_note(store: Store, sheet, good_min: float = GOOD_MIN, margin_min: floa
     if others:
         return f"same student as copy {', '.join(map(str, others))}"
     note = sheet["note"] or ""
-    if note.startswith(UNCLEAR):   # (an older folder stored the wording: it is made again below)
-        note = ""
     if sheet["status"] == "proposed" and not is_clear(sheet, good_min, margin_min):
         # the best candidates, as match percentages (the distances stay stored)
         top = store.db.execute("""SELECT s.first_name, s.last_name, c.distance FROM candidates c

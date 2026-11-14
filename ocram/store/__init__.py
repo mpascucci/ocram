@@ -7,11 +7,11 @@ Image paths are stored relative to the work folder.
 import json
 import sqlite3
 from datetime import datetime
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path
 
 from ..examfolder import results_db
 from ..layout import Layout
-from .schema import (BEST_SCAN, OLD_FLAGS, OLD_UNRECOGNISED, PAGE_FLAGS, SCHEMA, SCHEMA_GRADE,  # noqa: F401
+from .schema import (BEST_SCAN, PAGE_FLAGS, SCHEMA, SCHEMA_GRADE,  # noqa: F401
                      SCHEMA_READ, USED, WARNINGS)
 
 
@@ -19,53 +19,12 @@ class Store:
     def __init__(self, work: Path):
         self.work = work
         work.mkdir(parents=True, exist_ok=True)
-        db = results_db(work)   # export/exam_info/ for a working folder
-        db.parent.mkdir(parents=True, exist_ok=True)
+        db = results_db(work)
         self.db = sqlite3.connect(db)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
         self.db.executescript(SCHEMA_READ)
         self.db.executescript(SCHEMA_GRADE)
-        # columns added after the first version of a table
-        for table, column, sql_type in (("flags", "question", "TEXT"), ("flags", "part", "TEXT"),
-                                        ("sheets", "reading_id", "INTEGER"),
-                                        ("items", "comment_mode", "TEXT NOT NULL DEFAULT 'inline'"),
-                                        ("items", "title", "TEXT"), ("items", "areas", "TEXT"),
-                                        ("items", "section", "TEXT"), ("pages", "problem", "TEXT"),
-                                        ("pages", "assigned", "TEXT"), ("pages", "footer", "TEXT"),
-                                        ("pages", "scan_problem", "TEXT"), ("pages", "ignored_by", "TEXT"),
-                                        ("sheets", "note", "TEXT"),
-                                        ("crops", "sketch", "INTEGER NOT NULL DEFAULT 0"),
-                                        ("items", "separate", "INTEGER NOT NULL DEFAULT 0"),
-                                        # TEMPORARY (2026-11-10): marks of folders made before the dashed segments
-                                        ("marks", "x1", "REAL"), ("marks", "y1", "REAL"),
-                                        ("marks", "x2", "REAL"), ("marks", "y2", "REAL")):
-            if column not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
-                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}")
-                if (table, column) == ("pages", "problem"):
-                    self._migrate_unrecognised()
-                if (table, column) == ("pages", "scan_problem"):
-                    self._migrate_scan_problems()
-        self.db.commit()
-
-    def _migrate_unrecognised(self) -> None:
-        """A store of an earlier version: its flags of unrecognised pages become the pages'
-        reasons (the flag itself is recomputed)."""
-        kinds = ",".join("?" * len(OLD_UNRECOGNISED))
-        for r in self.db.execute(f"SELECT page_id, message FROM flags WHERE kind IN ({kinds})",
-                                 OLD_UNRECOGNISED).fetchall():
-            reason = r["message"].split(": ", 1)[-1]
-            self.db.execute("UPDATE pages SET problem = ? WHERE id = ? AND copy IS NULL", (reason, r["page_id"]))
-        self.db.execute(f"DELETE FROM flags WHERE kind IN ({kinds})", OLD_UNRECOGNISED)
-
-    def _migrate_scan_problems(self) -> None:
-        """A store of an earlier version: its few-markers and alignment flags become the pages'
-        scan problems; the other flags that are no longer flags go."""
-        for r in self.db.execute("SELECT page_id, message FROM flags WHERE kind IN ('few-markers', 'alignment')"
-                                 ).fetchall():
-            self.db.execute("UPDATE pages SET scan_problem = ? WHERE id = ?",
-                            (r["message"].split(": ", 1)[-1], r["page_id"]))
-        self.db.execute(f"DELETE FROM flags WHERE kind IN ({','.join('?' * len(OLD_FLAGS))})", OLD_FLAGS)
 
     def close(self) -> None:
         self.db.close()
@@ -84,8 +43,7 @@ class Store:
             raise ValueError(f"{self.work} belongs to exam {meta['exam']} ({meta['n_pages']} pages), "
                              f"not {layout.exam} ({layout.n_pages} pages): use another work folder")
         elif meta.get("layout") != self._layout_value(layout.path):
-            # the same exam, its layout file moved (e.g. into the working folder), or recorded the old
-            # way (absolute): record where it is now
+            # the same exam, its layout file moved (e.g. into the working folder): record where it is now
             self.set_layout(layout.path)
 
     def _layout_value(self, path: Path) -> str:
@@ -102,20 +60,14 @@ class Store:
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO meta VALUES ('layout', ?)", (self._layout_value(path),))
 
-    def recorded_layout(self) -> tuple[Path, str] | None:
-        """The recorded layout file and its file name, or None if nothing is recorded. The name is
-        cut at `\\` too: a Windows path read on the Mac."""
+    def recorded_layout(self) -> Path | None:
+        """The recorded layout file (relative to the working folder; absolute for a file outside it),
+        or None if nothing is recorded."""
         from ..examfolder import exam_folder_of
         row = self.db.execute("SELECT value FROM meta WHERE key = 'layout'").fetchone()
         if not row:
             return None
-        value = row[0]
-        name = PureWindowsPath(value).name
-        # TEMPORARY (2026-11-13): stores made before the path was relative hold an absolute one
-        # (perhaps a Windows one); remove at the refactoring before the first release
-        if PurePosixPath(value).is_absolute() or PureWindowsPath(value).is_absolute():
-            return Path(value), name
-        return exam_folder_of(self.work.resolve()) / value, name
+        return exam_folder_of(self.work.resolve()) / row[0]   # an absolute value replaces the folder
 
     # -- scan files -----------------------------------------------------------
     def file_done(self, sha: str) -> bool:
@@ -190,14 +142,11 @@ class Store:
             if r["copy"] is None and not ignored:
                 new.append((r["id"], None, None, "unrecognised", f"{name(r)}: {r['problem'] or 'reason unknown'}", 0))
             elif r["assigned"] == "manual" or (ignored and r["ignored_by"] == "user" and r["copy"] is None):
-                # TEMPORARY: 'auto' (a scan set aside by the app, earlier versions), no longer made
-                what = (f"set aside: a better scan of copy {r['copy']} page {r['page']} was found"
-                        if ignored and r["ignored_by"] == "auto" else
-                        "ignored" if ignored else f"filed as copy {r['copy']} page {r['page']}")
+                what = "ignored" if ignored else f"filed as copy {r['copy']} page {r['page']}"
                 new.append((r["id"], r["copy"], r["page"], "unrecognised", f"{name(r)}: {what}", 1))
             if r["scan_problem"] and r["copy"] is not None and not ignored:
                 new.append((r["id"], r["copy"], r["page"], "scan-problem", f"{name(r)}: {r['scan_problem']}", 0))
-            if r["copy"] is not None and r["ignored_by"] != "auto":   # TEMPORARY: 'auto', as above
+            if r["copy"] is not None:
                 groups.setdefault((r["copy"], r["page"]), []).append(r)
         for (copy, page), rows in sorted(groups.items()):
             used = [r for r in rows if r["status"] != "ignored"]

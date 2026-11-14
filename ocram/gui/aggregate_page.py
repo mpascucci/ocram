@@ -307,8 +307,8 @@ def items() -> list[agg.Item]:
     """The weighted items that aren't exams, in the order added."""
     out = []
     for line in CTX.settings["aggregate_items"].splitlines():
-        weight, default, name, charted, attendance, date = (line.split("\t") + ["", "", "", "", ""])[:6]   # older: no flag, date
         try:
+            weight, default, name, charted, attendance, date = line.split("\t")
             out.append(agg.Item(name, float(weight), float(default), charted == "1", attendance == "1", date))
         except ValueError:
             pass

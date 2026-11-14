@@ -105,9 +105,8 @@ def _make_key(store: Store, name: str) -> bytes:
 
 
 def _password_key(store: Store) -> bytes | None:
-    """The exam's key (exam.toml, made at init: the same that gives the copy ID printed on the copies), else the
-    one in the store's `meta`. TEMPORARY: the store's is the form of working folders made before; remove with
-    `examfolder.password_key`'s fallback (before the release)."""
+    """The exam's key (the snapshot's build/exam.key, made at print: the same that gives the copy ID printed on
+    the copies), else the one an HTML export made in the store's `meta` (a read folder without a snapshot)."""
     return examfolder.password_key(examfolder.exam_folder_of(store.work)) or _read_key(store, PASSWORD_KEY)
 
 
@@ -200,8 +199,8 @@ def _html_options(options: dict | None, kind: str, password: bool, letters: bool
 
 
 def html_results_hash(store: Store, options: dict | None = None, kind: str = "token", password: bool = True,
-                      letters: bool = False, percent: bool = True, absolute: bool = False) -> str:
-    return results_hash(store, _html_options(options, kind, password, letters, percent), absolute)
+                      letters: bool = False, percent: bool = True) -> str:
+    return results_hash(store, _html_options(options, kind, password, letters, percent))
 
 
 def html_export_state(store: Store, options: dict | None = None, kind: str = "token", password: bool = True,
@@ -210,9 +209,7 @@ def html_export_state(store: Store, options: dict | None = None, kind: str = "to
     row = store.db.execute("SELECT value FROM meta WHERE key = 'html_export_hash'").fetchone()
     if not row:
         return "none"
-    # TEMPORARY (2026-11-13): fingerprints made before then held the pages' absolute image paths (see results_hash)
-    same = row[0] in (html_results_hash(store, options, kind, password, letters, percent),
-                      html_results_hash(store, options, kind, password, letters, percent, absolute=True))
+    same = row[0] == html_results_hash(store, options, kind, password, letters, percent)
     return "current" if same else "changed"
 
 

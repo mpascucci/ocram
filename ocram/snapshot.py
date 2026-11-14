@@ -31,41 +31,27 @@ from datetime import datetime
 from pathlib import Path
 
 from .examfolder import (BUILD, CORRECTION_PDF, EXAM_FILE, EXPORT, READ, config, config_text,
-                         info_dir_old, items_file, read_dir, results_db, save_config)
+                         items_file, read_dir, results_db, save_config)
 from .items import ItemText, heading, parse_items
 from .layout import Layout
 
 EXAM_JSON = f"{BUILD}/exam.json"
 RESULTS = f"{BUILD}/{READ}/results.sqlite"
 EXAM_ENTRY = f"{BUILD}/{EXAM_FILE}"   # the snapshot's copy of exam.toml
-EXAM_ENTRY_OLD = f"{EXPORT}/{EXAM_FILE}"   # where older snapshots have it. TEMPORARY: remove before the release
 EXTRACTED = "exam"   # in build/read/: the exam as printed, unpacked for Read
 PREVIOUS = "previous_snapshots"   # in the working folder: the snapshots replaced by a newer one
 
 
 def current(folder: Path) -> Path | None:
-    """The exam's snapshot (the newest, if there are several); one left in export/ or
-    export/exam_info/ by an older version is moved to the root."""
-    for old_dir in (folder / EXPORT, info_dir_old(folder)):
-        for old in old_dir.glob("*_snapshot_*.zip"):
-            old.rename(folder / old.name)
-    try:
-        info_dir_old(folder).rmdir()   # emptied
-    except OSError:
-        pass
+    """The exam's snapshot (the newest, if there are several)."""
     found = sorted(folder.glob("*_snapshot_*.zip"))
     return found[-1] if found else None
-
-
-def _old_format(z: zipfile.ZipFile) -> bool:
-    """A snapshot of an older version: flat, exam.json at the top."""
-    return EXAM_JSON not in z.namelist()
 
 
 def info(path: Path) -> dict:
     """exam.json of a snapshot."""
     with zipfile.ZipFile(path) as z:
-        return json.loads(z.read("exam.json" if _old_format(z) else EXAM_JSON))
+        return json.loads(z.read(EXAM_JSON))
 
 
 def read_with(folder: Path) -> str | None:
@@ -114,11 +100,11 @@ def _generation_files(folder: Path, source: Path, print_pdf: Path, roster: Path 
 def make(folder: Path, source: Path, layout: Layout, print_pdf: Path, copies: int, named: int,
          roster: Path | None, printing: dict | None = None) -> Path:
     """Write a new snapshot (replacing the previous one), with build/exam.json in the zip only
-    (build/exam.toml is in it, moved there from an older place first); returns its path. `printing`: the print
+    (build/exam.toml is in it); returns its path. `printing`: the print
     settings used (font, embedding, bubble thresholds), recorded as exam.json's "print"."""
     check_replace(folder)
     created = datetime.now()
-    save_config(folder, config(folder))   # in build/ (an older folder: moved), as it is printed
+    save_config(folder, config(folder))   # build/exam.toml written (KEPT keys only), as it is printed
     course, title = heading(items_file(source))
     texts = parse_items(source)
     items = [asdict(texts.get((g.question, g.part)) or ItemText(g.question, g.part))
@@ -141,7 +127,7 @@ def make(folder: Path, source: Path, layout: Layout, print_pdf: Path, copies: in
             if p != folder / EXAM_JSON:
                 z.write(p, p.relative_to(folder).as_posix())
         z.writestr(EXAM_JSON, json.dumps(data, ensure_ascii=False, indent=1))
-    (folder / EXAM_JSON).unlink(missing_ok=True)   # only in the zip; a loose one of an older version goes
+    (folder / EXAM_JSON).unlink(missing_ok=True)   # only in the zip; a loose one (a snapshot unzipped here) goes
     for old in folder.glob("*_snapshot_*.zip"):   # the previous ones are kept, not deleted
         if old != out:
             kept = folder / PREVIOUS
@@ -173,9 +159,7 @@ def exam_config(folder: Path) -> dict:
         return {}
     try:
         with zipfile.ZipFile(snap) as z:
-            names = set(z.namelist())
-            entry = EXAM_ENTRY if EXAM_ENTRY in names else EXAM_ENTRY_OLD   # TEMPORARY: older snapshots
-            return tomllib.loads(z.read(entry).decode("utf-8"))
+            return tomllib.loads(z.read(EXAM_ENTRY).decode("utf-8"))
     except (KeyError, OSError, tomllib.TOMLDecodeError):
         return {}
 
@@ -199,7 +183,7 @@ def add_results(folder: Path, work: Path, scores: Path | None, pdfs: list[Path] 
 
     def exported(name: str) -> bool:
         """An entry of a previous export (replaced now)."""
-        return name == RESULTS or (exam is not None and name in (EXAM_ENTRY, EXAM_ENTRY_OLD)) or (pdfs is not None and name.startswith(f"{EXPORT}/{CORRECTION_PDF}/")) or (
+        return name == RESULTS or (exam is not None and name == EXAM_ENTRY) or (pdfs is not None and name.startswith(f"{EXPORT}/{CORRECTION_PDF}/")) or (
             scores is not None and name.startswith(f"{EXPORT}/")
             and name.endswith(("_scores.csv", "_scores.xlsx", "_scores.ods")) and name not in generation)
 
@@ -290,9 +274,6 @@ def extract(path: Path, folder: Path) -> Path:
             old.unlink()
     data = info(path)
     with zipfile.ZipFile(path) as z:
-        if _old_format(z):
-            z.extractall(dest)
-            return dest / data["layout"]
         stem = data["source"].removesuffix(".typ")
         wanted = [data["source"], data["pdf"], data["layout"], f"{BUILD}/{stem}.items.json", data.get("copies_csv"),
                   data.get("roster"), EXAM_JSON, stem + "_solutions.pdf"]

@@ -19,11 +19,6 @@ SCHEMA = {"type": "object", "properties": {"copy": {"type": "integer"}, "page": 
 PAD_MM = 4   # around the footer's box, for a page slightly off after alignment
 
 
-def has_footer(layout: Layout) -> bool:
-    """Exams built since 2026-10-25 have a footer row (older prints: no copy number on it)."""
-    return bool(layout.boxes_on(1, "footer"))
-
-
 def footer_crop(aligned: np.ndarray, layout: Layout) -> np.ndarray:
     """The footer of an aligned page, wide enough for "Copy 117 · page 12/12"."""
     box = layout.boxes_on(1, "footer")[0]

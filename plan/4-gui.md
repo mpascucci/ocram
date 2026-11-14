@@ -96,7 +96,7 @@ Differences from the plan above, as of 2026-10-24 (decisions taken with the user
   - **Each Export** (Results tab) rewrites it, copying those entries unchanged (same bytes) and adding or replacing only `build/read/results.sqlite`, the scores CSV and `export/correction-pdf/`.
   - **Read** unpacks the exam as printed into `build/read/exam/` and grades only from it (items from `exam.json`), so editing or rebuilding the exam after printing changes nothing; the store records the snapshot (`meta.snapshot`). Without a store in `build/read/`, Read takes the last exported one from the zip, and writes missing page images again with the recorded transforms (identical pixels: marks keep their place) and missing crops.
   - A new print replaces the snapshot until scans have been read (store, or results in the zip), then is refused.
-- Older folders still work: files at the root (layout file, `copies.csv`, `latex/`) are found there; a root `exam.toml`, `work/` or `processing/`, a snapshot in `export/`, and `export/exam_info/` are moved where they now belong. Folders without a snapshot are read with a layout file of the folder.
+- (Removed on 2026-11-14, plan 17 section 8: only the current layout is read.) Older folders still work: files at the root (layout file, `copies.csv`, `latex/`) are found there; a root `exam.toml`, `work/` or `processing/`, a snapshot in `export/`, and `export/exam_info/` are moved where they now belong. Folders without a snapshot are read with a layout file of the folder.
 
 ### The two apps
 

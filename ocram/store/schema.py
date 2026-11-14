@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS pages (
     ink           REAL,
     problem       TEXT,             -- why the page was not recognised (copy NULL)
     scan_problem  TEXT,             -- aligned only approximately: few corner markers, or an alignment error
-    ignored_by    TEXT,             -- status 'ignored': 'user', or 'auto' (a better scan kept: earlier versions only, TEMPORARY)
+    ignored_by    TEXT,             -- status 'ignored': 'user'
     assigned      TEXT,             -- 'manual': copy and page chosen by the user
     footer        TEXT,             -- "copy/page" read by the model on the footer of a page not
                                     -- recognised ("" nothing usable): ocram/footer.py
@@ -43,7 +43,9 @@ CREATE TABLE IF NOT EXISTS flags (
     page     INTEGER,
     kind     TEXT NOT NULL,
     message  TEXT NOT NULL,
-    resolved INTEGER NOT NULL DEFAULT 0
+    resolved INTEGER NOT NULL DEFAULT 0,
+    question TEXT,
+    part     TEXT
 );
 """
 
@@ -65,6 +67,10 @@ CREATE TABLE IF NOT EXISTS items (
     solution TEXT,
     edited   INTEGER NOT NULL DEFAULT 0, -- error budget/weight changed in the GUI: keep on re-runs
     separate INTEGER NOT NULL DEFAULT 0, -- 1: answered on a separate sheet (no crop: the manual score only)
+    comment_mode TEXT NOT NULL DEFAULT 'inline',
+    title    TEXT,
+    areas    TEXT,
+    section  TEXT,
     PRIMARY KEY (question, part)
 );
 CREATE TABLE IF NOT EXISTS sheets (
@@ -74,7 +80,8 @@ CREATE TABLE IF NOT EXISTS sheets (
     distance REAL,                       -- of the proposed student (0 = perfect)
     margin   REAL,                       -- distance gap to the second candidate
     clear    INTEGER,                    -- proposal good and well ahead of the second
-    reading_id INTEGER                   -- the id_readings row the proposal comes from
+    reading_id INTEGER,                  -- the id_readings row the proposal comes from
+    note     TEXT
 );
 CREATE TABLE IF NOT EXISTS candidates (
     copy     INTEGER NOT NULL,
@@ -235,12 +242,6 @@ CREATE TABLE IF NOT EXISTS events (       -- grading statistics (ocram/stats.py)
 # resolved by hand, gone only with a new scan of the page
 PAGE_FLAGS = ("unrecognised", "duplicate", "missing-page", "scan-problem")
 WARNINGS = ("missing-page", "scan-problem")
-# flags of earlier versions: the scan problem is now a column of the page (pages.scan_problem);
-# identification and multiple-choice problems are no longer flags
-OLD_FLAGS = ("few-markers", "alignment", "bubble-ambiguous", "multiple-answers",
-             "id-unclear", "id-duplicate", "id-failed", "id-no-page")
-# flags of earlier versions, now the reason of an "unrecognised" flag
-OLD_UNRECOGNISED = ("no-markers", "qr-unreadable", "qr-unknown", "wrong-exam", "wrong-page", "no-copy")
 # a page not ignored by the user
 USED = "status != 'ignored'"
 # of several scans of a page, the best first: aligned, without a scan problem, the smallest

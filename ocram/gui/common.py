@@ -144,7 +144,7 @@ def is_graded(folder: Path) -> bool:
 
 
 def is_exam_folder(folder: Path) -> bool:
-    """A working folder initialized with an exam (its build/exam.toml, or an older folder's), copies made or not."""
+    """A working folder initialized with an exam (its build/exam.toml), copies made or not."""
     try:
         return exam_file(folder).is_file()
     except OSError:

@@ -71,13 +71,7 @@ def exam_details(folder: Path) -> ExamDetails:
     if stamp not in _details:
         try:
             with zipfile.ZipFile(snap) as z:
-                names = z.namelist()
-                exam_json = f"{BUILD}/exam.json" if f"{BUILD}/exam.json" in names else "exam.json"
-                source = json.loads(z.read(exam_json)).get("source") if exam_json in names else None
-                if source not in names:
-                    typs = [n for n in names if n.endswith(".typ") and "/" not in n]
-                    source = typs[0] if len(typs) == 1 else None
-                text = z.read(source).decode("utf-8") if source else ""
+                text = z.read(json.loads(z.read(f"{BUILD}/exam.json"))["source"]).decode("utf-8")
         except (OSError, ValueError, KeyError, zipfile.BadZipFile):
             text = ""
         fields = header_fields(text)
@@ -107,7 +101,7 @@ def store_path(folder: Path) -> Path:
 def exam_problem(folder: Path) -> str:
     """Why this folder can't be aggregated ("" if it can): not an exam with copies read, or its grading
     isn't complete (flags, students to confirm, answers to grade). The store is opened, read and closed;
-    nothing of the folder is changed except what opening a store always does (older tables get their columns)."""
+    nothing of the folder is changed."""
     if not folder.is_dir():
         return f"{folder} is not a folder"
     if not any(folder.glob("*_snapshot_*.zip")) or not store_path(folder).is_file():

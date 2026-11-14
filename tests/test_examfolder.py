@@ -117,7 +117,7 @@ def test_initialized_exam_builds(tmp_path):
     assert (tmp_path / "exam_solutions.pdf").exists() and not list((tmp_path / "build").glob("*.pdf"))
     layout = load_layout(tmp_path / "build" / "exam.omr.csv")
     assert layout.pdf_path() == tmp_path / "exam.pdf"
-    assert layout.exam == "CS999-S27-Q2" and layout.n_pages >= 1 and not layout.legacy_qr
+    assert layout.exam == "CS999-S27-Q2" and layout.n_pages >= 1
     assert sum(g.weight for g in layout.grading if not g.bonus) == 52
     # one box of each kind, the bubbles with their correct choice
     kinds = {b.kind for b in layout.boxes}
@@ -485,26 +485,6 @@ def test_read_dir(tmp_path):
     read = tmp_path / "build" / "read"
     assert read_dir(tmp_path) == read and not read.exists()
     assert exam_folder_of(read) == tmp_path
-    for old in ("work", "processing"):       # an older folder's work/ or processing/ is moved to build/read/
-        shutil.rmtree(tmp_path / "build", ignore_errors=True)
-        (tmp_path / old).mkdir()
-        (tmp_path / old / "results.sqlite").write_bytes(b"")
-        assert read_dir(tmp_path) == read and not (tmp_path / old).exists()
-        assert (read / "results.sqlite").exists()
-    # export/exam_info/ of a previous version: exam.toml and the store move back
-    from ocram.examfolder import exam_file, results_db
-    shutil.rmtree(tmp_path / "build")
-    info = tmp_path / "export" / "exam_info"
-    info.mkdir(parents=True)
-    (info / "results.sqlite").write_bytes(b"")
-    (info / "exam.toml").write_text("source = 'a.typ'\n")
-    assert results_db(read) == read / "results.sqlite" and (read / "results.sqlite").exists()
-    assert exam_file(tmp_path) == info / "exam.toml" and config(tmp_path) == {"source": "a.typ"}   # read where it is
-    save_config(tmp_path, config(tmp_path))   # a write moves it to build/
-    assert exam_file(tmp_path) == tmp_path / "build" / "exam.toml" and not (info / "exam.toml").exists()
-    (tmp_path / "export" / "exam.toml").write_text("source = 'b.typ'\n")   # export/ of the real tests: read too
-    (tmp_path / "build" / "exam.toml").unlink()
-    assert exam_file(tmp_path) == tmp_path / "export" / "exam.toml" and config(tmp_path) == {"source": "b.typ"}
 
 
 def test_init_exam_date(tmp_path):
@@ -784,8 +764,7 @@ def test_code_problem_and_capitals():
 
 def test_password_key(tmp_path):
     """The exam's key is made when the copies are printed and read from the snapshot only; an exam printed again
-    keeps it; an exam exported before keeps the key its results store holds (the passwords given out)."""
-    import sqlite3
+    keeps it."""
     import zipfile
 
     from ocram.examfolder import ensure_password_key, password_key
@@ -804,16 +783,3 @@ def test_password_key(tmp_path):
     assert ensure_password_key(folder) == key and (folder / "build" / "exam.key").read_text().strip() == key.hex()
     save_config(folder, config(folder) | {"exam_color": "blue"})        # exam.toml changes never touch it
     assert (folder / "build" / "exam.key").read_text().strip() == key.hex()
-
-    old = tmp_path / "old"   # exported before: no key in the snapshot, one in the results store
-    init_exam(old, "quiz.typ", QUIZ)
-    with zipfile.ZipFile(old / "quiz_snapshot_1.zip", "w") as z:
-        z.writestr("exam.json", "{}")
-    assert password_key(old) is None
-    (old / "build" / "read").mkdir()
-    with sqlite3.connect(old / "build" / "read" / "results.sqlite") as con:
-        con.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
-        con.execute("INSERT INTO meta VALUES ('html_password_key', ?)", ((b"\x07" * 32).hex(),))
-    assert password_key(old) == b"\x07" * 32
-    assert ensure_password_key(old) == b"\x07" * 32 and (old / "build" / "exam.key").read_text().strip() == (
-        b"\x07" * 32).hex()

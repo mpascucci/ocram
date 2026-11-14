@@ -15,7 +15,7 @@ from ..assist import raw_suggestion, suggest_comment, suggest_sketch_comment, tr
 from ..examfolder import exam_folder_of
 from ..ident import estimate_timeout
 from ..read import identify_again, read_copy
-from ..footer import PROMPT as FOOTER_PROMPT, SCHEMA as FOOTER_SCHEMA, footer_crop, has_footer, parse, save_footer
+from ..footer import PROMPT as FOOTER_PROMPT, SCHEMA as FOOTER_SCHEMA, footer_crop, parse, save_footer
 from ..ollama import OllamaCancelled, OllamaError, OllamaTimeout
 from ..scanio import read_png, write_png
 from ..store import Store
@@ -135,11 +135,10 @@ def assign_dialog(page_id: int, done) -> None:
             ui.image(crops[0]).classes("w-full border")
             ui.label("Footer (QR code; copy and page printed in the middle)").classes("text-xs text-grey-8")
             ui.image(crops[1]).classes("w-full border")
-            if has_footer(CTX.layout):
-                with ui.row().classes("items-center gap-2"):
-                    read_label = ui.label(footer_note(row["footer"])).classes("text-sm")
-                    read_button = ui.button("Read the footer", icon="smart_toy",
-                                            on_click=lambda: read_again()).props("flat dense")
+            with ui.row().classes("items-center gap-2"):
+                read_label = ui.label(footer_note(row["footer"])).classes("text-sm")
+                read_button = ui.button("Read the footer", icon="smart_toy",
+                                        on_click=lambda: read_again()).props("flat dense")
         else:
             ui.label("The page has no corner markers, so it can't be aligned and read: it can only be ignored. "
                      "If it is a page of the exam, scan it again (open the scan file to see it).").classes("text-sm")

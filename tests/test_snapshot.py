@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from ocram import snapshot
-from ocram.examfolder import STYLE_SOURCE, config, exam_folder_of, save_config
+from ocram.examfolder import STYLE_SOURCE, config, save_config
 from ocram.export import scores_name
 from ocram.items import parse_items
 from ocram.layout import load_layout
@@ -131,7 +131,7 @@ def test_read_with_snapshot(tmp_path, read_run):
         meta = dict(store.db.execute("SELECT key, value FROM meta").fetchall())
         assert meta["snapshot"] == snap.name
         assert meta["layout"] == f"build/read/exam/{STEM}.omr.csv"   # relative to the working folder
-        assert store.recorded_layout()[0].parent == (folder / "build" / "read" / "exam").resolve()
+        assert store.recorded_layout().parent == (folder / "build" / "read" / "exam").resolve()
         assert len(store.copies()) == 3
         texts = [r[0] for r in store.db.execute("SELECT text FROM items WHERE text != ''")]
         assert texts and not any("Edited" in t for t in texts) and any("list" in t for t in texts)
@@ -139,30 +139,6 @@ def test_read_with_snapshot(tmp_path, read_run):
         store.close()
     with pytest.raises(RuntimeError, match="already read"):
         make(folder)
-
-
-def test_layout_recorded_on_windows(tmp_path, read_run):
-    """TEMPORARY fallback: a store made on Windows records `C:\\...\\x.omr.csv`; read elsewhere, the
-    layout is found by its file name in build/ and recorded again, relative."""
-    from ocram.export import layout_of
-    _, work, *_ = read_run
-    store = Store(work)
-    try:
-        original = layout_of(store).path
-        want = original.name
-        build = exam_folder_of(work) / "build"   # where the exam's build left it
-        build.mkdir(exist_ok=True)
-        shutil.copy2(original, build / want)
-        with store.db:
-            store.db.execute("UPDATE meta SET value = ? WHERE key = 'layout'",
-                             (f"C:\\Users\\someone\\Dev\\old exam\\build\\{want}",))
-        assert store.recorded_layout()[1] == want
-        found = layout_of(store)
-        assert found.path.name == want
-        row = store.db.execute("SELECT value FROM meta WHERE key = 'layout'").fetchone()
-        assert row[0] and not row[0].startswith("C:") and row[0].endswith(want)
-    finally:
-        store.close()
 
 
 def test_print_step(tmp_path):
@@ -238,15 +214,3 @@ def test_export_completes_the_snapshot(tmp_path, read_run):
         store.close()
 
 
-def test_older_snapshot_has_exam_toml_in_export(tmp_path):
-    """A snapshot made before exam.toml moved to build/ has it as export/exam.toml: still read (TEMPORARY)."""
-    folder = exam_folder(tmp_path)
-    snap = make(folder)
-    old = snap.with_name("old.zip")
-    with zipfile.ZipFile(snap) as src, zipfile.ZipFile(old, "w") as z:
-        for entry in src.infolist():
-            z.writestr("export/exam.toml" if entry.filename == "build/exam.toml" else entry.filename,
-                       src.read(entry.filename))
-    snap.unlink()
-    old.rename(snap)
-    assert snapshot.exam_config(folder)["source"] == f"{STEM}.typ"

@@ -55,7 +55,6 @@ class Layout:
     n_pages: int
     boxes: list[Box]
     grading: list[Grading]
-    legacy_qr: bool = False   # QR codes in the older format (<exam>|v1|p3: ocram/qrcodes.py)
     _gap_pad_mm: float | None = field(default=None, repr=False, compare=False)
 
     @property
@@ -141,4 +140,4 @@ def load_layout(path: str | Path) -> Layout:
     if set(markers) != set(sizes) or any(sorted(ids) != [0, 1, 2, 3] for ids in markers.values()):
         raise ValueError(f"{path}: every page needs the four corner markers 0-3")
     return Layout(path=path, exam=code.exam, version=code.version, width=width, height=height,
-                  n_pages=max(sizes), boxes=boxes, grading=grading, legacy_qr=code.legacy)
+                  n_pages=max(sizes), boxes=boxes, grading=grading)

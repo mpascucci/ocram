@@ -20,9 +20,7 @@ any shared project (plan/student-data.md).
                                            from the snapshot)
 
 init_exam() makes a new one (in a folder without an exam source) from the package's templates and style, so the folder
-keeps its own copy of the style. Older folders (layout file and
-copies.csv next to the source, exam.toml at the root or in export/, processing/ or work/, the snapshot in export/,
-export/exam_info/) still work: their files are found where they are, or moved where they now belong.
+keeps its own copy of the style.
 """
 
 import datetime
@@ -30,7 +28,6 @@ import json
 import re
 import secrets
 import shutil
-import sqlite3
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
@@ -174,31 +171,17 @@ def init_exam(folder: Path, name: str, info: ExamInfo, instructions: str | None 
 
 
 def password_key(folder: Path) -> bytes | None:
-    """The exam's secret key, from the snapshot's build/exam.key (the snapshot is the truth once it exists), else
-    the one an HTML export made in the results store (`meta`, `html_password_key`). TEMPORARY: the store's is the
-    form of working folders made before the key was in the snapshot; remove in the refactoring before the
-    release (only the snapshot's)."""
+    """The exam's secret key, from the snapshot's build/exam.key (the snapshot is the truth once it exists)."""
     from . import snapshot   # snapshot imports this module
     key = snapshot.entry_text(folder, f"{BUILD}/{KEY_FILE}")
-    if key and key.strip():
-        return bytes.fromhex(key.strip())
-    db = folder / BUILD / READ / "results.sqlite"   # TEMPORARY
-    if db.exists():
-        try:
-            with sqlite3.connect(db) as con:
-                row = con.execute("SELECT value FROM meta WHERE key = 'html_password_key'").fetchone()
-        except sqlite3.Error:
-            return None
-        return bytes.fromhex(row[0]) if row else None
-    return None
+    return bytes.fromhex(key.strip()) if key and key.strip() else None
 
 
 def ensure_password_key(folder: Path) -> bytes:
     """`password_key`, or a new one when the exam has none yet: made when the copies are printed (the first time
     the snapshot is made), as the copy ID on them is derived from it, and written to build/exam.key, which the
     snapshot made right after keeps (it holds all of build/ but read/). A printed-again exam keeps the snapshot's
-    key; one found in the results store (an exam exported before) is copied, so that the passwords already given
-    out stay valid."""
+    key."""
     key = password_key(folder)
     if key is None:
         key = secrets.token_bytes(32)
@@ -282,27 +265,9 @@ def clear_folder(folder: Path) -> int:
     return n
 
 
-def info_dir_old(folder: Path) -> Path:
-    """export/exam_info/ of a previous version (exam.toml, snapshot, results store): its
-    files are moved where they now belong."""
-    return folder / EXPORT / "exam_info"
-
-
 def exam_file(folder: Path) -> Path:
-    """build/exam.toml, where it is written. A folder from before the move has it in export/ (or in
-    export/exam_info/, or at the root): read from there until the next write moves it to build/.
-    TEMPORARY: remove the old places in the refactoring before the release (only build/)."""
-    new = folder / BUILD / EXAM_FILE
-    if new.exists():
-        return new
-    for old in _old_exam_files(folder):
-        if old.exists():
-            return old
-    return new
-
-
-def _old_exam_files(folder: Path) -> list[Path]:
-    return [folder / EXPORT / EXAM_FILE, info_dir_old(folder) / EXAM_FILE, folder / EXAM_FILE]
+    """build/exam.toml of a working folder."""
+    return folder / BUILD / EXAM_FILE
 
 
 # what exam.toml keeps: what nothing else holds (the rest is read from the source, the layout and the
@@ -335,12 +300,10 @@ def config_text(values: dict) -> str:
 
 
 def save_config(folder: Path, values: dict) -> None:
-    """Write build/exam.toml; a file of the old places is removed (moved: `values` came from it)."""
-    path = folder / BUILD / EXAM_FILE
+    """Write build/exam.toml."""
+    path = exam_file(folder)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(config_text(values), encoding="utf-8")
-    for old in _old_exam_files(folder):
-        old.unlink(missing_ok=True)
 
 
 def exam_source(folder: Path) -> Path | None:
@@ -353,33 +316,17 @@ def exam_source(folder: Path) -> Path | None:
 
 
 def read_dir(folder: Path) -> Path:
-    """build/read/: page images, answer crops, the results store. The processing/ or work/
-    folder of an older working folder is moved to it."""
-    new = folder / BUILD / READ
-    if not new.exists():
-        for old in (folder / "processing", folder / "work"):
-            if (old / "results.sqlite").exists():
-                new.parent.mkdir(exist_ok=True)
-                old.rename(new)
-                break
-    results_db(new)   # a store left in export/exam_info/: moved back
-    return new
+    """build/read/: page images, answer crops, the results store."""
+    return folder / BUILD / READ
 
 
 def results_db(work: Path) -> Path:
-    """The results store of a read folder: results.sqlite in it. One left in
-    export/exam_info/ by a previous version is moved back."""
-    db = work / "results.sqlite"
-    if not db.exists() and work.name == READ and work.parent.name == BUILD:
-        old = info_dir_old(work.parent.parent) / "results.sqlite"
-        if old.exists():
-            work.mkdir(parents=True, exist_ok=True)
-            old.rename(db)
-    return db
+    """The results store of a read folder: results.sqlite in it."""
+    return work / "results.sqlite"
 
 
 def exam_folder_of(read: Path) -> Path:
-    """The working folder of a read folder (build/read/; older folders: processing/)."""
+    """The working folder of a read folder (build/read/; a read folder elsewhere: its parent)."""
     return read.parent.parent if read.parent.name == BUILD else read.parent
 
 

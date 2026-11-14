@@ -187,7 +187,7 @@ def make_print_pdf(layout: Layout, student_pdf: Path, copies: int, out: Path,
         for page_no in range(1, layout.n_pages + 1):
             page = doc[len(doc) - layout.n_pages + page_no - 1]
             box = layout.qr_box(page_no)
-            draw_qr(page, format_code(layout.exam, layout.version, page_no, copy, legacy=layout.legacy_qr),
+            draw_qr(page, format_code(layout.exam, page_no, copy),
                     box.x, box.y, box.w)
             footer = layout.boxes_on(page_no, "footer")   # none in layouts built before 2026-10-25
             if footer:

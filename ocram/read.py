@@ -17,7 +17,7 @@ from pathlib import Path
 
 from .bubbles import auto_marks, read_sheet
 from .crops import SEPARATE, answer_crops, cut
-from .footer import PROMPT as FOOTER_PROMPT, SCHEMA as FOOTER_SCHEMA, has_footer, read_footers, unread
+from .footer import PROMPT as FOOTER_PROMPT, SCHEMA as FOOTER_SCHEMA, read_footers, unread
 from .ident import PROMPT as IDENT_PROMPT, SCHEMA as IDENT_SCHEMA, IdSummary, IdTimeouts, Transcriber, \
     export_identification, identify
 from .examfolder import items_file, results_db
@@ -318,7 +318,7 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, sour
         make_crops(store, layout, summary, progress)
 
         to_transcribe = parse_item_list(transcribe, layout)
-        footers = has_footer(layout) and bool(unread(store))
+        footers = bool(unread(store))
         if identify_students or to_transcribe or footers:
             ollama = ollama or Ollama()
             if progress:
