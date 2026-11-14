@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from omr.ollama import Ollama, OllamaError, OllamaTimeout, vision_models
+from ocram.ollama import Ollama, OllamaError, OllamaTimeout, vision_models
 
 
 def fake_server(answer: bool) -> tuple[int, list]:
@@ -76,7 +76,7 @@ def test_missing_model_says_so():
 
 def test_abort_stops_a_request_in_flight():
     """The Cancel button: abort_all closes the connection of a request waiting for the model."""
-    from omr.ollama import OllamaCancelled, abort_all
+    from ocram.ollama import OllamaCancelled, abort_all
     port, held = fake_server(answer=False)
     found: list = []
 
@@ -124,5 +124,5 @@ def test_vision_models():
         assert vision_models(client, ["old-model"]) is None   # no capabilities reported: no filter
     finally:
         server.shutdown()
-        from omr.ollama import CAPABILITIES
+        from ocram.ollama import CAPABILITIES
         CAPABILITIES.clear()

@@ -1,4 +1,4 @@
-"""The exam as printed, frozen in export/ (omr/snapshot.py), and Read with it."""
+"""The exam as printed, frozen in export/ (ocram/snapshot.py), and Read with it."""
 
 import shutil
 import zipfile
@@ -6,12 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from omr import snapshot
-from omr.examfolder import STYLE_SOURCE, config, exam_folder_of, save_config
-from omr.export import scores_name
-from omr.items import parse_items
-from omr.layout import load_layout
-from omr.store import Store
+from ocram import snapshot
+from ocram.examfolder import STYLE_SOURCE, config, exam_folder_of, save_config
+from ocram.export import scores_name
+from ocram.items import parse_items
+from ocram.layout import load_layout
+from ocram.store import Store
 from test_part3 import read_run  # noqa: F401  (module fixture: scan + read)
 
 DATA = Path(__file__).with_name("data")
@@ -68,8 +68,8 @@ def test_make_and_extract(tmp_path):
 def test_exam_toml_of_the_snapshot(tmp_path, read_run):
     """Grading reads the snapshot's exam.toml, not the folder's; a grading never exported is not
     remembered; Export puts it in the snapshot; a new snapshot keeps the previous one in previous_snapshots/."""
-    import omr.gui.app as A
-    import omr.gui.grading_scale as GS
+    import ocram.gui.app as A
+    import ocram.gui.grading_scale as GS
     _, work, *_ = read_run
     folder = exam_folder(tmp_path)
     save_config(folder, config(folder) | {"id_label": "Student ID"})
@@ -115,8 +115,8 @@ def test_refused_after_read(tmp_path, read_run):
 
 def test_read_with_snapshot(tmp_path, read_run):
     """Read in the GUI uses the snapshot: edits and builds after printing don't matter."""
-    import omr.gui.app as A
-    from omr.gui.scanread import scan_and_read
+    import ocram.gui.app as A
+    from ocram.gui.scanread import scan_and_read
     _, work, *_ = read_run
     folder = exam_folder(tmp_path)
     snap = make(folder)
@@ -144,7 +144,7 @@ def test_read_with_snapshot(tmp_path, read_run):
 def test_layout_recorded_on_windows(tmp_path, read_run):
     """TEMPORARY fallback: a store made on Windows records `C:\\...\\x.omr.csv`; read elsewhere, the
     layout is found by its file name in build/ and recorded again, relative."""
-    from omr.export import layout_of
+    from ocram.export import layout_of
     _, work, *_ = read_run
     store = Store(work)
     try:
@@ -168,8 +168,8 @@ def test_layout_recorded_on_windows(tmp_path, read_run):
 def test_print_step(tmp_path):
     """Make exam copies PDF in the generation app: the copies in export/, copies.csv in build/,
     the snapshot with the class list."""
-    from omr.gui.generate import print_pdf
-    from omr.roster import Student, write_roster
+    from ocram.gui.generate import print_pdf
+    from ocram.roster import Student, write_roster
     folder = exam_folder(tmp_path)
     roster = folder / "class_list.csv"
     students = [Student("Ana", "Lopez", "ana.lopez26@example.edu", 2)]
@@ -191,9 +191,9 @@ def test_export_completes_the_snapshot(tmp_path, read_run):
     """Each Export adds the results to the snapshot, never changing the entries of Make
     exam copies PDF; with the scans, the snapshot restores everything (build/ deleted)."""
     import numpy as np
-    import omr.gui.app as A
-    from omr.gui.scanread import scan_and_read
-    from omr.scanio import read_png
+    import ocram.gui.app as A
+    from ocram.gui.scanread import scan_and_read
+    from ocram.scanio import read_png
     _, work, *_ = read_run
     folder = exam_folder(tmp_path)
     snap = make(folder)

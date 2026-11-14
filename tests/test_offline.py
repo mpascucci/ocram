@@ -11,8 +11,8 @@ FORBIDDEN = ("onnxruntime", "pymupdf4llm", "pymupdf.layout")
 
 def test_no_telemetry_packages_loaded():
     # a fresh interpreter: every omr module, the two apps included
-    code = ("import pkgutil, sys, omr, importlib\n"
-            "for m in pkgutil.walk_packages(omr.__path__, 'omr.'):\n"
+    code = ("import pkgutil, sys, ocram, importlib\n"
+            "for m in pkgutil.walk_packages(ocram.__path__, 'ocram.'):\n"
             "    importlib.import_module(m.name)\n"
             f"print(sorted(n for n in sys.modules if n.split('.')[0] in {FORBIDDEN!r} or n in {FORBIDDEN!r}))")
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=120)

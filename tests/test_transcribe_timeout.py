@@ -1,4 +1,4 @@
-"""The automatic timeout of Transcribe all (setting "Automatic timeout (batch)", omr/gui/page_helpers.py
+"""The automatic timeout of Transcribe all (setting "Automatic timeout (batch)", ocram/gui/page_helpers.py
 transcription_of): the configured timeout for a question's first answers, then the estimate from their times
 (ident.estimate_timeout); off, or outside a batch, always the configured one. The fake model records the
 timeout each request was given."""
@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from omr.gui import page_helpers as ph
-from omr.gui.answer_views import View
+from ocram.gui import page_helpers as ph
+from ocram.gui.answer_views import View
 
 
 @pytest.fixture

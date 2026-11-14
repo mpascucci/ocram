@@ -1,15 +1,15 @@
-"""Working folders (omr/examfolder.py): a new exam from the package's template and style
-builds on its own (omr/build.py)."""
+"""Working folders (ocram/examfolder.py): a new exam from the package's template and style
+builds on its own (ocram/build.py)."""
 
 import json
 import shutil
 
 import pytest
 
-from omr.build import BuildError, build
-from omr.examfolder import ExamInfo, config, exam_source, init_exam, items_file, save_config
-from omr.items import heading, parse_items
-from omr.layout import load_layout
+from ocram.build import BuildError, build
+from ocram.examfolder import ExamInfo, config, exam_source, init_exam, items_file, save_config
+from ocram.items import heading, parse_items
+from ocram.layout import load_layout
 
 QUIZ = ExamInfo("CS999", "Test", "Quiz", "Spring", 2027, number=2)
 
@@ -43,7 +43,7 @@ def test_init_exam(tmp_path):
 
 
 def test_init_empty_exam(tmp_path):
-    from omr.build import build
+    from ocram.build import build
     source = init_exam(tmp_path / "e", QUIZ.file_name(), QUIZ, empty=True)
     text = source.read_text(encoding="utf-8")
     assert "@" not in text and "\n#question-block(" not in text and "= Questions" in text
@@ -128,7 +128,7 @@ def test_initialized_exam_builds(tmp_path):
     # the sketch: an answer area labelled sketch, as high as asked
     (sk,) = [b for b in layout.boxes if b.kind == "answer-area" and b.label == "sketch"]
     assert (sk.question, sk.part) == ("7", "") and abs(sk.h - 70) < 0.01
-    # question texts and solutions (omr/items.py)
+    # question texts and solutions (ocram/items.py)
     import pymupdf
     assert heading(items_file(source)) == ("Test", "Quiz 2 · Spring 2027")
     items = parse_items(source)
@@ -147,9 +147,9 @@ def test_initialized_exam_builds(tmp_path):
     assert items[("8", "")].areas[0][1].startswith("Any clear text")
     assert "Answer page – Question 8" in pymupdf.open(tmp_path / "exam.pdf")[page.page - 1].get_text()
     # the exam copies PDF's QR codes: <exam>/<copy>/<page>, 14 mm, recognised by the scan
-    from omr.align import read_qr
-    from omr.printing import make_print_pdf
-    from omr.scan import check_code
+    from ocram.align import read_qr
+    from ocram.printing import make_print_pdf
+    from ocram.scan import check_code
     from synth import render
     assert layout.qr_box(1).w == 14
     qr = layout.qr_box(1)
@@ -299,7 +299,7 @@ def test_fill_gaps_in_code(tmp_path):
     # every gap's crop, in the text and in the code, holds no printed character (the same space
     # beside a gap in code as in text: the crop's side margin)
     import pymupdf
-    from omr.crops import answer_crops
+    from ocram.crops import answer_crops
     pdf = pymupdf.open(tmp_path / "exam.pdf")
     k = 72 / 25.4
     for c in answer_crops(layout):
@@ -348,9 +348,9 @@ def test_bonus_sub_question(tmp_path):
     """A bonus sub-question: the BONUS tag, recorded as bonus, its weight out of the total, its
     points above it."""
     import pymupdf
-    from omr import grading as g
-    from omr.read import load_items
-    from omr.store import Store
+    from ocram import grading as g
+    from ocram.read import load_items
+    from ocram.store import Store
     source = init_exam(tmp_path, "exam.typ", QUIZ)
     head = source.read_text(encoding="utf-8").split("= Theory questions")[0]
     source.write_text(head + """#question-block(title: "Q")[
@@ -469,8 +469,8 @@ def test_open_question_space(tmp_path):
 
 
 def test_app_build(tmp_path):
-    """The apps' build (omr/gui/common.py): the PDFs next to the source, layout and items files in build/."""
-    from omr.gui.common import build as app_build
+    """The apps' build (ocram/gui/common.py): the PDFs next to the source, layout and items files in build/."""
+    from ocram.gui.common import build as app_build
     source = init_exam(tmp_path, "exam.typ", QUIZ)
     lines = []
     for solutions in (False, True):
@@ -481,7 +481,7 @@ def test_app_build(tmp_path):
 
 
 def test_read_dir(tmp_path):
-    from omr.examfolder import exam_folder_of, read_dir
+    from ocram.examfolder import exam_folder_of, read_dir
     read = tmp_path / "build" / "read"
     assert read_dir(tmp_path) == read and not read.exists()
     assert exam_folder_of(read) == tmp_path
@@ -492,7 +492,7 @@ def test_read_dir(tmp_path):
         assert read_dir(tmp_path) == read and not (tmp_path / old).exists()
         assert (read / "results.sqlite").exists()
     # export/exam_info/ of a previous version: exam.toml and the store move back
-    from omr.examfolder import exam_file, results_db
+    from ocram.examfolder import exam_file, results_db
     shutil.rmtree(tmp_path / "build")
     info = tmp_path / "export" / "exam_info"
     info.mkdir(parents=True)
@@ -553,7 +553,7 @@ def test_separate_sheet(tmp_path):
     the item's only answer area (label "separate"), the item text without a blank; the solutions PDF
     shows the solution; with an answer-space argument the build refuses it; not on the other kinds."""
     import pymupdf
-    from omr.crops import answer_crops
+    from ocram.crops import answer_crops
     source = init_exam(tmp_path, "exam.typ", QUIZ, empty=True)
     base = source.read_text(encoding="utf-8")
     source.write_text(base + '\n#question-block(title: "Essay")[#open-question(separate-sheet: true)[Discuss it.][A view.]'
@@ -564,7 +564,7 @@ def test_separate_sheet(tmp_path):
     assert areas == [("a", "separate", 8), ("b", "separate", 8)]
     assert answer_crops(layout) == []   # never cut out
     assert "Answer on a separate sheet" in pymupdf.open(tmp_path / "exam.pdf")[0].get_text()
-    from omr.gui import settings   # the note's wording: the user settings (empty: the default)
+    from ocram.gui import settings   # the note's wording: the user settings (empty: the default)
     saved = settings.load()
     try:
         for note, printed in (("Use the blue booklet", "Use the blue booklet"), ("  ", "Answer on a separate sheet")):
@@ -576,8 +576,8 @@ def test_separate_sheet(tmp_path):
     items = parse_items(source)
     assert "[answer on a separate sheet]" in items[("1", "a")].text and items[("1", "a")].areas == []
     assert items[("1", "b")].solution == "A tree."
-    from omr.read import load_items
-    from omr.store import Store
+    from ocram.read import load_items
+    from ocram.store import Store
     store = Store(tmp_path / "work")
     load_items(store, layout, source, lambda _: None)
     assert {(r["part"], r["separate"]) for r in store.db.execute("SELECT * FROM items")} == {("a", 1), ("b", 1)}
@@ -602,7 +602,7 @@ def test_separate_sheet(tmp_path):
 
 
 def test_copied_source_gets_the_style(tmp_path):
-    from omr.gui import settings
+    from ocram.gui import settings
     """A source copied into a folder of its own (no build/omr.typ, no exam.toml): the build copies omr's
     style there and writes build/exam.toml (the source), says so, and builds;
     an existing style is left as it is."""
@@ -658,8 +658,8 @@ def test_exam_keeps_its_colour(tmp_path):
     """The exam colour is the exam's (exam_color in its exam.toml): the first build keeps the user
     settings' default there; a later change of the default doesn't change an exam built before."""
     import pymupdf
-    from omr.build import exam_color, inputs
-    from omr.gui import settings
+    from ocram.build import exam_color, inputs
+    from ocram.gui import settings
     saved = settings.load()
     try:
         settings.save(saved | {"exam_color": "#991B1B"})
@@ -676,7 +676,7 @@ def test_exam_keeps_its_colour(tmp_path):
 
 def test_import_typ(tmp_path):
     """An existing .typ file becomes the folder's exam as it is, with the files it refers to."""
-    from omr.examfolder import import_typ, typ_files
+    from ocram.examfolder import import_typ, typ_files
     src = tmp_path / "from"
     (src / "img").mkdir(parents=True)
     (src / "img" / "a.png").write_bytes(b"x")
@@ -695,7 +695,7 @@ def test_import_typ(tmp_path):
 
 def test_clear_folder(tmp_path):
     """Everything in a working folder is deleted, the folder stays; a folder holding code is refused."""
-    from omr.examfolder import clear_folder, clear_problem
+    from ocram.examfolder import clear_folder, clear_problem
     folder = tmp_path / "w"
     (folder / "scans").mkdir(parents=True)
     (folder / "scans" / "a.png").write_bytes(b"x")
@@ -737,9 +737,9 @@ def test_session_in_header(tmp_path, monkeypatch):
     """The optional session, a whole number: written after the exam code by Initialize (only when given), set by
     the editor's header functions, accepted by the style (not printed), refused when it isn't a whole number."""
     import pytest
-    from omr import editor as E
-    from omr.build import build
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram import editor as E
+    from ocram.build import build
+    from ocram.examfolder import ExamInfo, init_exam
     plain = init_exam(tmp_path / "a", "a.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027), empty=True)
     assert "session" not in plain.read_text(encoding="utf-8")
     source = init_exam(tmp_path / "b", "b.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027, session=2), empty=True)
@@ -754,14 +754,14 @@ def test_session_in_header(tmp_path, monkeypatch):
     assert ExamInfo("CS999", "Test", "Quiz", "Spring", 2027, session=2).exam_id == "CS999-2-S27-Q"
     assert E.exam_identifier(text) == "CS999-2-S27-Q" and E.exam_identifier(plain.read_text(encoding="utf-8")) == "CS999-S27-Q"
     assert E.exam_identifier('#show: exam.with(course: "x")') == "" and E.exam_identifier('#show: exam.with()', "?") == "?-?-?"
-    from omr.examfolder import layout_file
+    from ocram.examfolder import layout_file
     build(source)
     build(plain)
     assert "CS999-2-S27-Q/1" in layout_file(source).read_text(encoding="utf-8")   # the session follows the course code in the QR text
     layout = layout_file(plain).read_text(encoding="utf-8")
     assert "CS999-S27-Q/1" in layout and "CS999-2" not in layout
     import pymupdf
-    from omr.gui import settings
+    from ocram.gui import settings
 
     def title_of(exam, code_in_title: bool) -> str:   # the big title of page 1, built with the user setting
         monkeypatch.setattr(settings, "load", lambda: settings.DEFAULTS | {"code_in_title": code_in_title})
@@ -775,7 +775,7 @@ def test_session_in_header(tmp_path, monkeypatch):
 
 def test_code_problem_and_capitals():
     """The code boxes (Initialize, the editor's header): letters become capitals, anything else but digits is named."""
-    from omr.gui.common import code_problem
+    from ocram.gui.common import code_problem
     assert code_problem("cs1") is None and code_problem("ABC1") is None and code_problem(" F26 ") is None
     assert code_problem("") == "Capitals and digits only"
     assert code_problem("a b-c") == "Not allowed: space, '-'. Capitals A-Z and digits only"
@@ -788,7 +788,7 @@ def test_password_key(tmp_path):
     import sqlite3
     import zipfile
 
-    from omr.examfolder import ensure_password_key, password_key
+    from ocram.examfolder import ensure_password_key, password_key
 
     folder = tmp_path / "quiz"
     init_exam(folder, "quiz.typ", QUIZ)

@@ -9,9 +9,9 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from omr import grading as g, stats
-from omr.export import EXPORTED, layout_of
-from omr.store import Store
+from ocram import grading as g, stats
+from ocram.export import EXPORTED, layout_of
+from ocram.store import Store
 from test_part3 import ROSTER, read_run  # noqa: F401  (module fixture: scan + read)
 
 
@@ -234,7 +234,7 @@ def test_delete_clears_the_snapshot_copy(read_run, tmp_path):
     too, nothing else."""
     import sqlite3
     import zipfile
-    from omr import snapshot
+    from ocram import snapshot
 
     store = exam(read_run, tmp_path, "snap", True)
     grade(store)

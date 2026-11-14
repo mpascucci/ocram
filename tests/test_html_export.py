@@ -4,9 +4,9 @@ import re
 
 import pytest
 
-from omr import grading as g
-from omr.export import layout_of
-from omr.export.html import question_bands, render_plain, student_page
+from ocram import grading as g
+from ocram.export import layout_of
+from ocram.export.html import question_bands, render_plain, student_page
 from test_part3 import read_run  # noqa: F401  (module fixture: scan + read)
 from test_part4 import store  # noqa: F401
 
@@ -29,7 +29,7 @@ def test_bands_tile_each_page_and_keep_the_questions_apart(store):
 
 def test_page_1_starts_below_the_instructions_box(store):
     import pymupdf
-    from omr.export.common import PT
+    from ocram.export.common import PT
     layout = layout_of(store)
     first = next(b for b in question_bands(layout) if b.page == 1)
     page = pymupdf.open(layout.pdf_path())[0]
@@ -89,13 +89,13 @@ def test_numbered_comments_are_listed_as_text(store):
 # -- stage 2: the password-protected page ---------------------------------------------
 
 def test_container_round_trip():
-    from omr.export.protect import pack, unpack
+    from ocram.export.protect import pack, unpack
     images = [b"\xff\xd8abc", b"", bytes(range(256))]
     assert unpack(pack("<p>é ü ☃</p>", images)) == ("<p>é ü ☃</p>", images)
 
 
 def test_protected_page_opens_only_with_its_password(store):
-    from omr.export.protect import open_protected, protected_page
+    from ocram.export.protect import open_protected, protected_page
     page = student_page(store, layout_of(store), 1)
     shell = protected_page(page, "K7#M4R", iterations=1000)
     # nothing about the student or the course before the page is open
@@ -114,7 +114,7 @@ def test_typed_password_is_normalised_like_in_the_browser(store):
     here by hand with hashlib and AES-GCM and not through the module's own key function."""
     import base64, hashlib, json
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    from omr.export.protect import protected_page
+    from ocram.export.protect import protected_page
     page = student_page(store, layout_of(store), 1)
     shell = protected_page(page, " k7#m4r ", iterations=1000)   # given in any case, with spaces
     payload = json.loads(shell.split('id="omr-payload">')[1].split("</script>")[0])
@@ -126,7 +126,7 @@ def test_typed_password_is_normalised_like_in_the_browser(store):
 
 
 def test_protected_page_parameters(store):
-    from omr.export.protect import ITERATIONS, protected_page
+    from ocram.export.protect import ITERATIONS, protected_page
     import json
     page = student_page(store, layout_of(store), 1)
     assert ITERATIONS == 1_000_000
@@ -158,7 +158,7 @@ def sheets(store):
 
 
 def export(store, tmp_path, **kw):
-    from omr.export import export_html
+    from ocram.export import export_html
     return export_html(store, tmp_path, iterations=1000, **kw)
 
 
@@ -167,7 +167,7 @@ def reasons(summary):
 
 
 def test_derived_password_is_stable_and_in_the_alphabet():
-    from omr.export.protect import ALPHABET, derive_password
+    from ocram.export.protect import ALPHABET, derive_password
     assert len(ALPHABET) == 35 and len(set(ALPHABET)) == 35 and not set("IOQ01&+=?") & set(ALPHABET)
     key = bytes(range(32))
     pw = derive_password(key, 7)
@@ -181,7 +181,7 @@ def test_derived_password_is_stable_and_in_the_alphabet():
 
 def test_index_page_links_the_exported_pages(tmp_path):
     """The temporary index: a link to each exported page (its address on this computer), the names escaped."""
-    from omr.export import index_page
+    from ocram.export import index_page
     pages = tmp_path / "html"
     page = index_page([("Lopez, Ana", "ana_lopez_x.html"), ("O'Brien <b>, Tim", "t o.html")], pages)
     assert page.count("<li>") == 2 and "2 pages" in page and "password" in page
@@ -191,7 +191,7 @@ def test_index_page_links_the_exported_pages(tmp_path):
 
 
 def test_export_by_student_id(sheets, tmp_path):
-    from omr.export.protect import derive_password, open_protected
+    from ocram.export.protect import derive_password, open_protected
     summary = export(sheets, tmp_path, kind="id")
     assert [r.file for r in summary.exported] == ["ana_lopez_ana.lopez26.html", "bob_marino_bob.marino26.html", "chiara_de-santis_chiara.desantis26.html"]
     assert sorted(p.name for p in (tmp_path / "html").iterdir()) == sorted(r.file for r in summary.exported)
@@ -272,7 +272,7 @@ def test_without_password_the_page_is_plain(sheets, tmp_path):
 
 
 def test_a_lost_key_asks_before_a_new_one(sheets, tmp_path):
-    from omr.export import KeyLostError
+    from ocram.export import KeyLostError
     first = export(sheets, tmp_path, kind="id")
     with sheets.db:
         sheets.db.execute("DELETE FROM meta WHERE key = 'html_password_key'")        # the store was rebuilt
@@ -287,7 +287,7 @@ def test_a_lost_key_asks_before_a_new_one(sheets, tmp_path):
 
 
 def test_fingerprint_is_the_html_exports_own(sheets, tmp_path):
-    from omr.export import export_state, html_export_state
+    from ocram.export import export_state, html_export_state
     assert html_export_state(sheets) == "none"
     export(sheets, tmp_path, kind="id")
     assert html_export_state(sheets, kind="id") == "current"
@@ -305,8 +305,8 @@ def test_progress_is_reported(sheets, tmp_path):
 
 
 def test_comment_formulas_are_drawn_as_math(store):
-    from omr import mathtext
-    from omr.export.html import Card, StudentPage
+    from ocram import mathtext
+    from ocram.export.html import Card, StudentPage
     comments = [(1, "Use $sqrt(x)$ here, not <b>$5 and $6</b>"), (2, "No formula & plain")]
     page = StudentPage("Course", "Title", "Ana", "100%", [Card("1", "Q1", "1 / 1", [], comments)])
     page.math = mathtext.lookup(store.db, (t for _, t in comments))
@@ -327,7 +327,7 @@ def test_copy_pdf_holds_every_page_of_the_copy(store, tmp_path):
 
 def test_bookmarks_pdf(store, tmp_path):
     import pymupdf
-    from omr.export.bookmarks import bookmarks_pdf
+    from ocram.export.bookmarks import bookmarks_pdf
     layout = layout_of(store)
     out = tmp_path / "bookmarks.pdf"
     assert bookmarks_pdf(store, layout, out) == 0 and not out.exists()      # nothing bookmarked: no file
@@ -346,7 +346,7 @@ def test_bookmarks_pdf(store, tmp_path):
 
 
 def test_named_id_file_name():
-    from omr.export.htmlexport import named_id
+    from ocram.export.htmlexport import named_id
     assert named_id("Mary Ann", "O'Brien", "m.obrien@x.edu") == "mary-ann_o-brien_m.obrien"
     assert named_id("Matas", "Česnavičius", "s123") == "matas_cesnavicius_s123"
     assert named_id("", "", "s123") == "s123" and named_id("Ana", "Lopez", "") == ""

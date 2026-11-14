@@ -1,4 +1,4 @@
-"""Converting an exam with a language model (omr/convert.py): the prompts, the files read for the
+"""Converting an exam with a language model (ocram/convert.py): the prompts, the files read for the
 local model, the answer cleaned and checked by a trial build. No model is called."""
 
 import zipfile
@@ -6,8 +6,8 @@ import zipfile
 import fitz
 import pytest
 
-from omr import convert as C, editor as E
-from omr.examfolder import ExamInfo, init_exam
+from ocram import convert as C, editor as E
+from ocram.examfolder import ExamInfo, init_exam
 
 GOOD = '''#question-block(title: "Loops")[
   #fill-gaps[A loop that never ends is an #blank[infinite] loop.][- infinite]

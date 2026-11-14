@@ -7,8 +7,8 @@ import threading
 
 import pytest
 
-from omr import ollamasetup
-from omr.ollama import Ollama, OllamaCancelled, OllamaError
+from ocram import ollamasetup
+from ocram.ollama import Ollama, OllamaCancelled, OllamaError
 
 
 def fake_ollama(lines: list[dict], pause: threading.Event | None = None) -> tuple[int, http.server.HTTPServer]:

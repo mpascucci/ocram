@@ -13,9 +13,9 @@ from pathlib import Path
 
 import pymupdf
 
-from omr.items import parse_items
-from omr.layout import Box, Layout
-from omr.roster import Student
+from ocram.items import parse_items
+from ocram.layout import Box, Layout
+from ocram.roster import Student
 
 PT = 72 / 25.4  # points per mm
 GAP_H = 8.0     # an answer area this low is a gap (7.5 mm): its answer written on its line

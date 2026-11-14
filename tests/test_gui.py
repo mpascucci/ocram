@@ -14,8 +14,8 @@ from nicegui import ui
 from nicegui.testing.user_interaction import UserInteraction
 from nicegui.testing.user_simulation import user_simulation
 
-from omr import grading as g, stats
-from omr.store import Store
+from ocram import grading as g, stats
+from ocram.store import Store
 from test_part3 import read_run  # noqa: F401  (module fixture: scan + read)
 
 GUI_MAIN = Path(__file__).with_name("gui_main.py")
@@ -66,9 +66,9 @@ def run_gui(work: Path, scenario, expected_errors: int = 0) -> None:
     handler exceptions are logged, not raised)."""
     errors = _Errors()
     logging.getLogger().addHandler(errors)
-    # NiceGUI drops the page modules and their parents (omr, omr.gui) from sys.modules at the
-    # end: put back those loaded before, or later imports of omr.gui.* fail
-    loaded = {k: m for k, m in sys.modules.items() if k == "omr" or k.startswith("omr.")}
+    # NiceGUI drops the page modules and their parents (ocram, ocram.gui) from sys.modules at the
+    # end: put back those loaded before, or later imports of ocram.gui.* fail
+    loaded = {k: m for k, m in sys.modules.items() if k == "ocram" or k.startswith("ocram.")}
 
     async def main():
         os.environ["OMR_GUI_TEST_WORK"] = str(work)
@@ -128,7 +128,7 @@ def test_home_and_shared_working_folder(tmp_path):
 
 
 def test_settings(work):
-    from omr.gui import settings
+    from ocram.gui import settings
 
     async def scenario(user):
         await user.open("/settings")
@@ -173,7 +173,7 @@ def test_loose_numbers_info_dialog(work):
 
 
 def test_calibration(work, tmp_path):
-    from omr import printconfig
+    from ocram import printconfig
     from test_calibration import fake_scan
     scan = tmp_path / "calibration-scan.pdf"
     fake_scan(scan, broken={"libertinus"})
@@ -205,7 +205,7 @@ def test_calibration(work, tmp_path):
 def test_benchmark_results(work):
     """The latest benchmark, saved with the print settings: a dialog from the Calibration card."""
     from dataclasses import replace
-    from omr import printconfig
+    from ocram import printconfig
     rows = [{"model": "m1", "task": "capitals", "error": 0.02, "seconds": 6.0, "text": "MARY ANNE | O'CONNOR"},
             {"model": "m1", "task": "cursive", "error": 0.1, "seconds": 4.0, "text": "this software"}]
     old = printconfig.load()
@@ -273,7 +273,7 @@ def test_confirm_clear_proposals(work):
         g.confirm_student(s, 1, query(work, "SELECT identifier FROM sheets WHERE copy = 1")[0]["identifier"])
         s.close()
     run_gui(work, scenario)
-    from omr.ident import is_perfect
+    from ocram.ident import is_perfect
     rows = query(work, "SELECT * FROM sheets")
     assert all(r["status"] == ("confirmed" if is_perfect(r) else "proposed") for r in rows)   # Confirm all: perfect only
     assert any(r["status"] == "confirmed" for r in rows)
@@ -351,7 +351,7 @@ def test_grading_clicks(work):
 
 def test_grading_statistics_recorded(work, tmp_path):
     """The exam's statistics switch on: the pages shown and the grading actions are recorded with
-    their page and device (omr/stats.py); the answer shown first, then its mark and Confirm."""
+    their page and device (ocram/stats.py); the answer shown first, then its mark and Confirm."""
     folder = copy_exam(work, tmp_path)
     store = Store(folder)
     with store.db:   # nothing confirmed or marked by hand yet (test_grading_clicks did both on copy 2)
@@ -386,13 +386,13 @@ KEY = {"action": "keydown", "repeat": False, "altKey": False, "ctrlKey": False, 
 def test_process_new_files_counts_by_content(tmp_path):
     """The Process panel's "new files to read" follows Read: a file read before counts by its content, so a
     moved, renamed or copied one is not new; only a file with other content is."""
-    from omr.gui.scanread import new_files
+    from ocram.gui.scanread import new_files
     scans = tmp_path / "scans"
     scans.mkdir()
     (scans / "a.pdf").write_bytes(b"first scan")
     (scans / "b.pdf").write_bytes(b"first scan")        # a copy of a.pdf under another name
     (scans / "c.pdf").write_bytes(b"another scan")
-    from omr.scanio import sha256
+    from ocram.scanio import sha256
     store = Store(tmp_path / "work")
     try:
         file_id = store.start_file(tmp_path / "elsewhere" / "old-name.pdf", sha256(scans / "a.pdf"))
@@ -603,7 +603,7 @@ def test_finger_is_no_tool(work):
 
 def test_swipe_help_dialog(work):
     """Grading on a tablet explains the swipes; unticking "again" turns the dialog off for good."""
-    from omr.gui import settings
+    from ocram.gui import settings
 
     async def scenario(user):
         await user.open("/grade?item=2&copy=2&touch=1")
@@ -633,7 +633,7 @@ def test_grading_tablet_tools(work):
         await user.should_see(marker="hide-confirmed")
         await user.should_see(marker="zero")             # icons only, still there
         await user.should_see(marker="confirm")
-        from omr.gui import grade_page
+        from ocram.gui import grade_page
         icons = {tuple(o.get("icon") for o in t.props["options"]) for t in user.find(ui.toggle).elements}
         assert icons == {(None, None, "gesture", "comment", grade_page.NOTE_ICON, "draw", "sym_o_ink_eraser"), ("touch_app", "zoom_in")}
         set_tool(user, "finger")                          # a tap does nothing
@@ -662,8 +662,8 @@ def test_pen_on_one_crop(work):
         await user.should_see("Copy 1")
         (image,) = user.find(ui.interactive_image).elements   # half a line more of the page above and below
         assert "/gui/shown/" in image.source
-        from omr.align import PX_PER_MM
-        from omr.scanio import read_png
+        from ocram.align import PX_PER_MM
+        from ocram.scanio import read_png
         crop = query(work, "SELECT * FROM crops WHERE copy = 1 AND question = '10'")[0]
         shown = read_png(work / "gui" / "shown" / "q10" / "c001-1.png")
         assert shown.shape[0] > read_png(work / crop["image"]).shape[0] + 8 * PX_PER_MM
@@ -688,7 +688,7 @@ def test_pen_on_one_crop(work):
 
 
 def test_tablet_pairing_dialog(work):
-    from omr.gui import tablet
+    from ocram.gui import tablet
 
     async def scenario(user):
         await user.open("/overview")
@@ -722,7 +722,7 @@ def test_tablet_pairing_dialog(work):
 
 
 def test_grading_one_device_at_a_time(work):
-    from omr.gui import tablet
+    from ocram.gui import tablet
 
     async def scenario(user):
         await user.open("/grade?item=2&copy=2")
@@ -795,7 +795,7 @@ def test_grading_open_button_opens_the_whole_copy(work):
 def test_transcription_syntax_highlighting(work):
     """A language selector beside the copy button: Off by default; a language shows a CodeMirror twin in place
     of the transcription box (kept equal to it, and saved through it), remembered for that question only."""
-    from omr.gui import grade_page
+    from ocram.gui import grade_page
     keys = [r["question"] + r["part"] for r in query(work, "SELECT question, part FROM items ORDER BY rowid")
             if r["question"] + r["part"] != "10"]
 
@@ -1067,7 +1067,7 @@ def test_sketch_comment_from_the_image(work, tmp_path, monkeypatch):
         s.db.execute("UPDATE crops SET sketch = 1 WHERE question = '10'")
     crop = dict(s.db.execute("SELECT image FROM crops WHERE copy = 1 AND question = '10'").fetchone())
     s.close()
-    from omr.scanio import read_png
+    from ocram.scanio import read_png
     h, w = read_png(own / crop["image"]).shape[:2]
     monkeypatch.setenv("OMR_GUI_TEST_FAKE_MODEL", "1")
     seen = {}
@@ -1077,7 +1077,7 @@ def test_sketch_comment_from_the_image(work, tmp_path, monkeypatch):
         await user.should_see("Copy 1")
         await user.should_not_see("Transcription (model, may be wrong: editable)")
         assert [b.props.get("label") for b in user.find(kind=ui.button).elements].count("Transcribe") == 0
-        from omr.gui import app as gui_app
+        from ocram.gui import app as gui_app
         model = gui_app.CTX.settings["transcribe_model"]
         button = max((b for b in user.find(kind=ui.button).elements if b.props.get("label") == "Auto comment"),
                      key=lambda b: b.id)
@@ -1136,7 +1136,7 @@ def test_overview_edits_flags_and_export(work):
 def test_html_export_card(work):
     """Export: the HTML card's choices are remembered and the warning follows them; Export writes the pages
     (student ID names, passwords) in a step with a progress dialog, then shows the report."""
-    from omr.gui import settings
+    from ocram.gui import settings
     confirm_students(work)
     s = Store(work)                                  # every answer graded
     try:
@@ -1189,7 +1189,7 @@ def test_html_export_card(work):
 
 
 def test_exam_info(tmp_path):
-    from omr.gui.scanread import exam_info, scans_info
+    from ocram.gui.scanread import exam_info, scans_info
     data = Path(__file__).with_name("data")
     for f in data.glob("midterm_CP1-Fall2026.*"):
         shutil.copy(f, tmp_path)
@@ -1200,8 +1200,8 @@ def test_exam_info(tmp_path):
     assert info["heading"] == "CP1 — Computer Programming 1 — Midterm Exam · Fall 2026"
     assert info["contents"] == info["printed"] == ""   # no snapshot: not printed yet
     assert scans_info(tmp_path) == "1 file, 7 pages in scans/"
-    from omr import snapshot
-    from omr.layout import load_layout
+    from ocram import snapshot
+    from ocram.layout import load_layout
     source = tmp_path / "midterm_CP1-Fall2026.typ"
     snap = snapshot.make(tmp_path, source, load_layout(source.with_suffix(".omr.csv")), tmp_path / "print.pdf", 4, 0,
                          None)
@@ -1213,7 +1213,7 @@ def test_exam_info(tmp_path):
 def test_initialize_form(tmp_path):
     """Generation app: the Initialize form makes the source from the fields, the file
     name follows them, and a course code with other characters is refused."""
-    from omr.examfolder import config
+    from ocram.examfolder import config
 
     def field(user, kind, label):
         return next(e for e in user.find(kind=kind).elements if e.props.get("label") == label)
@@ -1248,7 +1248,7 @@ def test_import_tab_makes_the_exam(tmp_path):
     """Generate, card 2, Import tab: placeholders (course code 000, Quiz, Fall) make an empty exam, the Import Exam dialog opens on
     it, and Append to exam writes the questions and the answer's header details into the source and
     opens the Exam editor."""
-    from omr import editor as E
+    from ocram import editor as E
     answer = ('```typst\n#show: exam.with(course: "Imported course", title: "Imported title")\n\n'
               '#question-block(title: "Loops")[\n'
               '  #fill-gaps[A loop that never ends is an #blank[infinite] loop.][- infinite]\n]\n```\n')
@@ -1280,7 +1280,7 @@ def test_import_tab_makes_the_exam(tmp_path):
 def test_assign_unrecognised_page(work):
     s = Store(work)
     row = s.db.execute("SELECT * FROM pages WHERE copy = 2 AND page = 2").fetchone()
-    with s.db:   # as if its QR code couldn't be read; the model read the footer (omr/footer.py)
+    with s.db:   # as if its QR code couldn't be read; the model read the footer (ocram/footer.py)
         s.db.execute("""UPDATE pages SET copy = NULL, page = NULL, status = 'flagged', footer = '2/2',
                         problem = 'QR code not readable' WHERE id = ?""", (row["id"],))
     s.recompute_page_flags()
@@ -1388,13 +1388,13 @@ def paged_work(tmp_path_factory):
     """A work folder of an exam with an Essay of 3 answer pages (`pages: 3`), built here, printed, 'scanned'
     and read: copy 1 has its answer on pages 2-4 of 4."""
     import numpy as np
-    from omr.build import build
-    from omr.examfolder import ExamInfo, init_exam, read_dir
-    from omr.layout import load_layout
-    from omr.printing import make_print_pdf
-    from omr.read import run_read
-    from omr.scan import run_scan
-    from omr.scanio import write_png
+    from ocram.build import build
+    from ocram.examfolder import ExamInfo, init_exam, read_dir
+    from ocram.layout import load_layout
+    from ocram.printing import make_print_pdf
+    from ocram.read import run_read
+    from ocram.scan import run_scan
+    from ocram.scanio import write_png
     from synth import render, scan_page
     import pymupdf
     folder = tmp_path_factory.mktemp("paged")
@@ -1538,8 +1538,8 @@ def test_compare_shift_click_marks_before_the_comment_box(work, tmp_path):
 def test_grade_scale_and_export_tab(work):
     """Results: the grade scale (the default of Settings), a change kept for the next Export (the
     snapshot's exam.toml) and shown in the Grade column; Export: the choices, remembered in the user settings."""
-    from omr.examfolder import exam_folder_of
-    from omr.gui.grading_scale import PENDING, grading_config as config
+    from ocram.examfolder import exam_folder_of
+    from ocram.gui.grading_scale import PENDING, grading_config as config
     folder = exam_folder_of(work)
     confirm_students(work)
     PENDING.clear()
@@ -1553,7 +1553,7 @@ def test_grade_scale_and_export_tab(work):
         letters[0].set_value("A+")
         assert config(folder)["grade_scale"].startswith("A+=90 B=80") and config(folder)["grade_method"] == "scale"
         # a boundary of the scale dragged on the plot and released (drag_plot.js's event): B from 89.5
-        from omr.gui.grading_scale import DragPlot
+        from ocram.gui.grading_scale import DragPlot
         plot = user.find(kind=DragPlot).elements.pop()
         assert 'data-bottom="50"' in plot._props["svg"]          # the axis starts 10% under the F threshold
         user.find(marker="full-plot").elements.pop().set_value(True)
@@ -1580,7 +1580,7 @@ def test_grade_scale_and_export_tab(work):
         assert [b.value for b in boxes[:3]] == [85, 75, 70]
         await user.open("/export")
         await user.should_see("Summary table")
-        from omr.gui import settings
+        from ocram.gui import settings
         sheet = user.find(kind=ui.checkbox, content="Letter grades in a separate sheet").elements.pop()
         assert sheet.parent_slot.parent.visible                  # Excel by default: the workbook's choices
         fmt = user.find(marker="export-format").elements.pop()
@@ -1604,8 +1604,8 @@ def test_import_class_list(tmp_path):
     """Generation app: Import class list opens the dialog (columns guessed, the ID preferred, the
     label proposed), Save asks to confirm because PDFs exist, then deletes them and writes
     class_list.csv and the label; a second import replaces it."""
-    from omr.examfolder import ExamInfo, config, init_exam
-    from omr.roster import load_roster
+    from ocram.examfolder import ExamInfo, config, init_exam
+    from ocram.roster import load_roster
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
     pdfs = [tmp_path / "quiz.pdf", tmp_path / "quiz_solutions.pdf", tmp_path / "export" / "quiz_copies_to_print.pdf"]
     (tmp_path / "export").mkdir(exist_ok=True)   # made with the copies
@@ -1692,11 +1692,11 @@ def test_import_class_list(tmp_path):
 def test_class_list_for_read(tmp_path):
     """Correction app: Read uses the class list the copies were printed with (the snapshot's),
     unless another one in the folder was chosen."""
-    from omr import snapshot
-    from omr.examfolder import config, save_config
-    from omr.gui.scanread import class_lists, read_class_list
-    from omr.layout import load_layout
-    from omr.roster import Student, write_roster
+    from ocram import snapshot
+    from ocram.examfolder import config, save_config
+    from ocram.gui.scanread import class_lists, read_class_list
+    from ocram.layout import load_layout
+    from ocram.roster import Student, write_roster
     data = Path(__file__).with_name("data")
     for f in data.glob("midterm_CP1-Fall2026.*"):
         shutil.copy(f, tmp_path)
@@ -1716,10 +1716,10 @@ def test_class_list_for_read(tmp_path):
 def test_scan_page_class_list_choice(work, tmp_path):
     """Correction app, Scan and read: the folder's class list differs from the one printed with,
     so the page asks which one Read uses; the choice goes into exam.toml."""
-    from omr import snapshot
-    from omr.examfolder import config, save_config
-    from omr.layout import load_layout
-    from omr.roster import Student, write_roster
+    from ocram import snapshot
+    from ocram.examfolder import config, save_config
+    from ocram.layout import load_layout
+    from ocram.roster import Student, write_roster
     data = Path(__file__).with_name("data")
     for f in data.glob("midterm_CP1-Fall2026.*"):
         shutil.copy(f, tmp_path)
@@ -1731,7 +1731,7 @@ def test_scan_page_class_list_choice(work, tmp_path):
     write_roster([Student("Ana", "Lopez", "S261", 2), Student("Bob", "Marino", "S262", 3)], own)
 
     async def scenario(user: UserInteraction):
-        app = sys.modules["omr.gui.scanread"].A   # the app module the page uses (reloaded per session)
+        app = sys.modules["ocram.gui.scanread"].A   # the app module the page uses (reloaded per session)
         saved = app.CTX.settings.get("correct_dir")
         app.CTX.settings["correct_dir"] = str(tmp_path)          # in memory only: not saved
         try:
@@ -1752,8 +1752,8 @@ def test_scan_page_class_list_choice(work, tmp_path):
 def test_handwriting_address_changes_with_its_png():
     """SQLite gives a deleted row's id to the next one: the address carries the PNG's checksum, so
     the browser never shows a cached old handwriting in place of a new one."""
-    from omr.gui.answer_views import View
-    from omr.gui.grade_page import svg_overlay
+    from ocram.gui.answer_views import View
+    from ocram.gui.grade_page import svg_overlay
     view = View(Path("crop.png"), 1, 0, 0, 50, 20, 1)
     old, new = ({"id": 1, "page": 1, "x": 5, "y": 5, "w": 10, "h": 5, "png": png} for png in (b"first", b"second"))
     assert 'href="/grade/handwriting/1.png?v=' in svg_overlay(view, [], [], [old])
@@ -1763,7 +1763,7 @@ def test_handwriting_address_changes_with_its_png():
 def test_grade_override(work):
     """Results' Override column: a letter chosen for a sheet is saved in the store and is the letter
     exported (the Grade column keeps the computed one); "—" removes it."""
-    from omr.gui.grading_scale import exam_grading, final_letters, sheet_letters
+    from ocram.gui.grading_scale import exam_grading, final_letters, sheet_letters
     store = Store(work)
     copy = store.copies()[0]
 
@@ -1789,10 +1789,10 @@ def test_model_setup_dialog(work, monkeypatch):
     """Settings' Setup wizard: Ollama running (a fake). With a model in it: only the models it has,
     the one picked set for every task at once. With none: the list, the largest vision model that fits
     this computer proposed, downloaded (the fake reports progress), then set for every task too."""
-    from omr import ollamasetup
-    from omr.gui import settings
-    from omr.gui.modelsetup import comfortable_size, gpu_memory_gb
-    from omr.convert import ram_gb
+    from ocram import ollamasetup
+    from ocram.gui import settings
+    from ocram.gui.modelsetup import comfortable_size, gpu_memory_gb
+    from ocram.convert import ram_gb
     keys = ("ident_model", "transcribe_model", "comment_model", "conversion_model")
     before = {k: settings.load()[k] for k in keys}
     size = comfortable_size(ram_gb(), gpu_memory_gb())[0]
@@ -1850,7 +1850,7 @@ def test_status_grid(work):
 def test_editor_kinds():
     """The + menu: one example per type of question; the code answer is another open question;
     no question of several sub-questions (any question gets more with Add sub-question)."""
-    from omr.gui.editor import examples
+    from ocram.gui.editor import examples
     titles = [title for title, _, _ in examples()]
     assert titles == ["Multiple choice", "Mark all that apply", "Fill the gaps", "Open question", "Drawing", "Essay"]
 
@@ -1864,7 +1864,7 @@ def title_field(user, value: str) -> ui.input:
 
 def nth_sub(source: Path, n: int) -> str:
     """The source of the n-th question's first sub-question (as in its body, without its indentation)."""
-    from omr import editor as E
+    from ocram import editor as E
     b = [b for b in E.parse(source.read_text(encoding="utf-8")) if b.kind == "question"][n]
     return next(it for it in E.group(E.fields(b)) if isinstance(it, E.Sub)).write()
 
@@ -1874,7 +1874,7 @@ def test_exam_editor_choice_form(tmp_path):
     correct one changed (ticking a second one makes it mark all that apply, unticking the first
     one answer again), one added and one removed, the columns; Save refuses without a correct
     option."""
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
 
     async def scenario(user: UserInteraction):
@@ -1910,10 +1910,10 @@ def test_exam_editor_id_label_switch(tmp_path):
     settings' default of new exams, the exam built again with it; locked once copies were made; with a class list
     its own label is shown, no switch."""
     import pymupdf
-    from omr.build import identifier_label
-    from omr.examfolder import ExamInfo, config, init_exam, print_pdf, save_class_list
-    from omr.gui import app as A, settings
-    from omr.roster import Student
+    from ocram.build import identifier_label
+    from ocram.examfolder import ExamInfo, config, init_exam, print_pdf, save_class_list
+    from ocram.gui import app as A, settings
+    from ocram.roster import Student
     before = settings.load()                           # the switch changes the user settings: restored at the end
     settings.save(before | {"id_label": "ID"})
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
@@ -1956,7 +1956,7 @@ def test_exam_editor_id_label_switch(tmp_path):
 def test_exam_editor_save_deletes_copies(tmp_path):
     """Saving a changed source deletes the exam copies PDF in export/ (no longer matching it), and so
     does every build (even of an unchanged source); saving an unchanged one without building keeps it."""
-    from omr.examfolder import ExamInfo, init_exam, print_pdf
+    from ocram.examfolder import ExamInfo, init_exam, print_pdf
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
     copies = print_pdf(source)
     copies.parent.mkdir(exist_ok=True)
@@ -1973,7 +1973,7 @@ def test_exam_editor_save_deletes_copies(tmp_path):
         user.find(marker="save").click()
         await user.should_see("The exam copies PDF was deleted")
         assert not copies.exists()
-        from omr.gui import app as A
+        from ocram.gui import app as A
         copies.write_bytes(b"%PDF copies")
         A.CTX.settings["editor_build_on_save"] = True      # a build, the source unchanged: deleted too
         try:
@@ -1990,7 +1990,7 @@ def test_exam_editor_save_deletes_copies(tmp_path):
 def test_exam_editor_number_arrows(tmp_path):
     """The arrows of a sub-question's number fields: the weight up by 0.5, the error budget from its
     "default" up from 0, never down to 0."""
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
 
     async def scenario(user: UserInteraction):
@@ -2011,8 +2011,8 @@ def test_exam_editor_number_arrows(tmp_path):
 def test_exam_editor_move_sub(tmp_path):
     """Move to: a sub-question goes to the end of another question (its text and arguments kept); then
     Merge down makes the two questions one (Merge up disabled on the first)."""
-    from omr import editor as E
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram import editor as E
+    from ocram.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027), empty=True)
     source.write_text(source.read_text(encoding="utf-8") + """
 #question-block(title: "First")[
@@ -2049,8 +2049,8 @@ def test_exam_editor_move_sub(tmp_path):
 
 def test_exam_editor_lines_style(tmp_path):
     """An open question's Style: Ruled (no argument), Grid (grid: true), Empty (ruled: false), one at a time."""
-    from omr import editor as E
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram import editor as E
+    from ocram.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027), empty=True)
     source.write_text(source.read_text(encoding="utf-8")
                       + '\n#question-block(title: "First")[\n  #open-question(ruled: false)[One?][Yes.]\n]\n',
@@ -2075,7 +2075,7 @@ def test_exam_editor_lines_style(tmp_path):
 def test_exam_editor_checkboxes_form(tmp_path):
     """A mark-all-that-apply question as a form: correct options toggled one by one; left with
     one correct option it is a one-answer multiple choice (its badge too), saved as such."""
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
 
     async def scenario(user: UserInteraction):
@@ -2105,7 +2105,7 @@ def test_exam_editor_gaps_field(tmp_path):
     """Fill the gaps as one text field, each gap <<answer>>: the text and the gaps edited (escaped
     in the source, brackets inside a gap kept), the number of gaps under it; Save refuses a gap
     not closed, a gap without an answer, a text without gaps."""
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
 
     async def scenario(user: UserInteraction):
@@ -2146,7 +2146,7 @@ def test_exam_editor_gaps_field(tmp_path):
 def test_exam_editor_gaps_field_unclosed_math(tmp_path):
     """An unclosed `$` typed in the gaps field (while a formula is started) is written as a dollar sign:
     no error, nothing stale; closing it makes math."""
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
 
     async def scenario(user: UserInteraction):
@@ -2172,7 +2172,7 @@ def test_exam_editor_make_gap(tmp_path, monkeypatch):
     """Make gap wraps the selection (the browser's reply faked: the tests run no JavaScript) and the
     count follows; inside `code` the marks would be text, not a gap: refused, the text unchanged."""
     from nicegui import ui
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram.examfolder import ExamInfo, init_exam
     init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
     rest = "\n+ `7 // 2` <<`3`>>\n+ `\"ab\" * 2` <<`\"abab\"`>>\n+ `len([1, 2, 3])` <<`3`>>"   # the text the test writes
     reply = []
@@ -2211,9 +2211,9 @@ def test_exam_editor_settings(tmp_path):
     """The gear beside the file name: Build on save and the length of the gaps (user settings);
     OK saves them and, the gaps changed, builds again with them; values out of range refused,
     and ignored in the settings file."""
-    from omr import build
-    from omr.examfolder import ExamInfo, init_exam
-    from omr.gui import settings
+    from ocram import build
+    from ocram.examfolder import ExamInfo, init_exam
+    from ocram.gui import settings
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
 
     async def scenario(user: UserInteraction):
@@ -2253,8 +2253,8 @@ def test_exam_editor_groups(tmp_path):
     question (no letter in the PDF), then a multiple choice and a text after it; the first one
     removed. The question never has points."""
     from nicegui import ElementFilter
-    from omr import editor as E
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram import editor as E
+    from ocram.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
 
     def offered(user, marker):
@@ -2326,7 +2326,7 @@ def test_exam_editor_groups(tmp_path):
 
 def test_exam_editor_discard(tmp_path):
     """Discard: asked, then the unsaved edits dropped (the file untouched)."""
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
     original = source.read_text(encoding="utf-8")
 
@@ -2348,8 +2348,8 @@ def test_exam_editor_discard(tmp_path):
 def test_exam_editor_skip(tmp_path):
     """Skip: the question written with skip: true, not numbered (the next one is Q1); back in. A
     sub-question skipped: no letter. A Text box skipped: commented out."""
-    from omr import editor as E
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram import editor as E
+    from ocram.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
 
     def letters(user) -> list[str]:   # of the sub-questions
@@ -2392,7 +2392,7 @@ def test_exam_editor_skip(tmp_path):
 def test_exam_editor_source_view(tmp_path):
     """Visual <> Source: the edits go along; a broken question is a raw card with the reason;
     Save from Source; a failed build opens Source."""
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
 
     async def scenario(user: UserInteraction):
@@ -2435,7 +2435,7 @@ def test_exam_editor_source_view(tmp_path):
 
 def build_and_save(user: UserInteraction) -> None:
     """The exam editor's Save, building (Build on save is off in the tests' settings: conftest)."""
-    A = sys.modules["omr.gui.editor"].A   # the app module the page uses (reloaded per session)
+    A = sys.modules["ocram.gui.editor"].A   # the app module the page uses (reloaded per session)
     A.CTX.settings["editor_build_on_save"] = True
     user.find(marker="save").click()
     A.CTX.settings["editor_build_on_save"] = False
@@ -2443,7 +2443,7 @@ def build_and_save(user: UserInteraction) -> None:
 
 def test_exam_editor_opens_broken_source(tmp_path):
     """A broken question: the cards, it a raw card with the reason; a broken header: Source."""
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
     text = source.read_text(encoding="utf-8")
     source.write_text(text + '\n#question-block(title: "Open"[\n', encoding="utf-8")
@@ -2468,7 +2468,7 @@ def test_exam_editor_opens_broken_source(tmp_path):
 def test_exam_editor_syntax_problem_dialog(tmp_path, monkeypatch):
     """A source the cards can't read, or a parser failure of any kind: the dialog offers the Source
     or the last version that built (build/<name>.typ.good), which comes back unsaved."""
-    from omr.examfolder import ExamInfo, compiled_copy, init_exam
+    from ocram.examfolder import ExamInfo, compiled_copy, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
     text = source.read_text(encoding="utf-8")
     compiled_copy(source).parent.mkdir(exist_ok=True)
@@ -2484,7 +2484,7 @@ def test_exam_editor_syntax_problem_dialog(tmp_path, monkeypatch):
         assert user.find(marker="mode").elements.pop().value == "visual"
         assert source.read_text(encoding="utf-8") == broken   # nothing written until Save
         # an unforeseen exception of the parser is the same dialog
-        from omr import editor as E
+        from ocram import editor as E
         def boom(text):
             raise IndexError("boom")
         monkeypatch.setattr(E, "parse", boom)
@@ -2499,13 +2499,13 @@ def test_exam_editor_syntax_problem_dialog(tmp_path, monkeypatch):
 
 def test_exam_editor_handler_exception(tmp_path):
     """An exception in a field's handler (not the parser): the same dialog, not a card quietly stuck."""
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram.examfolder import ExamInfo, init_exam
     init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
 
     async def scenario(user: UserInteraction):
         await user.open("/generate/edit")
         await user.should_see("Q1")
-        E = sys.modules["omr.editor"]
+        E = sys.modules["ocram.editor"]
         def boom(*a, **k):
             raise ValueError("unescaped $")
         real, E.set_fields = E.set_fields, boom
@@ -2525,8 +2525,8 @@ def test_exam_editor_raw_card(tmp_path):
     """A broken question is a raw card with the reason and its own code editor: the missing ']'
     typed there, Apply makes it a card (Q9), Save writes it; a still broken edit stays raw."""
     from nicegui import ElementFilter
-    from omr import editor as E
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram import editor as E
+    from ocram.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
     broken = '#question-block(title: "Open")[\n  #open-question[Why?][Because.]\n'
     source.write_text(source.read_text(encoding="utf-8") + "\n" + broken, encoding="utf-8")
@@ -2560,8 +2560,8 @@ def test_exam_editor_table(tmp_path):
     """Add table: a table card (a grid of cells, a header row), its cells typed, a column added
     and a row removed, written as a Typst #table; read back as a table card."""
     from nicegui import ElementFilter
-    from omr import editor as E
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram import editor as E
+    from ocram.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
 
     def marked(user, end):
@@ -2599,10 +2599,10 @@ def test_exam_editor_image(tmp_path):
     width and caption set, written as #image-style around an #image; it builds; read back as an
     image card. A chosen file is copied to images/, another of the same name kept."""
     from nicegui import ElementFilter
-    from omr import editor as E
-    from omr.build import build
-    from omr.examfolder import ExamInfo, init_exam
-    from omr.gui.editor import store_image
+    from ocram import editor as E
+    from ocram.build import build
+    from ocram.examfolder import ExamInfo, init_exam
+    from ocram.gui.editor import store_image
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
 
     def marked(user, end):
@@ -2641,8 +2641,8 @@ def test_exam_editor_table_erase(tmp_path):
     """The table card's Erase: asks first when a cell has text; Cancel keeps it, Erase empties
     every cell, the rows and columns kept."""
     from nicegui import ElementFilter
-    from omr import editor as E
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram import editor as E
+    from ocram.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
 
     async def scenario(user: UserInteraction):
@@ -2678,8 +2678,8 @@ def test_exam_editor_table_style(tmp_path):
     arguments; a new table in another question takes the last table's style, not its caption.
     (The template's own table is in Q4: the new ones go in Q5 and Q6, after it.)"""
     from nicegui import ElementFilter
-    from omr import editor as E
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram import editor as E
+    from ocram.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
 
     def table_name(user, q):
@@ -2718,7 +2718,7 @@ def test_exam_editor_table_style(tmp_path):
 def test_exam_editor_info_panels(tmp_path):
     """The (i) panels: short notes; a sub-question's has a Text formatting button opening the
     formatting table in a dialog of its own. The question card has none."""
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram.examfolder import ExamInfo, init_exam
     init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
 
     async def scenario(user: UserInteraction):
@@ -2739,7 +2739,7 @@ def test_exam_editor_header(tmp_path):
     isn't written, a date only once whole), the instructions choice; Typst edits the whole header: one the fields can't
     read stays in Visual with the reason, Save refuses it; fixed, Save writes it.
     """
-    from omr.examfolder import ExamInfo, config, init_exam
+    from ocram.examfolder import ExamInfo, config, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
     original = source.read_text(encoding="utf-8")
 
@@ -2751,7 +2751,7 @@ def test_exam_editor_header(tmp_path):
         assert user.find(marker="header-code-in-title").elements.pop().value is True   # the user setting, on by default
         user.find(marker="header-code-in-title").elements.pop().value = False   # builds again (nothing edited yet)
         await user.should_see("Built: the proof-reading exam PDF", retries=200)
-        from omr.gui import app as A, settings
+        from ocram.gui import app as A, settings
         assert settings.load()["code_in_title"] is False   # remembered
         A.CTX.settings["code_in_title"] = True             # back to the default, without a second build running
         settings.save(A.CTX.settings)                      # while the test goes on
@@ -2782,7 +2782,7 @@ def test_exam_editor_header(tmp_path):
         await user.should_see("Saved quiz.typ")
 
     run_gui(tmp_path, scenario)
-    from omr import editor as E
+    from ocram import editor as E
     text = source.read_text(encoding="utf-8")
     blocks = E.parse(text)
     assert blocks[0].kind == "header"
@@ -2793,7 +2793,7 @@ def test_exam_editor_header(tmp_path):
     # only the edited values changed: the template's comments kept
     assert blocks[0].text.count("//") == E.parse(original)[0].text.count("//")
     assert E.write(blocks[1:]) == E.write(E.parse(original)[1:])   # the questions untouched
-    from omr.gui import settings
+    from ocram.gui import settings
     saved = settings.load()   # the rules kept for the other exams
     assert saved["my_rules"] == "Calculators allowed.\nNo phones."
     settings.save(saved | {"my_rules": ""})
@@ -2802,9 +2802,9 @@ def test_exam_editor_header(tmp_path):
 def test_exam_editor_my_instructions(tmp_path):
     """The user's own rules and text (the settings) fill the empty field when chosen; the text
     saved with the file; a new exam starts with the rules."""
-    from omr import editor as E
-    from omr.examfolder import ExamInfo, init_exam
-    from omr.gui import settings
+    from ocram import editor as E
+    from ocram.examfolder import ExamInfo, init_exam
+    from ocram.gui import settings
     before = settings.load()
     settings.save(before | {"my_rules": "Open book.", "my_own_text": "Old 'text'\nline 2"})
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
@@ -2837,7 +2837,7 @@ def test_exam_editor_my_instructions(tmp_path):
 
 def test_exam_editor_header_locked(tmp_path):
     """Once copies were made, the codes are read-only; Unlock, after a warning, makes them editable."""
-    from omr.examfolder import ExamInfo, config, init_exam, save_config
+    from ocram.examfolder import ExamInfo, config, init_exam, save_config
     init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
     (tmp_path / "export").mkdir(exist_ok=True)
     (tmp_path / "export" / "quiz_copies_to_print.pdf").write_bytes(b"%PDF")   # the copies were made
@@ -2862,8 +2862,8 @@ def test_exam_editor(tmp_path):
     """Generation's exam editor: a field edited, a question added from the template's kinds, one
     moved and one removed, then Save writes the source (the old one in build/) and, with Build on
     save, makes both PDFs; a Typst error is shown on its question."""
-    from omr import editor as E
-    from omr.examfolder import ExamInfo, init_exam
+    from ocram import editor as E
+    from ocram.examfolder import ExamInfo, init_exam
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
     original = source.read_text(encoding="utf-8")
 
@@ -2942,7 +2942,7 @@ def test_exam_editor(tmp_path):
 
 def test_stamp_kind():
     """The Stamp pen: one stroke a ~, two an X; a speck, a huge writing or three strokes nothing."""
-    from omr.gui.grade_page import stamp_kind
+    from ocram.gui.grade_page import stamp_kind
     assert stamp_kind(1, 6, 4) == "~"
     assert stamp_kind(2, 6, 6) == "X"
     assert stamp_kind(3, 6, 6) is None
@@ -2992,7 +2992,7 @@ def test_aggregate_card_and_page(work):
 
 def test_life_hearts():
     """The hearts life bar: always 10 hearts, one per error point (grey past the budget), lost from the right, by halves."""
-    from omr.gui.grade_page import life_hearts
+    from ocram.gui.grade_page import life_hearts
     red = lambda h: h.count("#C10015")
     assert life_hearts(0, 3, 3).count("<svg") == 10 and red(life_hearts(0, 3, 3)) == 0   # 7 grey
     assert life_hearts(0, 3, 3).count("#D1D5DB") == 7 * 40
@@ -3008,9 +3008,9 @@ def test_exam_editor_convert(tmp_path):
     questions to the editor, Save refusing the broken one (left unsaved, to fix); fixed in the
     answer, Append to exam without Check adds them after the last question (cleaned), saves and
     builds."""
-    from omr import convert, editor as E
-    from omr.examfolder import ExamInfo, init_exam
-    from omr.gui import settings
+    from ocram import convert, editor as E
+    from ocram.examfolder import ExamInfo, init_exam
+    from ocram.gui import settings
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027), empty=True)
     before = source.read_text(encoding="utf-8")
     answer = ('Here it is:\n```typst\n#question-block(title: "Loops")[\n'
@@ -3050,9 +3050,9 @@ def test_exam_editor_convert(tmp_path):
 
 def test_exam_editor_clear(tmp_path):
     """Clear, confirmed: only the header is left in the editor, written by Save."""
-    from omr import editor as E
-    from omr.examfolder import ExamInfo, init_exam
-    from omr.gui import settings
+    from ocram import editor as E
+    from ocram.examfolder import ExamInfo, init_exam
+    from ocram.gui import settings
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
     header = next(b for b in E.parse(source.read_text(encoding="utf-8")) if b.kind == "header").text
 
@@ -3078,9 +3078,9 @@ def test_exam_editor_clear(tmp_path):
 def test_exam_editor_free_content(tmp_path):
     """Free content at the root: Add free content at the end, a Text box in it, saved after the
     last question; read back as a free content card."""
-    from omr import editor as E
-    from omr.examfolder import ExamInfo, init_exam
-    from omr.gui import settings
+    from ocram import editor as E
+    from ocram.examfolder import ExamInfo, init_exam
+    from ocram.gui import settings
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
     blocks = E.parse(source.read_text(encoding="utf-8"))
     k = len(E.insert(blocks, len(blocks), E.Block("free", ""))) - 1   # the new block's index
@@ -3110,9 +3110,9 @@ def test_exam_editor_free_content(tmp_path):
 def test_exam_editor_convert_details(tmp_path):
     """Convert: an answer with the exam's header (the complete prompt): the popup lists its details,
     and the dialog's switch, on, writes its course and title into the exam's header on Append."""
-    from omr import editor as E
-    from omr.examfolder import ExamInfo, init_exam
-    from omr.gui import settings
+    from ocram import editor as E
+    from ocram.examfolder import ExamInfo, init_exam
+    from ocram.gui import settings
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027), empty=True)
     answer = ('#show: exam.with(course: "Python 101", title: "Midterm")\n\n'
               '#question-block(title: "Loops")[\n  #open-question[Why?][Because.]\n]\n')
@@ -3137,9 +3137,9 @@ def test_exam_editor_convert_details(tmp_path):
 
 def test_exam_editor_wrap(tmp_path):
     """A sub-question at the root: a raw card with the reason and Wrap, which makes it a question."""
-    from omr import editor as E
-    from omr.examfolder import ExamInfo, init_exam
-    from omr.gui import settings
+    from ocram import editor as E
+    from ocram.examfolder import ExamInfo, init_exam
+    from ocram.gui import settings
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027), empty=True)
     source.write_text(source.read_text(encoding="utf-8") + "\n#open-question[Why?][Because.]\n", encoding="utf-8")
     k = next(i for i, b in enumerate(E.parse(source.read_text(encoding="utf-8"))) if b.reason == E.OUTSIDE)
@@ -3164,15 +3164,15 @@ def test_zero_overlay():
     """0 points on screen: an answer of one line struck through, of several lines crossed out like
     a sketch; a fill the gaps each gap struck (its text block is several lines tall); the bubbles
     of a multiple choice: "0 points" written."""
-    from omr.gui.answer_views import View
-    from omr.gui.grade_page import zero_overlay
+    from ocram.gui.answer_views import View
+    from ocram.gui.grade_page import zero_overlay
     one = View(Path("a.png"), 1, 20, 50, 150, 13.5, 1)   # one line, with the crop's margins
     many = View(Path("a.png"), 1, 20, 50, 150, 36, 1)
     assert zero_overlay(one).count("<line") == 1 and "<path" not in zero_overlay(one)
     assert "<path" in zero_overlay(many) and "<line" not in zero_overlay(many)
     assert "0 points" in zero_overlay(View(Path("a.png"), 1, 20, 50, 150, 20, 0))
     import types
-    from omr.gui import app as A
+    from ocram.gui import app as A
     saved, A.CTX.layout = A.CTX.layout, types.SimpleNamespace(gap_pad_mm=0)
     try:   # a fill the gaps, its whole text block (several lines tall): each gap struck, no cross
         block = View(Path("a.png"), 1, 20, 50, 150, 36, 1, gaps=[View(Path("g.png"), 1, 40, 60, 30, 7.5, 2),
@@ -3185,8 +3185,8 @@ def test_zero_overlay():
 def test_aggregate_exam_rows_are_draggable(work, monkeypatch):
     """The exams of the Aggregate page: a row has a drag handle, dropped on another row it moves there and the
     order is remembered (the exams are faked: no graded folders needed)."""
-    from omr import aggregate as agg
-    from omr.gui import settings
+    from ocram import aggregate as agg
+    from ocram.gui import settings
     a, b = work / "exam-a", work / "exam-b"
     fake = lambda folders, by_name=True: agg.Aggregate([f.name for f in folders], ["first_name", "last_name", "identifier"]
                                                       + [f.name for f in folders], [], folders=list(folders))
@@ -3213,8 +3213,8 @@ def test_aggregate_exam_rows_are_draggable(work, monkeypatch):
 def test_aggregate_weighted_item(work, monkeypatch):
     """Add item: a dialog with a name, a default score and a weight adds a column with the default for every
     student; a score typed for one student changes their w.sum. (The exams are faked.)"""
-    from omr import aggregate as agg
-    from omr.gui import settings
+    from ocram import aggregate as agg
+    from ocram.gui import settings
     a = work / "exam-a"
     table = agg.Aggregate(["exam-a"], ["first_name", "last_name", "identifier", "exam-a"],
                           [["Ann", "Lee", "x", "80.00"], ["Bo", "Kim", "y", "60.00"]], percents=[[80.0], [60.0]],
@@ -3257,8 +3257,8 @@ def test_aggregate_weighted_item(work, monkeypatch):
 def test_aggregate_edit_item_loads_values_and_follows_the_rename(work, monkeypatch):
     """The edit button of an item reopens its dialog with the values loaded; Save changes the item, and the scores
     typed for students follow a new name."""
-    from omr import aggregate as agg
-    from omr.gui import settings
+    from ocram import aggregate as agg
+    from ocram.gui import settings
     a = work / "exam-a"
     table = agg.Aggregate(["exam-a"], ["first_name", "last_name", "identifier", "exam-a"],
                           [["Ann", "Lee", "x", "80.00"]], percents=[[80.0]], keys=["k1"], folders=[a])
@@ -3291,8 +3291,8 @@ def test_aggregate_edit_item_loads_values_and_follows_the_rename(work, monkeypat
 def test_aggregate_items_among_exams_attendance_last(work, monkeypatch):
     """A graded item with a date goes among the exams by date, one without goes after them; the attendance item
     is not in the list but fixed under it, after a line, whatever is added."""
-    from omr import aggregate as agg
-    from omr.gui import settings
+    from ocram import aggregate as agg
+    from ocram.gui import settings
     a, b = work / "exam-a", work / "exam-b"
     dates = {"exam-a": "2026-01-10", "exam-b": "2026-03-10"}
     table = agg.Aggregate(["exam-a", "exam-b"], ["first_name", "last_name", "identifier", "exam-a", "exam-b"],
@@ -3335,8 +3335,8 @@ def test_aggregate_items_among_exams_attendance_last(work, monkeypatch):
 
 def test_aggregate_add_several_exams(work, monkeypatch):
     """Add exam: the folder dialog takes several folders (a click adds or takes off), Choose adds them all."""
-    from omr import aggregate as agg
-    from omr.gui import settings
+    from ocram import aggregate as agg
+    from ocram.gui import settings
     for name in ("ex-a", "ex-b", "ex-c"):
         (work / name).mkdir()
     monkeypatch.setattr(agg, "exam_problem", lambda folder: "")
@@ -3366,8 +3366,8 @@ def test_aggregate_add_several_exams(work, monkeypatch):
 
 def test_aggregate_insights_dialog(work, monkeypatch):
     """Insights: the best, worst and most zeroed question across the exams, and the grading time."""
-    from omr import aggregate as agg
-    from omr.gui import settings
+    from ocram import aggregate as agg
+    from ocram.gui import settings
     a = work / "exam-a"
     table = agg.Aggregate(["exam-a"], ["first_name", "last_name", "identifier", "exam-a"],
                           [["Ann", "Lee", "x", "80.00"]], percents=[[80.0]], keys=["k1"], folders=[a])
@@ -3400,7 +3400,7 @@ def test_aggregate_insights_dialog(work, monkeypatch):
 def test_score_override_in_results(work):
     """Results' Score override column, right of the calculated score: a typed score is saved, is the final one
     (the letter follows it) and the calculated score stays in its column; an empty value clears it."""
-    from omr.gui.grading_scale import exam_grading, final_letters
+    from ocram.gui.grading_scale import exam_grading, final_letters
     store = Store(work)
     copy = store.copies()[0]
 
@@ -3475,7 +3475,7 @@ def test_compare_keeps_the_question_card_in_view(work, tmp_path):
 
 def test_folded_solution_line_spaces_the_gaps():
     import sqlite3
-    from omr.gui.grade_page import solution_line_html
+    from ocram.gui.grade_page import solution_line_html
     db = sqlite3.connect(":memory:")
     db.execute("CREATE TABLE math (formula TEXT PRIMARY KEY, mathml TEXT NOT NULL)")
     html = solution_line_html(db, "0.98\n\n```\n0.52\n```\na < b")
@@ -3503,12 +3503,12 @@ def test_exam_copies_step_says_how_many_copies_were_exported(tmp_path):
     import zipfile
 
     import pymupdf
-    from omr.examfolder import ExamInfo, init_exam, print_pdf
-    from omr.gui.generate import copies_count, process
-    from omr.snapshot import EXAM_JSON
+    from ocram.examfolder import ExamInfo, init_exam, print_pdf
+    from ocram.gui.generate import copies_count, process
+    from ocram.snapshot import EXAM_JSON
 
     source = init_exam(tmp_path, "quiz.typ", ExamInfo("CS999", "Test", "Quiz", "Spring", 2027))
-    from omr.build import build
+    from ocram.build import build
     build(source)
     build(source, True)
     compiled = source.with_suffix(".pdf")
@@ -3533,7 +3533,7 @@ def test_page_mode_includes_a_one_page_essay(monkeypatch):
     transcription and comment panel); a short area, or a drawing, is not."""
     from pathlib import Path
     from types import SimpleNamespace
-    from omr.gui import answer_views as AV
+    from ocram.gui import answer_views as AV
     monkeypatch.setattr(AV.CTX, "layout", SimpleNamespace(height=297.0), raising=False)
 
     def item(n_areas: int):
@@ -3552,8 +3552,8 @@ def test_page_mode_includes_a_one_page_essay(monkeypatch):
 def test_process_export_rows(work, tmp_path, monkeypatch):
     """The Process panel's Export results: a PDF and an HTML row, each with its own state; the father is
     green once one is done; HTML exported without a password is amber, with a note."""
-    from omr.gui import app as A, scanread
-    from omr.export.htmlexport import HTML_DIR
+    from ocram.gui import app as A, scanread
+    from ocram.export.htmlexport import HTML_DIR
     copy_exam(work, tmp_path)
     rows = {r[1]: r for r in scanread.process(tmp_path)}
     assert rows["PDF"][0] == rows["HTML"][0] == 1 and rows["Export results"][0] == 0

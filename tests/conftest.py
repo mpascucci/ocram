@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-# GUI settings: a throwaway file, never the user's config (omr/gui/settings.py)
+# GUI settings: a throwaway file, never the user's config (ocram/gui/settings.py)
 import os  # noqa: E402
 import tempfile  # noqa: E402
 

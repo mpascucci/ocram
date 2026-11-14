@@ -1,4 +1,4 @@
-# Optical reading tools (omr/). Install into the venv outside OneDrive:
+# Optical reading tools (ocram/). Install into the venv outside OneDrive:
 #   python -m venv %USERPROFILE%\venvs\omr
 #   %USERPROFILE%\venvs\omr\Scripts\python -m pip install -r requirements.txt
 #

@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "omr"
+name = "ocram"
 version = "0.1.0"
 description = "Exams with offline optical reading: generate, print, scan, read and grade, all locally"
 requires-python = ">=3.11"
@@ -26,18 +26,18 @@ dependencies = [
 test = ["pytest>=8"]
 
 [project.scripts]
-omr = "omr.__main__:main"
-# one command per step (omr/run.py): omr-correct-gui is omr correct-gui
-omr-init = "omr.run:init"
-omr-build = "omr.run:build"
-omr-gui = "omr.run:gui"
-omr-generate-gui = "omr.run:generate_gui"
-omr-correct-gui = "omr.run:correct_gui"
+omr = "ocram.__main__:main"
+# one command per step (ocram/run.py): omr-correct-gui is omr correct-gui
+omr-init = "ocram.run:init"
+omr-build = "ocram.run:build"
+omr-gui = "ocram.run:gui"
+omr-generate-gui = "ocram.run:generate_gui"
+omr-correct-gui = "ocram.run:correct_gui"
 
 [tool.setuptools.packages.find]
-include = ["omr*"]
+include = ["ocram*"]
 
 [tool.setuptools.package-data]
 # the Typst style and exam template copied into new working folders, the model prompts, the calibration sheet,
 # the GUI's own browser components, the guide to writing exams (shown in the generation app)
-omr = ["typst/*.typ", "templates/*", "templates/images/*", "prompts.toml", "models.csv", "calibration/*", "gui/*.js", "docs/*.md", "export/page.js", "export/page.css", "export/shell.*"]
+ocram = ["typst/*.typ", "templates/*", "templates/images/*", "prompts.toml", "models.csv", "calibration/*", "gui/*.js", "docs/*.md", "export/page.js", "export/page.css", "export/shell.*"]

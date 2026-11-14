@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from omr.examfolder import read_dir, results_db  # noqa: E402
+from ocram.examfolder import read_dir, results_db  # noqa: E402
 
 
 def main(folder: Path) -> None:

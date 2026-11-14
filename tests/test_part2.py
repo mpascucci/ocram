@@ -12,15 +12,15 @@ import numpy as np
 import pymupdf
 import pytest
 
-from omr.align import PX_PER_MM, read_qr
-from omr.layout import load_layout
-from omr.export.protect import derive_password
-from omr.printing import PT_PER_MM, header_top, make_print_pdf
-from omr.qrcodes import PageCode, format_code, parse_code
-from omr import grading as g
-from omr.scan import PROJECT_DIR, check_data_location, run_scan
-from omr.scanio import read_png, write_png
-from omr.store import Store
+from ocram.align import PX_PER_MM, read_qr
+from ocram.layout import load_layout
+from ocram.export.protect import derive_password
+from ocram.printing import PT_PER_MM, header_top, make_print_pdf
+from ocram.qrcodes import PageCode, format_code, parse_code
+from ocram import grading as g
+from ocram.scan import PROJECT_DIR, check_data_location, run_scan
+from ocram.scanio import read_png, write_png
+from ocram.store import Store
 from synth import make_fake_scans, render
 
 # test exam: a programming midterm (CP1) with its build outputs

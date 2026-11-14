@@ -8,7 +8,7 @@ from pathlib import Path
 from nicegui import ui
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from omr.gui.common import pick_path  # noqa: E402
+from ocram.gui.common import pick_path  # noqa: E402
 
 
 @ui.page("/")

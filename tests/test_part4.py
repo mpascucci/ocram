@@ -7,9 +7,9 @@ import re
 import pymupdf
 import pytest
 
-from omr import grading as g
-from omr.ident import sheet_note
-from omr.store import Store
+from ocram import grading as g
+from ocram.ident import sheet_note
+from ocram.store import Store
 from test_part3 import ROSTER, read_run  # noqa: F401  (module fixture: scan + read)
 
 
@@ -127,7 +127,7 @@ def test_separate_sheet_item(store, tmp_path):
         g.set_done(store, 2, q10)
         s = g.sheet_score(store, 2, [q10])
         assert s.status["10"] == "done" and s.items["10"] == pytest.approx(q10.weight / 2)
-        from omr.export import _fmt, annotated_pdf, layout_of   # the score in the margin, by its area
+        from ocram.export import _fmt, annotated_pdf, layout_of   # the score in the margin, by its area
         annotated_pdf(store, layout_of(store), 2, tmp_path / "c2.pdf", items=[q10])
         text = "".join(page.get_text() for page in pymupdf.open(tmp_path / "c2.pdf"))
         assert f"{_fmt(q10.weight / 2)}/{_fmt(q10.weight)}" in text
@@ -148,7 +148,7 @@ def test_deleting_an_auto_mark_keeps_it_deleted(store):
 
 
 def test_annotated_pdf_shows_marks_of_a_manual_score_in_blue(store, tmp_path):
-    from omr.export import BLUE, annotated_pdf, layout_of
+    from ocram.export import BLUE, annotated_pdf, layout_of
     q = next(i for i in g.items(store) if any(m["kind"] == "X" for m in g.marks_of(store, 3, i)))
 
     def colors(name):
@@ -168,7 +168,7 @@ def test_annotated_pdf_shows_marks_of_a_manual_score_in_blue(store, tmp_path):
 def test_dragged_mark_has_a_dashed_segment(store, tmp_path):
     """A mark with a segment is before its start (1 mm from the line), the annotated PDF draws the segment dashed,
     and it goes with the mark."""
-    from omr.export import annotated_pdf, layout_of
+    from ocram.export import annotated_pdf, layout_of
     q = next(i for i in g.items(store) if any(m["kind"] == "X" for m in g.marks_of(store, 3, i)))
     mid = g.add_mark(store, 3, q, 1, 0, 0, "X", segment=(40, 100, 60, 100))
     row = next(m for m in g.marks_of(store, 3, q) if m["id"] == mid)
@@ -184,8 +184,8 @@ def test_inline_comment_has_a_background_as_big_as_its_text(store):
     """A white background behind an inline comment, no bigger than its text (smaller than the comment's box, which
     is sized by an estimate): opaque in the annotated PDF, half transparent on the HTML page; the red text stays
     visible above it."""
-    from omr.export import PT, layout_of
-    from omr.export.pdfs import _note_rect, _tight_note_rect, build_annotated
+    from ocram.export import PT, layout_of
+    from ocram.export.pdfs import _note_rect, _tight_note_rect, build_annotated
     q = item(store, "6b")
     text = "Short inline note, a few words more to wrap."
     cid = g.add_comment(store, 2, q, 4, 40, 150, text, "inline")
@@ -212,8 +212,8 @@ def test_inline_comment_has_a_background_as_big_as_its_text(store):
 def test_score_line_tells_bonus_points_apart():
     """With bonus questions the total reads "12 / 14 points and 3 / 3 bonus. Total score = 15 / 14 = 107.1%": the
     normal points over the total weight, the bonus over the bonus weight; without bonus questions it is as before."""
-    from omr.export import score_line
-    from omr.export.pdfs import bonus_points
+    from ocram.export import score_line
+    from ocram.export.pdfs import bonus_points
     normal = g.Item("1", "", 3, 14, False, "", "", "")
     extra = g.Item("2", "", 3, 3, True, "", "", "")
     score = g.SheetScore(1, items={normal.key: 12, extra.key: 3}, status={normal.key: "done", extra.key: "done"},
@@ -229,7 +229,7 @@ def test_score_line_tells_bonus_points_apart():
 
 def test_dragged_mark_line_follows_the_preference(store, tmp_path):
     """The annotated PDF draws the dragged segment as the user chose: dashed, continuous or wave, and as thick."""
-    from omr.export import PT, annotated_pdf, layout_of
+    from ocram.export import PT, annotated_pdf, layout_of
     q = next(i for i in g.items(store) if any(m["kind"] == "X" for m in g.marks_of(store, 3, i)))
     mid = g.add_mark(store, 3, q, 1, 0, 0, "X", segment=(40, 100, 60, 100))
     try:
@@ -251,7 +251,7 @@ def test_dragged_mark_line_follows_the_preference(store, tmp_path):
 def test_html_page_gets_the_line_preference(store, monkeypatch):
     """The HTML export draws the dragged segments with the same preference as the annotated PDFs: it reaches
     build_annotated (it was left at the default, dashed, before)."""
-    from omr.export import html
+    from ocram.export import html
     seen = {}
     real = html.build_annotated
 
@@ -259,7 +259,7 @@ def test_html_page_gets_the_line_preference(store, monkeypatch):
         seen["args"] = args
         return real(*args, **kwargs)
     monkeypatch.setattr(html, "build_annotated", spy)
-    from omr.export import layout_of
+    from ocram.export import layout_of
     html.student_page(store, layout_of(store), 3, line=("wave", 0.7))
     assert ("wave", 0.7) in seen["args"]
 
@@ -296,7 +296,7 @@ def test_comment_numbers_per_copy(store):
 
 
 def test_exports(store, tmp_path):
-    from omr.export import export_all
+    from ocram.export import export_all
     q = item(store, "6b")
     g.add_comment(store, 2, q, 4, 40, 120, "The else clause runs when no condition above is true.", "numbered")
     g.add_comment(store, 2, q, 4, 40, 150, "Short inline note.", "inline")
@@ -321,7 +321,7 @@ def test_exports(store, tmp_path):
 
 
 def test_grade_scale():
-    from omr import grades
+    from ocram import grades
     scale = grades.parse(grades.DEFAULT)
     assert scale[0] == ("A", 93) and scale[-1] == ("F", 0)
     assert [grades.letter(p, scale) for p in (100, 93, 92.9, 75, 60, 12)] == ["A", "A", "A-", "C", "D", "F"]
@@ -333,7 +333,7 @@ def test_grade_scale():
 def test_grades_on_a_curve():
     """Hard thresholds first (A from 95, F below 50, left out of the curve), then the shares of the
     others, best first; equal scores get the better letter; F only from its threshold."""
-    from omr import grades
+    from ocram import grades
     percents = {1: 99, 2: 40, 3: 90, 4: 85, 5: 85, 6: 70, 7: 60, 8: 55}
     shares = [("A", 20), ("B", 40), ("C", 40)]               # of the 6 between the thresholds
     letters = grades.by_distribution(percents, shares, a_from=95, f_below=50)
@@ -351,8 +351,8 @@ def test_export_grades_and_no_pdfs(store, tmp_path):
     the scores CSV alone. fmt=".xlsx": a workbook with a "Grades" sheet (and "Charts" with plots=True,
     its charts), the CSV of an earlier export removed; fmt=".ods" the same as an OpenDocument
     spreadsheet, the Excel file removed."""
-    from omr import grades
-    from omr.export import export_all
+    from ocram import grades
+    from ocram.export import export_all
     scale = grades.parse(grades.DEFAULT)
     letters = {c: grades.letter(g.sheet_score(store, c).percent, scale) for c in store.copies()}
     summary = export_all(store, tmp_path / "a", letters=letters, pdfs=False)
@@ -393,7 +393,7 @@ def test_export_removes_old_pdfs(store, tmp_path, monkeypatch):
     an export of the scores alone leaves the PDFs as they were. A PDF that can't be moved (open in
     another program on Windows) stops the export with nothing deleted."""
     from pathlib import Path
-    from omr.export import export_all
+    from ocram.export import export_all
     pdf_dir = tmp_path / "correction-pdf"
     pdf_dir.mkdir()
     (pdf_dir / "Old_Name_c001.pdf").write_bytes(b"old")
@@ -422,7 +422,7 @@ def test_export_fingerprint_covers_what_the_export_reads(store, tmp_path):
     and left out would let a change pass as "exported"."""
     import re
     import sqlite3
-    from omr.export import EXPORTED, export_all, export_state
+    from ocram.export import EXPORTED, export_all, export_state
     read: set[str] = set()
 
     def authorizer(action, table, column, db, source):
@@ -443,7 +443,7 @@ def test_export_fingerprint_covers_what_the_export_reads(store, tmp_path):
     g.delete_mark(store, mid)
     assert export_state(store) == "current"
     # the options made outside the store (grading, export choices): a change shows too
-    from omr import grades
+    from ocram import grades
     options = {**grades.DEFAULT_SPEC, "export_format": "xlsx", "export_pdfs": True}
     export_all(store, tmp_path, options=options)
     assert export_state(store, options) == "current"
@@ -455,7 +455,7 @@ def test_export_state_survives_moving_the_working_folder(store, tmp_path):
     """The fingerprint doesn't hold the working folder's path: the same exam opened from another place (another
     computer's OneDrive path, a renamed folder) is still "current"."""
     import shutil
-    from omr.export import export_all, export_state
+    from ocram.export import export_all, export_state
     export_all(store, tmp_path / "export")
     store.db.commit()
     assert export_state(store) == "current"
@@ -473,7 +473,7 @@ def test_handwriting(store, tmp_path):
     on its ink, drawn in the annotated PDF, in the export fingerprint."""
     import cv2
     import numpy as np
-    from omr.export import annotated_pdf, export_state, layout_of
+    from ocram.export import annotated_pdf, export_state, layout_of
     q = item(store, "2")
     canvas = np.zeros((200, 400, 4), np.uint8)                    # 10 px per mm: 40 x 20 mm
     cv2.line(canvas, (100, 50), (300, 50), (0, 0, 208, 255), 5)   # ink from (10, 5) to (30, 5) mm
@@ -515,8 +515,8 @@ def test_confirm_student(store):
 
 def test_unassigned_sheet_is_left_out(store, tmp_path):
     """A sheet marked blank / not assigned counts as settled and disappears from grading and export."""
-    from omr.export import export_scores
-    from omr.ident import sheet_note
+    from ocram.export import export_scores
+    from ocram.ident import sheet_note
     copies = store.copies()
     for c in copies[:-1]:
         g.confirm_student(store, c, ROSTER[c - 1][2])
@@ -540,7 +540,7 @@ def test_unassigned_sheet_is_left_out(store, tmp_path):
 def test_absent_sheet_scores_zero_and_is_kept(store, tmp_path):
     """An absent student's sheet is left out of grading, listed with 0% in the export, and nothing graded is lost."""
     import csv
-    from omr.export import export_scores
+    from ocram.export import export_scores
     copies = store.copies()
     for c in copies:
         g.confirm_student(store, c, ROSTER[c - 1][2])
@@ -574,7 +574,7 @@ def test_page_pdf(store, tmp_path):
 
 
 def test_model_verdict_on_a_comment():
-    from omr.assist import parse_verdict, raw_suggestion
+    from ocram.assist import parse_verdict, raw_suggestion
     assert parse_verdict('{"correct": false, "comment": "Wrong loop."}') == ("Wrong loop.", False)
     assert parse_verdict('{"correct": true, "comment": "Correct."}') == ("Correct.", True)
     assert parse_verdict("Just text") == ("Just text", None)           # malformed: the comment is kept
@@ -583,7 +583,7 @@ def test_model_verdict_on_a_comment():
 
 
 def test_verdict_follows_the_unedited_comment(store):
-    from omr.assist import raw_suggestion
+    from ocram.assist import raw_suggestion
     it = item(store, "3a")
     copy = store.copies()[0]
     g.set_draft(store, copy, it, 1, "Wrong loop.", suggestion=("m", raw_suggestion("Wrong loop.", False)))
@@ -610,7 +610,7 @@ def test_wrong_gaps_is_a_visual_help(store):
 
 
 def test_empty_transcription_is_cleaned():
-    from omr.read import clean_transcription
+    from ocram.read import clean_transcription
     assert clean_transcription(" NO_HANDWRITING\n") == "" and clean_transcription(" No_handwriting.") == ""
     assert clean_transcription('"no_handwriting"') == "" and clean_transcription("") == ""
     for code in ("[]", "[ ]", '""', "''", "_"):                  # real answers in code
@@ -622,7 +622,7 @@ def test_score_override_is_the_final_score(store, tmp_path):
     """A score typed in Results is the final one: sheet_score, the letters' input, the exported percent and the
     export fingerprint follow it; the calculated one stays and comes back when the override is cleared."""
     import csv
-    from omr.export import export_all, export_scores, export_state
+    from ocram.export import export_all, export_scores, export_state
     copies = store.copies()
     for c in copies:
         g.confirm_student(store, c, ROSTER[c - 1][2])
@@ -650,7 +650,7 @@ def test_score_override_is_the_final_score(store, tmp_path):
 def test_item_scores_have_a_white_background_outside_the_body(store, tmp_path):
     """Each item's score ("1/2") in the right margin has a half-transparent white box just big enough for its text,
     drawn under the text, and a short label lies beyond the body's right edge (it hides nothing of the exam)."""
-    from omr.export import annotated_pdf, layout_of
+    from ocram.export import annotated_pdf, layout_of
     layout = layout_of(store)
     items = g.items(store)
     annotated_pdf(store, layout, 3, tmp_path / "s.pdf", items=items)

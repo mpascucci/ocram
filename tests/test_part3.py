@@ -10,18 +10,18 @@ import numpy as np
 import pymupdf
 import pytest
 
-from omr import grading as g
-from omr.ident import distance, rank
-from omr.items import parse_items
-from omr.layout import load_layout
-from omr.ollama import Ollama
-from omr.printing import make_print_pdf, read_copies, write_copies
-from omr.read import apply_printed, parse_item_list, run_read
-from omr.roster import (DEFAULT_LABEL, Student, guess_columns, load_roster, propose_label, read_table,
+from ocram import grading as g
+from ocram.ident import distance, rank
+from ocram.items import parse_items
+from ocram.layout import load_layout
+from ocram.ollama import Ollama
+from ocram.printing import make_print_pdf, read_copies, write_copies
+from ocram.read import apply_printed, parse_item_list, run_read
+from ocram.roster import (DEFAULT_LABEL, Student, guess_columns, load_roster, propose_label, read_table,
                         sheet_names, students_from, write_roster)
-from omr.scan import run_scan
-from omr.scanio import read_png, write_png
-from omr.store import Store
+from ocram.scan import run_scan
+from ocram.scanio import read_png, write_png
+from ocram.store import Store
 from synth import mark_bubbles, render, scan_page, write_identity
 
 # test exam: a programming midterm (CP1) with its build outputs
@@ -233,9 +233,9 @@ def test_bubbles_and_automatic_marks(read_run):
 
 def test_covered_square_with_overshoot_reads_filled():
     """A square covered completely, ink a little past its edge: filled (squares are measured as squares)."""
-    from omr.align import PX_PER_MM
-    from omr.bubbles import classify, measure
-    from omr.layout import Box
+    from ocram.align import PX_PER_MM
+    from ocram.bubbles import classify, measure
+    from ocram.layout import Box
     scan, blank = np.full((400, 800), 255, np.uint8), np.full((400, 800), 255, np.uint8)
     boxes = [Box(1, "1", "", "multichoice", l, 5 + 12 * i, 5, 4, 4) for i, l in enumerate("ABCDE")]
     cx, cy = boxes[2].center()
@@ -247,8 +247,8 @@ def test_covered_square_with_overshoot_reads_filled():
 
 
 def test_read_again_clears_marks_except_confirmed(read_run, tmp_path):
-    from omr.read import mcq_marks_to_clear, read_bubbles
-    from omr.reference import Reference
+    from ocram.read import mcq_marks_to_clear, read_bubbles
+    from ocram.reference import Reference
     layout, work, *_ = read_run
     again = tmp_path / "work"
     shutil.copytree(work, again)
@@ -260,7 +260,7 @@ def test_read_again_clears_marks_except_confirmed(read_run, tmp_path):
         store.db.commit()
         before = mcq_marks_to_clear(store)
         assert before == 10   # 10 automatic + 1 manual, less the confirmed answer's one
-        from omr.read import ReadSummary
+        from ocram.read import ReadSummary
         read_bubbles(store, layout, Reference(layout), ReadSummary(), reset=True)
         left = sorted((r["copy"], r["question"], r["part"], r["source"]) for r in store.db.execute("SELECT * FROM marks"))
         assert (2, "1", "", "manual") not in left                    # cleared
@@ -313,7 +313,7 @@ def test_crops_items_and_transcriptions(read_run):
 def test_box_crops_take_one_more_line_below(read_run):
     """Students go on writing below a box of answer lines: its crop goes on one line
     further down, without reaching the next answer area; inline blanks keep a small margin."""
-    from omr.crops import BELOW_MM, BOX_MIN_H, PAD_MM, answer_crops
+    from ocram.crops import BELOW_MM, BOX_MIN_H, PAD_MM, answer_crops
     layout = read_run[0]
     areas = [b for b in layout.boxes if b.kind == "answer-area" and b.question]
     for b, c in zip(areas, answer_crops(layout)):
@@ -361,7 +361,7 @@ def test_personalized_copies(read_run, tmp_path):
     assert students[1].last_name.upper() not in words or students[1].last_name.isupper()
     assert students[1].identifier not in doc[layout.n_pages].get_text()   # the copy without name
     # the banner asking for capital letters: covered in white on the named copy only
-    from omr.printing import id_banner
+    from ocram.printing import id_banner
     banner = id_banner(layout.pdf_path())
     assert banner is not None
     white = [doc[n].get_pixmap(clip=banner).samples for n in (0, layout.n_pages)]
@@ -386,7 +386,7 @@ def test_personalized_copies(read_run, tmp_path):
 def test_identify_again(read_run, tmp_path):
     """A first page filed or chosen in Flags: only that copy is read again by the model, with the
     class list of the last Read; the others keep their readings and proposals."""
-    from omr.read import identify_again
+    from ocram.read import identify_again
     layout, work, *_ = read_run
     shutil.copytree(work, tmp_path / "work")
     store = Store(tmp_path / "work")
@@ -406,8 +406,8 @@ def test_identify_again(read_run, tmp_path):
 def test_identification_timeout_leaves_the_sheet(read_run, tmp_path):
     """A model call that times out is not stored and ends no Read: the sheet is left for this
     Read (the strong model still tries), the other sheets go on."""
-    from omr.ident import identify
-    from omr.ollama import OllamaTimeout
+    from ocram.ident import identify
+    from ocram.ollama import OllamaTimeout
     layout, work, students, *_ = read_run
     shutil.copytree(work, tmp_path / "work")
     store = Store(tmp_path / "work")
@@ -434,7 +434,7 @@ def test_identification_timeout_leaves_the_sheet(read_run, tmp_path):
 
 
 def test_estimate_timeout():
-    from omr.ident import AUTO_TIMEOUT_MIN, estimate_timeout
+    from ocram.ident import AUTO_TIMEOUT_MIN, estimate_timeout
     assert AUTO_TIMEOUT_MIN == 3
     assert estimate_timeout([], 10) == 10 and estimate_timeout([2.0, 2.0], 10) == 10   # fewer than 3: configured
     assert estimate_timeout([2.0, 2.0, 2.0], 10) == 4.0                  # steady times: the floor, twice the mean
@@ -444,8 +444,8 @@ def test_estimate_timeout():
 def test_identification_request_timeouts(read_run, tmp_path, monkeypatch):
     """Each request gets its timeout: the downscaled one for the fast model's first reading, the full-size
     one for the others; with the automatic timeout, the estimate once a model has enough readings."""
-    from omr import ident
-    from omr.ident import IdTimeouts, identify
+    from ocram import ident
+    from ocram.ident import IdTimeouts, identify
     layout, work, students, *_ = read_run
 
     def run(timeouts, folder):
@@ -476,7 +476,7 @@ def test_identification_without_class_list(read_run, tmp_path):
     """No class list: Read proposes what the model read; the corrector types the student in,
     the ID optional (then the sheet is keyed by its copy, and the ID cell stays empty)."""
     import csv
-    from omr.export import export_scores
+    from ocram.export import export_scores
     layout, work, *_ = read_run
     shutil.copytree(work, tmp_path / "work")
     store = Store(tmp_path / "work")
@@ -515,7 +515,7 @@ def test_identification_without_class_list(read_run, tmp_path):
 def test_gap_crops_take_just_the_blank(read_run):
     """The gaps of a fill the gaps are cut at the blank's width (a wider margin would take the last
     letters of the printed words around it)."""
-    from omr.crops import GAP_PAD_Y_MM, answer_crops
+    from ocram.crops import GAP_PAD_Y_MM, answer_crops
     layout = read_run[0]
     layout.gap_pad_mm = 3.1   # as recorded in the items file at build
     gap_parts = {(b.question, b.part) for b in layout.boxes if b.kind == "text-block"}
@@ -531,7 +531,7 @@ def test_gap_crops_take_just_the_blank(read_run):
 
 
 def test_gap_pad_is_read_from_the_items_file(tmp_path):
-    from omr.layout import load_layout
+    from ocram.layout import load_layout
     data = Path(__file__).parent / "data"
     assert load_layout(data / "midterm_CP1-Fall2026.omr.csv").gap_pad_mm == 3.1
     (tmp_path / "x.omr.csv").write_text((data / "midterm_CP1-Fall2026.omr.csv").read_text(encoding="utf-8"),
@@ -540,7 +540,7 @@ def test_gap_pad_is_read_from_the_items_file(tmp_path):
 
 
 def test_wrap_comment():
-    from omr.grading import wrap_comment
+    from ocram.grading import wrap_comment
     assert wrap_comment("one two three", 60) == ["one two three"]
     assert wrap_comment("aaa bbb ccc ddd", 10) == ["aaa bbb", "ccc ddd"]
     assert wrap_comment("first\n\nthird", 60) == ["first", "", "third"]   # its own breaks are kept
@@ -548,7 +548,7 @@ def test_wrap_comment():
 
 
 def test_remember_comment():
-    from omr.grading import remember_comment
+    from ocram.grading import remember_comment
     recent: list[str] = []
     remember_comment(recent, "a")
     remember_comment(recent, "b")
@@ -561,7 +561,7 @@ def test_remember_comment():
 def test_match_thresholds(read_run):
     """A proposal is a good match from a minimum match (%) with the runner-up a minimum of points behind; judged
     from the stored distance and margin, so the settings apply without reading again. The note gives percentages."""
-    from omr.ident import is_clear, sheet_note
+    from ocram.ident import is_clear, sheet_note
     _, work, *_ = read_run
     store = Store(work)
     try:
@@ -570,7 +570,7 @@ def test_match_thresholds(read_run):
         assert is_clear(sheet) and is_clear(sheet, 80, 30)
         assert not is_clear(sheet, 81, 30) and not is_clear(sheet, 80, 31)
         assert not is_clear({"distance": None, "margin": None})
-        from omr.ident import is_perfect
+        from ocram.ident import is_perfect
         assert not is_perfect(sheet) and is_perfect({**sheet, "distance": 0.04}) and is_perfect(sheet, 80, 30)
         assert not is_perfect({**sheet, "distance": 0.04, "margin": 0.10})   # the runner-up too close
         sheet["note"] = "unclear match: best A B (0.40)"   # an older folder's stored wording is not shown

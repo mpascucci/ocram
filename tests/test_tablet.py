@@ -1,11 +1,11 @@
-"""Tablet pairing (omr/gui/tablet.py): one-time codes, sessions, and the gate in front of the app
+"""Tablet pairing (ocram/gui/tablet.py): one-time codes, sessions, and the gate in front of the app
 (an ASGI middleware, called here with fake requests)."""
 
 import asyncio
 
 import pytest
 
-from omr.gui import tablet as T
+from ocram.gui import tablet as T
 
 
 @pytest.fixture(autouse=True)
@@ -126,10 +126,10 @@ def test_pairings_kept_only_in_dev(tmp_path):
 
 def test_no_dev_option(monkeypatch):
     """Development mode only from dev_gui.py: no option of the commands turns it on."""
-    import omr.gui.main
-    from omr.__main__ import main
+    import ocram.gui.main
+    from ocram.__main__ import main
     seen = {}
-    monkeypatch.setattr(omr.gui.main, "start", lambda *a, **k: seen.update(k))
+    monkeypatch.setattr(ocram.gui.main, "start", lambda *a, **k: seen.update(k))
     main(["gui", "--no-browser"])
     assert seen["dev"] is False
     with pytest.raises(SystemExit):

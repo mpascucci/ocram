@@ -1,4 +1,4 @@
-"""Print calibration (omr/calibrate.py, omr/printconfig.py) on synthetic scans of the
+"""Print calibration (ocram/calibrate.py, ocram/printconfig.py) on synthetic scans of the
 calibration sheet: fonts that print as boxes, faint outlines, marked bubbles."""
 
 import os
@@ -8,10 +8,10 @@ import numpy as np
 import pymupdf
 import pytest
 
-from omr import calibrate, printconfig
-from omr.align import PX_PER_MM
-from omr.bubbles import Bubble, classify
-from omr.scanio import write_png
+from ocram import calibrate, printconfig
+from ocram.align import PX_PER_MM
+from ocram.bubbles import Bubble, classify
+from ocram.scanio import write_png
 from synth import scan_page
 
 
@@ -97,7 +97,7 @@ def test_sheet_matches_settings():
     names = {f[3].split("+")[-1] for f in doc[0].get_fonts()}
     assert {n.split("-")[0] for n in names} == {"LibertinusSerif", "NewCM10", "DejaVuSansMono"}
     # the QR code drawn into the square: the scan finds the sheet by it
-    from omr.align import read_qr
+    from ocram.align import read_qr
     assert read_qr(calibrate.render(calibrate.SHEET_PDF, 1, layout), layout) == "omr-calibration/1"
 
 

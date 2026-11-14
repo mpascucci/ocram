@@ -1,4 +1,4 @@
-"""The folder dialog (omr/gui/common.py pick_path): a click selects, a double click or Open enters,
+"""The folder dialog (ocram/gui/common.py pick_path): a click selects, a double click or Open enters,
 Choose takes the selection, else the folder shown."""
 
 import asyncio
@@ -13,7 +13,7 @@ MAIN = Path(__file__).with_name("pick_main.py")
 
 
 def run(start: Path, out: Path, scenario, files: bool = False) -> None:
-    loaded = {k: m for k, m in sys.modules.items() if k == "omr" or k.startswith("omr.")}
+    loaded = {k: m for k, m in sys.modules.items() if k == "ocram" or k.startswith("ocram.")}
     os.environ.update(PICK_START=str(start), PICK_OUT=str(out))
     os.environ.pop("PICK_FILES", None)
     if files:
@@ -82,7 +82,7 @@ def test_file_mode_needs_a_selected_file(tmp_path):
 
 
 def test_exam_with_a_snapshot_has_its_own_icon(tmp_path):
-    from omr.gui.common import has_snapshot, is_exam_folder
+    from ocram.gui.common import has_snapshot, is_exam_folder
     (tmp_path / "plain").mkdir()
     (tmp_path / "printed").mkdir()
     (tmp_path / "draft" / "build").mkdir(parents=True)
@@ -99,7 +99,7 @@ def test_exam_with_a_snapshot_has_its_own_icon(tmp_path):
 
 
 def test_graded_exam_has_a_green_icon(tmp_path):
-    from omr.gui.common import is_graded
+    from ocram.gui.common import is_graded
     (tmp_path / "plain").mkdir()
     (tmp_path / "graded" / "export").mkdir(parents=True)
     (tmp_path / "graded" / "export" / "CP1_Midterm_scores.csv").write_text("first,last\n")

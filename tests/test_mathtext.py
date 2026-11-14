@@ -1,9 +1,9 @@
-"""Formulas of the question and solution texts as MathML (omr/mathtext.py)."""
+"""Formulas of the question and solution texts as MathML (ocram/mathtext.py)."""
 
 import sqlite3
 
-from omr import mathtext
-from omr.store.schema import SCHEMA_GRADE
+from ocram import mathtext
+from ocram.store.schema import SCHEMA_GRADE
 
 
 def make_db():
@@ -70,7 +70,7 @@ def test_formula_missing_from_an_old_store_is_compiled_on_first_view():
 
 def test_transcribed_latex_equals_the_solution_in_typst_math():
     """The blue zigzag (wrong_gaps) must not flag a right answer written in LaTeX."""
-    from omr.grading.model_reading import _same_answer as same
+    from ocram.grading.model_reading import _same_answer as same
     for solution, written in (("$0.9834$", "0.9834"),
                               ("0.0822≤𝑃≤0.0825", r"0.0822 \leq P \leq 0.0825"),
                               ("$0.0822 <= P <= 0.0825$", "$0.0822 \\le P \\le 0.0825$"),

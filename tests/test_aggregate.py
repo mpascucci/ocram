@@ -1,12 +1,12 @@
-"""Aggregate (omr/aggregate.py): the scores of several exams in one table, on the part 3 scenario's store."""
+"""Aggregate (ocram/aggregate.py): the scores of several exams in one table, on the part 3 scenario's store."""
 
 import shutil
 
 import pytest
 
-from omr import aggregate as agg
-from omr import grading as g
-from omr.store import Store
+from ocram import aggregate as agg
+from ocram import grading as g
+from ocram.store import Store
 from test_part3 import read_run  # noqa: F401  (module fixture: scan + read)
 
 
@@ -76,7 +76,7 @@ def test_weighted_sum(read_run, tmp_path, monkeypatch):
 
 def test_grade_column(read_run, tmp_path, monkeypatch):
     monkeypatch.setattr(g, "export_blocked", lambda store: "")
-    from omr import grades
+    from ocram import grades
     result = agg.with_grades(agg.weighted(agg.aggregate([exam_folder(read_run, tmp_path, "midterm")]), [40]),
                              dict(grades.DEFAULT_SPEC), [40])
     assert result.head[-2:] == [agg.SUM, "grade"]
@@ -87,7 +87,7 @@ def test_grade_column(read_run, tmp_path, monkeypatch):
 
 def test_final_grades(read_run, tmp_path, monkeypatch):
     monkeypatch.setattr(g, "export_blocked", lambda store: "")
-    from omr import grades
+    from ocram import grades
     result = agg.with_grades(agg.weighted(agg.aggregate([exam_folder(read_run, tmp_path, "midterm")]), [10]),
                              dict(grades.DEFAULT_SPEC), [10])
     assert len(result.keys) == len(result.rows) and len(set(result.keys)) == len(result.keys)
@@ -114,7 +114,7 @@ def test_same_name_other_identifier_is_not_merged(read_run, tmp_path, monkeypatc
 
 
 def test_evolution_plot():
-    from omr.gui.aggregate_page import evolution_svg
+    from ocram.gui.aggregate_page import evolution_svg
     svg = evolution_svg(["midterm", "final", "oral"], [80.0, None, 55.5])
     assert svg.count("<circle") == 2 and "<polyline" not in svg   # a gap between the two scores: no line
     assert svg.count("<polyline") == 0 and evolution_svg(["a", "b"], [10.0, 20.0]).count("<polyline") == 1
@@ -122,8 +122,8 @@ def test_evolution_plot():
 
 def test_exam_codes():
     """The kinds and terms in one module: codes written and read back the same way."""
-    from omr import exam_codes as c
-    from omr.examfolder import ExamInfo
+    from ocram import exam_codes as c
+    from ocram.examfolder import ExamInfo
     assert c.exam_code("Quiz", 2) == "Q2" and c.exam_code("Midterm") == "M"
     assert c.term_code("Fall", 2026) == "F26"
     assert c.split_exam_code("Q2") == ("Quiz", 2) and c.split_exam_code("M") == ("Midterm", None)
@@ -139,7 +139,7 @@ def test_exam_codes():
 def test_exam_details(tmp_path):
     """The list of exams reads its columns from the header of the source in the snapshot (nothing changed in the folder)."""
     import json, zipfile
-    from omr import aggregate as agg
+    from ocram import aggregate as agg
     header = ('#import "build/omr.typ": *\n#show: exam.with(\n  course: "Course Title",\n'
               '  title: "Quiz · Fall 2026",\n  date: "2026-11-11",\n  course-code: "ABC1",\n'
               '  term-code: "F26",  // the term\n  exam-code: "Q2",\n  session: 3,\n  instructions: auto,\n)\n')
@@ -154,7 +154,7 @@ def test_exam_details(tmp_path):
 
 def test_class_stats_and_histogram():
     """The mean and spread per exam, the final scores of the students with a score, the intervals of the histogram."""
-    from omr import aggregate as agg
+    from ocram import aggregate as agg
     result = agg.Aggregate(["a", "b"], [], [], percents=[[80.0, 60.0], [60.0, None], [None, None], [100.0, 0.0]])
     stats = agg.class_stats(result, [50.0, 50.0])
     assert stats.mean == [80.0, 30.0] and stats.n == [3, 2]
@@ -166,7 +166,7 @@ def test_class_stats_and_histogram():
 
 
 def test_chart_svgs():
-    from omr.gui.aggregate_page import histogram_svg, trend_svg
+    from ocram.gui.aggregate_page import histogram_svg, trend_svg
     svg = histogram_svg([0, 1, 3, 5, 2, 0, 0, 0, 0, 1])
     assert svg.startswith("<svg") and svg.count("<path") == 5 and "3 students" in svg and "1 student<" in svg
     assert "<svg" in histogram_svg([0] * 10)   # nobody: an empty frame, no failure
@@ -178,7 +178,7 @@ def test_chart_svgs():
 
 def test_chronological_index():
     """A new exam goes before the first one with a later date; without a date, or without later ones, last."""
-    from omr.aggregate import chronological_index as at
+    from ocram.aggregate import chronological_index as at
     assert at("2026-10-28", ["2026-09-30", "2026-12-15"]) == 1
     assert at("2026-01-01", ["2026-09-30", "2026-12-15"]) == 0
     assert at("2027-01-01", ["2026-09-30", "2026-12-15"]) == 2
@@ -189,7 +189,7 @@ def test_chronological_index():
 def test_weighted_items():
     """A weighted item is a column after the exams' with the default score, or the one typed for the student;
     it counts in w.sum with its weight."""
-    from omr import aggregate as agg
+    from ocram import aggregate as agg
     result = agg.Aggregate(["a"], ["first_name", "last_name", "identifier", "a"],
                            [["Ann", "Lee", "x", "80.00"], ["Bo", "Kim", "y", "60.00"]], percents=[[80.0], [60.0]],
                            keys=["k1", "k2"])
@@ -205,14 +205,14 @@ def test_weighted_items():
 
 def test_chart_columns():
     """The charts of the exams' scores show every exam, and an item only when it is marked to show."""
-    from omr import aggregate as agg
+    from ocram import aggregate as agg
     items = [agg.Item("Participation", 10.0, 100.0), agg.Item("Homework", 10.0, 80.0, charted=True)]
     assert agg.chart_columns(["a", "b", "Participation", "Homework"], items) == [0, 1, 3]
     assert agg.chart_columns(["a"], []) == [0]
 
 
 def test_import_values_matches_names_and_id_exactly():
-    from omr import aggregate as agg
+    from ocram import aggregate as agg
     people = [("Ana", "Lopez", "ana.lopez26@example.edu"), ("Bob", "Marino", "bob.marino26@example.edu"),
               ("Chiara", "De Santis", "")]
     keys = [agg.key_text(p) for p in people]
@@ -232,7 +232,7 @@ def test_import_values_matches_names_and_id_exactly():
 
 
 def test_attendance_points_found_by_flag_not_by_name():
-    from omr import aggregate as agg
+    from ocram import aggregate as agg
     result = agg.Aggregate(["a", "Presence"], ["first_name", "last_name", "identifier", "a", "Presence"],
                            [["Ann", "Lee", "x", "80.00", "50.00"], ["Bo", "Kim", "y", "N/A", "90.00"],
                             ["Cy", "Poe", "z", "60.00", "100.00"]],
@@ -246,7 +246,7 @@ def test_attendance_points_found_by_flag_not_by_name():
 
 def test_with_items_follow_the_order_and_attendance_is_last():
     from pathlib import Path
-    from omr import aggregate as agg
+    from ocram import aggregate as agg
     result = agg.Aggregate(["a", "b"], ["first_name", "last_name", "identifier", "a", "b"],
                            [["Ann", "Lee", "x", "80.00", "70.00"]], percents=[[80.0, 70.0]], keys=["k1"],
                            folders=[Path("A"), Path("B")])
@@ -263,7 +263,7 @@ def test_with_items_follow_the_order_and_attendance_is_last():
 
 
 def test_attendance_box_plots_by_ten_percent():
-    from omr.gui.aggregate_page import attendance_svg
+    from ocram.gui.aggregate_page import attendance_svg
     svg = attendance_svg([("Ann Lee", 100.0, 92.0), ("Bo Kim", 62.5, 40.0), ("Cy Poe", 69.9, 50.0), ("Di", 0.0, 0.0)])
     assert svg.count("<rect") == 1 and svg.count("<circle") == 2   # a box for the two in 60-70%; Ann and Di alone: dots
     assert "Attendance 60-70%: 2 students. Final score: min 40.0, Q1 42.5, median 45.0, Q3 47.5, max 50.0" in svg
@@ -272,8 +272,8 @@ def test_attendance_box_plots_by_ten_percent():
 
 
 def test_grade_counts_use_the_letters_chosen_by_hand():
-    from omr import aggregate as agg
-    from omr.gui.aggregate_page import grades_svg
+    from ocram import aggregate as agg
+    from ocram.gui.aggregate_page import grades_svg
     table = agg.Aggregate(["a"], ["first_name", "last_name", "identifier", "a", "grade"],
                           [["Ann", "Lee", "x", "90.00", "A"], ["Bo", "Kim", "y", "70.00", "C"],
                            ["Cy", "Poe", "z", "65.00", "C"]], keys=["k1", "k2", "k3"])
@@ -285,8 +285,8 @@ def test_grade_counts_use_the_letters_chosen_by_hand():
 
 def test_histogram_in_5_percent_bins_with_a_normal_fit():
     import statistics
-    from omr import aggregate as agg
-    from omr.gui.aggregate_page import histogram_svg
+    from ocram import aggregate as agg
+    from ocram.gui.aggregate_page import histogram_svg
     scores = [3.0, 4.0, 6.0, 52.0, 55.0, 58.0, 61.0, 62.0, 70.0, 98.0, 100.0]
     counts = agg.histogram(scores, 20)
     assert len(counts) == 20 and counts[0] == 2 and counts[1] == 1 and counts[19] == 2   # 100 is in the last bin
@@ -299,7 +299,7 @@ def test_histogram_in_5_percent_bins_with_a_normal_fit():
 
 
 def test_insights_best_worst_and_most_zeros_across_exams():
-    from omr import aggregate as agg
+    from ocram import aggregate as agg
     q = lambda exam, label, mean, nonzero, zeros, n: agg.QuestionStat(exam, label, "", mean, nonzero, zeros, n)
     a = agg.ExamInsights("quiz", [q("quiz", "Q1", 90.0, 90.0, 0, 10), q("quiz", "Q2", 30.0, 60.0, 5, 10)], 600.0)
     b = agg.ExamInsights("final", [q("final", "Q1", 50.0, 62.5, 2, 10), q("final", "Q2", 0.0, None, 10, 10),

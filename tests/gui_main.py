@@ -13,28 +13,28 @@ from pathlib import Path
 from nicegui import ui
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import omr.gui.app as gui_app  # noqa: E402
-import omr.gui.calibration as gui_calibration  # noqa: E402
-import omr.gui.editor as gui_editor  # noqa: E402
-import omr.gui.generate as gui_generate  # noqa: E402
-import omr.gui.importexam as gui_importexam  # noqa: E402
-import omr.gui.main as gui_main  # noqa: E402
-import omr.gui.modelsetup as gui_modelsetup  # noqa: E402
-from omr.examfolder import results_db  # noqa: E402
+import ocram.gui.app as gui_app  # noqa: E402
+import ocram.gui.calibration as gui_calibration  # noqa: E402
+import ocram.gui.editor as gui_editor  # noqa: E402
+import ocram.gui.generate as gui_generate  # noqa: E402
+import ocram.gui.importexam as gui_importexam  # noqa: E402
+import ocram.gui.main as gui_main  # noqa: E402
+import ocram.gui.modelsetup as gui_modelsetup  # noqa: E402
+from ocram.examfolder import results_db  # noqa: E402
 
 gui_app = importlib.reload(gui_app)
 # the pages after the app (they import its names), the helpers they share first
-import omr.gui.aggregate_page as gui_aggregate_page  # noqa: E402
-import omr.gui.answer_views as gui_answer_views  # noqa: E402
-import omr.gui.export_page as gui_export_page  # noqa: E402
-import omr.gui.flags_page as gui_flags_page  # noqa: E402
-import omr.gui.grade_page as gui_grade_page  # noqa: E402
-import omr.gui.grading_scale as gui_grading_scale  # noqa: E402
-import omr.gui.ident_page as gui_ident_page  # noqa: E402
-import omr.gui.overview_page as gui_overview_page  # noqa: E402
-import omr.gui.page_helpers as gui_page_helpers  # noqa: E402
-import omr.gui.results_page as gui_results_page  # noqa: E402
-import omr.gui.settings_page as gui_settings_page  # noqa: E402
+import ocram.gui.aggregate_page as gui_aggregate_page  # noqa: E402
+import ocram.gui.answer_views as gui_answer_views  # noqa: E402
+import ocram.gui.export_page as gui_export_page  # noqa: E402
+import ocram.gui.flags_page as gui_flags_page  # noqa: E402
+import ocram.gui.grade_page as gui_grade_page  # noqa: E402
+import ocram.gui.grading_scale as gui_grading_scale  # noqa: E402
+import ocram.gui.ident_page as gui_ident_page  # noqa: E402
+import ocram.gui.overview_page as gui_overview_page  # noqa: E402
+import ocram.gui.page_helpers as gui_page_helpers  # noqa: E402
+import ocram.gui.results_page as gui_results_page  # noqa: E402
+import ocram.gui.settings_page as gui_settings_page  # noqa: E402
 for module in (gui_answer_views, gui_grading_scale, gui_page_helpers, gui_overview_page, gui_ident_page, gui_flags_page,
                gui_grade_page, gui_results_page, gui_export_page, gui_settings_page, gui_aggregate_page):
     importlib.reload(module)

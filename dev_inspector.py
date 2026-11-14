@@ -1,9 +1,9 @@
 """Development only (imported by dev_gui.py, never by the package): Alt+click on any element of
 the app copies one line saying what it is and where the code that made it is, to paste to Claude:
 
-    {Export > HTML | button "Preview" | omr/gui/export_page.py:412 <- omr/gui/page_helpers.py:55 | c87}
+    {Export > HTML | button "Preview" | ocram/gui/export_page.py:412 <- ocram/gui/page_helpers.py:55 | c87}
 
-Every NiceGUI element records the omr/ lines that created it (the first frames outside NiceGUI);
+Every NiceGUI element records the ocram/ lines that created it (the first frames outside NiceGUI);
 the page asks the server for them by client and element id. Hold Alt to see the element outlined.
 Ctrl+Shift+click does the same and adds the element's HTML after the line.
 Ctrl+Alt+click (or Cmd+Alt+click on a Mac) copies a prompt asking to open, in the IDE, the line of code holding the element's
@@ -21,7 +21,7 @@ from nicegui.element import Element
 
 HERE = Path(__file__).resolve().parent
 NICEGUI = Path(nicegui.__file__).resolve().parent
-FRAMES = 3   # how many omr/ frames are kept (the creating line and the helpers that called it)
+FRAMES = 3   # how many ocram/ frames are kept (the creating line and the helpers that called it)
 
 JS = """
 <style>
@@ -85,15 +85,15 @@ JS = """
 
 @functools.cache
 def _omr_file(filename: str) -> str | None:
-    """A code file's path relative to the project if it is in omr/, else None; cached: resolve() is a
+    """A code file's path relative to the project if it is in ocram/, else None; cached: resolve() is a
     file-system call, and every element walks the whole stack (uncached it doubled the editor's full
     redraw, measured 2026-11-14: 1377 ms against 708 ms)."""
     path = Path(filename).resolve()
-    return path.relative_to(HERE).as_posix() if HERE / "omr" in path.parents else None
+    return path.relative_to(HERE).as_posix() if HERE / "ocram" in path.parents else None
 
 
 def _site() -> str:
-    """The omr/ lines that created the element being made: `file:line <- file:line`."""
+    """The ocram/ lines that created the element being made: `file:line <- file:line`."""
     sites = []
     frame = sys._getframe(2)   # skip this function and the patched __init__
     while frame and len(sites) < FRAMES:
@@ -101,7 +101,7 @@ def _site() -> str:
         if name:
             sites.append(f"{name}:{frame.f_lineno}")
         frame = frame.f_back
-    return " <- ".join(sites) or "(not from omr/)"
+    return " <- ".join(sites) or "(not from ocram/)"
 
 
 def _text_site(site: str, text: str) -> str:

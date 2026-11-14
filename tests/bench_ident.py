@@ -27,7 +27,7 @@ a first page, for scans whose QR code is unreadable).
 A configuration file (TOML, `--config`; see tests/bench_ident.example.toml) holds the same options as the
 flags, under the flags' names with underscores (`class_list`, `any_page`, `downscaling_factors`...), and more:
 `tokens`, `temperature`, `num_ctx`, `prompt` (a text file replacing the identification prompt),
-`clear_max`, `clear_margin` (the thresholds of omr.ident). Priority: a flag, then the file,
+`clear_max`, `clear_margin` (the thresholds of ocram.ident). Priority: a flag, then the file,
 then the user settings, then the defaults. Relative paths in the file are relative to the file.
 
 Run it with the venv's interpreter. Student names appear in the output: keep it on your computer.
@@ -47,14 +47,14 @@ except ImportError:
         return text
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from omr import ident, snapshot  # noqa: E402
-from omr.align import REF_DPI, align, read_qr, warp  # noqa: E402
-from omr.gui import settings  # noqa: E402
-from omr.layout import load_layout  # noqa: E402
-from omr.ollama import Ollama, OllamaError, OllamaTimeout  # noqa: E402
-from omr.roster import load_roster  # noqa: E402
-from omr.scan import check_code  # noqa: E402
-from omr.scanio import list_inputs, read_images  # noqa: E402
+from ocram import ident, snapshot  # noqa: E402
+from ocram.align import REF_DPI, align, read_qr, warp  # noqa: E402
+from ocram.gui import settings  # noqa: E402
+from ocram.layout import load_layout  # noqa: E402
+from ocram.ollama import Ollama, OllamaError, OllamaTimeout  # noqa: E402
+from ocram.roster import load_roster  # noqa: E402
+from ocram.scan import check_code  # noqa: E402
+from ocram.scanio import list_inputs, read_images  # noqa: E402
 
 COLUMNS = ["file", "page_in_file", "copy", "read_first_name", "read_last_name", "read_identifier",
            "best_student", "best_identifier", "match_percent", "next_match_percent", "clear", "model", "downscaling_factor",

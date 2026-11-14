@@ -1,14 +1,14 @@
-"""The footer of a page not recognised, read by the model (omr/footer.py; fake model):
+"""The footer of a page not recognised, read by the model (ocram/footer.py; fake model):
 the suggestion of the Assign dialog."""
 
 import shutil
 
 import numpy as np
 
-from omr import grading as g
-from omr.align import PX_PER_MM
-from omr.footer import PAD_MM, parse, read_footers, unread
-from omr.store import Store
+from ocram import grading as g
+from ocram.align import PX_PER_MM
+from ocram.footer import PAD_MM, parse, read_footers, unread
+from ocram.store import Store
 from test_part3 import read_run  # noqa: F401  (module fixture: scan + read)
 
 

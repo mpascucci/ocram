@@ -1,9 +1,9 @@
-"""The loose match of numerical answers (omr/grading/numbers.py, the `loose_numbers` setting)."""
+"""The loose match of numerical answers (ocram/grading/numbers.py, the `loose_numbers` setting)."""
 
 import pytest
 
-from omr.grading.model_reading import _same_answer
-from omr.gui import settings
+from ocram.grading.model_reading import _same_answer
+from ocram.gui import settings
 
 
 def loose(answer, solution):

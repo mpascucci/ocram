@@ -34,10 +34,10 @@ import numpy as np
 import pymupdf
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from omr.align import PX_PER_MM, REF_DPI, ref_size  # noqa: E402
-from omr.layout import Layout, load_layout  # noqa: E402
-from omr.printing import make_print_pdf  # noqa: E402
-from omr.scanio import write_png  # noqa: E402
+from ocram.align import PX_PER_MM, REF_DPI, ref_size  # noqa: E402
+from ocram.layout import Layout, load_layout  # noqa: E402
+from ocram.printing import make_print_pdf  # noqa: E402
+from ocram.scanio import write_png  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from handwriting import as_students, demo_class_list, demo_students, fill_print_pdf  # noqa: E402
@@ -178,9 +178,9 @@ def make_exam(out: Path, layout_file: str | None) -> tuple[Path, Layout]:
     """The demo exam in the working folder `out`: by default a new exam from the package's
     template (one question of each kind), built; with `layout_file`, that exam as already
     built (its .typ, proof-reading exam PDF and items file next to the layout file)."""
-    from omr.examfolder import BUILD, STYLE, STYLE_SOURCE, ExamInfo, init_exam
+    from ocram.examfolder import BUILD, STYLE, STYLE_SOURCE, ExamInfo, init_exam
     if layout_file is None:
-        from omr.gui.common import build
+        from ocram.gui.common import build
         exam = init_exam(out, "demo_CS101-F26.typ", ExamInfo("CS101", "Introduction to Programming", "Midterm",
                                                               "Fall", 2026))
         for key in (False, True):
@@ -204,13 +204,13 @@ def read_and_grade(out: Path, seed: int) -> list[int]:
     half (X and ~ marks; a truncated geometric distribution: 0 the most likely, each error more
     half as likely);
     about one sheet in eight graded only in its first half. Returns those sheets."""
-    from omr import grading as g, snapshot
-    from omr.examfolder import CLASS_LIST, read_dir
-    from omr.printing import read_copies
-    from omr.read import run_read
-    from omr.roster import load_roster
-    from omr.scan import run_scan
-    from omr.store import Store
+    from ocram import grading as g, snapshot
+    from ocram.examfolder import CLASS_LIST, read_dir
+    from ocram.printing import read_copies
+    from ocram.read import run_read
+    from ocram.roster import load_roster
+    from ocram.scan import run_scan
+    from ocram.store import Store
     snap = snapshot.current(out)
     path = snapshot.extract(snap, out)
     info = snapshot.info(snap)
@@ -268,9 +268,9 @@ def main() -> None:
         args.named = args.copies
     if args.no_class_list:
         args.named = 0
-    from omr import snapshot
-    from omr.examfolder import BUILD, CLASS_LIST, save_class_list
-    from omr.printing import write_copies
+    from ocram import snapshot
+    from ocram.examfolder import BUILD, CLASS_LIST, save_class_list
+    from ocram.printing import write_copies
     named = args.copies - 1 if args.named is None else min(args.named, args.copies)
     out = Path(args.out)
     if out.exists() and any(out.iterdir()):
@@ -287,7 +287,7 @@ def main() -> None:
     per_copy += [None] * (args.copies - named)
     print_pdf = out / "export" / f"{exam.stem}_copies_to_print.pdf"
     print_pdf.parent.mkdir(exist_ok=True)
-    from omr.examfolder import ensure_password_key
+    from ocram.examfolder import ensure_password_key
     make_print_pdf(layout, layout.pdf_path(), args.copies, print_pdf, students=per_copy if named else None,
                    password_key=ensure_password_key(out))
     if named:

@@ -1,12 +1,12 @@
-"""The exam editor's parser (omr/editor.py, plan/12-typst-syntax.md, stage 1a-2): blocks written
+"""The exam editor's parser (ocram/editor.py, plan/12-typst-syntax.md, stage 1a-2): blocks written
 back byte for byte, broken files as raw blocks with their reason, the question model."""
 
 from pathlib import Path
 
 import pytest
 
-from omr import editor as E
-from omr.examfolder import TEMPLATE
+from ocram import editor as E
+from ocram.examfolder import TEMPLATE
 
 DATA = Path(__file__).parent / "data"
 HEAD = '#import "build/omr.typ": *\n#show: exam.with(course: "C")\n\n'
@@ -364,7 +364,7 @@ def test_table_paste_and_copy():
 def test_header_args():
     """The header card's fields: one argument set, removed (with its line and comment) or added
     after the one before it; the rest byte for byte."""
-    from omr.examfolder import TEMPLATE
+    from ocram.examfolder import TEMPLATE
     head = E.parse(TEMPLATE.read_text(encoding="utf-8"))[0].text
     args = E.header_args(head)
     assert list(args) == [a for a in E.HEADER_ARGS if a not in ("date", "code-language", "session")] and args["instructions"].written == "auto"
