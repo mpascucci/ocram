@@ -1643,11 +1643,11 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             with ui.row().classes("items-center gap-1 no-wrap"):   # the actions
                 if mode:   # on the tablet: a link per page (a tab opened from the server would be blocked as a pop-up)
                     for page in pages:
-                        ui.button("" if len(pages) == 1 else f"p. {page}", icon="open_in_new").props(
+                        ui.button("" if len(pages) == 1 else f"p. {page}", icon="file_open").props(
                             f'flat dense{big} href="/grade/page/{copy}/{page}.pdf" target="_blank"') \
                             .tooltip(f"Open page {page}: the whole page as scanned, in a new tab")
                 elif pages:   # on the PC: the whole copy as scanned, every page, in the PDF viewer
-                    ui.button(icon="open_in_new", on_click=lambda: open_whole_copy(copy)).props("flat dense") \
+                    ui.button(icon="file_open", on_click=lambda: open_whole_copy(copy)).props("flat dense") \
                         .mark("open-copy").tooltip("Open the whole copy as scanned, in your PDF viewer")
                 # icons only, to fit any window width (the tooltips say what they are)
                 bookmark_button(copy, it, big, "bookmark")
@@ -1972,7 +1972,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             tbox.set_visibility(not value)
 
         def selector() -> None:
-            ui.select(HIGHLIGHT_LANGUAGES, value=lang, on_change=lambda e: chosen(e.value)) \
+            ui.select(HIGHLIGHT_LANGUAGES, label="Code language", value=lang, on_change=lambda e: chosen(e.value)) \
                 .props("dense borderless options-dense").classes("w-28 text-xs").mark("highlight-language") \
                 .tooltip("Syntax highlighting of the transcription (kept for this question until the app restarts)")
         return selector

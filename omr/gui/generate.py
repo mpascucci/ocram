@@ -722,7 +722,7 @@ def open_copies(folder: Path, source: Path) -> None:
     """Card 4: Open, right of Make exam copies PDF, once the exam copies PDF exists."""
     pdf = copies_pdf(folder, source)
     if pdf.exists():
-        ui.button("Open", icon="open_in_new", on_click=lambda: open_path(pdf)).props("outline") \
+        ui.button("Open", icon="file_open", on_click=lambda: open_path(pdf)).props("outline") \
             .mark("open-copies").tooltip(f"Open {pdf.name} in your PDF viewer")
 
 

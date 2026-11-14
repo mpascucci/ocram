@@ -648,8 +648,8 @@ def test_score_override_is_the_final_score(store, tmp_path):
 
 
 def test_item_scores_have_a_white_background_outside_the_body(store, tmp_path):
-    """Each item's score ("1/2") in the right margin has a white box just big enough for its text, drawn under the
-    text, and the label lies beyond the body's right edge (it hides nothing of the exam)."""
+    """Each item's score ("1/2") in the right margin has a half-transparent white box just big enough for its text,
+    drawn under the text, and a short label lies beyond the body's right edge (it hides nothing of the exam)."""
     from omr.export import annotated_pdf, layout_of
     layout = layout_of(store)
     items = g.items(store)
@@ -659,8 +659,9 @@ def test_item_scores_have_a_white_background_outside_the_body(store, tmp_path):
     labels = [w for w in page.get_text("words") if "/" in w[4] and w[0] / (72 / 25.4) > right_mm]
     assert labels, "no score label in the right margin"
     assert all(w[2] / (72 / 25.4) <= layout.width - 8 + 0.1 for w in labels)   # far enough from the paper's edge to print
-    whites = [d["rect"] for d in page.get_drawings() if d.get("fill") == (1.0, 1.0, 1.0)]
+    whites = [d for d in page.get_drawings() if d.get("fill") == (1.0, 1.0, 1.0)]
     for w in labels:
         word = pymupdf.Rect(w[:4])
-        box = next(r for r in whites if r.contains(word))
-        assert box.width < word.width + 8 and box.height < word.height + 6   # tight, not a wide band
+        box = next(d for d in whites if d["rect"].contains(word))
+        assert box["rect"].width < word.width + 8 and box["rect"].height < word.height + 6   # tight, not a wide band
+        assert box["fill_opacity"] == pytest.approx(0.5, abs=0.01)   # the answer under a long score stays visible

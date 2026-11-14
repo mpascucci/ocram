@@ -11,6 +11,7 @@ text (found among the creating lines), to edit it by hand; an element without te
 A container (Card, Row...) has no text of its own: the lines it shows are tried in turn against the creating lines.
 """
 
+import functools
 import sys
 from pathlib import Path
 
@@ -82,14 +83,23 @@ JS = """
 """
 
 
+@functools.cache
+def _omr_file(filename: str) -> str | None:
+    """A code file's path relative to the project if it is in omr/, else None; cached: resolve() is a
+    file-system call, and every element walks the whole stack (uncached it doubled the editor's full
+    redraw, measured 2026-11-14: 1377 ms against 708 ms)."""
+    path = Path(filename).resolve()
+    return path.relative_to(HERE).as_posix() if HERE / "omr" in path.parents else None
+
+
 def _site() -> str:
     """The omr/ lines that created the element being made: `file:line <- file:line`."""
     sites = []
     frame = sys._getframe(2)   # skip this function and the patched __init__
     while frame and len(sites) < FRAMES:
-        path = Path(frame.f_code.co_filename).resolve()
-        if HERE / "omr" in path.parents:
-            sites.append(f"{path.relative_to(HERE).as_posix()}:{frame.f_lineno}")
+        name = _omr_file(frame.f_code.co_filename)
+        if name:
+            sites.append(f"{name}:{frame.f_lineno}")
         frame = frame.f_back
     return " <- ".join(sites) or "(not from omr/)"
 

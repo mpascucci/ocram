@@ -368,7 +368,7 @@ def class_list_choice(folder: Path) -> None:
                  on_change=lambda e: choose(e.value)).props("dense")
     with ui.row().classes("w-full justify-end mt-auto"):   # the card's buttons: bottom right
         if used:   # the class list Read uses, in the system's viewer
-            ui.button("Open", icon="open_in_new", on_click=lambda: open_path(used)).props("flat dense") \
+            ui.button("Open", icon="file_open", on_click=lambda: open_path(used)).props("flat dense") \
                 .tooltip(f"Open {used.name} (the class list Read uses)")
         ui.button("Import", icon="upload_file", on_click=lambda: pick_path(
             str(folder), lambda p: class_list_dialog(Path(p), take, with_label=False), files=ROSTER_EXT)

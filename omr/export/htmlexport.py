@@ -225,19 +225,6 @@ def needs_new_key(store: Store, out_dir: Path, kind: str = "token", password: bo
     return bool(missing) and _existing_export(out_dir)
 
 
-def preview_html(store: Store, layout: Layout | None = None, letters: dict | None = None, percent: bool = True,
-                 comment_pt: float = 8, line: tuple[str, float] = ("dashed", 0.3)) -> tuple[str, str] | None:
-    """The plain (not encrypted) page of the first student that would be exported, to look at the layout:
-    (the page, the student), None if no student would be exported. Nothing is written and no key is made.
-    `line`: the type and thickness of a dragged error mark's line, as in the annotated PDFs."""
-    first = next((r for r in select(store) if r.status == "exported"), None)
-    if first is None:
-        return None
-    page = student_page(store, layout or layout_of(store), first.copy, (letters or {}).get(first.copy, ""),
-                        percent, comment_pt=comment_pt, line=line)
-    return render_plain(page), first.student
-
-
 def export_html(store: Store, out_dir: Path, layout: Layout | None = None, kind: str = "token", password: bool = True,
                 letters: dict | None = None, percent: bool = True, options: dict | None = None,
                 comment_pt: float = 8, new_key: bool = False,

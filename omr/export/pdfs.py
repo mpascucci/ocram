@@ -82,6 +82,8 @@ def _note_rect(layout: Layout, x: float, y: float, text: str, pt: float = 8) -> 
 NOTE_PAD = 1.5   # points of room around an inline comment's text
 SCORE_PAD = 1.5  # and around an item's score in the right margin
 SCORE_SAFE_MM = 8.0   # an item's score ends at least this far from the paper's edge (printers leave 4-6 mm blank)
+SCORE_INTO_BODY_MM = 8.0   # a long score ("12.5/12.5") may reach this far left over the answer, at full size
+SCORE_BG_OPACITY = 0.5     # its white background: the answer stays visible under it
 
 
 def _tight_note_rect(layout: Layout, x: float, y: float, text: str, pt: float = 8) -> pymupdf.Rect:
@@ -186,18 +188,21 @@ def build_annotated(store: Store, layout: Layout, copy: int, items: list[g.Item]
         text = f"{_fmt(score.items[item.key])}/{_fmt(item.weight)}"
         page = doc[box.page - 1]
         # right-aligned where it prints: at most 12 mm outside the body's edge and never nearer the paper's edge
-        # than SCORE_SAFE_MM; a long score ("12.5/12.5") is made smaller to fit between the body and that limit
+        # than SCORE_SAFE_MM; a long score ("12.5/12.5") keeps its size and grows leftwards over the answer, up to
+        # SCORE_INTO_BODY_MM (rarely written there; the background keeps it readable), smaller only beyond that
         right = min(layout.body_right + 12, layout.width - SCORE_SAFE_MM) * PT
-        room = right - (layout.body_right + 1) * PT
+        room = right - (layout.body_right - SCORE_INTO_BODY_MM) * PT
         size = 8.0
         width = pymupdf.get_text_length(text, fontname="hebo", fontsize=size)
         if width > room:
             size = max(5.5, size * room / width)
             width = pymupdf.get_text_length(text, fontname="hebo", fontsize=size)
         rect = pymupdf.Rect(right - width - 4, (box.y - 1) * PT, right, (box.y + 5) * PT)
-        # a white background just as big as the text, so that the scan's marks behind it don't blur it
+        # a half-transparent white background just as big as the text, so that the scan's marks behind it don't
+        # blur it, while the answer under a long score still shows
         page.draw_rect(pymupdf.Rect(right - width - SCORE_PAD, rect.y0 - 0.5, right + SCORE_PAD,
-                                    rect.y0 + size * 1.2 + SCORE_PAD), color=None, fill=(1, 1, 1))
+                                    rect.y0 + size * 1.2 + SCORE_PAD), color=None, fill=(1, 1, 1),
+                       fill_opacity=SCORE_BG_OPACITY)
         page.insert_textbox(rect, text, fontsize=size, fontname="hebo", color=RED, align=pymupdf.TEXT_ALIGN_RIGHT)
 
     # total on page 1, between the two top markers (printable; page 1 has no running header),

@@ -8,7 +8,7 @@ from nicegui import run, ui
 from .. import grading as g, stats, snapshot
 from ..roster import DEFAULT_LABEL
 from ..examfolder import CORRECTION_PDF, EXPORT, exam_folder_of
-from ..export import BOOKMARKS_PDF, FORMATS, bookmarks_pdf, export_all, export_html, html_export_state, index_page, needs_new_key, password_of, preview_html, read_report
+from ..export import BOOKMARKS_PDF, FORMATS, bookmarks_pdf, export_all, export_html, html_export_state, index_page, needs_new_key, password_of, read_report
 from ..export.htmlexport import ACCESS_DIR, HTML_DIR, MAX_BYTES, PASSWORDS
 from ..store import Store
 from . import settings, theme
@@ -102,7 +102,9 @@ def export_page() -> None:
         """The HTML card's warning (ID names in a folder anyone can open) and whether the pages are current."""
         s = CTX.settings
         html_ui["warn"].set_visibility(s["html_names"] == "id" and not s["html_password"])
-        state = html_export_state(db(), export_options(exam_folder_of(CTX.work)), s["html_names"], s["html_password"],
+        if "view" in html_ui:   # View, once the pages exist (the button is made after the first refresh)
+            html_ui["view"].set_visibility(bool(html_exported()))
+        state =html_export_state(db(), export_options(exam_folder_of(CTX.work)), s["html_names"], s["html_password"],
                                   bool(s["html_letters"]), s["html_percent"])
         html_ui["state"].set_text({"none": "Not exported yet", "current": "The pages are up to date",
                                    "changed": "The results or the choices changed since the last export"}[state])
@@ -168,13 +170,18 @@ def export_page() -> None:
                      "removed by hand.").classes("text-sm")
         open_once(dialog)
 
-    def html_index() -> bool:
-        """The exported pages: a temporary index with a link to each (written outside the export folder), opened in
-        the browser. False when nothing was exported yet."""
+    def html_exported() -> list:
+        """The last export's rows whose page is still in the export folder ([] before any export)."""
         summary = read_report(out)
-        done = [r for r in summary.exported if (out / HTML_DIR / r.file).is_file()] if summary else []
+        return [r for r in summary.exported if (out / HTML_DIR / r.file).is_file()] if summary else []
+
+    def html_index() -> None:
+        """View: the exported pages as a temporary index with a link to each (written outside the export folder),
+        opened in the browser."""
+        done = html_exported()
         if not done:
-            return False
+            ui.notify("No HTML pages exported yet")
+            return
         entries = []
         for r in done:
             st = g.student(db(), r.identifier)
@@ -184,31 +191,6 @@ def export_page() -> None:
         page.write_text(index_page(entries, out / HTML_DIR, (out / ACCESS_DIR / PASSWORDS).is_file()), encoding="utf-8")
         open_path(page)
         ui.notify(f"The index of the {len(entries)} exported pages opened in the browser")
-        return True
-
-    async def html_preview() -> None:
-        """Preview: the exported pages as an index with a link to each; before any export, the first student's page,
-        not encrypted, in the browser: to look at the layout."""
-        if html_index():
-            return
-        n = ui.notification("Making the preview...", spinner=True, timeout=None)
-        s = CTX.settings
-        letters = html_letters()
-        try:
-            made = await run.io_bound(lambda: preview_html(Store(CTX.work), CTX.layout, letters, s["html_percent"],
-                                                           settings.COMMENT_FONTS[s["comment_font"]],
-                                                           (settings.ERROR_LINES[s["error_line_style"]],
-                                                            s["error_line_width"])))
-        finally:
-            n.dismiss()
-        if made is None:
-            ui.notify("No student to show: none has a confirmed identification", type="warning")
-            return
-        page, who = made
-        path = Path(tempfile.mkdtemp(prefix="omr-preview-")) / "preview.html"
-        path.write_text(page, encoding="utf-8")
-        open_path(path)
-        ui.notify(f"The page of {who}, not encrypted, opened in the browser")
 
     def password_copy(row) -> None:
         """The report's Copy: the password to the clipboard (derived on the spot, never shown)."""
@@ -329,7 +311,7 @@ def export_page() -> None:
                           on_click=lambda: open_path(out) if out.exists() else ui.notify("Nothing exported yet")
                           ).props("outline")
             elif scores:
-                ui.button("Open file", icon="open_in_new", on_click=open_scores).props("outline")
+                ui.button("Open file", icon="file_open", on_click=open_scores).props("outline")
             else:
                 ui.button("Open folder", icon="folder_open", on_click=open_pdfs).props("outline")
             button = ui.button("Export all" if scores and pdfs else "Export", icon="download",
@@ -422,9 +404,9 @@ def export_page() -> None:
                 html_refresh()
                 with ui.row().classes("w-full items-center"):
                     ui.space()
-                    ui.button("Preview", icon="visibility", on_click=html_preview).props("outline").mark("html-preview") \
-                        .tooltip("An index with a link to each exported page, in your browser (before the first export: "
-                                 "the first student's page, not encrypted)")
+                    html_ui["view"] = ui.button("View", icon="visibility", on_click=html_index).props("outline") \
+                        .mark("html-view").tooltip("An index with a link to each exported page, in your browser")
+                    html_ui["view"].set_visibility(bool(html_exported()))
                     ui.button("Passwords", icon="key", on_click=html_last_report).props("outline").mark("html-report") \
                         .tooltip("The last export's report: the passwords, and the students left out")
                     ui.button("Open folder", icon="folder_open",
@@ -496,7 +478,7 @@ def statistics_card(store: Store, out: Path, why: str) -> None:
             ui.label("Check the file, then delete the detailed record: only the exported figures remain. "
                      "Marks, scores and comments are not touched.").classes("text-sm")
             with ui.row().classes("w-full"):
-                ui.button("Open file", icon="open_in_new", on_click=lambda: open_path(path)).props("flat")
+                ui.button("Open file", icon="file_open", on_click=lambda: open_path(path)).props("flat")
                 ui.space()
                 ui.button("Later", on_click=done.close).props("flat")
                 ui.button("Delete detailed statistics", icon="delete",

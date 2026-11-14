@@ -127,7 +127,7 @@ def assign_dialog(page_id: int, done) -> None:
                     open_path(file)
                 else:
                     ui.notify(f"{file} is no longer there", type="warning")
-            ui.button("Open the page", icon="open_in_new", on_click=open_page).props("flat dense") \
+            ui.button("Open the page", icon="file_open", on_click=open_page).props("flat dense") \
                 .tooltip("This page of the scan file, as an image")
         crops = page_crops(row)
         if crops:

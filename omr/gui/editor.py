@@ -195,6 +195,41 @@ def formatting_dialog() -> None:
     dialog.open()
 
 
+def content_view(draw) -> None:
+    """One question's content (or a root free block's boxes) as its own refreshable: `draw(redraw)`
+    gets it as the `block_list` of its cards, so that their eyes, Separate sheet, +, removals... redraw
+    this question only, not the whole exam (2026-11-14)."""
+    drawn: list = []
+
+    @ui.refreshable
+    def view() -> None:
+        if drawn:
+            fit_text()   # the text areas just redrawn
+        drawn.append(True)
+        draw(view)
+    view()
+
+
+def lazy_menu(button: ui.button, fill, fresh: bool = False) -> ui.menu:
+    """A menu under `button` whose items `fill()` draws only when the pointer first reaches the button
+    (or it is clicked: tests, keyboard), not with the card: a sub-card's menus are many elements, and
+    every redraw of the cards rebuilt them all, unopened (2026-11-14). `fresh`: drawn again each time
+    the pointer reaches the button (items that can change meanwhile: the questions' numbers)."""
+    with button:
+        menu = ui.menu()
+    built: list = []
+
+    def build(again: bool = False) -> None:
+        if built and not again:
+            return
+        built.append(True)
+        menu.clear()
+        with menu:
+            fill()
+    button.on("mouseenter", lambda: build(fresh)).on("click", lambda: build())
+    return menu
+
+
 def info_button(help: tuple, mark: str | None = None, hover: str = "Help") -> ui.button:
     """An (i) that opens its help on a click (its hover says so), without folding or opening its
     card: a title, the formatting table (Text), short notes (a key chip, a few words), a Text
@@ -1478,7 +1513,8 @@ def group_view(k: int, items: list, name: str, preview: ui.label | None, source:
     """A question's items: the runs of free content (Text, Typst) and the sub-questions,
     lettered when more than one is printed, each with its type, points, arguments and blocks
     as fields; dragged, removed; Add sub-question, Add text. A change of their number or order
-    redraws the cards (the letters). `free`: a root free block's boxes (no sub-question)."""
+    redraws them (the letters): `block_list` is this question's `content_view`, not the whole exam's
+    cards (`state["all_cards"]`). `free`: a root free block's boxes (no sub-question)."""
     holder = {"items": items}
     printed = [it for it in items if isinstance(it, E.Sub) and not it.skipped]
     letters = {id(s): f"{chr(ord('a') + i)})" for i, s in enumerate(printed)} if len(printed) > 1 else {}
@@ -1511,33 +1547,33 @@ def group_view(k: int, items: list, name: str, preview: ui.label | None, source:
     def plus_button(i: int, nm: str) -> None:
         """The + of a sub-question: a menu of what the Add buttons under the question add, here
         added right below this card."""
-        with ui.button(icon="add").props("flat dense round size=sm color=grey-7").classes("shrink-0") \
-                .mark(f"{nm}-plus").on("click", js_handler="(e) => e.stopPropagation()") \
-                .tooltip("Add below this sub-question"):
-            with ui.menu():
-                if not free:   # a free-content block has no sub-question
-                    with ui.menu_item("Sub-question", auto_close=False).mark(f"{nm}-plus-sub"):
-                        with ui.item_section().props("side"):
-                            ui.icon("keyboard_arrow_right")
-                        with ui.menu().props("anchor='top end' self='top start'"):
-                            for kind, label in E.SUB_TYPES.items():
-                                ui.menu_item(label, on_click=lambda kind=kind: add(E.new_sub(
-                                    kind, A.CTX.settings[f"points_{kind}_budget"],
-                                    A.CTX.settings[f"points_{kind}_weight"]), i + 1)) \
-                                    .mark(f"{nm}-plus-sub-{kind}")
+        def fill() -> None:
+            if not free:   # a free-content block has no sub-question
+                with ui.menu_item("Sub-question", auto_close=False).mark(f"{nm}-plus-sub"):
+                    with ui.item_section().props("side"):
+                        ui.icon("keyboard_arrow_right")
+                    with ui.menu().props("anchor='top end' self='top start'"):
+                        for kind, label in E.SUB_TYPES.items():
+                            ui.menu_item(label, on_click=lambda kind=kind: add(E.new_sub(
+                                kind, A.CTX.settings[f"points_{kind}_budget"],
+                                A.CTX.settings[f"points_{kind}_weight"]), i + 1)) \
+                                .mark(f"{nm}-plus-sub-{kind}")
 
-                def add_image_below() -> None:
-                    E.placeholder_image(source.parent)
-                    add(E.Element("image", E.image_text(E.Image())), i + 1)
-                for label, kind, make in (
-                        ("Text", "text", lambda: E.Element("text", "")),
-                        ("Image", "image", None),
-                        ("Table", "table", lambda: E.Element("table", E.table_text(new_table()))),
-                        ("Space", "space", lambda: E.Element("space", E.space_text(1.0))),
-                        ("Code", "listing", lambda: E.Element("listing", E.listing_text(E.Listing()))),
-                        ("Typst", "typst", lambda: E.Element("typst", ""))):
-                    ui.menu_item(label, on_click=add_image_below if make is None else
-                                 (lambda make=make: add(make(), i + 1))).mark(f"{nm}-plus-{kind}")
+            def add_image_below() -> None:
+                E.placeholder_image(source.parent)
+                add(E.Element("image", E.image_text(E.Image())), i + 1)
+            for label, kind, make in (
+                    ("Text", "text", lambda: E.Element("text", "")),
+                    ("Image", "image", None),
+                    ("Table", "table", lambda: E.Element("table", E.table_text(new_table()))),
+                    ("Space", "space", lambda: E.Element("space", E.space_text(1.0))),
+                    ("Code", "listing", lambda: E.Element("listing", E.listing_text(E.Listing()))),
+                    ("Typst", "typst", lambda: E.Element("typst", ""))):
+                ui.menu_item(label, on_click=add_image_below if make is None else
+                             (lambda make=make: add(make(), i + 1))).mark(f"{nm}-plus-{kind}")
+        lazy_menu(ui.button(icon="add").props("flat dense round size=sm color=grey-7").classes("shrink-0")
+                  .mark(f"{nm}-plus").on("click", js_handler="(e) => e.stopPropagation()")
+                  .tooltip("Add below this sub-question"), fill)
 
     def free_box(i: int, el: E.Element, handle: ui.icon, remove_button) -> None:
         """Free content: a text field; a table as a grid (a table card); else Typst text.
@@ -1954,17 +1990,22 @@ def group_view(k: int, items: list, name: str, preview: ui.label | None, source:
         """Move to…: a menu of the exam's other questions; the sub-question goes to the end of the
         chosen one (its free content stays here). A question left empty, or pages: no longer
         alone, is refused by Save, as after a removal."""
-        others, number = [], 0
-        for j, b in enumerate(state["blocks"]):
-            if b.kind != "question":
-                continue
-            skipped = E.skipped(b)
-            number += 0 if skipped else 1
-            if j != k:
-                title = E.fields(b)["title"] or ""
-                others.append((j, ("(skipped)" if skipped else f"Q{number}") + (f" {title}" if title else "")))
-        if not others:
+        def targets() -> list[tuple[int, str]]:
+            """The other questions, numbered as now (read when the menu opens: a question skipped since
+            the card was drawn renumbers them)."""
+            others, number = [], 0
+            for j, b in enumerate(state["blocks"]):
+                if b.kind != "question":
+                    continue
+                skipped = E.skipped(b)
+                number += 0 if skipped else 1
+                if j != k:
+                    title = E.fields(b)["title"] or ""
+                    others.append((j, ("(skipped)" if skipped else f"Q{number}") + (f" {title}" if title else "")))
+            return others
+        if not any(b.kind == "question" for j, b in enumerate(state["blocks"]) if j != k):
             return
+        others: list[tuple[int, str]] = []
 
         def move(j: int) -> None:
             items.remove(sub)
@@ -1974,14 +2015,16 @@ def group_view(k: int, items: list, name: str, preview: ui.label | None, source:
             group.append(sub)
             edit(j, E.set_fields(target, body=E.write_group(group)))
             ui.notify(f"Moved to {dict(others)[j]}")
-            block_list.refresh()
-        with ui.button(icon="drive_file_move").props("flat dense round size=sm color=grey-7") \
-                .classes("shrink-0").mark(f"{nm}-move") \
-                .on("click", js_handler="(e) => e.stopPropagation()").tooltip("Move to another question"):
-            with ui.menu():
-                ui.label("Move to the end of:").classes("text-xs text-grey-7 px-4 pt-2")
-                for j, label in others:
-                    ui.menu_item(label, on_click=lambda j=j: move(j)).mark(f"{nm}-move-to-{j}")
+            state["all_cards"].refresh()   # both questions (`block_list` here is this one's content_view)
+        def fill() -> None:
+            others[:] = targets()
+            ui.label("Move to the end of:").classes("text-xs text-grey-7 px-4 pt-2")
+            for j, label in others:
+                ui.menu_item(label, on_click=lambda j=j: move(j)).mark(f"{nm}-move-to-{j}")
+        lazy_menu(ui.button(icon="drive_file_move").props("flat dense round size=sm color=grey-7")
+                  .classes("shrink-0").mark(f"{nm}-move")
+                  .on("click", js_handler="(e) => e.stopPropagation()").tooltip("Move to another question"), fill,
+                  fresh=True)
 
     def item_box(i: int, item, handle: ui.icon, remove_button) -> None:
         if isinstance(item, E.Sub):
@@ -2000,13 +2043,13 @@ def group_view(k: int, items: list, name: str, preview: ui.label | None, source:
     kept = "" if free else "; kept with the sub-question after it"
     with ui.row().classes("items-center gap-2"):
         if not free:
-            with ui.button("Add sub-question", icon="add").props("outline dense no-caps size=sm") \
-                    .mark(f"{name}-add-sub"):
-                with ui.menu():
-                    for kind, label in E.SUB_TYPES.items():
-                        ui.menu_item(label, on_click=lambda kind=kind: add(E.new_sub(
-                            kind, A.CTX.settings[f"points_{kind}_budget"], A.CTX.settings[f"points_{kind}_weight"]))) \
-                            .mark(f"{name}-add-sub-{kind}")
+            def sub_kinds() -> None:
+                for kind, label in E.SUB_TYPES.items():
+                    ui.menu_item(label, on_click=lambda kind=kind: add(E.new_sub(
+                        kind, A.CTX.settings[f"points_{kind}_budget"], A.CTX.settings[f"points_{kind}_weight"]))) \
+                        .mark(f"{name}-add-sub-{kind}")
+            lazy_menu(ui.button("Add sub-question", icon="add").props("outline dense no-caps size=sm")
+                      .mark(f"{name}-add-sub"), sub_kinds)
         ui.button("Add text", icon="notes", on_click=lambda: add(E.Element("text", ""))) \
             .props("flat dense no-caps size=sm").mark(f"{name}-add-text") \
             .tooltip("Free content: text with light markup (`code`, *bold*, _italic_, $math$)" + kept)
@@ -2186,50 +2229,24 @@ def edit_page() -> None:
             theme.status("error", f"Syntax problem: {reason}")
             ui.timer(0.1, lambda: problem_dialog(reason, from_cards=True), once=True)
 
+    def question_numbers() -> dict[int, int]:
+        """Block index → Q number, as in the PDFs: skipped questions aren't numbered."""
+        numbers: dict[int, int] = {}
+        for k, b in enumerate(state["blocks"]):
+            if b.kind == "question" and not E.skipped(b):
+                numbers[k] = len(numbers) + 1
+        return numbers
+
     def draw_blocks() -> None:
         ui.timer(0.05, fit_text, once=True)   # once drawn
         blocks = state["blocks"]
-        number = 0   # as in the PDFs: skipped questions aren't numbered
-        state["folds"] = []
+        # per card, by its key: its fold, its name (markers), its Q label, its elements, its refreshable
+        state.update(folds={}, names={}, number_labels={}, card_roots={}, card_views={},
+                     numbers=question_numbers(),
+                     all_cards=block_list)   # for a card's control that changes two questions (Move to)
         for k, b in enumerate(blocks):
-            if b.kind == "glue":
-                continue
-            skip = E.skipped(b)
-            if b.kind == "question" and not skip:
-                number += 1
-            border = BORDERS["broken"] if b.reason else \
-                BORDERS["skipped" if skip else b.kind] if b.kind in BORDERS else "#bdbdbd"
-            below = None   # an opened question's content: under its card, indented
-            with ui.card().classes("w-full gap-1 px-3 py-1.5" + (" omr-skipped" if skip else "")
-                                   + ((" omr-broken" if b.reason else " omr-rawcard") if b.kind == "raw" else "")
-                                   + (" omr-section" if b.kind == "section" else "")) \
-                    .style(f"border-left: 4px solid {border}; min-width: min-content") as card, \
-                    ui.row().classes("w-full items-start gap-1 no-wrap"):
-                if b.kind != "header":   # marked q<n>-drag, q<n>-card (questions), skip<k>- (skipped), else block<k>- (tests)
-                    name = (f"skip{k}" if skip else f"q{number}") if b.kind == "question" else f"block{k}"
-                    handle = drag_handle(k, name)
-                    drop_target(card.mark(f"{name}-card"), k)
-                with ui.column().classes("grow gap-1 min-w-0"):
-                    if b.kind == "header":
-                        header_block(k, b, folder, source, state, edit, save_source)
-                    elif b.kind == "section":
-                        section_block(k, b)
-                    elif b.kind == "pagebreak":
-                        pagebreak_block(k, b)
-                    elif b.kind == "question":
-                        below = question_block(k, b, None if skip else number, name)
-                    elif b.kind == "free":
-                        free_block(k, b, name)
-                    else:
-                        raw_block(k, b)
-                    key = state["keys"][k]
-                    error = state["error"]
-                    if error and error[0] == key:
-                        theme.status("error", error[1])
-            if below:
-                with ui.column().classes("w-full gap-1 pl-10 pr-1 pb-3 omr-minfit") as content:
-                    below()
-                content.bind_visibility_from(state["folds"][-1], "value")
+            if b.kind != "glue":
+                card_view(k)
         with ui.row().classes("items-center gap-2 omr-toolbar"):   # the Add buttons at the bottom
             add_menu(len(blocks), "Add question")
             ui.button("Add section", icon="title", on_click=lambda: add(len(state["blocks"]),
@@ -2241,10 +2258,77 @@ def edit_page() -> None:
             ui.button("Add page break", icon="insert_page_break",
                       on_click=lambda: add(len(state["blocks"]), E.pagebreak())).props("outline").mark("add-pagebreak")
 
+    def card_view(k: int) -> None:
+        """Block k's card (and an opened question's content under it) as its own refreshable: a
+        question's eye redraws that card only (renumber), not the whole exam (2026-11-14)."""
+        @ui.refreshable
+        def view() -> None:
+            draw_card(k)
+        view()
+        state["card_views"][state["keys"][k]] = view
+
+    def draw_card(k: int) -> None:
+        b, key = state["blocks"][k], state["keys"][k]
+        skip = E.skipped(b)
+        number = state["numbers"].get(k)
+        border = BORDERS["broken"] if b.reason else \
+            BORDERS["skipped" if skip else b.kind] if b.kind in BORDERS else "#bdbdbd"
+        below = None   # an opened question's content: under its card, indented
+        with ui.card().classes("w-full gap-1 px-3 py-1.5" + (" omr-skipped" if skip else "")
+                               + ((" omr-broken" if b.reason else " omr-rawcard") if b.kind == "raw" else "")
+                               + (" omr-section" if b.kind == "section" else "")) \
+                .style(f"border-left: 4px solid {border}; min-width: min-content") as card, \
+                ui.row().classes("w-full items-start gap-1 no-wrap"):
+            state["card_roots"][key] = [card]
+            if b.kind != "header":   # marked q<n>-drag, q<n>-card (questions), skip<k>- (skipped), else block<k>- (tests)
+                name = (f"skip{k}" if skip else f"q{number}") if b.kind == "question" else f"block{k}"
+                state["names"][key] = name
+                drag_handle(k, name)
+                drop_target(card.mark(f"{name}-card"), k)
+            with ui.column().classes("grow gap-1 min-w-0"):
+                if b.kind == "header":
+                    header_block(k, b, folder, source, state, edit, save_source)
+                elif b.kind == "section":
+                    section_block(k, b)
+                elif b.kind == "pagebreak":
+                    pagebreak_block(k, b)
+                elif b.kind == "question":
+                    below = question_block(k, b, None if skip else number, name)
+                elif b.kind == "free":
+                    free_block(k, b, name)
+                else:
+                    raw_block(k, b)
+                error = state["error"]
+                if error and error[0] == key:
+                    theme.status("error", error[1])
+        if below:
+            with ui.column().classes("w-full gap-1 pl-10 pr-1 pb-3 omr-minfit") as content:
+                content_view(below)
+            content.bind_visibility_from(state["folds"][key], "value")
+            state["card_roots"][key].append(content)
+
+    async def renumber(k: int) -> None:
+        """Question k skipped or put back: its card redrawn; the questions after it keep their cards,
+        their Q label and their markers (q<n>-..., tests) changed in place. The refresh is awaited: not
+        awaited, NiceGUI runs it later (a background task), after the renaming below."""
+        old, state["numbers"] = state["numbers"], question_numbers()
+        await state["card_views"][state["keys"][k]].refresh()
+        for j, n in state["numbers"].items():
+            if j == k or old.get(j) == n:
+                continue
+            key = state["keys"][j]
+            state["number_labels"][key].set_text(f"Q{n}")
+            was, now = f"q{old[j]}", f"q{n}"
+            for root in state["card_roots"][key]:
+                for e in root.descendants(include_self=True):
+                    e._markers = [now + m[len(was):] if m == was or m.startswith(was + "-") else m
+                                  for m in e._markers]
+            state["names"][key] = now   # what its content is drawn with next (content_view)
+
     def drag_handle(k: int, name: str) -> ui.icon:
         def start() -> None:   # every question folded
             state["drag"] = k
-            for fold in state["folds"]:
+            for fold in state["folds"].values():
                 fold.set_value(False)
         # level with the title row (pt-2 centers it on the header), the same open or folded
         return ui.icon("drag_indicator", color="grey-6").classes("cursor-grab self-start pt-2").props('draggable="true"') \
@@ -2335,7 +2419,7 @@ def edit_page() -> None:
 
         with ui.expansion(value=key in state["open"], on_value_change=lambda e: folded(e.value)) \
                 .classes("w-full").props("dense header-class='px-0'").mark(f"{name}-fold") as fold:
-            state["folds"].append(fold)
+            state["folds"][key] = fold
             with fold.add_slot("header"):
                 with ui.row().classes("w-full items-center gap-3 no-wrap omr-minfit"):
                     ui.icon("notes", color="teal-8").classes("shrink-0")
@@ -2347,7 +2431,8 @@ def edit_page() -> None:
                     with ui.row().classes("items-center gap-0 no-wrap shrink-0 omr-qtools") \
                             .on("click", js_handler="(e) => e.stopPropagation()"):
                         tools(k, "free", name)
-            group_view(k, g, name, preview, source, state, block_list, card_group, edit, free=True)
+            content_view(lambda redraw: group_view(k, g, name, preview, source, state, redraw, card_group, edit,
+                                                   free=True))
 
     def card_group(key: int, f: dict) -> list:
         """A question's items (free content, sub-questions): kept between redraws while they
@@ -2370,9 +2455,9 @@ def edit_page() -> None:
         def field(name: str, value) -> None:
             edit(k, E.set_fields(state["blocks"][k], **{name: value}))
 
-        def set_skip(skip: bool) -> None:   # the card redrawn: gray, numbers after it
+        async def set_skip(skip: bool) -> None:   # this card redrawn (gray), the numbers after it changed in place
             field("skip", "true" if skip else None)
-            block_list.refresh()
+            await renumber(k)
 
         def title_changed(value: str) -> None:
             field("title", value)
@@ -2387,7 +2472,7 @@ def edit_page() -> None:
 
         with ui.expansion(value=key in state["open"], on_value_change=lambda e: folded(e.value)) \
                 .classes("w-full").props("dense header-class='px-0'").mark(f"{name}-fold") as fold:
-            state["folds"].append(fold)
+            state["folds"][key] = fold
             with fold.add_slot("header"):
                 # shrinks with a narrow panel (the fold's arrow stays in the card): the start of the
                 # body first, then the title, cut with an ellipsis
@@ -2397,9 +2482,9 @@ def edit_page() -> None:
                 columns = "2rem auto" + (" auto" if number is None else "") + " minmax(0, 1fr) auto"
                 with ui.row().classes("w-full items-center gap-3 no-wrap").style(
                         f"display: grid; grid-template-columns: {columns}; min-width: min-content"):
-                    ui.label("—" if number is None else f"Q{number}") \
+                    state["number_labels"][key] = ui.label("—" if number is None else f"Q{number}") \
                         .classes("font-bold whitespace-nowrap " + ("text-grey-6" if number is None else "text-primary"))
-                    type_badge(E.kind(b)).classes("whitespace-nowrap")
+                    kind_tag = type_badge(E.kind(b)).classes("whitespace-nowrap")
                     if number is None:
                         ui.badge("SKIPPED").props("color=grey-6").classes("whitespace-nowrap").mark(f"{name}-skipped")
                     struck = " omr-struck" if number is None else ""
@@ -2431,7 +2516,12 @@ def edit_page() -> None:
                                      "Skip: leave the question out of the PDFs (kept in the source, skip: true)")
                         tools(k, "question", name, "always")
 
-        return lambda: group_view(k, g, name, preview, source, state, block_list, card_group, edit)   # drawn under the card (block_list)
+        def content(redraw) -> None:
+            """Drawn under the card (block_list), redrawn alone by its cards' controls (content_view): the
+            kind on the card ("Group of 3") follows its sub-questions added, removed or skipped."""
+            relabel_badge(kind_tag, E.kind(state["blocks"][k]))
+            group_view(k, g, state["names"][key], preview, source, state, redraw, card_group, edit)   # renumbered: its new name
+        return content
 
     # -- Raw cards (code the editor can't take apart) ---------------------------------------------
     def raw_block(k: int, b: E.Block) -> None:
@@ -2501,20 +2591,25 @@ def edit_page() -> None:
     # -- Adding and removing blocks ---------------------------------------------------------------
     def add_menu(at: int, label: str, tip: str = "") -> None:
         """A custom question, then the kinds of question (the template's), inserted before block `at`."""
-        with ui.button(label, icon="add").props("outline" if label else "flat dense round") as button:
-            with ui.menu():
-                for title, comment, block in [CUSTOM] + examples():
-                    with ui.menu_item(on_click=lambda block=block: add(at, block, opened=True)) as entry:
-                        if label:   # the menu at the end (tests)
-                            entry.mark("add-" + title.lower().replace(" ", "-"))
-                        with ui.column().classes("gap-0"):
-                            ui.label(title)
-                            ui.label(comment).classes("text-xs text-grey-7")
-                if not label:
-                    ui.separator()
-                    ui.menu_item("Section heading", on_click=lambda: add(at, E.section("New section")))
-                    ui.menu_item("Free content", on_click=lambda: add(at, E.Block("free", ""), opened=True))
-                    ui.menu_item("Page break", on_click=lambda: add(at, E.pagebreak()))
+        def fill() -> None:
+            for title, comment, block in [CUSTOM] + examples():
+                with ui.menu_item(on_click=lambda block=block: add(at, block, opened=True)) as entry:
+                    if label:   # the menu at the end (tests)
+                        entry.mark("add-" + title.lower().replace(" ", "-"))
+                    with ui.column().classes("gap-0"):
+                        ui.label(title)
+                        ui.label(comment).classes("text-xs text-grey-7")
+            if not label:
+                ui.separator()
+                ui.menu_item("Section heading", on_click=lambda: add(at, E.section("New section")))
+                ui.menu_item("Free content", on_click=lambda: add(at, E.Block("free", ""), opened=True))
+                ui.menu_item("Page break", on_click=lambda: add(at, E.pagebreak()))
+        button = ui.button(label, icon="add").props("outline" if label else "flat dense round")
+        if label:   # the one at the end, drawn with it (tests click its items)
+            with button, ui.menu():
+                fill()
+        else:   # a question's "add after": built when reached
+            lazy_menu(button, fill)
         if tip:
             button.tooltip(tip)
 

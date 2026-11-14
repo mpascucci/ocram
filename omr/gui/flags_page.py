@@ -105,7 +105,7 @@ def flags_page() -> None:
                         ui.label(f"{Path(r['path']).name} page {r['idx'] + 1}"
                                  + (f" ({r['scan_problem']})" if r["scan_problem"] else "")
                                  + (" (suggested)" if r["id"] == suggested else "")).classes("grow")
-                        ui.button("Open", icon="open_in_new",
+                        ui.button("Open", icon="file_open",
                                   on_click=lambda r=r: open_path(CTX.work / r["image"])).props("flat dense")
 
             scan_rows()
@@ -165,7 +165,7 @@ def flags_page() -> None:
                     if not folded:
                         ui.label(f["message"]).classes("text-sm text-grey-8")
                 if f["page_id"] and f["kind"] in ("unrecognised", "scan-problem"):
-                    ui.button("Open", icon="open_in_new", on_click=lambda: open_scan(f)).props("flat dense")
+                    ui.button("Open", icon="file_open", on_click=lambda: open_scan(f)).props("flat dense")
                 if not warning:
                     ui.button("Resolve", icon="build", on_click=lambda: resolve(f)).props("flat dense")
 

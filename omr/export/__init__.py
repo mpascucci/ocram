@@ -57,9 +57,8 @@ from .htmlexport import (
     html_results_hash,
     needs_new_key,
     password_of,
-    preview_html,
     read_report,
     index_page,
 )
 
-__all__ = ['BOOKMARKS_PDF', 'bookmarks_pdf', 'HtmlSummary', 'KeyLostError', 'export_html', 'html_export_state', 'html_results_hash', 'needs_new_key', 'password_of', 'preview_html', 'read_report', 'index_page', 'PT', 'RED', 'BLUE', 'NOTE_FILL', 'layout_of', '_fmt', 'FORMATS', 'export_scores', '_number', 'PlotTables', 'plot_tables', '_write_xlsx', '_write_ods', '_ods_chart', '_anchor', '_draw_mark', 'LINE_GAP_MM', '_draw_zero', '_note_rect', 'score_line', 'annotated_pdf', '_feedback_sheet', 'ExportSummary', '_safe', 'scores_name', 'remove_old_pdfs', 'export_all', 'EXPORTED', 'EXPORT_KEYS', 'results_hash', 'export_state']
+__all__ = ['BOOKMARKS_PDF', 'bookmarks_pdf', 'HtmlSummary', 'KeyLostError', 'export_html', 'html_export_state', 'html_results_hash', 'needs_new_key', 'password_of', 'read_report', 'index_page', 'PT', 'RED', 'BLUE', 'NOTE_FILL', 'layout_of', '_fmt', 'FORMATS', 'export_scores', '_number', 'PlotTables', 'plot_tables', '_write_xlsx', '_write_ods', '_ods_chart', '_anchor', '_draw_mark', 'LINE_GAP_MM', '_draw_zero', '_note_rect', 'score_line', 'annotated_pdf', '_feedback_sheet', 'ExportSummary', '_safe', 'scores_name', 'remove_old_pdfs', 'export_all', 'EXPORTED', 'EXPORT_KEYS', 'results_hash', 'export_state']

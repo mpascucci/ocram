@@ -2245,6 +2245,7 @@ def test_exam_editor_groups(tmp_path):
         await user.should_see(marker="q9-add-sub")
         user.find(marker="save").click()
         await user.should_see("Not saved: Q9 has no sub-question: add one")
+        user.find(marker="q9-add-sub").click()   # its menu is built when reached (lazy_menu)
         user.find(marker="q9-add-sub-open-question").click()
         await user.should_see(marker="q9-0-lines")
         user.find(marker="q9-0-text").elements.pop().value = "Read the code."
@@ -2257,6 +2258,7 @@ def test_exam_editor_groups(tmp_path):
         assert last() == ('#question-block(title: "Question")[\n  #open-question(lines: 2, error-budget: 2)'
                           '[Read the code.][x = 1]\n]\n')
         user.find(marker="q9-fold").elements.pop().value = True
+        user.find(marker="q9-add-sub").click()
         user.find(marker="q9-add-sub-choice").click()
         await user.should_see(marker="q9-1-option0")
         user.find(marker="q9-1-text").elements.pop().value = "Pick one."
@@ -2334,6 +2336,10 @@ def test_exam_editor_skip(tmp_path):
         user.find(marker="q1-fold").elements.pop().value = True
         user.find(marker="q1-skip").click()
         await user.should_not_see("Q8")   # 7 numbered questions
+        # only that card redrawn: the questions after it renamed in place (Q label and markers)
+        with user.client:
+            marks = {m for e in user.client.elements.values() for m in e._markers}
+        assert "q7-fold" in marks and "q8-fold" not in marks and not any(m.startswith("q8-") for m in marks)
         user.find(marker="save").click()
         await user.should_see("Saved quiz.typ")
         assert '#question-block(title: "Multiple choice", skip: true)[' in source.read_text(encoding="utf-8")

@@ -44,7 +44,7 @@ def status_switches(copy: int, status: str, absent: bool):
             "Nothing graded is lost: switch it off to grade the sheet again")
         blank = ui.switch("Blank / not assigned", value=status == "unassigned").tooltip(
             "The sheet belongs to no student: it is left out of grading, results and export")
-        ui.button(icon="open_in_new", on_click=lambda: open_copy(copy)).props("flat dense round size=sm").tooltip(
+        ui.button(icon="file_open", on_click=lambda: open_copy(copy)).props("flat dense round size=sm").tooltip(
             "Open the whole copy in the viewer (to check the sheet)").mark(f"open-copy-{copy}")
     return absent_switch, blank
 
