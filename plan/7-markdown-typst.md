@@ -1,6 +1,6 @@
 # Part 7: Markdown exam sources, Typst instead of LaTeX
 
-**Status: proposal (2026-10-26), to discuss again before implementing.** A big change: the whole build moves from LaTeX to Typst.
+**Status (2026-11-15): done.** The Typst build was implemented on the branch `typst` and merged on 2026-10-26: LaTeX dropped, the build by the `typst` Python package (`plan/HISTORY.md`, 2026-10-26). Markdown sources: not done (imported exams go through the conversion, `13-conversion.md`). First status: **proposal (2026-10-26), to discuss again before implementing.** A big change: the whole build moves from LaTeX to Typst.
 
 **Decided 2026-10-26 (supersedes the proposal below where they differ):** LaTeX is dropped completely. The source is Typst only for now (`<name>.typ` with the omr macros, built directly). Markdown is postponed: later, a converter Markdown → Typst working on source files only; the Markdown conventions below are a sketch for then. So open questions 1–3 are settled or postponed (math is Typst's syntax; no Markdown parser now). Macros in Typst style (named arguments, grading as options of `#question`/`#part`), not copies of the LaTeX macros; nothing convoluted to imitate LaTeX. No LaTeX import tool (proposal 3 dropped): the test exam, the template and the user's midterms are converted by hand once. The look is native Typst, refined iteratively, not a copy of the LaTeX sheet; the order of work is in `no_git/BRANCH_TYPST.md`.
 

@@ -65,7 +65,7 @@ Rules:
 
 ## Skeleton
 
-A new working folder starts from a template with one question of each kind (`ocram init` or Initialize in the generation app). Its structure:
+A new working folder starts with an empty exam, the header only (Initialize in the generation app, or `ocram init --empty`), or with one question of each kind to replace (Demo template, or `ocram init`). Its structure:
 
 ```typst
 #import "build/omr.typ": *
@@ -149,7 +149,7 @@ The options are a list (`-` or `+` items, lettered A, B, C... either way); `#cor
 ]
 ```
 
-A sentence with gaps, or a list of expressions with a gap each. A gap is as long as its answer printed, times a factor for handwriting (1.6), plus 5 mm, at least 1.5 cm and at most half a line (a long answer's gap stays on its line, inside the margin), with 0.8 em of space before and after it and a height of 7.5 mm, ruled or boxed (the factor, the minimum, the space, the height and the box: the gear of the Exam editor's tool bar); the gap that ends a list item (nothing after it but spaces) runs on to the end of the line (`#blank(width: 5cm)[...]`: that long). `#blank` is valid only in the text of `#fill-gaps`, and the text needs at least one. A `;` right after `#blank[...]` ends the Typst call and is not printed: write `#blank[x]\;`. A `#blank` can't go inside code (the build stops if it finds `#blank[` or `#correct[` in backticks): in a code block (```` ``` ````), write a gap `<<answer>>` instead, on one line:
+A sentence with gaps, or a list of expressions with a gap each. A gap is 5 mm of handwriting room per character of its answer, plus 5 mm, at least 1.5 cm and at most half a line (a long answer's gap stays on its line, inside the margin), rounded up to a whole millimetre, with 1 mm of space before and after it and a height of 7.5 mm, ruled or boxed (the room per character, the minimum, the rounding, the space, the height and the box: the gear of the Exam editor's tool bar); the gap that ends a list item (nothing after it but spaces) runs on to the end of the line (`#blank(width: 5cm)[...]`: that long). `#blank` is valid only in the text of `#fill-gaps`, and the text needs at least one. A `;` right after `#blank[...]` ends the Typst call and is not printed: write `#blank[x]\;`. A `#blank` can't go inside code (the build stops if it finds `#blank[` or `#correct[` in backticks): in a code block (```` ``` ````), write a gap `<<answer>>` instead, on one line:
 
 ````typst
 #fill-gaps[Complete the loop.

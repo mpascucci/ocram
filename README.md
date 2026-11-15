@@ -8,7 +8,7 @@ Write exams in Typst, print numbered copies, scan the stack of completed exams, 
   <img src="docs/images/annotated-pdf.png" width="32%" alt="An annotated PDF returned to a student">
 </p>
 
-> **Status: early.** Every step works and is tested on synthetic scans, and the printer calibration on a real print and scan. It has not yet been used for a real exam. Expect rough edges; feedback is welcome.
+> **Status: alpha.** Every step works and has been tested on synthetic scans and on a few real exams. It is released for testing: expect rough edges; feedback is welcome.
 
 ## Why
 
@@ -28,6 +28,7 @@ Related tools: [Auto Multiple Choice](https://www.auto-multiple-choice.net/) (La
 - **Read**: multiple choice read and scored, open answers cropped, students identified from the name boxes and the student ID or email (matched to the class list).
 - **Grade**: by question, with X / ~ marks, comments, handwriting transcriptions and suggested comments.
 - **Export**: the summary table (OpenOffice, Excel or CSV; in a workbook a sheet of letter grades and one of charts) and one annotated PDF per student, or one password-protected web page per student; the exam as printed and its results are archived in one zip.
+- **Aggregate**: the percent scores of several graded exams in one table, students in rows and exams in columns, with weights and a final grade, saved as OpenOffice, Excel or CSV.
 - **Calibrate**: a one-page test sheet tunes fonts, outline darkness and bubble thresholds to your printer, scanner and pen.
 
 ## Quick start
@@ -45,7 +46,7 @@ Try it on fake filled-in scans, then open the app:
 
 ```sh
 python tests/synth.py --out ~/ocram-demo # a demo exam with 3 scanned copies
-ocram gui                                # home screen: generation, correction, calibration
+ocram gui                                # home screen: generate, correct, aggregate, calibration
 ```
 
 In Correct an exam, choose `~/ocram-demo` in Scan and read, then grade; in Generate an exam, start your own exam. `ocram generate-gui` and `ocram correct-gui` open the app on that section.
@@ -95,15 +96,21 @@ Details: [Workflow](docs/workflow.md).
 
 ## Privacy
 
-Scans, class lists and results contain student data. OCRAM keeps all of it in the exam's working folder on your disk and never sends it anywhere: the app runs on `127.0.0.1` and the models run locally in Ollama. Keep working folders outside cloud-synced folders.
+Scans, class lists and results contain student data. OCRAM keeps all of it in the exam's working folder on your disk and never sends it anywhere: the models run locally in Ollama, and the app runs on your computer. By default it also listens on the local network, so that tablets can be paired for grading; with `--local-only` it runs on `127.0.0.1` only. Keep working folders outside cloud-synced folders.
 
 ## AI disclosure
 
 This software was written with an AI coding assistant (Claude Code, Anthropic), directed by the author: the design decisions, recorded in [`plan/`](plan/), and the testing on real prints and scans are the author's.
 
+## Credits
+
+The photograph in the exam template, `ocram/templates/images/mars.jpg` (Valles Marineris, seen by the Viking orbiters), is by NASA / USGS, JPL catalogue PIA04304, in the public domain; source: Wikimedia Commons, [File:Mars_Valles_Marineris.jpeg](https://commons.wikimedia.org/wiki/File:Mars_Valles_Marineris.jpeg).
+
 ## Licence
 
-To be chosen.
+OCRAM is free software, released under the GNU Affero General Public License, version 3 or (at your option) any later version (`AGPL-3.0-or-later`); the full text is in [`LICENSE`](LICENSE).
+
+© 2026 Marco Pascucci
 
 ## Author
 

@@ -21,7 +21,7 @@ my-exam/
 
 Archive an exam by keeping the snapshot zip and `scans/`: unzipped in the folder, the snapshot restores everything else.
 
-All the steps are done in one app in the browser, `ocram gui`: its home screen leads to Generation and Correction (`ocram generate-gui`, `ocram correct-gui` open it on one of them) and holds the printer and scanner calibration. Generation and Correction each remember their own working folder: you can prepare one exam while grading another.
+All the steps are done in one app in the browser, `ocram gui`: its home screen leads to Generation, Correction (`ocram generate-gui`, `ocram correct-gui` open it on one of them) and Aggregate (the scores of several graded exams in one table, below), and holds the printer and scanner calibration. Generation and Correction each remember their own working folder: you can prepare one exam while grading another.
 
 ## 0. Calibrate (once per printer and scanner)
 
@@ -31,7 +31,7 @@ Calibration (the Printer and scanner calibration card of the home screen, its Ca
 
 Generation (`ocram generate-gui`, orange):
 
-1. Choose a folder with no exam source (empty, or with just the class list) and **Initialize** it: course code and title, exam, term. This writes the exam source from the template (one example question of each kind, in Typst; or an empty exam, the header only: the Example template | Empty exam switch, remembered, or `ocram init --empty`), the folder's own copy of the style in `build/` and a `README.md`.
+1. Choose a folder with no exam source (empty, or with just the class list) and **Initialize** it: course code and title, exam, term. This writes the exam source (an empty exam, the header only; or, with **Demo template**, one example question of each kind to replace; on the command line `ocram init` writes the examples, `ocram init --empty` the empty exam), the folder's own copy of the style in `build/` and a `README.md`.
 2. Write the questions, in the app (the **Exam editor** tab: the questions as cards, each a group of sub-questions with their own points (multiple choice, one answer or mark all that apply by the options ticked correct; fill the gaps, open question, drawing), lettered when there are several; code the cards can't take apart, a bracket left open, in a small code editor of its own, with the reason; or the whole file in its Source view; **Import Exam** turns an existing exam, Word, PDF or text, into questions with a language model: a chat model given the copied prompt, or the local model) or in any text editor (see [Writing an exam](../ocram/docs/writing-exams.md)), import the class list (a CSV or Excel export: choose its first name, last name and identifier columns, a student ID or an email address, and the label printed on the sheet), and build the proof-reading exam PDF and the solutions PDF (**Save** in the Exam editor, with **Build on save**, on by default, in the gear's settings; card 2 has **Open editor**), or `ocram build` in the folder.
 3. **Make exam copies PDF**: numbered copies, optionally one per student with the name and identifier already printed, plus copies without a name. Each page gets a QR code with the exam, copy and page numbers (the proof-reading exam PDF has only an empty square there). This also writes the snapshot of the exam as printed: grading uses it, so later edits to the source do no harm.
 
@@ -66,6 +66,10 @@ Instead of the annotated PDF, each student can get a web page with their correct
 - The pages are not kept in the snapshot zip (export again to rebuild them, with the same passwords).
 
 The local models (identification, transcription, comments) are chosen in Settings (from the home screen, or the correction tabs).
+
+## 5. Aggregate (several exams)
+
+Aggregate (green, on the home screen) joins the percent scores of several exams, each from its own working folder, in one table: students in rows, exams in columns (N/A where a student has no score), with a weight per exam and a final grade. Only exams whose grading is complete can be added. The table is saved as OpenOffice, Excel or CSV; it holds student data, like the other exports.
 
 ## Try it without real exams
 

@@ -15,7 +15,7 @@ build/                    exam.toml (the exam's settings), the style, the layout
 
 ## 1. Write the exam
 
-Edit `@SOURCE@` (Typst): in the generation app (the Exam editor tab: each question as a card) or in any text editor (one with a Typst preview, such as VS Code with the Tinymist extension): replace the example questions (each shows one kind of question). Every graded question or part has `max` and `weight`, and a question with parts has all its answer space inside the parts. The style is in `build/omr.typ`.
+Edit `@SOURCE@` (Typst): in the generation app (the Exam editor tab: each question as a card) or in any text editor (one with a Typst preview, such as VS Code with the Tinymist extension): add the questions after the header (in an exam made from the demo template, replace its example questions, each showing one kind of question). Every graded question or part has `max` and `weight`, and a question with parts has all its answer space inside the parts. The style is in `build/omr.typ`.
 
 ## 2. Build
 
@@ -25,8 +25,8 @@ Edit `@SOURCE@` (Typst): in the generation app (the Exam editor tab: each questi
 
 In Generation (`ocram generate-gui`; this folder is its working folder):
 
-- **Class list** (optional): **Import class list** reads a CSV or Excel export of the class; in its dialog, choose the first name, last name and identifier columns (a student ID or an email address: students write it on the exam) and the label printed before the identifier line. Only those three columns are kept, in `class_list.csv`; the label goes into `export/exam.toml`. Each student then gets a copy with name and identifier printed. Changing the class list deletes the PDFs made with the old one (build and make the exam copies PDF again).
-- **Make exam copies PDF**: `export/@STEM@_copies_to_print.pdf`, numbered copies (with a class list: one per student, plus copies without name). It also writes `@STEM@_snapshot_<date-time>.zip`, the whole exam as printed (the source, PDFs, class list, `export/`, `build/` with the style, layout file, and `exam.json`, which exists only in the zip); grading uses it, so editing the source afterwards does no harm; once the scans have been read, new copies are refused. `export/exam.toml` records when the copies were made (`copies_made`).
+- **Class list** (optional): **Import class list** reads a CSV or Excel export of the class; in its dialog, choose the first name, last name and identifier columns (a student ID or an email address: students write it on the exam) and the label printed before the identifier line. Only those three columns are kept, in `class_list.csv`; the label goes into `build/exam.toml`. Each student then gets a copy with name and identifier printed. Changing the class list deletes the PDFs made with the old one (build and make the exam copies PDF again).
+- **Make exam copies PDF**: `export/@STEM@_copies_to_print.pdf`, numbered copies (with a class list: one per student, plus copies without name). It also writes `@STEM@_snapshot_<date-time>.zip`, the whole exam as printed (the source, PDFs, class list, `export/`, `build/` with the style, layout file, and `exam.json`, which exists only in the zip); grading uses it, so editing the source afterwards does no harm; once the scans have been read, new copies are refused.
 
 Print `export/@STEM@_copies_to_print.pdf`, not `@STEM@.pdf`: only the exam copies PDF carries the copy numbers.
 
@@ -42,7 +42,7 @@ In Correction (`ocram correct-gui`), tab **Scan and read**: this folder if chose
 - **Flags**, about the scanned pages only: flags to resolve, unrecognised page (say which copy and page it is, or ignore it) and duplicate page (confirm the scan to keep, the best one suggested), with **Resolve**; resolved flags stay listed in green and can be changed. Warnings, missing page and scan problem, have no Resolve: scan the page again into `scans/` (the better scan is used automatically);
 - **Grading**: question by question, X (1 error) / ~ (½ error) marks and comments on each answer;
 - **Overview**: progress, item error budget and weight;
-- **Results**: scores, then **Export**: the scores (`export/<course>_<title>_scores.csv`) and one annotated PDF per student in `export/correction-pdf/`.
+- **Results**: scores and letter grades, then **Export**: the summary table (`export/<course>_<title>_scores.ods`, `.xlsx` or `.csv`) and one annotated PDF per student in `export/correction-pdf/`, or one web page per student in `export/html/`.
 
 The models used (transcription, comments, identification) are chosen in **Settings**.
 

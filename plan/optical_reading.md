@@ -1,6 +1,6 @@
 # Proposal: offline optical reading of exams
 
-Status: parts 1–4 implemented (2026-10-22, revised 2026-10-24; parts 2–4 tested on synthetic sheets only, the vision model not yet run). Decisions are recorded in each part.
+**Status (2026-11-15): parts 1–5 implemented** (part 5, the calibration, on 2026-10-24) and used on real exams in November 2026; the later plans are `6-…` to `17-…` in this folder. First status: parts 1–4 implemented (2026-10-22, revised 2026-10-24; parts 2–4 tested on synthetic sheets only, the vision model not yet run). Decisions are recorded in each part.
 
 ## Goal
 

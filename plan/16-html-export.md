@@ -1,6 +1,6 @@
 # Part 16: HTML export of the corrected exams for the students
 
-**Status: proposal, drafted 2026-11-12, reordered the same day (settled with the user in conversation, nothing built).** To be confirmed before any code. Order change: the SharePoint test (stage 0) is postponed (the admin restricts site creation, a request is pending), so the **password-encrypted bundle is built first**; SharePoint permissions and the printed password come later.
+**Status (2026-11-15): built on 2026-11-12** (stages 1a, 1, 2, 3 and 4: the page, the encryption, the export `ocram/export/htmlexport.py`; `plan/HISTORY.md`, 2026-11-12); the SharePoint stage still waits for the admin. First status: **proposal, drafted 2026-11-12, reordered the same day (settled with the user in conversation, nothing built).** To be confirmed before any code. Order change: the SharePoint test (stage 0) is postponed (the admin restricts site creation, a request is pending), so the **password-encrypted bundle is built first**; SharePoint permissions and the printed password come later.
 
 Students check their corrected exam on a web page instead of receiving the annotated PDF. The export makes **one self-contained HTML file per student**. Two ways to keep a student out of another's page, independent of each other:
 

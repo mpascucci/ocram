@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]   # 77: the SPDX string in `license`
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,10 @@ name = "ocram"
 version = "0.1.0"
 description = "Exams with offline optical reading: generate, print, scan, read and grade, all locally"
 requires-python = ">=3.11"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "Marco Pascucci" }]
+readme = "README.md"
 dependencies = [
     "pymupdf>=1.24,<2",     # PDF rendering, scan images, stamping, annotated PDFs (2.0 requires onnxruntime,
                             # which has telemetry: OCRAM works offline only)

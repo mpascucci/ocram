@@ -1,6 +1,6 @@
 # Part 1: exam layout (markers, QR codes, coordinates)
 
-Status: **implemented** (2026-10-22) in `latex/heading_modern.tex`; both exams updated. See "As built" at the end for where the implementation differs from this plan. Overview in [`optical_reading.md`](optical_reading.md).
+**Status (2026-11-15): implemented, now in the Typst style `ocram/typst/omr.typ`** (LaTeX dropped on 2026-10-26, `7-markdown-typst.md`). First status: **implemented** (2026-10-22) in `latex/heading_modern.tex`; both exams updated. See "As built" at the end for where the implementation differs from this plan. Overview in [`optical_reading.md`](optical_reading.md).
 
 All changes go into `latex/heading_modern.tex`, so every exam gets them with at most small edits to the exam files.
 

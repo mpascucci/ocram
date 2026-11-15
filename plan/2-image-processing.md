@@ -72,7 +72,7 @@ These supersede the sections above where they differ.
 - **Work folder:** `results.sqlite` (tables `meta`, `scan_files`, `pages`, `flags`), aligned pages as `pages/c017-p03.png` (duplicates get a suffix), unidentified ones in `pages/unread/`, unaligned in `pages/unaligned/`. The folder is bound to one exam (refused for another). Refused inside the project folder; warning if inside OneDrive (`--allow-synced`).
 - **Re-runs:** files are keyed by SHA-256; finished files are skipped, a file interrupted mid-way is redone.
 - **Export:** `python -m omr pages --work <folder> [--csv out.csv]` writes the page table and lists open flags.
-- **Fake scans:** `python tests/synth.py --out <folder>` (since 2026-10-24: the template exam, 3 copies, 2 of them with the name printed) writes a demo working folder with fake scans (one page missing, one upside down, a blank, a page of extra writing) to try the commands. Demos go in `C:\Users\marco.pascucci\Downloads\omr-demo` (local, not synced).
+- **Fake scans:** `python tests/synth.py --out <folder>` (since 2026-10-24: the template exam, 3 copies, 2 of them with the name printed) writes a demo working folder with fake scans (one page missing, one upside down, a blank, a page of extra writing) to try the commands. Demos go in a local folder, not synced (e.g. `Downloads/ocram-demo`).
 
 ## Open questions
 

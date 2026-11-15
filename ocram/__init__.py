@@ -8,3 +8,11 @@ Parts (see plan/optical_reading.md):
 
 Command line: python -m ocram --help
 """
+
+import os
+
+# Offline only: fastapi (a NiceGUI dependency) can export OpenTelemetry data to a
+# server named in the environment. Turned off here, before fastapi is imported,
+# whatever the environment says (tests/test_offline.py).
+os.environ["OTEL_SDK_DISABLED"] = "true"
+os.environ["FASTAPI_OTEL_AUTO_CONFIGURE"] = "false"
