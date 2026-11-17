@@ -68,14 +68,15 @@ def home_page() -> None:
         A.model_indicator()   # the calibration's benchmark uses the local model
         settings_button()
 
-    # the cards centred vertically in the window (below the header)
-    with ui.column().classes("w-full max-w-[67rem] mx-auto gap-6 justify-center").style("min-height: calc(100vh - 6rem)"):
+    # the cards centred vertically in the window (below the header: 66 px, and the content's 16 px of padding
+    # above and below; 7rem leaves some room, with 6rem the page was 2 px taller than the window: a scrollbar)
+    with ui.column().classes("w-full max-w-[67rem] mx-auto gap-6 justify-center").style("min-height: calc(100vh - 7rem)"):
         with ui.element("div").classes("grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 w-full"):
-            section("Generate an exam", "Create a new exam or edit an existing one.", "edit_document",
-                    ORANGE, "Generate", "/generate")
-            section("Correct an exam", "Scan, read and grade an exam.", "fact_check", BLUE, "Correct", "/scan")
-            with ui.element("div").classes("md:col-span-2 lg:col-span-1"):   # medium: full width under the two; large: third, right of Correct
-                section("Aggregate", "Join the scores of several graded exams in one table.", "table_chart", GREEN,
+            section("Create an exam", "Create a new exam or edit an existing one.", "edit_document",
+                    ORANGE, "Create", "/generate")
+            section("Grade an exam", "Scan, read and grade an exam.", "fact_check", BLUE, "Grade", "/scan")
+            with ui.element("div").classes("md:col-span-2 lg:col-span-1"):   # medium: full width under the two; large: third, right of Grade
+                section("Aggregate results", "Join the scores of several graded exams in one table.", "table_chart", GREEN,
                         "Aggregate", "/aggregate")
 
         # done rarely: smaller, but first while nothing is saved

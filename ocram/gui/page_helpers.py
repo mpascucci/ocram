@@ -302,7 +302,8 @@ async def transcription_of(copy: int, it: g.Item, view: View, again: bool = Fals
         if times is not None and CTX.settings["transcribe_auto_timeout"]:
             client.timeout = estimate_timeout(times, client.timeout)   # the configured one until 3 answers
         t, seconds, version = await run.io_bound(transcribe, client, model,
-                                                 read_png(view.image), QUALITY[CTX.settings["quality"]])
+                                                 read_png(view.image), QUALITY[CTX.settings["quality"]],
+                                                 CTX.settings["transcribe_language"])
         g.save_transcription(db(), copy, it, view.n, t, model, version, seconds)
         if times is not None:
             times.append(seconds)

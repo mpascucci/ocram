@@ -55,7 +55,11 @@ EXPORT_FORMATS = {"ods": "OpenOffice", "xlsx": "Excel", "csv": "CSV"}   # the su
 HTML_NAMES = {"id": "Student ID", "token": "Token"}   # the HTML pages' file names (export.htmlexport.NAME_KINDS)
 # identification: the sheets listed
 IDENT_FILTERS = {"to_confirm": "To confirm", "confirmed": "Confirmed", "all": "All"}
+# the languages offered for the answers' handwriting (the transcription prompt names it); any other can be typed
+TRANSCRIBE_LANGUAGES = ("English", "Italian", "French", "Spanish", "German", "Portuguese", "Dutch", "Arabic",
+                        "Russian", "Chinese", "Japanese")
 DEFAULTS = {"display": "real", "quality": "original",
+            "transcribe_language": "English",   # the language the answers are written in, told to the model (all exams)
             "stats_grader": "", "stats_hardware": "",   # the grading statistics' export dialog: remembered
             "transcribe_model": "qwen3.5:4b", "transcribe_timeout": 10, "transcribe_tokens": 1024,
             # the batch (Transcribe all): after 3 answers of a question the timeout is estimated from their times

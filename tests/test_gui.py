@@ -113,11 +113,11 @@ def test_home_and_shared_working_folder(tmp_path):
     is the one of correction too."""
     async def scenario(user: UserInteraction):
         await user.open("/")
-        await user.should_see("Generate an exam")
-        await user.should_see("Correct an exam")
+        await user.should_see("Create an exam")
+        await user.should_see("Grade an exam")
         await user.should_see("Printer and scanner calibration")
-        user.find(kind=ui.button, content="Generate").click()
-        await user.should_see("Exam Generation")
+        user.find(kind=ui.button, content="Create").click()
+        await user.should_see("Exam Creation")
         await user.should_see("Initialize")
         await user.open("/scan")
         await user.should_see("Working folder:")      # the folder line: chosen, the same as generation's
@@ -144,6 +144,10 @@ def test_settings(work):
         auto = user.find(marker="transcribe-auto-timeout").elements.pop()   # the batch's automatic timeout: on
         assert auto.value is True
         auto.set_value(False)
+        language = user.find(marker="transcribe-language").elements.pop()   # the language of the answers: English
+        assert language.value == "English" and "Italian" in language.options
+        language.set_value("Italian")
+        assert settings.load()["transcribe_language"] == "Italian"           # saved in the user settings
         # the comment group's controls are greyed out while the AI comment tools are off, and come back with them
         tools = user.find(marker="ai-comment-tools").elements.pop()   # (the tests' settings file has them on)
         assert tools.value is True and timeouts[1].enabled and variety.enabled
@@ -158,6 +162,7 @@ def test_settings(work):
     saved["comment_timeout"] = settings.DEFAULTS["comment_timeout"]
     saved["comment_variety"] = settings.DEFAULTS["comment_variety"]
     saved["transcribe_auto_timeout"] = settings.DEFAULTS["transcribe_auto_timeout"]
+    saved["transcribe_language"] = settings.DEFAULTS["transcribe_language"]
     settings.save(saved)
 
 

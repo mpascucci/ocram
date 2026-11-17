@@ -165,7 +165,7 @@ def main() -> None:
     if exam:
         snap = snapshot.current(exam)
         if snap is None:
-            sys.exit(f"{exam}: no snapshot of the exam (make the exam copies PDF in Generation)")
+            sys.exit(f"{exam}: no snapshot of the exam (make the exam copies PDF in Create)")
         layout_path = snapshot.extract(snap, exam)
         class_list = class_list_arg or snapshot.roster(exam)
     else:

@@ -1368,7 +1368,7 @@ def header_block(k: int, b: E.Block, folder: Path | None, source: Path, state: d
             ui.label("Students write their").classes("text-sm text-grey-8")
             if roster_path(folder) is not None:
                 ui.label(f"{current} (the class list's label)").classes("text-sm font-medium") \
-                    .mark("header-id-label").tooltip("Chosen with the class list (Generate > Class list)")
+                    .mark("header-id-label").tooltip("Chosen with the class list (Create > Class list)")
                 return
             toggle = ui.toggle(list(settings.ID_LABELS), value=current if current in settings.ID_LABELS else None,
                                on_change=lambda e: e.value and pick(e.value)) \
@@ -2095,10 +2095,10 @@ def edit_page() -> None:
     current = A.CTX.settings.get("generate_dir", "")
     folder = Path(current) if current and Path(current).is_dir() else None
     source = exam_source(folder) if folder else None
-    with theme.header("generate", "Exam Generation", "", tabs(source), "Exam editor"):
+    with theme.header("generate", "Exam Creation", "", tabs(source), "Exam editor"):
         settings_button()
     if source is None:
-        theme.status("error", "No exam source: choose the working folder and initialize or import the exam in Generate first.")
+        theme.status("error", "No exam source: choose the working folder and initialize or import the exam in Create first.")
         return
     # -- Page setup: scripts and styles -----------------------------------------------------------
     ui.add_body_html(FIT_SCRIPT)
@@ -2738,7 +2738,7 @@ def edit_page() -> None:
             p.unlink(missing_ok=True)
         if stale:
             ui.notify("The exam copies PDF was deleted (it no longer matches the exam): make it again "
-                      "in Generate", type="warning", multi_line=True)
+                      "in Create", type="warning", multi_line=True)
 
     # -- A syntax problem: a dialog, never a silent switch ----------------------------------------
     def show_source(from_cards: bool = False) -> None:

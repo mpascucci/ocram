@@ -2,10 +2,13 @@
 # Change a prompt's version when you change its text (it is stored with what the model wrote).
 
 [transcription]
-# Handwriting of one answer area (image), in the grading screen.
-version = "7"
+# Handwriting of one answer area (image), in the grading screen. {language} is replaced by the
+# language chosen in the grading screen (the user setting transcribe_language, default English).
+version = "8"
 text = """Transcribe the handwritten answer in this image exactly as written by the student:
 keep their spelling and mistakes, and keep line breaks and the indentation of code.
+The answer is written in {language} (programming code, formulas and numbers aside): expect words
+of that language, and never translate them.
 Printed text (typeset letters, the exam's own words), boxes and ruled lines are not the answer:
 never transcribe them. Write [?] for a word you cannot read.
 If the image contains only one horizontal line, the line is printed and the image has no handwriting.

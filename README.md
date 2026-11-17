@@ -22,13 +22,13 @@ Related tools: [Auto Multiple Choice](https://www.auto-multiple-choice.net/) (La
 
 ## Features
 
-- **Generate**: a local app (in your browser) to start an exam from a template, build the proof-reading exam PDF and the solutions PDF, and make the exam copies PDF.
+- **Create**: a local app (in your browser) to start an exam from a template, build the proof-reading exam PDF and the solutions PDF, and make the exam copies PDF.
 - **Print**: numbered copies with a QR code on every page; optionally one per student with the name and identifier (student ID or email) already printed.
 - **Scan**: any copier, any page order or orientation; pages are straightened and grouped by copy, and pages that can't be recognised are flagged.
 - **Read**: multiple choice read and scored, open answers cropped, students identified from the name boxes and the student ID or email (matched to the class list).
 - **Grade**: by question, with X / ~ marks, comments, handwriting transcriptions and suggested comments.
 - **Export**: the summary table (OpenOffice, Excel or CSV; in a workbook a sheet of letter grades and one of charts) and one annotated PDF per student, or one password-protected web page per student; the exam as printed and its results are archived in one zip.
-- **Aggregate**: the percent scores of several graded exams in one table, students in rows and exams in columns, with weights and a final grade, saved as OpenOffice, Excel or CSV.
+- **Aggregate results**: the percent scores of several graded exams in one table, students in rows and exams in columns, with weights and a final grade, saved as OpenOffice, Excel or CSV.
 - **Calibrate**: a one-page test sheet tunes fonts, outline darkness and bubble thresholds to your printer, scanner and pen.
 
 ## Quick start
@@ -49,7 +49,7 @@ python tests/synth.py --out ~/ocram-demo # a demo exam with 3 scanned copies
 ocram gui                                # home screen: generate, correct, aggregate, calibration
 ```
 
-In Correct an exam, choose `~/ocram-demo` in Scan and read, then grade; in Generate an exam, start your own exam. `ocram generate-gui` and `ocram correct-gui` open the app on that section.
+In Grade an exam, choose `~/ocram-demo` in Scan and read, then grade; in Create an exam, start your own exam. `ocram generate-gui` and `ocram correct-gui` open the app on that section.
 
 Run the tests with `pip install ".[test]"` and `pytest`; they don't need Ollama.
 
@@ -81,10 +81,10 @@ OCRAM starts Ollama by itself (Mac and Windows) when it is installed. The home s
 ## How it works
 
 0. **Calibrate** once per printer and scanner (Calibrate, on the home screen of `ocram gui`): a test sheet sets the font, outlines and bubble thresholds.
-1. **Generate**: `ocram generate-gui` initializes a working folder for the exam; you write the questions with the [exam functions](ocram/docs/writing-exams.md), build, and make the exam copies PDF.
+1. **Create**: `ocram generate-gui` initializes a working folder for the exam; you write the questions with the [exam functions](ocram/docs/writing-exams.md), build, and make the exam copies PDF.
 2. **Print** the exam copies PDF (not the proof-reading exam PDF: only the exam copies PDF numbers the copies).
 3. **Scan** the completed exams into the folder's `scans/`.
-4. **Correct**: `ocram correct-gui` reads the scans, then you confirm identifications, check flags, grade by question and export.
+4. **Grade**: `ocram correct-gui` reads the scans, then you confirm identifications, check flags, grade by question and export.
 
 Details: [Workflow](docs/workflow.md).
 

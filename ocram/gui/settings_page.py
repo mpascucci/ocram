@@ -238,6 +238,14 @@ def settings_page() -> None:
                         if use == "transcribe":
                             # original, 1/2, 1/3: the answer images are shrunk before they are sent to the model
                             settings_select("quality", "Image size for the model").classes("w-48")
+                            # told to the model in the prompt (all exams); any language can be typed
+                            spoken = CTX.settings["transcribe_language"]
+                            ui.select(list(dict.fromkeys([*settings.TRANSCRIBE_LANGUAGES, spoken])), value=spoken,
+                                      label="Expect answers in", with_input=True, new_value_mode="add-unique",
+                                      on_change=lambda e: save("transcribe_language", e.value)) \
+                                .classes("w-48").mark("transcribe-language").tooltip(
+                                "The language the answers are written in, told to the model when it transcribes "
+                                "(every exam). Type another one if it is not listed.")
                         if use == "comment":
                             # the model's temperature: 0 the same comment at each click, up to 1 more varied
                             with ui.column().classes("gap-0 w-56"):

@@ -11,6 +11,8 @@ from .app import CTX, db, header, media, need_work, on_job_end
 from .page_helpers import remember
 
 
+IDENT_MIN_WINDOW_PX = 768   # the header (never wraps) sets the floor; below the `lg` breakpoint (1024), where the columns stack
+
 ID_COLOR = {"confirmed": "positive", "proposed": "orange", "unidentified": "negative", "unassigned": "grey-7"}
 
 
@@ -52,6 +54,7 @@ def status_switches(copy: int, status: str, absent: bool):
 @ui.page("/ident")
 def ident_page() -> None:
     theme.apply("correct")
+    theme.min_window(IDENT_MIN_WINDOW_PX)   # this page stacks its columns below `lg` (1024 px): the default minimum would only make it scroll sideways
     header("Identification")
     if not need_work():
         return

@@ -209,7 +209,7 @@ def tabs(active: str) -> None:
     """The section title and the tabs; before any Read (no results store), only Scan and read;
     Grading only once no flag is left to resolve and every student is confirmed; Results
     only once every student is confirmed; Overview only once no flag is left to resolve."""
-    ui.label("Exam Correction").classes("text-lg font-bold")
+    ui.label("Exam Grading").classes("text-lg font-bold")
     why = blocked()
     why_results = results_blocked()
     why_overview = overview_blocked()
@@ -287,7 +287,7 @@ def header(active: str, touch: str = "") -> None:
     if touch:
         with ui.header().classes("items-center gap-3 bg-blue-8"):
             ui.icon("tablet_mac", size="sm")
-            ui.label("Exam Correction · Grading").classes("text-lg font-bold")
+            ui.label("Exam Grading").classes("text-lg font-bold")
             ui.space()
             pause_button()
             model_indicator()

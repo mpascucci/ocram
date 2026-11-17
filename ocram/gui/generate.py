@@ -40,8 +40,8 @@ GUIDE = Path(__file__).resolve().parent.parent / "docs" / "writing-exams.md"   #
 
 def tabs(source: Path | None) -> list[tuple[str, str, str]]:
     """The generation section's tabs (theme.header): the steps, and the exam editor once there is a source."""
-    return [("Generate", "/generate", ""),
-            ("Exam editor", "/generate/edit", "" if source else "No exam source yet: initialize or import it in Generate")]
+    return [("Create", "/generate", ""),
+            ("Exam editor", "/generate/edit", "" if source else "No exam source yet: initialize or import it in Create")]
 
 
 def students_of(roster: str) -> tuple[list, list[str]]:
@@ -363,7 +363,7 @@ def change_class_list(new: list | None, label: str, folder: Path, source: Path |
     """A new class list (or none): the PDFs made with the old one, and its label, are deleted,
     so that none is printed by mistake (plan/6-identifier-roster.md)."""
     if snapshot.read_with(folder) is not None:
-        ui.notify("Scans were already read with this exam: change the class list in Correction "
+        ui.notify("Scans were already read with this exam: change the class list in Grade "
                   "(Scan and read).", type="negative", multi_line=True)
         return
     stale = [p for p in made_pdfs(folder, source) if p.exists()]
@@ -413,7 +413,7 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
     ui.timer(2.0, check)
 
     source = exam_source(folder) if folder else None
-    with theme.header("generate", "Exam Generation", "", tabs(source), "Generate"):
+    with theme.header("generate", "Exam Creation", "", tabs(source), "Create"):
         ui.button(icon="checklist", on_click=drawer.toggle).props("flat round dense color=white").tooltip("Process")
         settings_button()
 

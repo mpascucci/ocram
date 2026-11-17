@@ -156,7 +156,7 @@ def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | str | 
         d = snapshot.info(snap)
         steps.append((0, "Exam data file", "done", f"Snapshot OK, {d['copies']} copies", None))
     else:
-        steps.append((0, "Exam data file", "todo", "none: make the exam copies PDF in Generation", "/generate"))
+        steps.append((0, "Exam data file", "todo", "none: make the exam copies PDF in Create", "/generate"))
     files = scan_files(folder / "scans")
     steps.append((0, "Scans", "done" if files else "todo", f"{len(files)} file(s)" if files else "none yet",
                   folder / "scans" if (folder / "scans").is_dir() else None))
@@ -306,7 +306,7 @@ def scan_and_read(folder: Path, roster: Path | None, identify: bool, reread_all:
             log("results store restored from the snapshot (last export)")
         snap = snapshot.current(folder)
         if snap is None:
-            raise ValueError("no snapshot of the exam: make the exam copies PDF in Generation")
+            raise ValueError("no snapshot of the exam: make the exam copies PDF in Create")
         path = snapshot.extract(snap, folder)
         info = snapshot.info(snap)
         texts = snapshot.item_texts(info)
@@ -493,9 +493,9 @@ def register() -> None:
                 if info["contents"]:
                     ui.label(info["contents"]).classes("text-sm")
                 elif not info["heading"]:
-                    theme.status("error", "No exam source (.typ): create it in Generation (home screen).")
+                    theme.status("error", "No exam source (.typ): create it in Create (home screen).")
                 else:
-                    theme.status("warning", "Not printed yet: make the exam copies PDF in Generation (home screen).")
+                    theme.status("warning", "Not printed yet: make the exam copies PDF in Create (home screen).")
             if folder:
                 statistics_switch(folder)
 
@@ -565,7 +565,7 @@ def register() -> None:
                         "\"Re-read all\" reads every page again and clears the marks on the answers not confirmed."):
             snap = snapshot.current(folder)
             if not snap:
-                theme.status("error", "No exam to read with: make the exam copies PDF in Generation (home screen).")
+                theme.status("error", "No exam to read with: make the exam copies PDF in Create (home screen).")
                 return
             roster = read_class_list(folder)
             with ui.row().classes("items-center gap-4"):

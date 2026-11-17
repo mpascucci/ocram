@@ -48,7 +48,9 @@ class View:
         return (x - self.x) * PX_PER_MM, (y - self.sy) * PX_PER_MM
 
 
-BLOCK_PAD_MM = 3.0   # around a fill the gaps' text block: what students write past it
+MC_X_MM = 18.0       # the bubbles of a multiple choice are shown across the page, from this margin...
+MC_PAD_X_MM = 4.0    # ...or this far from the outermost bubble, if that is closer to the page's edge
+BLOCK_PAD_MM = 3.0  # around a fill the gaps' text block: what students write past it
 
 
 def text_block(item: g.Item):
@@ -94,9 +96,10 @@ def views_of(copy: int, item: g.Item) -> list[View]:
     if not bubbles:
         return []
     page = bubbles[0]["page"]
-    x0 = 18.0
+    # the page's margins, but never closer than MC_PAD_X_MM to a bubble (an unindented question's first bubble is at 17.5 mm)
+    x0 = max(0.0, min(MC_X_MM, min(b["x"] for b in bubbles) - MC_PAD_X_MM))
     y0 = min(b["y"] for b in bubbles) - 5
-    x1 = CTX.layout.width - 18
+    x1 = min(CTX.layout.width, max(CTX.layout.width - MC_X_MM, max(b["x"] + b["w"] for b in bubbles) + MC_PAD_X_MM))
     y1 = max(b["y"] + b["h"] for b in bubbles) + 4
     path = CTX.work / "gui" / "mc" / f"q{item.key}" / f"c{copy:03d}.png"
     if not path.exists():

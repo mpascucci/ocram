@@ -105,7 +105,7 @@ def exam_problem(folder: Path) -> str:
     if not folder.is_dir():
         return f"{folder} is not a folder"
     if not any(folder.glob("*_snapshot_*.zip")) or not store_path(folder).is_file():
-        return "no exam with scans read here (open it in Correct first)"
+        return "no exam with scans read here (open it in Grade first)"
     store = Store(folder / BUILD / READ)
     try:
         return g.export_blocked(store)

@@ -13,7 +13,7 @@ import numpy as np
 from .grading import Item
 from .ollama import Ollama
 from .prompts import PROMPTS
-from .read import TRANSCRIBE_PROMPT, TRANSCRIBE_PROMPT_VERSION, clean_transcription
+from .read import DEFAULT_LANGUAGE, TRANSCRIBE_PROMPT_VERSION, clean_transcription, transcribe_prompt
 
 SUGGEST_PROMPT_VERSION = PROMPTS["comment"]["version"]
 SUGGEST_PROMPT = PROMPTS["comment"]["text"]
@@ -28,9 +28,11 @@ def _scaled(image: np.ndarray, scale: float) -> np.ndarray:
     return image
 
 
-def transcribe(ollama: Ollama, model: str, image: np.ndarray, scale: float = 1.0) -> tuple[str, float, str]:
-    """Transcription of an answer crop: (text, seconds, prompt version)."""
-    text, seconds = ollama.chat_image(model, TRANSCRIBE_PROMPT, _scaled(image, scale))
+def transcribe(ollama: Ollama, model: str, image: np.ndarray, scale: float = 1.0,
+               language: str = DEFAULT_LANGUAGE) -> tuple[str, float, str]:
+    """Transcription of an answer crop, in the language the answers are expected in: (text, seconds,
+    prompt version)."""
+    text, seconds = ollama.chat_image(model, transcribe_prompt(language), _scaled(image, scale))
     return clean_transcription(text), seconds, TRANSCRIBE_PROMPT_VERSION
 
 

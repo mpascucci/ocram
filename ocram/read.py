@@ -32,7 +32,14 @@ from .scanio import read_png, write_png
 from .store import Store
 
 TRANSCRIBE_PROMPT_VERSION = PROMPTS["transcription"]["version"]
-TRANSCRIBE_PROMPT = PROMPTS["transcription"]["text"]
+TRANSCRIBE_PROMPT = PROMPTS["transcription"]["text"]   # with {language}: use transcribe_prompt
+DEFAULT_LANGUAGE = "English"
+
+
+def transcribe_prompt(language: str = DEFAULT_LANGUAGE) -> str:
+    """The transcription prompt telling the model the language of the answers (a name: English, Italiano...)."""
+    return TRANSCRIBE_PROMPT.replace("{language}", language.strip() or DEFAULT_LANGUAGE)
+
 # what the model writes when nothing is handwritten: NO_HANDWRITING, the token the prompt asks for (any
 # case, in quotes or with a final full stop too). Replaced by "" as soon as the transcription arrives,
 # before it is stored: the comment model never sees it. Nothing else counts as empty ("", [] and _ are
@@ -252,7 +259,9 @@ def parse_item_list(spec: str, layout: Layout) -> set[tuple[str, str]]:
 
 def transcribe_answers(store: Store, items: set[tuple[str, str]], ollama: Ollama, model: str,
                        summary: ReadSummary, log: Callable[[str], None],
-                       progress: Callable[[str, int, int], None] | None = None) -> None:
+                       progress: Callable[[str, int, int], None] | None = None,
+                       language: str = DEFAULT_LANGUAGE) -> None:
+    prompt = transcribe_prompt(language)
     rows = store.db.execute(
         """SELECT c.* FROM crops c LEFT JOIN transcriptions t
                ON t.copy = c.copy AND t.question = c.question AND t.part = c.part AND t.n = c.n
@@ -263,7 +272,7 @@ def transcribe_answers(store: Store, items: set[tuple[str, str]], ollama: Ollama
     for n, r in enumerate(rows, 1):
         if progress:
             progress("transcription", n - 1, len(rows))
-        text, seconds = ollama.chat_image(model, TRANSCRIBE_PROMPT, read_png(store.work / r["image"]))
+        text, seconds = ollama.chat_image(model, prompt, read_png(store.work / r["image"]))
         text = clean_transcription(text)
         with store.db:
             store.db.execute("INSERT OR REPLACE INTO transcriptions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -298,7 +307,8 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, sour
              log: Callable[[str], None] = print,
              progress: Callable[[str, int, int], None] | None = None,
              printed: dict[int, str] | None = None, texts: dict | None = None,
-             thresholds: dict | None = None, reread_all: bool = False) -> ReadSummary:
+             thresholds: dict | None = None, reread_all: bool = False,
+             language: str = DEFAULT_LANGUAGE) -> ReadSummary:
     """`reread_all`: read the bubbles of every page again, clearing the marks on the answers not confirmed; else
     only the pages not read yet (new scans), and the other copies keep their marks.
     `texts` (item texts of a snapshot) replaces parsing `source`;
@@ -361,7 +371,7 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, sour
                 summary.id_csv = work / "identification.csv"
                 summary.id_to_check = export_identification(store, summary.id_csv)
             if to_transcribe:
-                transcribe_answers(store, to_transcribe, ollama, fast, summary, log, progress)
+                transcribe_answers(store, to_transcribe, ollama, fast, summary, log, progress, language)
         return summary
     finally:
         store.close()

@@ -356,7 +356,7 @@ def keep_values(typed: dict[tuple[str, str], float]) -> None:
 @ui.page("/aggregate")
 def aggregate_page() -> None:
     theme.apply("aggregate")
-    with theme.header("aggregate", "Aggregate", "the scores of several exams in one table"):
+    with theme.header("aggregate", "Aggregate results", "the scores of several exams in one table"):
         settings_button()
     result: dict = {"table": None}
     # the Override drop-down as in Results: no override grey, an override bold; as low as the text

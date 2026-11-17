@@ -21,15 +21,15 @@ my-exam/
 
 Archive an exam by keeping the snapshot zip and `scans/`: unzipped in the folder, the snapshot restores everything else.
 
-All the steps are done in one app in the browser, `ocram gui`: its home screen leads to Generation, Correction (`ocram generate-gui`, `ocram correct-gui` open it on one of them) and Aggregate (the scores of several graded exams in one table, below), and holds the printer and scanner calibration. Generation and Correction each remember their own working folder: you can prepare one exam while grading another.
+All the steps are done in one app in the browser, `ocram gui`: its home screen leads to Create, Grade (`ocram generate-gui`, `ocram correct-gui` open it on one of them) and Aggregate results (the scores of several graded exams in one table, below), and holds the printer and scanner calibration. Create and Grade each remember their own working folder: you can prepare one exam while grading another.
 
 ## 0. Calibrate (once per printer and scanner)
 
 Calibration (the Printer and scanner calibration card of the home screen, its Calibrate button): name the printer and scanner, download the one-page test sheet, print it, fill it in as it asks, scan it and read it. It finds the fonts your printer handles, whether its QR code reads back, the outline darkness that survives scanning and the bubble thresholds for your pen and scanner, and benchmarks the local identification models on your handwriting. The settings are saved for your user (`%APPDATA%\ocram\print.toml` on Windows, `~/.config/ocram/print.toml` elsewhere) and used by Build, Make exam copies PDF and Read.
 
-## 1. Generate
+## 1. Create
 
-Generation (`ocram generate-gui`, orange):
+Create (`ocram generate-gui`, orange):
 
 1. Choose a folder with no exam source (empty, or with just the class list) and **Initialize** it: course code and title, exam, term. This writes the exam source (an empty exam, the header only; or, with **Demo template**, one example question of each kind to replace; on the command line `ocram init` writes the examples, `ocram init --empty` the empty exam), the folder's own copy of the style in `build/` and a `README.md`.
 2. Write the questions, in the app (the **Exam editor** tab: the questions as cards, each a group of sub-questions with their own points (multiple choice, one answer or mark all that apply by the options ticked correct; fill the gaps, open question, drawing), lettered when there are several; code the cards can't take apart, a bracket left open, in a small code editor of its own, with the reason; or the whole file in its Source view; **Import Exam** turns an existing exam, Word, PDF or text, into questions with a language model: a chat model given the copied prompt, or the local model) or in any text editor (see [Writing an exam](../ocram/docs/writing-exams.md)), import the class list (a CSV or Excel export: choose its first name, last name and identifier columns, a student ID or an email address, and the label printed on the sheet), and build the proof-reading exam PDF and the solutions PDF (**Save** in the Exam editor, with **Build on save**, on by default, in the gear's settings; card 2 has **Open editor**), or `ocram build` in the folder.
@@ -43,9 +43,9 @@ Print `export/<exam>_copies_to_print.pdf`, **not the proof-reading exam PDF**: o
 
 Scan the completed exams on the copier, 300 dpi grayscale PDF, in any order and orientation, into the folder's `scans/` (or anywhere: Scan and read copies them there).
 
-## 4. Correct
+## 4. Grade
 
-Correction (`ocram correct-gui`, blue):
+Grade (`ocram correct-gui`, blue):
 
 1. **Scan and read**: pages are straightened and grouped by copy, multiple choice is read and marked, answers are cropped, and students are identified, from the copy number for copies printed with a name, otherwise from their handwriting with the local vision model (matched to the class list the copies were printed with; another one can be imported there, e.g. for a late enrolment).
 2. **Flags**, about the scanned pages: an **unrecognised page** (say which copy and page it is, or ignore it; when its QR code can't be read, the model reads its printed footer, "Copy 17 · page 3/7", and suggests where it belongs), a **duplicate page** (confirm the scan to keep: the one without a scan problem and best aligned is suggested). Resolved flags stay listed, in green. Two warnings have no Resolve, only a new scan clears them: a **missing page** (scan it again and add the file to `scans/`, keeping the old one) and a **scan problem** (a page straightened only approximately: scan it again, and the better scan is used automatically). A first page filed or chosen here is identified at once by the local model. Unclear identifications are shown on the sheets in Identification, and unclear multiple-choice readings as a warning on the answer in Grading.
@@ -67,9 +67,9 @@ Instead of the annotated PDF, each student can get a web page with their correct
 
 The local models (identification, transcription, comments) are chosen in Settings (from the home screen, or the correction tabs).
 
-## 5. Aggregate (several exams)
+## 5. Aggregate results (several exams)
 
-Aggregate (green, on the home screen) joins the percent scores of several exams, each from its own working folder, in one table: students in rows, exams in columns (N/A where a student has no score), with a weight per exam and a final grade. Only exams whose grading is complete can be added. The table is saved as OpenOffice, Excel or CSV; it holds student data, like the other exports.
+Aggregate results (green, on the home screen) joins the percent scores of several exams, each from its own working folder, in one table: students in rows, exams in columns (N/A where a student has no score), with a weight per exam and a final grade. Only exams whose grading is complete can be added. The table is saved as OpenOffice, Excel or CSV; it holds student data, like the other exports.
 
 ## Try it without real exams
 

@@ -13,7 +13,8 @@
 #set document(title: "OCRAM calibration sheet")
 #set text(font: "Libertinus Serif", size: 11pt, fill: ink)
 #set par(spacing: 0.9em)
-#set page(paper: "a4", margin: (x: 23mm, top: 32mm, bottom: 30mm), foreground: page-marks("omr-calibration"))
+// the exam pages' margins (omr.typ: page-x, page-top, page-bottom), so that the sheet follows the style
+#set page(paper: "a4", margin: (x: page-x, top: page-top, bottom: page-bottom), foreground: page-marks("omr-calibration"))
 
 // A font sample, recorded as cal-font: its box from the top of the accents to the bottom
 // of the descenders

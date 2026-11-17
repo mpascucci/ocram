@@ -18,7 +18,7 @@ def fake_model(monkeypatch):
     """Requests' timeouts, seconds; each fake answer takes 2 s."""
     timeouts = []
 
-    def transcribe(client, model, image, quality):
+    def transcribe(client, model, image, quality, language):
         timeouts.append(client.timeout)
         return "text", 2.0, "v1"
 
@@ -36,7 +36,7 @@ def fake_model(monkeypatch):
 
 def run_batch(monkeypatch, auto: bool, times: list | None) -> None:
     monkeypatch.setattr(ph.CTX, "settings", {"transcribe_model": "fake", "transcribe_auto_timeout": auto,
-                                             "quality": next(iter(ph.QUALITY))})
+                                             "quality": next(iter(ph.QUALITY)), "transcribe_language": "English"})
     view = View(Path("answer.png"), 1, 0, 0, 10, 10, 1)
 
     async def main():
