@@ -143,6 +143,42 @@ def fill_identity(page: pymupdf.Page, layout: Layout, student: Student, banner: 
                          fontname="helv", color=ink)
 
 
+HEADER_BAND_MM = 35.0   # the running header of pages 2+ is in the top margin (29 mm in the style)
+
+
+def header_name_field(pdf: Path) -> tuple[pymupdf.Rect, float | None] | None:
+    """Where the `Name: ____` field of the running header is on page 2 of the proof-reading exam PDF (vector, also
+    when the copies are printed as images): the rectangle of its label `Name:` and the baseline (pt) of its rule
+    (None if no rule is found: the label's baseline is used). None if the exam has one page, or the header has
+    no such field (another wording). Only the top band of the page is searched: the title may contain "Name:"."""
+    with pymupdf.open(pdf) as doc:
+        if len(doc) < 2:
+            return None
+        page = doc[1]
+        found = [r for r in page.search_for("Name:") if r.y0 < HEADER_BAND_MM * PT_PER_MM]
+        if not found:
+            return None
+        label = max(found, key=lambda r: r.x0)   # the last in the line: the title's words come first
+        rules = [d["rect"] for d in page.get_drawings() if d["rect"].height < 1.5 and d["rect"].width > 20
+                 and d["rect"].x0 >= label.x1 - 1 and label.y0 - 2 <= d["rect"].y0 <= label.y1 + 2]
+        return pymupdf.Rect(label), (rules[0].y0 if rules else None)
+
+
+def fill_header_name(page: pymupdf.Page, field: tuple[pymupdf.Rect, float | None], right_mm: float,
+                     student: Student) -> None:
+    """On a page after the first of a named copy: the rule of the header's `Name:` field covered in white and the
+    student's name and identifier ("Elena Esposito - 123456") written over it, in the ink of page 1 (`field`: header_name_field; the label stays)."""
+    label, rule_y = field
+    baseline = rule_y if rule_y is not None else label.y1 - 0.2 * label.height
+    right = right_mm * PT_PER_MM
+    left = label.x1 + 3.0
+    page.draw_rect(pymupdf.Rect(left - 2.5, label.y0 - 1.0, right + 0.5, max(label.y1, baseline) + 1.5),
+                   color=None, fill=(1, 1, 1))
+    text = " - ".join(t for t in (f"{student.first_name} {student.last_name}".strip(), student.identifier.strip()) if t)
+    size = min(10.0, 10.0 * (right - left) / max(1.0, pymupdf.get_text_length(text, "helv", 10.0)))
+    page.insert_text((left, baseline - 1.5), text, fontsize=size, fontname="helv", color=(0.05, 0.1, 0.35))
+
+
 def write_copies(path: Path, students: list[Student | None], first_copy: int = 1) -> None:
     """copies.csv: copy number -> student (empty for the copies printed without a name)."""
     with open(path, "w", newline="", encoding="utf-8") as f:
@@ -164,7 +200,8 @@ def make_print_pdf(layout: Layout, student_pdf: Path, copies: int, out: Path,
                    first_copy: int = 1, progress: Callable[[str, int, int], None] | None = None,
                    students: list[Student | None] | None = None, password_key: bytes | None = None) -> None:
     """`progress(phase, done, total)` is called after each copy (GUI progress bar).
-    `students`: one per copy (None for a copy without name), printed on page 1.
+    `students`: one per copy (None for a copy without name), printed on page 1 and in the header's `Name:` field
+    of the next pages.
     `password_key`: the exam's key (`examfolder.ensure_password_key`): each copy's password is printed on page 1
     as "Copy ID: XXXXXX" (none without a key)."""
     if students is not None and len(students) != copies:
@@ -178,6 +215,7 @@ def make_print_pdf(layout: Layout, student_pdf: Path, copies: int, out: Path,
         raise ValueError(f"{student_pdf}: page size does not match the layout file")
 
     banner = id_banner(layout.pdf_path() if layout.pdf_path().exists() else student_pdf) if students else None
+    name_field = header_name_field(layout.pdf_path() if layout.pdf_path().exists() else student_pdf) if students else None
     id_right = layout.body_right   # the content's right edge
     top = header_top(layout.pdf_path() if layout.pdf_path().exists() else student_pdf) if password_key else None
     id_baseline = top - COPY_ID_GAP_MM if top else COPY_ID_FALLBACK_MM
@@ -197,6 +235,9 @@ def make_print_pdf(layout: Layout, student_pdf: Path, copies: int, out: Path,
         student = students[copy - first_copy] if students else None
         if student:
             fill_identity(doc[len(doc) - layout.n_pages], layout, student, banner)
+            if name_field:
+                for page_no in range(2, layout.n_pages + 1):
+                    fill_header_name(doc[len(doc) - layout.n_pages + page_no - 1], name_field, id_right, student)
         if progress:
             progress("print", copy - first_copy + 1, copies)
     doc.save(out, garbage=4, deflate=True)

@@ -337,11 +337,26 @@ def test_rerun_keeps_other_work_and_calls_no_model(read_run):
         store.db.execute("UPDATE items SET error_budget = 9, edited = 1 WHERE question = '2'")
     store.close()
     model = FakeModel()
+    # a Read with no new scan leaves the pages already read alone: the manual ~ stays
+    run_read(layout, work, students, source=SOURCE, transcribe="10", ollama=ollama,
+             ident_transcriber=model, log=lambda _: None)
+    marks = query(work, "SELECT kind, source FROM marks WHERE copy = 2 AND question = '3'")
+    assert sorted((m["kind"], m["source"]) for m in marks) == [("X", "auto"), ("~", "manual")]
+    # a page without bubbles recorded (a new scan, or a changed image) is read, and only it
+    store = Store(work)
+    with store.db:
+        store.db.execute("DELETE FROM bubbles WHERE copy = 1")
+    store.close()
+    run_read(layout, work, students, source=SOURCE, transcribe="10", ollama=ollama,
+             ident_transcriber=model, log=lambda _: None)
+    assert query(work, "SELECT COUNT(*) AS n FROM bubbles WHERE copy = 1")[0]["n"] > 0
+    marks = query(work, "SELECT kind, source FROM marks WHERE copy = 2 AND question = '3'")
+    assert sorted((m["kind"], m["source"]) for m in marks) == [("X", "auto"), ("~", "manual")]
     summary = run_read(layout, work, students, source=SOURCE, transcribe="10", ollama=ollama,
-                       ident_transcriber=model, log=lambda _: None)
+                       ident_transcriber=model, log=lambda _: None, reread_all=True)
     assert model.calls == [] and ollama.calls == 3 and summary.crops_new == 0
     marks = query(work, "SELECT kind, source FROM marks WHERE copy = 2 AND question = '3'")
-    # a Read starts the multiple-choice marks from scratch (the confirmed answers apart): the manual ~ is gone
+    # "Re-read all" starts the multiple-choice marks from scratch (the confirmed answers apart): the manual ~ is gone
     assert sorted((m["kind"], m["source"]) for m in marks) == [("X", "auto")]
     assert query(work, "SELECT status FROM sheets WHERE copy = 1")[0]["status"] == "confirmed"
     assert query(work, "SELECT error_budget FROM items WHERE question = '2'")[0]["error_budget"] == 9
@@ -366,6 +381,12 @@ def test_personalized_copies(read_run, tmp_path):
     assert banner is not None
     white = [doc[n].get_pixmap(clip=banner).samples for n in (0, layout.n_pages)]
     assert min(white[0]) > 250 and min(white[1]) < 200   # (anti-aliased edges: almost white)
+    # the header's `Name:` field of the next pages: the name written over the rule, on the named copy only
+    if layout.n_pages > 1:
+        full = f"{students[1].first_name} {students[1].last_name} - {students[1].identifier}"
+        head = pymupdf.Rect(0, 0, doc[1].rect.width, 30 * 72 / 25.4)
+        assert full in doc[1].get_text(clip=head) and full not in doc[layout.n_pages + 1].get_text(clip=head)
+        assert "Name:" in doc[1].get_text(clip=head)
     write_copies(tmp_path / "copies.csv", per_copy)
     printed = read_copies(tmp_path / "copies.csv")
     assert printed == {1: students[1].identifier}

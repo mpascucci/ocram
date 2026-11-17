@@ -127,20 +127,26 @@ def save_roster(store: Store, students: list[Student]) -> None:
 
 def read_bubbles(store: Store, layout: Layout, ref: Reference, summary: ReadSummary,
                  progress: Callable[[str, int, int], None] | None = None, thresholds: dict | None = None,
-                 copies: list[int] | None = None, reset: bool = False) -> None:
+                 copies: list[int] | None = None, reset: bool = False, only_new: bool = False) -> None:
     """Read the bubbles and set the automatic error marks. `reset` (a Read): every mark of a
     multiple-choice answer is cleared and set again, except on the confirmed answers (done);
-    without it (one copy at once), marks of an item with a manual mark are kept."""
+    without it (one copy at once), marks of an item with a manual mark are kept.
+    `only_new`: only the pages not read yet (no bubbles recorded: a new scan, or a page whose image changed, see
+    `Store.invalidate`); the pages already read keep their readings and marks."""
     images = store.page_images()
     bubble_pages = sorted({b.page for b in layout.boxes if b.kind in ("choice", "multichoice")})
     if not bubble_pages:
         return
     blanks = {p: ref.page(p) for p in bubble_pages}
     copies = store.copies() if copies is None else copies
+    done = {(r["copy"], r["page"]) for r in store.db.execute("SELECT DISTINCT copy, page FROM bubbles")} \
+        if only_new else set()
+    if only_new:
+        copies = [c for c in copies if any((c, p) in images and (c, p) not in done for p in bubble_pages)]
     for k, copy in enumerate(copies, 1):
         if progress:
             progress("bubbles", k - 1, len(copies))
-        pages = {p: read_png(images[(copy, p)]) for p in bubble_pages if (copy, p) in images}
+        pages = {p: read_png(images[(copy, p)]) for p in bubble_pages if (copy, p) in images and (copy, p) not in done}
         if not pages:
             continue
         bubbles = read_sheet(pages, blanks, layout, thresholds)
@@ -292,8 +298,10 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, sour
              log: Callable[[str], None] = print,
              progress: Callable[[str, int, int], None] | None = None,
              printed: dict[int, str] | None = None, texts: dict | None = None,
-             thresholds: dict | None = None) -> ReadSummary:
-    """`texts` (item texts of a snapshot) replaces parsing `source`;
+             thresholds: dict | None = None, reread_all: bool = False) -> ReadSummary:
+    """`reread_all`: read the bubbles of every page again, clearing the marks on the answers not confirmed; else
+    only the pages not read yet (new scans), and the other copies keep their marks.
+    `texts` (item texts of a snapshot) replaces parsing `source`;
     `ident_transcriber` and `footer_reader` replace the model calls of the identification
     and of the footers of the pages not recognised (tests);
     `progress(phase, done, total)` feeds the GUI progress bar; `printed` ({copy: identifier},
@@ -313,7 +321,7 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, sour
             if printed:
                 summary.printed = apply_printed(store, printed, students)
         log("  bubbles...")
-        read_bubbles(store, layout, ref, summary, progress, thresholds, reset=True)
+        read_bubbles(store, layout, ref, summary, progress, thresholds, reset=True, only_new=not reread_all)
         log("  answer crops...")
         make_crops(store, layout, summary, progress)
 

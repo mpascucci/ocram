@@ -289,9 +289,13 @@ def import_scans(source: Path, folder: Path) -> tuple[int, int]:
     return copied, skipped
 
 
-def scan_and_read(folder: Path, roster: Path | None, identify: bool):
+def scan_and_read(folder: Path, roster: Path | None, identify: bool, reread_all: bool = False,
+                  result: dict | None = None):
     """Part 2 (only the new scan files) then part 3 (`scan.run_scan`, `read.run_read`), with
-    the exam of the snapshot (the exam as printed); identification with the models of the settings."""
+    the exam of the snapshot (the exam as printed); identification with the models of the settings.
+    The bubbles of the pages already read are read again only with `reread_all`.
+    `result`: filled with the pages counts (files, pages, recognised, blank, flagged, total, reread_all)
+    for the dialog shown when Read ends."""
     s = A.CTX.settings
 
     def work(log, progress) -> None:
@@ -313,6 +317,10 @@ def scan_and_read(folder: Path, roster: Path | None, identify: bool):
         layout = load_layout(path)
         log(f"{layout.exam} v{layout.version}, {layout.n_pages} pages; read folder {w}")
         summary = run_scan(layout, w, [folder / "scans"], log=log, progress=progress, drop_missing=True)
+        if result is not None:
+            result.update(files=summary.files, pages=summary.images, recognised=summary.read, blank=summary.blank,
+                          flagged=summary.flagged, total=sum(len(p) for p in summary.copies.values()),
+                          reread_all=reread_all)
         store = Store(w)
         try:
             with store.db:
@@ -328,7 +336,8 @@ def scan_and_read(folder: Path, roster: Path | None, identify: bool):
         summary = run_read(layout, w, students, source=source, identify_students=identify,
                            ollama=A.ollama("ident"), fast=s["ident_model"], strong=ident_fallback(s),
                            id_timeouts=ident_timeouts(s), log=log,
-                           progress=progress, printed=printed, texts=texts, thresholds=thresholds)
+                           progress=progress, printed=printed, texts=texts, thresholds=thresholds,
+                           reread_all=reread_all)
         report_read(summary, Store(w), log=log)
         if stats.is_on(w):   # grading statistics: the reading's duration, machine time (unattended)
             store = Store(w)
@@ -338,6 +347,30 @@ def scan_and_read(folder: Path, roster: Path | None, identify: bool):
             finally:
                 store.close()
     return work
+
+
+def read_result(result: dict) -> None:
+    """The dialog shown when Read ends: how many new pages were found and read (`scan_and_read`'s `result`)."""
+    if not result:
+        return
+    with theme.dialog("Read: done") as dialog:
+        if result["reread_all"]:
+            ui.label(f"All {result['total']} pages were read again.").classes("text-sm")
+            if result["pages"]:   # new scans came with it
+                ui.label(f"{result['pages']} of them are new, from {result['files']} new "
+                         f"file{'s' * (result['files'] != 1)}.").classes("text-sm text-grey-8")
+        else:
+            if result["pages"]:
+                ui.label(f"{result['pages']} new page{'s' * (result['pages'] != 1)} found in {result['files']} new "
+                         f"file{'s' * (result['files'] != 1)} and read: {result['recognised']} recognised, "
+                         f"{result['blank']} blank, {result['flagged']} flagged.").classes("text-sm")
+            else:
+                ui.label("No new pages found in the scans folder.").classes("text-sm")
+            ui.label(f"{result['total']} pages in all; the pages already read were kept.").classes("text-sm text-grey-8")
+        with ui.row().classes("w-full"):
+            ui.space()
+            ui.button("Close", on_click=dialog.close)
+    open_once(dialog)
 
 
 def statistics_switch(folder: Path) -> None:
@@ -528,7 +561,8 @@ def register() -> None:
                         "Align and group the new scanned pages, read the bubbles, cut out the answers, and "
                         "identify the students: from the copy number for the copies printed with a name, "
                         "otherwise from their handwriting with the local model (about 10-30 s per sheet on "
-                        "CPU). Safe to run again: what is done is kept, and new scans are added."):
+                        "CPU). Safe to run again: what is done is kept (the marks too), and new scans are added. "
+                        "\"Re-read all\" reads every page again and clears the marks on the answers not confirmed."):
             snap = snapshot.current(folder)
             if not snap:
                 theme.status("error", "No exam to read with: make the exam copies PDF in Generation (home screen).")
@@ -537,6 +571,10 @@ def register() -> None:
             with ui.row().classes("items-center gap-4"):
                 buttons.append(ui.button("Read", icon="visibility", on_click=lambda: read(
                     roster, identify.value)))
+                buttons.append(ui.button("Re-read all", icon="refresh", on_click=lambda: read(
+                    roster, identify.value, reread_all=True)).props("outline").tooltip(
+                    "Read the bubbles of every page again (after a new calibration, for instance): the marks on the "
+                    "answers not confirmed are cleared"))
                 step_dialog(buttons)   # the progress, in a dialog with Stop
                 # without a class list: the model's readings, to type in under Identification
                 identify = ui.switch("Identify students", value=bool(roster))
@@ -554,7 +592,7 @@ def register() -> None:
                     next_link.refresh()
             ui.timer(2.0, check)
 
-        def read(roster: Path | None, identify: bool) -> None:
+        def read(roster: Path | None, identify: bool, reread_all: bool = False) -> None:
             if identify and A.model_busy():   # identification uses the model: one request at a time
                 ui.notify("The model is busy: wait for it, or cancel it (top right)", type="warning")
                 return
@@ -562,21 +600,25 @@ def register() -> None:
                 ui.notify(NO_IDENT_MODEL + " Or turn off Identify students.", type="warning")
                 return
             def start() -> None:
-                run_step("Read", scan_and_read(folder, roster, identify),
-                         lambda: A.load_work(read_dir(folder)),
+                result: dict = {}
+
+                def done() -> None:
+                    A.load_work(read_dir(folder))
+                    read_result(result)
+                run_step("Read", scan_and_read(folder, roster, identify, reread_all, result), done,
                          timing_file=read_dir(folder) / "read_timing.log")
 
-            marks = 0   # marks on multiple-choice answers that Read would clear
-            if results_db(read_dir(folder)).exists():
+            marks = 0   # marks on multiple-choice answers that Read would clear (only "Re-read all" clears any)
+            if reread_all and results_db(read_dir(folder)).exists():
                 store = Store(read_dir(folder))
                 try:
                     marks = mcq_marks_to_clear(store)
                 finally:
                     store.close()
-            if not marks:
+            if not reread_all:   # a plain Read clears nothing: no question
                 start()
                 return
-            with theme.dialog("Read again?", "md", ("Read", "visibility", start, "negative")) as dialog:
-                ui.label("Re-reading will clear all existing marks on not-confirmed answers "
-                         f"({marks} on multiple-choice answers).").classes("text-sm")
+            with theme.dialog("Re-read all?", "md", ("Read", "visibility", start, "negative")) as dialog:
+                ui.label("Every page is read again. All existing marks on not-confirmed answers will be cleared ("
+                         + (f"{marks} on multiple-choice answers" if marks else "none now") + ").").classes("text-sm")
             open_once(dialog)
