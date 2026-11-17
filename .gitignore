@@ -32,6 +32,7 @@ export/
 # notes kept out of the repository
 /no_git
 /CLAUDE.md
+/.claude/commands
 
 
 # machine-specific notes (per computer)
