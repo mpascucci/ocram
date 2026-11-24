@@ -286,6 +286,163 @@ def test_confirm_clear_proposals(work):
     confirm_students(work)
 
 
+def test_late_student_added_in_identification(work, tmp_path):
+    """"Add a student for a late exam": from the class list picked into the fields, or typed in; with a copy
+    already printed nothing is made, and the student stays among the extra students (a chip)."""
+    late = copy_exam(work, tmp_path)
+
+    async def scenario(user):
+        await user.open("/ident")
+        user.find(marker="late-student").click()
+        await user.should_see("Add a student for a late exam")
+        (pick,) = user.find(marker="late-pick").elements   # not offered: the students with a confirmed copy
+        taken = {r["identifier"] for r in query(late, "SELECT identifier FROM sheets WHERE status = 'confirmed'")}
+        assert taken and not taken & set(pick.options) and pick.options
+        (first,) = user.find(marker="late-first_name").elements
+        (last,) = user.find(marker="late-last_name").elements
+        (ident,) = user.find(marker="late-identifier").elements
+        first.set_value("Grace")
+        last.set_value("Hopper")
+        ident.set_value("grace@x.org")
+        user.find(marker="late-add").click()
+        await asyncio.sleep(0.3)
+        await user.should_see(marker="late-grace@x.org")   # at once, without reopening the page
+    run_gui(late, scenario)
+    assert [r["identifier"] for r in query(late, "SELECT identifier FROM extra_students")] == ["grace@x.org"]
+    assert query(late, "SELECT row FROM students WHERE identifier = 'grace@x.org'")[0]["row"] is None
+
+
+def test_late_student_existing_or_new_copy(work, tmp_path):
+    """A student not in the class list: two choices only. "Use an existing copy not used yet" (only when a printed
+    copy has no scan; the lowest number first) records the copy for them; without one, only "new copy"."""
+    late = copy_exam(work, tmp_path)
+
+    async def scenario(user):
+        await user.open("/ident")
+        user.find(marker="late-student").click()
+        await user.should_see("Add a student for a late exam")
+        (choice,) = user.find(marker="late-choice").elements
+        assert list(choice.options) == ["new"] and choice.value == "new"   # every printed copy is scanned
+        user.find(marker="late-add").click()   # nothing typed: refused
+        await asyncio.sleep(0.2)
+    run_gui(late, scenario)
+    s = Store(late)   # copy 3 never scanned: unused
+    with s.db:
+        s.db.execute("DELETE FROM pages WHERE copy = 3")
+        s.db.execute("DELETE FROM sheets WHERE copy = 3")
+    s.close()
+
+    async def scenario2(user):
+        await user.open("/ident")
+        user.find(marker="late-student").click()
+        await user.should_see("Add a student for a late exam")
+        (choice,) = user.find(marker="late-choice").elements
+        (existing,) = user.find(marker="late-existing").elements
+        assert list(choice.options) == ["existing", "new"] and choice.value == "existing"
+        assert existing.value == 3 and "Copy 3" in existing.options[3]   # the lowest unused number
+        for marker, text in (("late-first_name", "Grace"), ("late-last_name", "Hopper"),
+                             ("late-identifier", "grace@x.org")):
+            user.find(marker=marker).elements.pop().set_value(text)
+        user.find(marker="late-add").click()
+        await asyncio.sleep(0.3)
+    run_gui(late, scenario2)
+    assert [(r["identifier"], r["copy"]) for r in query(late, "SELECT * FROM extra_students")] == [("grace@x.org", 3)]
+
+
+def test_late_student_new_copy_is_announced_with_its_pdf(work, tmp_path):
+    """"Make a new copy": a dialog says the copy was created, with a button to open its PDF."""
+    late = copy_exam(work, tmp_path)
+
+    async def scenario(user):
+        await user.open("/ident")
+        user.find(marker="late-student").click()
+        await user.should_see("Add a student for a late exam")
+        for marker, text in (("late-first_name", "Grace"), ("late-last_name", "Hopper"),
+                             ("late-identifier", "grace@x.org")):
+            user.find(marker=marker).elements.pop().set_value(text)
+        (choice,) = user.find(marker="late-choice").elements
+        choice.set_value("new")
+        user.find(marker="late-add").click()
+        from ocram.gui.common import STEP
+        for _ in range(240):
+            await asyncio.sleep(0.5)
+            if not STEP["running"] and STEP["name"] == "New copy":
+                break
+        assert not STEP["error"], STEP["error"]
+        await user.should_see("New copy created")
+        await user.should_see("A new copy (copy 4) was created for Grace Hopper.")
+        await user.should_see(marker="late-new-open")
+    run_gui(late, scenario)
+    assert [(r["identifier"], r["copy"]) for r in query(late, "SELECT * FROM extra_students")] == [("grace@x.org", 4)]
+
+
+def test_late_student_with_a_printed_copy_only_gets_the_reprint(work, tmp_path):
+    """A student picked from the class list who was printed with their name: the dialog says so and offers the
+    PDF of that copy, nothing else (no fields, no choices, no Add)."""
+    late = copy_exam(work, tmp_path)
+
+    async def scenario(user):
+        await user.open("/ident")
+        user.find(marker="late-student").click()
+        await user.should_see("Add a student for a late exam")
+        (pick,) = user.find(marker="late-pick").elements
+        identifier = next(iter(pick.options))
+        (late / "exam").mkdir(exist_ok=True)
+        (late / "exam" / "copies.csv").write_text(f"copy,first_name,last_name,identifier\n9,A,B,{identifier}\n",
+                                                  encoding="utf-8")
+        pick.set_value(identifier)
+        await user.should_see("A copy was created for this student (copy 9).")
+        await user.should_see(marker="late-open-copy")
+        await user.should_not_see(marker="late-add")
+        await user.should_not_see(marker="late-choice")
+        await user.should_see(marker="late-use-empty")   # only here: an empty copy for a student with a printed copy
+        pick.set_value(None)   # cleared: the usual dialog again, and the fields empty
+        await user.should_see(marker="late-add")
+        assert all(user.find(marker=f"late-{f}").elements.pop().value == ""
+                   for f in ("first_name", "last_name", "identifier"))
+        await user.should_not_see(marker="late-use-empty")
+        pick.set_value(identifier)
+        user.find(marker="late-use-empty").click()
+        from ocram.gui.common import STEP
+        for _ in range(240):   # the empty copy is read at once (no model): wait for it
+            await asyncio.sleep(0.5)
+            if not STEP["running"] and STEP["name"] == "Empty copy":
+                break
+        assert not STEP["error"], STEP["error"]
+        await user.should_see("Added later (1)")   # its copy was read and confirmed for the student
+        await user.should_not_see(marker=f"late-{identifier}")   # the badge goes: the copy's card takes its place
+    run_gui(late, scenario)
+    (row,) = query(late, "SELECT * FROM extra_students")
+    assert row["copy"] and row["added_sha"]
+    assert (late.parent.parent / "scans" / f"added_copy_{row['copy']}.pdf").exists()
+    pages = query(late, f"SELECT page FROM pages WHERE copy = {row['copy']}")
+    assert len(pages) == 7   # the exam's pages (the test exam has seven)
+    (sheet,) = query(late, f"SELECT * FROM sheets WHERE copy = {row['copy']}")
+    assert (sheet["identifier"], sheet["status"]) == (row["identifier"], "confirmed")
+
+
+def test_added_later_group_after_the_confirmed(work, tmp_path):
+    """The copy of a student added for a late exam (their empty or new copy, scanned) is listed in its own group
+    after the confirmed ones, not among them."""
+    late = copy_exam(work, tmp_path)
+    s = Store(late)
+    copy = s.copies()[0]
+    who = g.sheet(s, copy)["identifier"]
+    with s.db:
+        s.db.execute("INSERT INTO extra_students (identifier, first_name, last_name, copy) VALUES (?, 'A', 'B', ?)",
+                     (who, copy))
+    n_confirmed = s.db.execute("SELECT COUNT(*) FROM sheets WHERE status = 'confirmed'").fetchone()[0]
+    s.close()
+
+    async def scenario(user):
+        await user.open("/ident")
+        user.find(kind=ui.toggle).elements.pop().set_value("all")
+        await asyncio.sleep(0.3)
+        await user.should_see("Added later (1)")
+        await user.should_see(f"Confirmed ({n_confirmed - 1})")
+    run_gui(late, scenario)
+
+
 def test_typed_students_without_class_list(work, tmp_path):
     """No class list: the Identification tab has fields filled with the model's reading; a
     student is confirmed with or without an ID."""

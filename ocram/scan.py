@@ -51,8 +51,10 @@ class Summary:
     copies: dict[int, set[int]] = field(default_factory=dict)
 
 
-def process_image(store: Store, layout: Layout, file_id: int, idx: int, gray) -> str:
-    """Align, identify and record one scanned image; returns its status."""
+def process_image(store: Store, layout: Layout, file_id: int, idx: int, gray, copy_of_file: int | None = None) -> str:
+    """Align, identify and record one scanned image; returns its status. `copy_of_file`: the file is an empty
+    copy added for a student (`extrastudents.use_empty_copy`): it has no QR code, its images are the pages
+    1, 2... of that copy."""
     work = store.work
     alignment = align(gray, layout)
     if alignment is None:
@@ -75,8 +77,11 @@ def process_image(store: Store, layout: Layout, file_id: int, idx: int, gray) ->
     elif alignment.error_mm > MAX_WARP_ERROR_MM:
         scan_problem = f"the corner markers don't line up ({alignment.error_mm:.1f} mm): paper not flat?"
 
-    text = read_qr(aligned, layout)
-    copy, page, problem = check_code(text, layout)
+    if copy_of_file is not None and idx < layout.n_pages:
+        text, copy, page, problem = None, copy_of_file, idx + 1, None
+    else:
+        text = read_qr(aligned, layout)
+        copy, page, problem = check_code(text, layout)
     if copy is not None:
         image = f"pages/c{copy:03d}-p{page:02d}.png"
         if store.image_taken(image):  # duplicate scan of the same page
@@ -151,10 +156,11 @@ def run_scan(layout: Layout, work: Path, inputs: list[Path], dpi: int = 300,
         for path, sha in todo:
             summary.files += 1
             file_id = store.start_file(path, sha)
+            added = store.db.execute("SELECT copy FROM extra_students WHERE added_sha = ?", (sha,)).fetchone()
             n = 0
             for idx, gray in enumerate(read_images(path, dpi)):
                 n += 1
-                status = process_image(store, layout, file_id, idx, gray)
+                status = process_image(store, layout, file_id, idx, gray, added["copy"] if added else None)
                 summary.images += 1
                 summary.blank += status == "blank"
                 summary.flagged += status == "flagged"

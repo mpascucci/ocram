@@ -107,10 +107,10 @@ EXPORTED = ("SELECT * FROM items", "SELECT * FROM students", "SELECT * FROM shee
             "SELECT * FROM comments", "SELECT * FROM answers_done", "SELECT * FROM bubbles",
             "SELECT DISTINCT copy, question, part FROM crops", "SELECT * FROM handwriting",
             "SELECT * FROM grade_overrides", "SELECT * FROM manual_scores", "SELECT * FROM absent_sheets",
-            "SELECT * FROM score_overrides")
+            "SELECT * FROM score_overrides", "SELECT * FROM extra_students")
 # a table added after exams were exported: left out of the fingerprint while empty, so an export made before it
 # existed doesn't show as "changed" (it changes with the first score typed)
-LEFT_OUT_EMPTY = ("SELECT * FROM score_overrides",)
+LEFT_OUT_EMPTY = ("SELECT * FROM score_overrides", "SELECT * FROM extra_students")
 
 
 # the Export tab's choices (gui.toml), in the fingerprint's options with the grading (grades.SPEC_KEYS)

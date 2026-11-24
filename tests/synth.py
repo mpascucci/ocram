@@ -259,6 +259,8 @@ def main() -> None:
                         "(default: all but the last, whose student writes it by hand)")
     parser.add_argument("--no-class-list", action="store_true", help="no class list (and no printed names): "
                         "the students write their names, the corrector types them in the Identification tab")
+    parser.add_argument("--unused", type=int, default=0, help="the last copies printed but never scanned "
+                        "(students who didn't come): a folder to try the late students of Identification")
     parser.add_argument("--layout", help="an exam already built (its layout file) instead of the template")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--graded", action="store_true", help="also read the scans and grade them at random "
@@ -297,7 +299,7 @@ def main() -> None:
     rng = np.random.default_rng(args.seed)
     missing = (min(2, args.copies), 2)
     upside = (1, min(3, layout.n_pages))
-    scans = make_fake_scans(layout, filled, args.copies, rng, missing={missing},
+    scans = make_fake_scans(layout, filled, args.copies - min(args.unused, args.copies - 1), rng, missing={missing},
                             upside_down={upside}, blanks=1, extra_writing=1, scribble=False)
     order = rng.permutation(len(scans))
     for n, i in enumerate(order):
@@ -308,7 +310,8 @@ def main() -> None:
           f"{named} with the name printed: build/copies.csv)\n"
           f"  filled.pdf  the copies filled in by fake students (handwriting fonts; "
           f"{args.copies - named} with the name written by hand)\n"
-          f"  scans/      {len(scans)} fake scans (copy {missing[0]} page {missing[1]} missing, copy {upside[0]} "
+          f"  scans/      {len(scans)} fake scans (the last {min(args.unused, args.copies - 1)} copies not scanned, "
+          f"copy {missing[0]} page {missing[1]} missing, copy {upside[0]} "
           f"page {upside[1]} upside down, 1 blank, 1 page of extra writing)\n"
           f"  {CLASS_LIST}  {len(students)} students (2 without a sheet; one with an email outside the university domain)\n"
           f"  truth.json  who wrote which copy, and their multiple-choice answers")

@@ -25,6 +25,10 @@ class Store:
         self.db.executescript(SCHEMA)
         self.db.executescript(SCHEMA_READ)
         self.db.executescript(SCHEMA_GRADE)
+        # TEMPORARY: extra_students made on 2026-11-24 before its added_sha column (test folders only); remove with the others
+        if "added_sha" not in {r["name"] for r in self.db.execute("PRAGMA table_info(extra_students)")}:
+            self.db.execute("ALTER TABLE extra_students ADD COLUMN added_sha TEXT")
+            self.db.commit()
 
     def close(self) -> None:
         self.db.close()

@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from . import extrastudents
 from .bubbles import auto_marks, read_sheet
 from .crops import SEPARATE, answer_crops, cut
 from .footer import PROMPT as FOOTER_PROMPT, SCHEMA as FOOTER_SCHEMA, read_footers, unread
@@ -330,6 +331,7 @@ def run_read(layout: Layout, work: Path, students: list[Student] | None, *, sour
             save_roster(store, students)
             if printed:
                 summary.printed = apply_printed(store, printed, students)
+        summary.printed += extrastudents.sync(store)   # the students added for a late exam stay, and their new copies are confirmed
         log("  bubbles...")
         read_bubbles(store, layout, ref, summary, progress, thresholds, reset=True, only_new=not reread_all)
         log("  answer crops...")

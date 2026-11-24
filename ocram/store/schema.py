@@ -57,6 +57,18 @@ CREATE TABLE IF NOT EXISTS students (
     last_name  TEXT NOT NULL,
     row        INTEGER
 );
+CREATE TABLE IF NOT EXISTS extra_students (  -- a student added in Identification for a late exam (ocram/extrastudents.py); kept when the class list is read again
+    identifier TEXT PRIMARY KEY,
+    first_name TEXT NOT NULL,
+    last_name  TEXT NOT NULL,
+    copy       INTEGER,                  -- the copy printed for them afterwards, confirmed for them when scanned (NULL: none made)
+    added_sha  TEXT                      -- sha256 of their empty copy in scans/ (no QR code: Read gives its pages this copy number); NULL: a printed copy
+);
+CREATE TABLE IF NOT EXISTS made_copies (  -- a copy made in Identification for a late student (ocram/extrastudents.py); kept if the student is removed, so the copy can be given to another
+    copy INTEGER PRIMARY KEY,
+    pdf  TEXT NOT NULL,                  -- its PDF, relative to the exam folder
+    name TEXT NOT NULL                   -- the name printed on it ("Last, First")
+);
 CREATE TABLE IF NOT EXISTS items (
     question TEXT NOT NULL,
     part     TEXT NOT NULL,              -- '' for a question without parts
