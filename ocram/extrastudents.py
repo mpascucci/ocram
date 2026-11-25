@@ -19,7 +19,7 @@ from typing import Callable
 
 import pymupdf
 
-from . import printconfig, snapshot
+from . import printconfig, snapshot, stats
 from .examfolder import EXPORT, ensure_password_key
 from .layout import Layout
 from .printing import make_print_pdf, stamp_footer
@@ -125,9 +125,11 @@ def printed_copy_of(store: Store, identifier: str) -> int | None:
 
 
 def next_copy(store: Store, folder: Path) -> int:
-    """The next free copy number: above every copy printed, scanned or made for an extra student."""
+    """The next free copy number: above every copy printed, scanned, made for an extra student, or held by a
+    confirmed sheet never scanned (an absent student's, `set_absent_without_scan`)."""
     made = [r["copy"] for r in store.db.execute("SELECT copy FROM extra_students WHERE copy IS NOT NULL")]
     made += [r["copy"] for r in store.db.execute("SELECT copy FROM made_copies")]
+    made += [r["copy"] for r in store.db.execute("SELECT copy FROM sheets WHERE status = 'confirmed'")]
     return max([printed_count(folder), *store.copies(), *made]) + 1
 
 
@@ -142,6 +144,62 @@ def unused_copies(store: Store, folder: Path) -> list[tuple[int, str]]:
     made = {r["copy"]: r["name"] for r in store.db.execute("SELECT copy, name FROM made_copies")}
     # the copies made here come after the printed ones; kept when their student is removed, to be given to another
     return [(c, names.get(c) or made.get(c, "")) for c in [*range(1, n + 1), *sorted(made)] if c not in taken]
+
+
+def absent_without_scan(store: Store) -> dict[str, int]:
+    """{identifier: copy} of the students marked absent on a copy never scanned (`set_absent_without_scan`)."""
+    scanned = set(store.copies())
+    return {r["identifier"]: r["copy"] for r in store.db.execute(
+        """SELECT s.copy, s.identifier FROM sheets s JOIN absent_sheets a ON a.copy = s.copy
+           WHERE s.status = 'confirmed' AND s.identifier IS NOT NULL""") if r["copy"] not in scanned}
+
+
+def absent_copy_for(store: Store, folder: Path, identifier: str) -> int:
+    """The copy that carries the absence of a student with no scanned copy: the one already holding it, else the
+    copy printed with their name or made for them, else the lowest unused copy printed without a name, else the
+    next free number (no PDF: the number only)."""
+    held = absent_without_scan(store).get(identifier)
+    if held is not None:
+        return held
+    scanned = set(store.copies())
+    made = store.db.execute("SELECT copy FROM extra_students WHERE identifier = ? AND copy IS NOT NULL",
+                            (identifier,)).fetchone()
+    own = made["copy"] if made else printed_copy_of(store, identifier)
+    if own is not None and own not in scanned:
+        return own
+    blank = [c for c, name in unused_copies(store, folder) if not name]
+    return min(blank) if blank else next_copy(store, folder)
+
+
+def set_absent_without_scan(store: Store, folder: Path, identifier: str, on: bool) -> int | None:
+    """A student with no scanned copy was absent (Identification, "Without a scanned copy"): a copy
+    (`absent_copy_for`) is confirmed for them and marked absent, so Results, the scores export and Aggregate give
+    them 0% like any absent student. Not a confirmation of the model's reading: only the "absent" event is
+    recorded in the grading statistics. Off: both rows go, the copy is free again. Returns the copy (None if
+    off and there was none). ValueError if the copy has another confirmed student or was scanned meanwhile."""
+    if not on:
+        copy = absent_without_scan(store).get(identifier)
+        if copy is None:
+            return None
+        with store.db:
+            store.db.execute("DELETE FROM absent_sheets WHERE copy = ?", (copy,))
+            store.db.execute("DELETE FROM sheets WHERE copy = ?", (copy,))
+        stats.record(store, "absent", copy, on=False)
+        return copy
+    copy = absent_copy_for(store, folder, identifier)
+    if copy in store.copies():
+        raise ValueError(f"copy {copy} was scanned: mark the student absent on its card")
+    other = store.db.execute("SELECT identifier FROM sheets WHERE copy = ? AND status = 'confirmed'",
+                             (copy,)).fetchone()
+    if other and other["identifier"] != identifier:
+        raise ValueError(f"copy {copy} is confirmed for another student")
+    with store.db:
+        store.db.execute("""INSERT INTO sheets (copy, identifier, status) VALUES (?, ?, 'confirmed')
+                            ON CONFLICT (copy) DO UPDATE SET identifier = excluded.identifier, status = 'confirmed'""",
+                         (copy, identifier))
+        store.db.execute("INSERT OR IGNORE INTO absent_sheets VALUES (?)", (copy,))
+    stats.record(store, "absent", copy, on=True)
+    return copy
 
 
 def made_pdf(store: Store, folder: Path, copy: int) -> Path | None:

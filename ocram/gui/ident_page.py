@@ -288,7 +288,7 @@ def ident_page() -> None:
             ui.button(
                 "Add a student for a late exam",
                 icon="person_add",
-                on_click=late_dialog,
+                on_click=lambda: late_dialog(),   # not the bare function: NiceGUI would pass the event as `locked`
             ).props("flat dense no-caps").mark("late-student").tooltip(
                 "A student who sits the exam later: from the class list or typed in; then their copy"
             )
@@ -374,6 +374,80 @@ def ident_page() -> None:
                     ):
                         for copy in column:
                             sheet_card(store, copy, notes[copy], taken)
+        if listed:
+            without_scan(store, taken)
+
+    def without_scan(store, taken: dict) -> None:
+        """At the end of the page: the class list's students with no scanned copy, a card each, whatever the
+        filter. Absent (0%, on a copy of theirs, an unused one or the next number: `set_absent_without_scan`; they
+        stay here, so that it can be undone) or Make a copy (the late-student dialog, the student locked). The
+        students added for a late exam are not here: they are the chips of Added later."""
+        absent_ids = extrastudents.absent_without_scan(store)
+        extra_ids = {e["identifier"] for e in extrastudents.extras(store)}
+        rows = [
+            s for s in g.students(store)
+            if (s["identifier"] not in taken or s["identifier"] in absent_ids)
+            and s["identifier"] not in extra_ids
+        ]
+        if not rows:
+            return
+        with ui.row().classes("items-center gap-3 mt-3"):
+            ui.icon("circle", color="orange-9", size="xs")
+            ui.label(f"Without a scanned copy ({len(rows)})").classes(
+                "text-lg font-bold"
+            ).mark("without-scan")
+        with ui.element("div").classes("w-full flex flex-col lg:flex-row gap-2 items-start"):
+            for column in (rows[0::2], rows[1::2]):
+                with ui.column().classes("w-full gap-2 min-w-0 lg:flex-1"):
+                    for s in column:
+                        without_scan_card(s, absent_ids.get(s["identifier"]))
+
+    def without_scan_card(s, absent_copy: int | None) -> None:
+        """One student with no scanned copy: name and ID, the Absent switch, Make a copy."""
+        identifier = s["identifier"]
+        name = f"{s['first_name']} {s['last_name']}".strip()
+        shown_id = g.shown_identifier(identifier)
+        with ui.card().classes("w-full py-1"):
+            with ui.row().classes("w-full items-center gap-3 no-wrap"):
+                ui.icon(
+                    "person_off" if absent_copy is not None else "schedule",
+                    color="negative" if absent_copy is not None else "orange-9",
+                    size="sm",
+                )
+                label = name + (f" · {shown_id}" if shown_id else "")
+                ui.label(label).classes("truncate min-w-0").tooltip(label)
+                if absent_copy is not None:
+                    ui.label(f"absent · copy {absent_copy}").classes(
+                        "text-sm text-negative shrink-0 whitespace-nowrap"
+                    )
+                ui.space()
+                ui.switch(
+                    "Absent",
+                    value=absent_copy is not None,
+                    on_change=lambda e, identifier=identifier: absent_without_scan(identifier, e.value),
+                ).props("dense color=negative").classes("shrink-0").tooltip(
+                    "The student did not come: 0% in Results, the export and Aggregate, on their own copy, "
+                    "an unused one or the next number"
+                ).mark(f"absent-noscan-{identifier}")
+                make = ui.button(
+                    "Make a copy",
+                    icon="note_add",
+                    on_click=lambda identifier=identifier: late_dialog(locked=identifier),
+                ).props("flat dense no-caps no-wrap").classes("shrink-0").mark(f"make-copy-{identifier}")
+                if absent_copy is not None:
+                    make.disable()
+                    make.tooltip("Switch Absent off first")
+                else:
+                    make.tooltip("The student sits the exam later: a copy for them (the dialog of late students)")
+
+    def absent_without_scan(identifier: str, on: bool) -> None:
+        try:
+            extrastudents.set_absent_without_scan(
+                db(), CTX.work.parent.parent, identifier, on
+            )
+        except ValueError as e:   # only a refusal is announced: the card shows the copy used
+            ui.notify(str(e), type="warning")
+        students_changed()
 
     def unassigned_dialog(students: list) -> None:
         """The class list's students that no confirmed sheet belongs to (yet)."""
@@ -410,9 +484,10 @@ def ident_page() -> None:
             ui.notify(str(e), type="warning")
         students_changed()  # the students offered on every card
 
-    def late_dialog() -> None:
+    def late_dialog(locked: str | None = None) -> None:
         """A student who sits the exam later: picked from the class list or typed in (first name, last name and
-        ID, each a combo box with the names already known), then what to do about their copy.
+        ID, each a combo box with the names already known), then what to do about their copy. `locked`: a class
+        list student given by Make a copy (Without a scanned copy): picked, and the picker and fields not editable.
         """
         store = db()
         folder = CTX.work.parent.parent
@@ -638,6 +713,13 @@ def ident_page() -> None:
                     .props("color=positive")
                     .mark("late-add")
                 )
+            # Make a copy (Without a scanned copy): the student given, nothing to edit; after the buttons,
+            # whose visibility `picked` sets
+            if locked and listed and locked in by_id:
+                pick.set_value(locked)   # fills the fields (`picked`)
+                pick.disable()
+                for f in fields.values():
+                    f.disable()
         open_once(dialog)
 
     def start_new_copy(first: str, last: str, identifier: str, folder) -> None:

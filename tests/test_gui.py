@@ -443,6 +443,40 @@ def test_added_later_group_after_the_confirmed(work, tmp_path):
     run_gui(late, scenario)
 
 
+def test_students_without_a_scanned_copy(work, tmp_path):
+    """The class list's students with no scanned copy: a card each at the end of the page. Absent puts them at 0%
+    on a copy (here the unused copy 3) and keeps them in the list to undo; Make a copy opens the late-student
+    dialog with the student picked and nothing editable."""
+    late = copy_exam(work, tmp_path)
+    s = Store(late)   # copy 3 never scanned: its student has no copy
+    who = g.sheet(s, 3)["identifier"]
+    with s.db:
+        s.db.execute("DELETE FROM pages WHERE copy = 3")
+        s.db.execute("DELETE FROM sheets WHERE copy = 3")
+    s.close()
+
+    async def scenario(user):
+        await user.open("/ident")
+        await user.should_see(marker="without-scan")
+        user.find(marker=f"absent-noscan-{who}").elements.pop().set_value(True)
+        await asyncio.sleep(0.3)
+        await user.should_see("absent · copy 3")   # still listed, to undo
+        assert [r["copy"] for r in query(late, "SELECT copy FROM absent_sheets")] == [3]
+        from ocram.gui import scanread   # the Process panel counts the scanned copies only: not "-1 to confirm"
+        ident = {r[1]: r for r in scanread.process(tmp_path)}["Identified"]
+        assert ident[2] == "done" and ident[3] == "2 / 2 confirmed\n1 absent", ident
+        user.find(marker=f"absent-noscan-{who}").elements.pop().set_value(False)
+        await asyncio.sleep(0.3)
+        assert not query(late, "SELECT * FROM sheets WHERE copy = 3")
+        user.find(marker=f"make-copy-{who}").click()
+        await user.should_see("Add a student for a late exam")
+        (pick,) = user.find(marker="late-pick").elements
+        assert pick.value == who and not pick.enabled
+        assert all(not user.find(marker=f"late-{f}").elements.pop().enabled
+                   for f in ("first_name", "last_name", "identifier"))
+    run_gui(late, scenario)
+
+
 def test_typed_students_without_class_list(work, tmp_path):
     """No class list: the Identification tab has fields filled with the model's reading; a
     student is confirmed with or without an ID."""
@@ -1471,6 +1505,26 @@ def test_assign_unrecognised_page(work):
     (done,) = query(work, "SELECT * FROM flags WHERE resolved = 1 AND kind = 'unrecognised'")   # still listed
     assert done["message"].endswith("filed as copy 2 page 2")
     assert query(work, "SELECT * FROM crops WHERE copy = 2 AND page = 2")   # read at once: no Read needed
+
+
+def test_flags_wait_for_an_unfinished_read(work, tmp_path):
+    """A scan file not read yet (a Read interrupted, or a file added since): Flags shows only a card sending to
+    Scan and read, not the flags (its pages would all be missing); every file read: the flags."""
+    own = copy_exam(work, tmp_path)
+
+    async def scenario(user):
+        await user.open("/flags")
+        await user.should_see(marker="update-flags")
+        await user.should_not_see("Flags aren't shown yet")
+        import cv2
+        import numpy as np
+        (tmp_path / "scans").mkdir(exist_ok=True)
+        cv2.imwrite(str(tmp_path / "scans" / "zz_new.png"), np.full((40, 30), 255, np.uint8))
+        await user.open("/flags")
+        await user.should_see("Flags aren't shown yet")
+        await user.should_see("1 scan file not read yet: finish the Read first (Scan and read).")
+        await user.should_not_see(marker="update-flags")
+    run_gui(own, scenario)
 
 
 def test_resolve_duplicate_and_scan_problem(work, tmp_path):

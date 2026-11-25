@@ -297,6 +297,13 @@ class Store:
             """SELECT a.copy FROM absent_sheets a JOIN sheets s ON s.copy = a.copy
                WHERE s.status = 'confirmed' ORDER BY a.copy""")]
 
+    def added_copies(self) -> set[int]:
+        """The empty copies made for a late student (`extrastudents.use_empty_copy`: no paper answers, graded
+        question by question): marked "ADDED" in Results and "added copy" in the scores export. A new numbered
+        copy printed for a late student (`new_copy_pdf`) is a real scan and is not one of them."""
+        return {r[0] for r in self.db.execute(
+            "SELECT copy FROM extra_students WHERE added_sha IS NOT NULL AND copy IS NOT NULL")}
+
     def graded_copies(self) -> list[int]:
         """The copies that count (grading, statistics): `copies()` without the sheets the corrector
         marked unassigned (blank, or belonging to nobody), which are left out as if they did not

@@ -78,6 +78,7 @@ def test_new_copy_has_the_next_number_and_is_confirmed_when_scanned(exam):
     sheet = store.db.execute("SELECT * FROM sheets WHERE copy = 4").fetchone()
     assert (sheet["identifier"], sheet["status"]) == ("grace@x.org", "confirmed")
     assert ex.sync(store) == 0   # a decision taken is kept
+    assert store.added_copies() == set()   # a printed copy with real answers: not marked ADDED
 
 
 def test_sync_puts_the_students_back_after_the_class_list_is_read(exam):
@@ -125,6 +126,41 @@ def test_empty_copy_is_read_as_the_students_copy(exam):
         (4, "grace@x.org"), (5, "alan@x.org")}
     with pytest.raises(ValueError, match="already made"):
         ex.use_empty_copy(store, folder, layout, "Grace", "Hopper", "grace@x.org")
+    # marked as such in the scores export (Results: the "added" row flag, test_gui)
+    assert store.added_copies() == {4, 5}
+    import csv
+    from ocram.export import export_scores
+    export_scores(store, folder / "export" / "scores.csv")
+    with open(folder / "export" / "scores.csv", newline="", encoding="utf-8-sig") as f:
+        shown = {r["copy"]: r["identification"] for r in csv.DictReader(f) if r["copy"]}
+    assert shown == {"4": "added copy", "5": "added copy"}
+
+
+def test_absent_without_a_scanned_copy(exam):
+    """Absent with no scan: the student's own printed copy, else the lowest unused unnamed copy, else the next
+    number; 0% in the scores export; off frees the copy; next_copy skips a number held this way."""
+    import csv
+    from ocram.export import export_scores
+    folder, layout, store = exam
+    with store.db:
+        store.db.executemany("INSERT INTO students VALUES (?, ?, ?, ?)", [
+            ("ada@x.org", "Ada", "Lovelace", 1), ("b@x.org", "Bob", "B", 2), ("c@x.org", "Cy", "C", 3),
+            ("d@x.org", "Di", "D", 4)])
+    assert ex.set_absent_without_scan(store, folder, "ada@x.org", True) == 1   # printed with her name
+    assert ex.set_absent_without_scan(store, folder, "b@x.org", True) == 2     # the lowest unnamed unused
+    assert ex.set_absent_without_scan(store, folder, "c@x.org", True) == 3
+    assert ex.set_absent_without_scan(store, folder, "d@x.org", True) == 4     # none left: the next number
+    assert ex.set_absent_without_scan(store, folder, "d@x.org", True) == 4     # again: the same copy
+    assert ex.absent_without_scan(store) == {"ada@x.org": 1, "b@x.org": 2, "c@x.org": 3, "d@x.org": 4}
+    assert ex.next_copy(store, folder) == 5 and store.absent_copies() == [1, 2, 3, 4]
+    export_scores(store, folder / "export" / "scores.csv")
+    with open(folder / "export" / "scores.csv", newline="", encoding="utf-8-sig") as f:
+        rows = {r["copy"]: (r["identification"], r["percent"]) for r in csv.DictReader(f) if r["copy"]}
+    assert rows["4"] == ("absent", "0.00")
+    assert ex.set_absent_without_scan(store, folder, "b@x.org", False) == 2
+    assert not store.db.execute("SELECT 1 FROM sheets WHERE copy = 2").fetchone()
+    assert [c for c, _ in ex.unused_copies(store, folder)] == [2]   # free again
+    assert ex.set_absent_without_scan(store, folder, "b@x.org", False) is None
 
 
 def test_printed_copy_of_a_student(exam):

@@ -9,8 +9,10 @@ from .. import stats
 from ..store import WARNINGS
 from . import theme
 from .common import open_once, open_path
-from .app import CTX, db, header, need_work
+from ..examfolder import exam_folder_of
+from .app import blocked_card, CTX, db, header, need_work
 from .page_helpers import assign_dialog, read_note, read_now, thumbnail
+from .scanread import read_unfinished
 
 
 # name and one-line explanation of each kind of flag (ocram/store.py, recompute_page_flags)
@@ -28,6 +30,12 @@ def flags_page() -> None:
     theme.apply("correct")
     header("Flags")
     if not need_work():
+        return
+    # an unfinished Read (interrupted, or files added since): the pages not read would all show as missing
+    why = read_unfinished(db(), exam_folder_of(CTX.work))
+    if why:
+        blocked_card("flag", "Flags aren't shown yet", f"{why}: finish the Read first (Scan and read).",
+                     "Go to Scan and read", "/scan")
         return
     ui.label("This page displays possible problems with the scanned pages. A flag to resolve stays open until its cause is gone or you resolve "
              "it; resolved flags stay listed, and can be changed. Warnings go away only with a new scan "

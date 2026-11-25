@@ -33,6 +33,7 @@ def export_scores(store: Store, path: Path, id_label: str = DEFAULT_LABEL, lette
     taken = set()
     percents = {}
     per_item: dict[str, list[float]] = {i.key: [] for i in items}   # each answer's points, % of its weight
+    added = store.added_copies()
     for copy in store.graded_copies():
         sh = g.sheet(store, copy)
         st = g.student(store, sh["identifier"]) if sh else None
@@ -47,7 +48,8 @@ def export_scores(store: Store, path: Path, id_label: str = DEFAULT_LABEL, lette
             warnings.append(f"copy {copy}: identification not confirmed ({status})")
         if score.to_grade:
             warnings.append(f"copy {copy}: {score.to_grade} answer(s) not graded yet")
-        rows.append([copy, status, st["first_name"] if st else "", st["last_name"] if st else "",
+        shown = "added copy" if status == "confirmed" and copy in added else status   # an empty copy, no paper
+        rows.append([copy, shown, st["first_name"] if st else "", st["last_name"] if st else "",
                      g.shown_identifier(st["identifier"]) if st else ""] + [_fmt(score.items[i.key]) for i in items]
                     + [_fmt(score.raw), _fmt(score.total_weight), f"{score.percent:.2f}"]
                     + ([letters.get(copy, "")] if column else []) + [score.to_grade])

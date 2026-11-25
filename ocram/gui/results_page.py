@@ -279,6 +279,7 @@ def results_page() -> None:
         known = {c["value"] for c in choices}
 
         rows = []
+        added = store.added_copies()   # empty copies of late students: an "ADDED" badge by the name
         for c in copies + absent:
             s = sheets[c]
             st = g.student(store, s["identifier"]) if s else None
@@ -291,7 +292,7 @@ def results_page() -> None:
                                                     scores[c].calculated_graded_percent)
             rows.append({"copy": c, "name": st["last_name"] if st else "", "first_name": st["first_name"] if st else "",
                          "graded": graded_text,   # of the exam's questions
-                         "incomplete": incomplete, "absent": c in absent_scores,
+                         "incomplete": incomplete, "absent": c in absent_scores, "added": c in added,
                          "score": round(percent, 1),   # the calculated one; the typed one beside it
                          "score_override": scores[c].override if c in scores and scores[c].override is not None else "",
                          "grade": letters.get(c, ""),
@@ -309,8 +310,12 @@ def results_page() -> None:
                  rows=rows, row_key="copy",
                  pagination={"rowsPerPage": 50, "sortBy": "score", "descending": True}) \
             .classes("w-full omr-striped").props("dense flat bordered")
-        for k in ("name", "first_name"):   # cut with an ellipsis, the whole name as a tooltip
-            table.add_slot(f"body-cell-{k}", """<q-td :props="props" :title="props.value">{{ props.value }}</q-td>""")
+        # cut with an ellipsis, the whole name as a tooltip
+        table.add_slot("body-cell-first_name", """<q-td :props="props" :title="props.value">{{ props.value }}</q-td>""")
+        # the last name, with "ADDED" for the empty copy of a late student (no paper answers)
+        table.add_slot("body-cell-name", """<q-td :props="props" :title="props.value">{{ props.value }}
+            <q-badge v-if="props.row.added" outline color="grey-7" label="ADDED" class="q-ml-xs omr-added-badge"
+              title="ADDED copy: an empty copy for a late student, graded question by question"/></q-td>""")
         table.add_slot("body-cell-score","""<q-td :props="props">{{ props.value.toFixed(1) }}%</q-td>""")
         table.add_slot("body-cell-grade", """<q-td :props="props" class="text-bold" :style="{color: props.row.color}">
             {{ props.value }}</q-td>""")

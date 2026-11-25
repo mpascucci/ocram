@@ -25,7 +25,7 @@ from . import app as A, grading_scale, page_helpers, theme
 from .settings import NO_IDENT_MODEL, ident_fallback, ident_timeouts
 from .. import grading as g, snapshot, stats
 from .common import (ROSTER_EXT, check_folder, class_list_dialog, open_once, open_path, pick_path, process_rows,
-                     run_step, scan_files, step_dialog)
+                     run_step, scan_files, step_dialog, STEP)
 from ..export import FORMATS, export_state, html_export_state
 from ..export.htmlexport import HTML_DIR
 from ..examfolder import CLASS_LIST, EXPORT, config as exam_config, exam_source, items_file, \
@@ -130,6 +130,15 @@ def new_files(store: Store, files: list[Path]) -> int:
     return new
 
 
+def read_unfinished(store: Store, folder: Path) -> str:
+    """Why the flags can't be shown yet: Read is running, or files of scans/ are not read (a Read interrupted, or
+    files added since: their pages would show as missing). "" once every file is read."""
+    if STEP["running"] and STEP["name"] == "Read":
+        return "Read is running"
+    new = new_files(store, scan_files(folder / "scans"))
+    return f"{new} scan file{'s' * (new > 1)} not read yet" if new else ""
+
+
 def next_step(folder: Path) -> tuple[str, str] | None:
     """After Read, the page to go on with: Flags (to resolve), else Identification, else Grading,
     as (label, page); None before Read or once all three are done."""
@@ -169,7 +178,11 @@ def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | str | 
         new = new_files(store, files)
         copies = len(store.copies())
         try:
-            confirmed = store.db.execute("SELECT COUNT(*) FROM sheets WHERE status IN ('confirmed', 'unassigned')").fetchone()[0]
+            # of the scanned copies only: an absent student with no scan holds a confirmed sheet of a copy never
+            # scanned (extrastudents.set_absent_without_scan), which is not one to confirm
+            scanned = set(store.copies())
+            confirmed = sum(1 for r in store.db.execute(
+                "SELECT copy FROM sheets WHERE status IN ('confirmed', 'unassigned')") if r["copy"] in scanned)
         except Exception:   # scanned, not read yet
             confirmed = 0
         try:
