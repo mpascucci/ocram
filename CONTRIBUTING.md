@@ -1,0 +1,50 @@
+# Contributing to OCRAM
+
+Thank you for your interest. OCRAM is meant to grow into a project of its community of teachers: bug reports, ideas, documentation and code are all welcome.
+
+## Never share student data
+
+Before anything else: **do not attach real scans, class lists, results, snapshots or exports** to an issue or a pull request, even partially or blurred. They contain personal data about students. To show a problem, reproduce it on the demo folder (below) or on a blank exam you filled in yourself, and describe the rest in words.
+
+## Reporting a bug or proposing an idea
+
+Open an issue on GitHub. For a bug, say:
+
+- what you did, what you expected and what happened (the error message or the terminal output, if any);
+- your system (Windows, macOS, Linux), Python version and OCRAM version or commit;
+- for reading problems: the printer and scanner, the scan settings (resolution, colour), and whether the calibration was done;
+- for the offline AI features: the Ollama version and the models chosen in Settings.
+
+## Setting up for development
+
+```sh
+git clone https://github.com/mpascucci/ocram.git && cd ocram
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -e ".[test]"
+pytest
+```
+
+The tests don't need Ollama: they use fakes of the models. `python tests/synth.py --out <new folder>` makes a demo working folder with fake filled-in scans, to try a change in the app (`ocram gui`). `python dev_gui.py gui` runs the app and reloads it when the code changes.
+
+## The rules of the project
+
+A pull request must keep these:
+
+- **Offline only.** OCRAM handles student data and never uses the network, except Ollama on the same computer (`localhost` only). No dependency with telemetry or network clients: check a new or upgraded package's own requirements; `tests/test_offline.py` fails if one is loaded. (PyMuPDF stays below version 2 for this reason.)
+- **Student data stays out of the repository**, tests included: tests make their own data (`tests/data/`, `tests/synth.py`).
+- **Working folders and snapshots must keep opening.** Names written into them (files, keys, the `omr` names such as `build/omr.typ`, `.omr.csv` and the Typst labels `<omr>`) are read back by later versions: don't rename them without reading the old form too.
+- **Names of the three PDFs**, in the code, the app and the docs: the *proof-reading exam PDF*, the *solutions PDF* and the *exam copies PDF*.
+- **Long work shows a progress bar** in the app, not just a spinner.
+- **Tests**: add or update tests with each change, and run the whole suite before opening the pull request.
+- **Docs**: update the README, [`docs/`](docs/) and [Writing an exam](ocram/docs/writing-exams.md) when behaviour changes.
+
+Before a large change (a new data format, a change to the working folder, a new dependency), open an issue to discuss it first.
+
+## AI-assisted contributions
+
+OCRAM itself was developed with an AI coding assistant (see [DISCLAIMER.md](DISCLAIMER.md)). AI-assisted contributions are welcome on the same terms: you understand, review and test what you submit, and you say in the pull request which tools you used.
+
+## Licence
+
+OCRAM is released under the GNU Affero General Public License, version 3 or later ([`LICENSE`](LICENSE)). By contributing, you agree that your contribution is released under the same licence.

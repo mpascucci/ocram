@@ -36,7 +36,7 @@ Related tools: [Auto Multiple Choice](https://www.auto-multiple-choice.net/) (La
 Requirements: Python 3.11+ (Typst, which builds the exams, is installed with the package), and, for the offline AI features, [Ollama](https://ollama.com) with a vision model (see [Offline AI features](#offline-ai-features)).
 
 ```sh
-git clone <repository URL> ocram && cd ocram
+git clone https://github.com/mpascucci/ocram.git && cd ocram
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install .
@@ -101,7 +101,11 @@ Scans, class lists and results contain student data. OCRAM keeps all of it in th
 
 ## AI disclosure
 
-This software was written with an AI coding assistant (Claude Code, Anthropic), directed by the author: the design decisions, recorded in [`plan/`](https://github.com/mpascucci/ocram/tree/development-history/plan), and the testing on real prints and scans are the author's.
+This software was written with an AI coding assistant (Claude Code, Anthropic), directed by the author: the design decisions, recorded in [`plan/`](https://github.com/mpascucci/ocram/tree/development-history/plan), and the testing on real prints and scans are the author's. Details, and your responsibility for the grades and the student data: [DISCLAIMER.md](DISCLAIMER.md).
+
+## Contributing
+
+Bug reports, ideas and code are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Never attach real student data to an issue.
 
 ## Credits
 
