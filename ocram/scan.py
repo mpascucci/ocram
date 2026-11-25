@@ -26,15 +26,14 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 
 
 def check_data_location(path: Path, what: str, allow_synced: bool, warn: Callable[[str], None]) -> None:
-    """Student data must not live in the project folder, and should not be synced
-    (plan/student-data.md)."""
+    """Student data must not live in the project folder, and should not be synced."""
     path = path.resolve()
     if path == PROJECT_DIR or PROJECT_DIR in path.parents:
         raise SystemExit(f"error: the {what} ({path}) is inside the project folder; "
-                         "student data must be kept elsewhere (see plan/student-data.md)")
+                         "student data must be kept elsewhere")
     if not allow_synced and any(part.lower().startswith("onedrive") for part in path.parts):
         warn(f"warning: the {what} ({path}) is in a OneDrive folder, which is synced to the cloud "
-             "(see plan/student-data.md; --allow-synced silences this)")
+             "(--allow-synced silences this)")
 
 
 @dataclass

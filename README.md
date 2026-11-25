@@ -92,7 +92,8 @@ Details: [Workflow](docs/workflow.md).
 
 - [Workflow](docs/workflow.md): the working folder and each step, from calibration to export.
 - [Writing an exam](ocram/docs/writing-exams.md): the Typst functions, grading, answer space, building.
-- [Design notes](plan/optical_reading.md): how the layout, image processing, reading and apps were designed, and the decisions taken.
+- [Student data](docs/student-data.md): where OCRAM keeps it, where to keep working folders, what stays on your computer.
+- [Design notes](https://github.com/mpascucci/ocram/blob/development-history/plan/optical_reading.md): how the layout, image processing, reading and apps were designed, and the decisions taken.
 
 ## Privacy
 
@@ -100,7 +101,7 @@ Scans, class lists and results contain student data. OCRAM keeps all of it in th
 
 ## AI disclosure
 
-This software was written with an AI coding assistant (Claude Code, Anthropic), directed by the author: the design decisions, recorded in [`plan/`](plan/), and the testing on real prints and scans are the author's.
+This software was written with an AI coding assistant (Claude Code, Anthropic), directed by the author: the design decisions, recorded in [`plan/`](https://github.com/mpascucci/ocram/tree/development-history/plan), and the testing on real prints and scans are the author's.
 
 ## Credits
 
