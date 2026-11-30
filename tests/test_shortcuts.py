@@ -129,6 +129,63 @@ def test_closing_the_window_stops_the_app(monkeypatch):
     assert stopped == [1]
 
 
+def test_idle_stop_waits_for_a_page_then_its_absence():
+    """Not idle before the first page connects (the window still opening); idle `grace` seconds after the last
+    page goes; a page coming back (a reload, the tablet) starts the count again."""
+    pages = [False]
+    idle = appwindow.IdleStop(lambda: pages[0], grace=10)
+    assert not idle.due(0) and not idle.due(100)     # no page yet: never idle
+    pages[0] = True
+    assert not idle.due(101)
+    pages[0] = False
+    assert not idle.due(102) and not idle.due(111)   # gone at 102: 9 s
+    pages[0] = True
+    assert not idle.due(111.5)                       # back (a reload): the count starts again
+    pages[0] = False
+    assert not idle.due(112) and idle.due(122)
+
+
+def test_stop_when_idle_calls_on_idle(monkeypatch):
+    """The startup coroutine: polls until the app has had no page for `grace`, then stops it once."""
+    import asyncio
+    states = iter([False, True, True, False, False, False])
+    clock = iter(range(100))
+    monkeypatch.setattr(appwindow.time, "monotonic", lambda: next(clock))
+    stopped = []
+    idle = appwindow.IdleStop(lambda: next(states), grace=2)
+    asyncio.run(appwindow.stop_when_idle(lambda: stopped.append(1), idle, every=0))
+    assert stopped == [1]
+
+
+def test_a_page_being_built_counts_as_there(monkeypatch):
+    """While the window moves to a slow page, the old one has gone and the new one isn't connected yet: the new
+    one (made, never connected) keeps the app from stopping; a page closed after connecting doesn't."""
+    from types import SimpleNamespace as Page
+    monkeypatch.setattr(appwindow, "_ever_connected", set())
+    old = Page(id="old", has_socket_connection=True)
+    appwindow.note_connected(old)
+    assert appwindow.any_page_connected([old])
+    old.has_socket_connection = False                      # closed, or left for another page
+    assert not appwindow.any_page_connected([old])
+    new = Page(id="new", has_socket_connection=False)      # the next page, still being built
+    assert appwindow.any_page_connected([old, new])
+    appwindow.note_connected(new)                          # it connected, then the window closed
+    assert not appwindow.any_page_connected([old, new])
+
+
+def test_close_window_quits_a_browser_left_running(monkeypatch):
+    """When the app stops, the window's browser still running (the Mac, in the Dock) is quit; one already gone
+    (Windows, Linux) is left alone."""
+    import subprocess
+    browser = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    monkeypatch.setattr(appwindow, "_window", browser)
+    appwindow.close_window()
+    assert browser.poll() is not None
+    appwindow.close_window()                       # already gone: nothing to do
+    monkeypatch.setattr(appwindow, "_window", None)
+    appwindow.close_window()                       # no window started (default browser's tab)
+
+
 def test_shortcuts_command(monkeypatch, tmp_path, capsys):
     from ocram.__main__ import main
     made = [tmp_path / "OCRam.lnk"]

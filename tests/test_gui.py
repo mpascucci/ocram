@@ -510,7 +510,9 @@ def test_typed_students_without_class_list(work, tmp_path):
     assert (row["status"], row["identifier"], row["first_name"]) == ("confirmed", "copy:1", "Ana")
 
 
-def test_grading_clicks(work):
+def test_grading_clicks(work, tmp_path):
+    work = copy_exam(work, tmp_path)   # its own copy, students confirmed: doesn't depend on the order of the tests
+
     async def scenario(user):
         await user.open("/grade?item=2&copy=2")
         await user.should_see("Copy 2")
@@ -737,7 +739,8 @@ def test_grading_manual_score(work, tmp_path):
     assert not query(folder, "SELECT * FROM manual_scores")
 
 
-def test_grading_tablet_view(work):
+def test_grading_tablet_view(work, tmp_path):
+    work = copy_exam(work, tmp_path)   # its own copy, students confirmed: doesn't depend on the order of the tests
     sql = "SELECT * FROM marks WHERE copy = 2 AND question = '2' AND source = 'manual'"
     before = len(query(work, sql))
 
@@ -812,8 +815,9 @@ def test_swipe_help_dialog(work):
     run_gui(work, scenario)
 
 
-def test_grading_tablet_tools(work):
+def test_grading_tablet_tools(work, tmp_path):
     """The tablet's tools: the pen (its dialog), zoom (the answer in a dialog), and undo (also on the PC)."""
+    work = copy_exam(work, tmp_path)   # its own copy, students confirmed: doesn't depend on the order of the tests
     sql = "SELECT * FROM marks WHERE copy = 2 AND question = '2' AND source = 'manual'"
     before = len(query(work, sql))
 
@@ -978,8 +982,9 @@ def test_grading_remembers_where_it_was_left(work):
     run_gui(work, scenario)
 
 
-def test_grading_open_button_opens_the_whole_copy(work):
+def test_grading_open_button_opens_the_whole_copy(work, tmp_path):
     """The open button of the answer header (PC) is one button for the whole copy, not one per page."""
+    work = copy_exam(work, tmp_path)   # its own copy, students confirmed: doesn't depend on the order of the tests
     async def scenario(user):
         await user.open("/grade?item=10&copy=2")
         await user.should_see("Copy 2/")
@@ -988,9 +993,10 @@ def test_grading_open_button_opens_the_whole_copy(work):
     run_gui(work, scenario)
 
 
-def test_transcription_syntax_highlighting(work):
+def test_transcription_syntax_highlighting(work, tmp_path):
     """A language selector beside the copy button: Off by default; a language shows a CodeMirror twin in place
     of the transcription box (kept equal to it, and saved through it), remembered for that question only."""
+    work = copy_exam(work, tmp_path)   # its own copy, students confirmed: doesn't depend on the order of the tests
     from ocram.gui import grade_page
     keys = [r["question"] + r["part"] for r in query(work, "SELECT question, part FROM items ORDER BY rowid")
             if r["question"] + r["part"] != "10"]
@@ -1157,7 +1163,9 @@ def test_place_button_puts_the_comment_as_it_is(work):
     assert ("Sent by the place button.", "inline") in [(r["text"], r["mode"]) for r in rows]
 
 
-def test_live_comment_is_a_dialog_on_a_tablet(work):
+def test_live_comment_is_a_dialog_on_a_tablet(work, tmp_path):
+    work = copy_exam(work, tmp_path)   # its own copy, students confirmed: doesn't depend on the order of the tests
+
     async def scenario(user):
         await user.open("/grade?item=10&copy=1&touch=1")
         await user.should_see("Copy 1")
@@ -3645,10 +3653,11 @@ def test_aggregate_insights_dialog(work, monkeypatch):
         settings.save(settings.DEFAULTS)
 
 
-def test_score_override_in_results(work):
+def test_score_override_in_results(work, tmp_path):
     """Results' Score override column, right of the calculated score: a typed score is saved, is the final one
     (the letter follows it) and the calculated score stays in its column; an empty value clears it."""
     from ocram.gui.grading_scale import exam_grading, final_letters
+    work = copy_exam(work, tmp_path)   # its own copy, students confirmed: doesn't depend on the order of the tests
     store = Store(work)
     copy = store.copies()[0]
 

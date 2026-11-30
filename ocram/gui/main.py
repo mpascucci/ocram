@@ -307,6 +307,9 @@ def start(page: str = "/", work: Path | None = None, port: int = 8080, model: st
         url = f"http://127.0.0.1:{port}{page}"
         app.on_startup(lambda: threading.Thread(target=appwindow.run_window, args=(url, port, app.shutdown),
                                                 daemon=True).start())
+        app.on_connect(appwindow.note_connected)
+        app.on_startup(lambda: appwindow.stop_when_idle(app.shutdown))   # the Mac: the browser outlives its window
+        app.on_shutdown(appwindow.close_window)                           # and stays in the Dock: quit it
     ui.run(host="0.0.0.0" if tablet_grading else "127.0.0.1", port=port, title="OCRam", show=page if show else False,
            show_welcome_message=True, favicon=Path(__file__).resolve().parent.parent / "icons" / "favicon.png",
            reload=dev, uvicorn_reload_dirs=str(Path(__file__).resolve().parent.parent))

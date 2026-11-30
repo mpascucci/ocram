@@ -42,9 +42,37 @@ Related tools: [Auto Multiple Choice](https://www.auto-multiple-choice.net/) (La
 - **Aggregate results**: the percent scores of several graded exams in one table, students in rows and exams in columns, with weights and a final grade, saved as OpenOffice, Excel or CSV.
 - **Calibrate**: a one-page test sheet tunes fonts, outline darkness and bubble thresholds to your printer, scanner and pen.
 
-## Quick start
+## Install
 
-Requirements: Python 3.11+ (Typst, which builds the exams, is installed with the package), and, for the offline AI features, [Ollama](https://ollama.com) with a vision model (see [Offline AI features](#offline-ai-features)).
+Paste one line, no admin rights needed. **Mac** (and Linux), in the Terminal app:
+
+```sh
+curl -LsSf https://raw.githubusercontent.com/mpascucci/ocram/main/install.sh | sh
+```
+
+**Windows**, in PowerShell (Start menu, type "PowerShell"):
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/mpascucci/ocram/main/install.ps1 | iex"
+```
+
+It installs [uv](https://docs.astral.sh/uv/) (a Python installer, which brings its own Python), then OCRam's latest release in an environment of its own, then an OCRam icon on the desktop and in Applications (Windows: the Start menu). The icon opens the app in a window of its own; closing the window stops it. The internet is needed for the installation only: the app itself works offline. Like pip, uv tells PyPI its version and the system's (OS, Python, CPU) when downloading packages; nothing about you or your students. For the offline AI features, install [Ollama](https://ollama.com/download) too: the app's setup wizard does the rest (see [Offline AI features](#offline-ai-features)).
+
+To **update**, paste the same line again. To **uninstall**, paste the line of `uninstall.sh` (Mac, Linux) or `uninstall.ps1` (Windows):
+
+```sh
+curl -LsSf https://raw.githubusercontent.com/mpascucci/ocram/main/uninstall.sh | sh
+```
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/mpascucci/ocram/main/uninstall.ps1 | iex"
+```
+
+It removes the icons and OCRam, and the settings folder if you say yes; your exam folders are never touched, and uv and Ollama are kept (it prints how to remove them).
+
+### Install from the source
+
+For developers, or on a computer where uv can't run. Requirements: Python 3.11+ (Typst, which builds the exams, is installed with the package), and, for the offline AI features, [Ollama](https://ollama.com) with a vision model (see [Offline AI features](#offline-ai-features)).
 
 ```sh
 git clone https://github.com/mpascucci/ocram.git && cd ocram
