@@ -37,6 +37,31 @@ PAGE_GREY = "#e6e6e6"   # the default page background: a light grey, solid
 PAGE_CSS = "/omr-page.css"   # the same background on every page (a style sheet linked from each, read at each load)
 
 
+# buttons, toggles and tabs in sentence case, as typed (Quasar writes them in capitals); unlayered, so it
+# beats Quasar's own rule, which NiceGUI puts in a CSS layer
+CAPS_CSS = "\n.q-btn, .q-tab { text-transform: none; }\n"
+
+
+# the app's typeface: Atkinson Hyperlegible (SIL OFL 1.1, ocram/fonts/OFL.txt), served by the app itself, never
+# fetched (offline only); regular and bold, each in two subsets, Latin and Latin-extended (accented names); the
+# browser slants it for italics. Code (the CodeMirror editors) keeps its monospace.
+FONTS_URL = "/omr-fonts"
+FONT = "Atkinson Hyperlegible"
+LATIN = ("U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,"
+         "U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD")
+LATIN_EXT = ("U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,"
+             "U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF")
+FONT_CSS = "".join(
+    f"\n@font-face {{ font-family: '{FONT}'; font-style: normal; font-weight: {weight}; font-display: block; "
+    f"src: url({FONTS_URL}/atkinson-hyperlegible-{subset}-{weight}-normal.woff2) format('woff2'); "
+    f"unicode-range: {ranges}; }}"
+    for weight in (400, 700) for subset, ranges in (("latin", LATIN), ("latin-ext", LATIN_EXT))) + (
+    f"\nbody {{ font-family: '{FONT}', Roboto, -apple-system, 'Helvetica Neue', Arial, sans-serif; }}"
+    "\nbutton, input, textarea, select { font-family: inherit; }\n")
+
+app.add_static_files(FONTS_URL, Path(__file__).resolve().parent.parent / "fonts")
+
+
 DARK_PAGE = "#121212"   # the page background of the dark theme
 DARK_LABEL = "#b3b3b3"  # every grey text of the cards (text-grey-6 to 9): 70% white
 DARK_CARD = "#343434"   # the cards and panels there (Quasar's #1d1d1d, 10% towards white)
@@ -121,7 +146,7 @@ def theme_css(negative: bool = False) -> str:
     """The style sheet of the theme: the page colour (light), the dark rules; `negative`: also the
     negative crops when the setting is on (only in the style put into the page, so that the Grading
     footer's switch can change it without a reload)."""
-    css = f"body:not(.body--dark) {{ background: {PAGE_GREY} !important; }}" + DARK_CSS
+    css = f"body:not(.body--dark) {{ background: {PAGE_GREY} !important; }}" + CAPS_CSS + FONT_CSS + DARK_CSS
     if negative and settings.load().get("negative_crops"):
         css += NEGATIVE_CSS
     if dark_theme():   # also without Quasar's class: the colours must not depend on its dark mode being on

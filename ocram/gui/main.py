@@ -36,6 +36,11 @@ def section(title: str, text: str, icon: str, color: str, button: str, target: s
             .props("text-color=white")
 
 
+def step_arrow() -> None:
+    """The arrow between two section cards of the home screen: one step of an exam's life to the next."""
+    ui.icon("arrow_forward", size="md", color="grey-6").classes("self-center")
+
+
 def reset_calibration() -> None:
     """Delete the saved calibration (print.toml, with the latest benchmark), after a confirmation:
     exams then use the style's defaults."""
@@ -63,11 +68,9 @@ def home_page() -> None:
     theme.min_window()
     theme.nowrap_css()
     with ui.header().classes("items-center gap-4 bg-grey-9 omr-nowrap"):   # nothing in it wraps
-        with ui.row().classes("items-baseline gap-2 no-wrap"):   # one title, not spread by the header's gap-4
-            ui.label("OCRam").classes("text-lg font-bold")
-            ui.label("(OCR exam)").classes("text-lg")
-            ui.label("–").classes("text-lg")
-            ui.label("Exams with offline optical reading").classes("text-sm italic")
+        with ui.row().classes("items-baseline gap-3 no-wrap"):   # one title, not spread by the header's gap-4
+            ui.label("OCRam").classes("text-xl font-bold")
+            ui.label("OCR exam editor, grading assistant and aggregator. All offline.").classes("text-sm opacity-80")
         ui.space()
         A.model_indicator()   # the calibration's benchmark uses the local model
         settings_button()
@@ -77,10 +80,13 @@ def home_page() -> None:
     with ui.column().classes("w-full max-w-[67rem] mx-auto gap-6 justify-center").style("min-height: calc(100vh - 7rem)"):
         # not responsive: always three across (the page has a minimum width, min_window; breakpoints follow the
         # window, not that width, so they stacked the cards in a page that scrolled sideways)
-        with ui.element("div").classes("grid grid-cols-3 gap-6 w-full"):
+        # the life of an exam, left to right: the three cards joined by an arrow
+        with ui.element("div").classes("grid grid-cols-[1fr_auto_1fr_auto_1fr] gap-3 w-full items-stretch"):
             section("Create an exam", "Create a new exam or edit an existing one.", "edit_document",
                     ORANGE, "Create", "/generate")
+            step_arrow()
             section("Grade an exam", "Scan, read and grade an exam.", "fact_check", BLUE, "Grade", "/scan")
+            step_arrow()
             section("Aggregate results", "Join the scores of several graded exams in one table.", "table_chart", GREEN,
                     "Aggregate", "/aggregate")
 

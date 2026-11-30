@@ -10,6 +10,7 @@ import math
 import time
 import zlib
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import field
 from pathlib import Path
 from types import SimpleNamespace
@@ -1029,7 +1030,7 @@ def comment_dialog(copy: int, it: g.Item, view: View, x: float, y: float, existi
         ui.label(f"Comment on {it.label}, copy {copy}").classes("font-bold")
         text = ui.textarea(value=existing["text"] if existing else draft["text"]
                            ).classes("w-full").props("autofocus")
-        mode = ui.toggle({"inline": "inline (on the page)", "numbered": "numbered [n] + feedback sheet"},
+        mode = ui.toggle({"inline": "Inline (on the page)", "numbered": "Numbered [n] + feedback sheet"},
                          value=existing["mode"] if existing else default_mode or it.comment_mode)
         saved_comment_select(it, text)
 
@@ -1770,20 +1771,22 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 .tooltip("Every copy's answer to this item, one below the other; click one to grade it (v)")
             if not mode:
                 ui.space()   # with the one after Undo: the tools centred in the room left on the row
-            # on the tablet: large buttons for the finger or the pen, short labels and icons
-            tool = (IconToggle(TOUCH_TOOLS, value="stamp", on_change=lambda e: pick_tool(e.value, look))
-                    .props("size=lg").classes("omr-tools omr-groups-touch") if mode   # apart, not one bar (CSS above)
-                    else IconToggle({**{k: (v, None) for k, v in TOOLS.items()}, **{"finger": LOOK_TOOLS["finger"]}},
-                                    value=state["tool"],
-                                    on_change=lambda e: (state.update(tool=e.value), tell_tool(e.value), remember_view())
-                                    ).classes("omr-groups-pc").tooltip("No tool: finger (a click on the page's background)"))
-            look = None
-            if mode:
-                ui.button(icon="undo", on_click=lambda: undo_mark()).props("flat dense" + big) \
-                    .mark("undo").tooltip("Undo the last mark or handwriting (z)")
-            else:   # like the tool buttons beside it: icon and blue label, set apart by a line
-                ui.button("Undo", icon="undo", on_click=lambda: undo_mark()).props("color=white text-color=primary") \
-                    .classes("omr-sep").mark("undo").tooltip("Undo the last mark or handwriting (z)")
+            # the PC's tools and Undo in one group that never splits: when the row wraps, they move together
+            with nullcontext() if mode else ui.row().classes("items-center gap-0 no-wrap"):
+                # on the tablet: large buttons for the finger or the pen, short labels and icons
+                tool = (IconToggle(TOUCH_TOOLS, value="stamp", on_change=lambda e: pick_tool(e.value, look))
+                        .props("size=lg").classes("omr-tools omr-groups-touch") if mode   # apart, not one bar (CSS above)
+                        else IconToggle({**{k: (v, None) for k, v in TOOLS.items()}, **{"finger": LOOK_TOOLS["finger"]}},
+                                        value=state["tool"],
+                                        on_change=lambda e: (state.update(tool=e.value), tell_tool(e.value), remember_view())
+                                        ).classes("omr-groups-pc").tooltip("No tool: finger (a click on the page's background)"))
+                look = None
+                if mode:
+                    ui.button(icon="undo", on_click=lambda: undo_mark()).props("flat dense" + big) \
+                        .mark("undo").tooltip("Undo the last mark or handwriting (z)")
+                else:   # like the tool buttons beside it: icon and blue label, set apart by a line
+                    ui.button("Undo", icon="undo", on_click=lambda: undo_mark()).props("color=white text-color=primary") \
+                        .classes("omr-sep").mark("undo").tooltip("Undo the last mark or handwriting (z)")
             ui.space()
             if mode:   # one tool at a time over the two groups
                 look = IconToggle(LOOK_TOOLS, value=None, on_change=lambda e: pick_tool(e.value, tool)) \

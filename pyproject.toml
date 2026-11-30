@@ -44,6 +44,6 @@ include = ["ocram*"]
 
 [tool.setuptools.package-data]
 # the Typst style and exam template copied into new working folders, the model prompts, the calibration sheet,
-# the app's icon (ocram/make_icon.py), the GUI's own browser components, the guide to writing exams (shown in the
-# generation app)
-ocram = ["typst/*.typ", "templates/*", "templates/images/*", "prompts.toml", "models.csv", "calibration/*", "icons/*", "gui/*.js", "docs/*.md", "export/page.js", "export/page.css", "export/shell.*"]
+# the app's icon (ocram/make_icon.py), the app's typeface (fonts/, with its OFL licence), the GUI's own browser
+# components, the guide to writing exams (shown in the generation app)
+ocram = ["typst/*.typ", "templates/*", "templates/images/*", "prompts.toml", "models.csv", "calibration/*", "icons/*", "fonts/*", "gui/*.js", "docs/*.md", "export/page.js", "export/page.css", "export/shell.*"]

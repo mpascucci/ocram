@@ -153,6 +153,8 @@ Bug reports, ideas and code are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 The photograph in the exam template, `ocram/templates/images/mars.jpg` (Valles Marineris, seen by the Viking orbiters), is by NASA / USGS, JPL catalogue PIA04304, in the public domain; source: Wikimedia Commons, [File:Mars_Valles_Marineris.jpeg](https://commons.wikimedia.org/wiki/File:Mars_Valles_Marineris.jpeg).
 
+The app's typeface, Atkinson Hyperlegible (`ocram/fonts/`), is by the Braille Institute of America, under the SIL Open Font License 1.1 (`ocram/fonts/OFL.txt`); the web font files come from [Fontsource](https://fontsource.org/fonts/atkinson-hyperlegible).
+
 ## Licence
 
 OCRam is free software, released under the GNU Affero General Public License, version 3 or (at your option) any later version (`AGPL-3.0-or-later`); the full text is in [`LICENSE`](LICENSE).
