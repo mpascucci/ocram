@@ -9,7 +9,7 @@ the PC's own browser (localhost) keeps everything, another device gets in only o
   included;
 - /pair checks it and gives the device a session cookie (a random token, kept in memory: a
   restart of the app forgets every device); Revoke on the PC ends that session at once;
-- a paired device sees Grading only (/grade, its images, the page PDFs): every other page
+- a paired device sees Grading only (/grade, its images, the copies' PDFs): every other page
   leads back there. The gate (Gate, an ASGI middleware) refuses the rest, the websocket too.
 
 Plain HTTP on a trusted network: the code and the cookie keep strangers out, but the traffic is

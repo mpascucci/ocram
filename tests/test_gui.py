@@ -751,8 +751,11 @@ def test_grading_tablet_view(work, tmp_path):
         await user.should_not_see(marker="shortcuts")       # no keyboard on a tablet
         await user.should_see("Error budget")               # the item's error budget and weight: in the question card
         await user.should_not_see(marker="solution-line")   # PC only
-        links = [b for b in user.find(ui.button).elements if "href" in b.props]
-        assert links and links[0].props["href"].startswith("/grade/page/2/")
+        user.find(marker="tablet-help-button").click()      # the help: each button's icon and what it does
+        await user.should_see("Stamp pen: one stroke gives a ~, two an X")
+        await user.should_see("Hide the confirmed answers")
+        links =[b for b in user.find(ui.button).elements if "href" in b.props]
+        assert links and links[0].props["href"] == "/grade/copy/2.pdf"   # the whole copy, as on the PC
         set_tool(user, "X")                                 # the tablet opens with the Stamp pen
         click_image(user, 500, 60)                          # a tap places a mark as a click does
         user.find(kind=ui.button, content="Leave tablet view").click()
@@ -761,10 +764,12 @@ def test_grading_tablet_view(work, tmp_path):
     assert len(query(work, sql)) == before + 1
 
 
-def test_drag_places_a_mark_with_a_segment(work):
+def test_drag_places_a_mark_with_a_segment(work, tmp_path):
     """Press, drag and release with the X tool: one mark before the segment's start (and the click that follows a
-    drag places nothing more); a press and release at the same place is a plain click."""
-    sql = "SELECT x1, y1, x2, y2 FROM marks WHERE copy = 2 AND question = '2' AND source = 'manual'"
+    drag places nothing more); a press and release at the same place is a plain click. The image is not
+    rebuilt by a mark (its overlay is drawn again in place: no flicker)."""
+    work = copy_exam(work, tmp_path)   # its own copy, students confirmed
+    sql ="SELECT x1, y1, x2, y2 FROM marks WHERE copy = 2 AND question = '2' AND source = 'manual'"
     before = len(query(work, sql))
 
     async def scenario(user):
@@ -775,8 +780,8 @@ def test_drag_places_a_mark_with_a_segment(work):
         for kind, x in (("mousedown", 300), ("mouseup", 500), ("click", 500)):
             act.trigger("mouse", {"mouse_event_type": kind, "image_x": x, "image_y": 60})
         await asyncio.sleep(0.6)   # the click that follows a drag is ignored for half a second
-        image = sorted(user.find(ui.interactive_image).elements, key=lambda e: e.id)[0]   # the answer was drawn again
-        act = UserInteraction(user, {image}, None)
+        assert sorted(user.find(ui.interactive_image).elements, key=lambda e: e.id)[0] is image   # not rebuilt
+        assert "<line" in image.content   # the dashed segment, drawn on it in place
         for kind in ("mousedown", "mouseup", "click"):   # no move: a click
             act.trigger("mouse", {"mouse_event_type": kind, "image_x": 300, "image_y": 60})
     run_gui(work, scenario)
@@ -835,7 +840,7 @@ def test_grading_tablet_tools(work, tmp_path):
         await user.should_see(marker="confirm")
         from ocram.gui import grade_page
         icons = {tuple(o.get("icon") for o in t.props["options"]) for t in user.find(ui.toggle).elements}
-        assert icons == {(None, None, "gesture", "comment", grade_page.NOTE_ICON, "draw", "sym_o_ink_eraser"), ("touch_app", "zoom_in")}
+        assert icons == {(None, None, "gesture", "comment", "draw", "sym_o_ink_eraser"), ("touch_app", "zoom_in")}
         set_tool(user, "finger")                          # a tap does nothing
         click_image(user, 500, 60)
         set_tool(user, "pen")                             # one image (a fill the gaps' text block): the dialog at once
@@ -1060,7 +1065,9 @@ def test_held_key_repeats_only_the_arrows(work):
     run_gui(work, scenario)
 
 
-def test_comment_and_erase(work):
+def test_comment_and_erase(work, tmp_path):
+    work = copy_exam(work, tmp_path)   # its own copy, students confirmed
+
     async def scenario(user):
         await user.open("/grade?item=10&copy=1")
         await user.should_see("Copy 1")
@@ -1180,19 +1187,17 @@ def test_live_comment_is_a_dialog_on_a_tablet(work, tmp_path):
     assert ("Typed on the tablet.", "inline") in [(r["text"], r["mode"]) for r in rows]
 
 
-def test_note_uses_the_dialog(work):
+def test_no_note_tool(work, tmp_path):
+    """The Note tool (numbered comments) is hidden on the PC and the tablet (2026-11-30); the code behind it stays."""
+    work = copy_exam(work, tmp_path)
+
     async def scenario(user):
-        await user.open("/grade?item=10&copy=1")
-        await user.should_see("Copy 1")
-        set_tool(user, "note")
-        click_image(user, 60, 330)                                  # far from the comments of the other tests
-        await user.should_see("Comment on Q10, copy 1")
-        dialog_text(user).clear().type("A numbered note.")      # (the box starts with the comment draft)
-        user.find(kind=ui.button, content="Add and save").click()
-        await user.should_see("A numbered note.")
+        for url in ("/grade?item=10&copy=1", "/grade?item=10&copy=1&touch=1"):
+            await user.open(url)
+            await user.should_see("Copy 1")
+            tools = [t for t in user.find(ui.toggle).elements if "comment" in t.options]
+            assert tools and not any("note" in t.options for t in tools)
     run_gui(work, scenario)
-    rows = query(work, "SELECT * FROM comments WHERE copy = 1 AND question = '10'")
-    assert ("A numbered note.", "numbered") in [(r["text"], r["mode"]) for r in rows]
 
 
 def test_comment_button_fills_the_transcription(work, tmp_path, monkeypatch):

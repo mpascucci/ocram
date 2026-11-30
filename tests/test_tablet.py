@@ -73,7 +73,7 @@ def test_gate():
     cookie = r["headers"]["set-cookie"].split(";")[0]
     assert "HttpOnly" in r["headers"]["set-cookie"]
     assert call("/grade", cookie=cookie)["passed"]
-    assert call("/grade/page/1/2.pdf", cookie=cookie)["passed"]
+    assert call("/grade/copy/1.pdf", cookie=cookie)["passed"]
     assert call("/_nicegui/3.0/static/x.js", cookie=cookie)["passed"]
     assert call("/_nicegui_ws/socket.io/", cookie=cookie, kind="websocket")["passed"]
     assert call("/work123/gui/shown/q1a/c001-1.png", cookie=cookie)["passed"]       # the read folder's images

@@ -8,6 +8,8 @@ from ..store import Store
 from .item_model import items
 from .identity import sheet, sheet_score, student
 
+SCAN_JPEG_QUALITY = 80   # an image scan's page in the PDFs to look at (copy_pdf, page_pdf): looks the same, ~13x smaller
+
 
 def open_flags(store: Store) -> list:
     """The open flags to resolve (all about pages; warnings left out)."""
@@ -164,8 +166,13 @@ def _append_scanned_page(doc, store: Store, row) -> bool:
     if not image.exists():
         return False
     pix = pymupdf.Pixmap(str(image))
+    if pix.alpha:
+        pix = pymupdf.Pixmap(pix, 0)   # (JPEG has no alpha)
     w, h = 595.0, 595.0 * pix.height / pix.width   # A4 width, the image's proportions
-    doc.new_page(width=w, height=h).insert_image(pymupdf.Rect(0, 0, w, h), filename=str(image))
+    # stored in the PDF as a JPEG, at full resolution: the PNG kept losslessly weighed ~9 MB a page (a scan's
+    # paper grain compresses badly without loss), 61 MB for a copy of 7, slow to open on a tablet; ~0.7 MB this way
+    doc.new_page(width=w, height=h).insert_image(pymupdf.Rect(0, 0, w, h),
+                                                 stream=pix.tobytes("jpg", jpg_quality=SCAN_JPEG_QUALITY))
     return True
 
 

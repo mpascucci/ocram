@@ -570,7 +570,12 @@ def test_page_pdf(store, tmp_path):
     out = g.page_pdf(store, 1, 1, tmp_path / "p.pdf")
     doc = pymupdf.open(out)
     assert doc.page_count == 1 and doc[0].get_images()
+    # an image scan's page as a JPEG (DCTDecode): about 0.7 MB, not the ~9 MB of the PNG kept losslessly
+    assert doc.extract_image(doc[0].get_images()[0][0])["ext"] == "jpeg"
+    assert out.stat().st_size < 2e6
     assert g.page_pdf(store, 99, 1, tmp_path / "none.pdf") is None
+    whole = g.copy_pdf(store, 1, tmp_path / "all.pdf")   # the whole copy (Grading's open button)
+    assert pymupdf.open(whole).page_count == len(g.copy_pages(store, 1)) and whole.stat().st_size < 2e6 * 7
 
 
 def test_model_verdict_on_a_comment():

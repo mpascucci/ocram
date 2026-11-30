@@ -37,7 +37,8 @@ from .answer_views import page_mode, row_mode, shown_taller, View, views_of
 
 
 # no points for the whole answer (blank or entirely wrong): the 0 points button, next to Done
-TOOLS = {"X": "X  (1 error)", "~": "~  (½ error)", "comment": "Comment", "note": "Note", "erase": "Erase"}
+# (the Note tool, "note": "Note" after Comment, hidden on 2026-11-30: numbered comments, ARCHITECTURE.md)
+TOOLS = {"X": "X  (1 error)", "~": "~  (½ error)", "comment": "Comment", "erase": "Erase"}
 
 
 # the Note tool's icon: a sticky note with the number badge of a numbered comment on top (an image: it keeps its colours)
@@ -53,11 +54,70 @@ NOTE_ICON = ("img:data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg
 # the right, the tools that only look: the finger does nothing (a tap to look, not to mark), zoom
 # opens the answer in a dialog
 # (stamp: the stylus writes an X or a ~ directly on the answer: 1 stroke ~, 2 strokes X)
-TOUCH_TOOLS = {"X": ("X", None), "~": ("~", None), "stamp": ("", "gesture"), "comment": ("", "comment"), "note": ("", NOTE_ICON),
+TOUCH_TOOLS = {"X": ("X", None), "~": ("~", None), "stamp": ("", "gesture"), "comment": ("", "comment"),
                "pen": ("", "draw"), "erase": ("", "sym_o_ink_eraser")}
 
 
 LOOK_TOOLS = {"finger": ("", "touch_app"), "zoom": ("", "zoom_in")}
+
+
+# the tablet's help (the ? in its header; the tablet shows no tooltips): (group, [(icon or text, what it does)])
+TABLET_HELP = [
+    ("Moving around", [
+        ("arrow_back", "Previous copy (or swipe right with two fingers)"),
+        ("arrow_forward", "Next copy (or swipe left with two fingers)"),
+        ("arrow_upward", "Previous item (or swipe down with two fingers)"),
+        ("arrow_downward", "Next item (or swipe up with two fingers)"),
+        ("grid_view", "Every question of every copy: confirmed or not; tap a cell to go there"),
+    ]),
+    ("Marking tools", [
+        ("X", "An error: 1 point off"),
+        ("~", "Half an error: ½ point off"),
+        ("gesture", "Stamp pen: one stroke gives a ~, two an X"),
+        ("comment", "Comment: a comment where you tap"),
+        ("draw", "Pen: write on the answer with the stylus, in red"),
+        ("sym_o_ink_eraser", "Erase: removes a mark, a comment or a handwriting"),
+        ("undo", "Undo the last mark or handwriting"),
+        ("touch_app", "Finger: look without marking (a tap does nothing)"),
+        ("zoom_in", "Zoom: tap an answer to see it full width (pinch to enlarge)"),
+    ]),
+    ("The answer", [
+        ("file_open", "The whole copy as scanned, every page, in a new tab"),
+        ("bookmark_border", "Bookmark the answer (the bookmarks PDF of Export)"),
+        ("bolt", "Type the score of this answer, in place of the marks"),
+        ("block", "0 points"),
+        ("check", "Confirm the answer's marks"),
+    ]),
+    ("Footer", [
+        ("visibility_off", "Hide the confirmed answers"),
+        ("person", "Show the students' names"),
+        ("fullscreen", "Full screen"),
+        ("height", "Larger crops: more room above and below each answer"),
+        ("invert_colors", "Negative crops (dark theme only)"),
+        ("fast_forward", "Open the next answer when one is confirmed"),
+    ]),
+]
+
+
+def tablet_help() -> None:
+    """The tablet's help: each button's icon and what it does (TABLET_HELP)."""
+    with ui.dialog() as dialog, ui.card().classes("w-[44rem] max-w-full gap-2").mark("tablet-help"):
+        with ui.row().classes("w-full items-center"):
+            ui.label("Grading on the tablet").classes("text-lg font-bold")
+            ui.space()
+            ui.button(icon="close", on_click=dialog.close).props("flat round dense")
+        with ui.element("div").classes("w-full overflow-auto").style("max-height: 75vh"):
+            for group, rows in TABLET_HELP:
+                ui.label(group).classes("text-sm font-bold text-primary mt-2")
+                with ui.grid().classes("gap-x-3 gap-y-1 items-center").style("grid-template-columns: 2.5rem 1fr"):
+                    for icon, what in rows:
+                        with ui.element("div").classes("flex justify-center"):
+                            if len(icon) == 1:   # X and ~: text buttons
+                                ui.label(icon).classes("text-xl font-bold")
+                            else:
+                                ui.icon(icon, size="sm").classes("text-grey-8")
+                        ui.label(what).classes("text-sm")
+    dialog.open()
 
 
 TOOL_KEYS = {"1": "X", "x": "X", "2": "~", "m": "comment", "e": "erase"}
@@ -379,11 +439,6 @@ def hand_route(hand_id: int):
     return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=31536000, immutable"})
 
 
-def page_pdf_file(copy: int, page: int) -> Path | None:
-    """A page as scanned, as a one-page PDF (made once): None if it wasn't scanned."""
-    return g.page_pdf(db(), copy, page, CTX.work / "gui" / "pages" / f"c{copy:03d}-p{page:02d}.pdf")
-
-
 def bookmark_button(copy: int, it: g.Item, props: str, mark: str) -> ui.button:
     """The bookmark toggle of an answer (the bookmarks PDF of Export), icon only: filled when bookmarked."""
     tips = {True: "Bookmarked: it is in the bookmarks PDF of Export. Click to remove",
@@ -412,33 +467,34 @@ def zero_button(zero: bool, manual: bool, props: str, label: str, mark: str, on_
         .classes("omr-resp").mark(mark).tooltip("No points for this answer: struck through (0)")
 
 
-@app.get("/grade/page/{copy}/{page}.pdf")
-def page_pdf_route(copy: int, page: int):
-    """The page in the browser (Grading on a tablet: Open page)."""
-    pdf = page_pdf_file(copy, page) if has_work() else None
+@app.get("/grade/copy/{copy}.pdf")
+def copy_pdf_route(copy: int):
+    """The whole copy as scanned, every page, in the browser (Grading on a tablet: the open button;
+    the PC opens the same PDF in its viewer, ident_page.open_copy)."""
+    pdf = g.copy_pdf(db(), copy, CTX.work / "gui" / "pages" / f"c{copy:03d}-all.pdf") if has_work() else None
     if pdf is None:
-        raise HTTPException(404, f"copy {copy} page {page} wasn't scanned")
+        raise HTTPException(404, f"copy {copy} wasn't scanned")
     return FileResponse(pdf, media_type="application/pdf")
 
 
 # the grading page's styles (added by grade_page, each where it was)
 # the answer header: on one line (scrolling sideways if needed), on a tablet wrapping
-# the tools in groups, a space before each: errors (X ~ stamp), comments (comment note pen), eraser
+# the tools in groups, a space before each: on the tablet X ~ stamp | comment | pen | erase; on the PC each its own
 # (the buttons' order in TOUCH_TOOLS, and in TOOLS on a computer)
 TOOL_GROUPS_CSS = """.omr-groups-touch .q-btn:nth-child(4), .omr-groups-touch .q-btn:nth-child(5),
-                  .omr-groups-touch .q-btn:nth-child(7), .omr-groups-pc .q-btn:nth-child(2),
+                  .omr-groups-touch .q-btn:nth-child(6), .omr-groups-pc .q-btn:nth-child(2),
                   .omr-groups-pc .q-btn:nth-child(3), .omr-groups-pc .q-btn:nth-child(4),
-                  .omr-groups-pc .q-btn:nth-child(5), .omr-groups-pc .q-btn:nth-child(6), .omr-sep { margin-left: 18px; }
+                  .omr-groups-pc .q-btn:nth-child(5), .omr-sep { margin-left: 18px; }
                   /* a thin vertical line in the middle of each gap between the groups */
                   .omr-groups-touch .q-btn:nth-child(4)::after, .omr-groups-touch .q-btn:nth-child(5)::after,
-                  .omr-groups-touch .q-btn:nth-child(7)::after, .omr-groups-pc .q-btn:nth-child(2)::after,
+                  .omr-groups-touch .q-btn:nth-child(6)::after, .omr-groups-pc .q-btn:nth-child(2)::after,
                   .omr-groups-pc .q-btn:nth-child(3)::after, .omr-groups-pc .q-btn:nth-child(4)::after,
-                  .omr-groups-pc .q-btn:nth-child(5)::after,
-                  .omr-groups-pc .q-btn:nth-child(6)::after { content: ''; position: absolute; left: -9px; top: 20%;
+                  .omr-groups-pc .q-btn:nth-child(5)::after { content: ''; position: absolute; left: -9px; top: 20%;
                       height: 60%; width: 1px; background: #bdbdbd; pointer-events: none; }"""
 # a tablet (or its preview): no hover on a tablet, a tooltip would stay after a tap;
-# no pinch zoom and no pull-to-refresh on the page (two fingers change the item; zoom: its dialog)
-TOUCH_CSS = """html, body { touch-action: pan-x pan-y; overscroll-behavior-y: none; }
+# no pinch zoom and no pull-to-refresh on the page (two fingers change the item; zoom: its dialog);
+# no minimum width (theme.min_window, the PC's 1303 px): the tablet's page is laid out for its own screen
+TOUCH_CSS = """html, body { touch-action: pan-x pan-y; overscroll-behavior-y: none; min-width: 0 !important; }
                       .omr-answer-image { touch-action: pan-x pan-y; }
                       .q-toggle__inner, .q-btn-toggle .q-btn { min-height: 44px; }
                       .q-tooltip { display: none !important; }
@@ -677,7 +733,9 @@ def stamp_script() -> str:
         (() => {{
           const GAP = {round(settings.STAMP_DELAY[CTX.settings['stamp_delay']] * 1000)}, FADE = GAP;
           const cv = document.createElement('canvas');
-          cv.style.cssText = 'position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 9000';
+          // 100%, the viewport as it is now (not 100vw / 100vh: on a tablet 100vh is the height without the browser's
+          // address bar); a width and height are needed: inset 0 doesn't stretch a canvas (it keeps 300 x 150)
+          cv.style.cssText = 'position: fixed; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9000';
           document.addEventListener('DOMContentLoaded', () => document.body.appendChild(cv));
           let strokes = [], group = null, timer = null, cur = null, raf = null;
           const target = e => window.omrTool == 'stamp' && e.pointerType == 'pen' && e.target.closest
@@ -688,8 +746,14 @@ def stamp_script() -> str:
                 && e.target.closest('.omr-answer-image[data-stamp]')) e.preventDefault();
           }}, {{passive: false}});
           const paint = () => {{
-            cv.width = innerWidth; cv.height = innerHeight;
+            // the canvas's pixels = its box on the screen, and the pen's points (clientX, clientY) taken from where
+            // the box really is: no stretch and no shift, whatever the browser's bars do
+            // (resized only when its size changes: a full-screen canvas reallocated at every frame crashes a tablet's tab)
+            const r = cv.getBoundingClientRect(), w = Math.round(r.width), h = Math.round(r.height);
+            if (cv.width != w || cv.height != h) {{ cv.width = w; cv.height = h; }}
             const c = cv.getContext('2d'), now = Date.now();
+            c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, w, h);
+            c.setTransform(1, 0, 0, 1, -r.left, -r.top);
             strokes = strokes.filter(s => !s.end || now - s.end < FADE);
             c.lineCap = c.lineJoin = 'round'; c.strokeStyle = '#d00000'; c.lineWidth = 4;
             for (const s of strokes) {{
@@ -1260,8 +1324,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     # on a paired tablet, or its preview on the PC (/grade?touch=1): larger buttons, the answer
     # header and the comment boxes wrapping below the image, pages opened in the browser
     mode = "tablet" if tablet.is_tablet(client.request) else "preview" if touch else ""
-    header("Grading", touch=mode)
-    big = " size=lg" if mode else ""
+    header("Grading", touch=mode, on_help=tablet_help)
+    big =" size=lg" if mode else ""
     ui.add_css(TOOL_GROUPS_CSS)
     head_classes = "items-center gap-2 w-full" if mode else "omr-answer-head items-center gap-1 w-full no-wrap"
     if mode == "tablet":   # Add to Home Screen: the app's name, blue icon, no browser bars
@@ -1655,11 +1719,9 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             zero = g.is_zero(store, copy, it)
             done = score.status[it.key] == "done"
             with ui.row().classes("items-center gap-1 no-wrap"):   # the actions
-                if mode:   # on the tablet: a link per page (a tab opened from the server would be blocked as a pop-up)
-                    for page in pages:
-                        ui.button("" if len(pages) == 1 else f"p. {page}", icon="file_open").props(
-                            f'flat dense{big} href="/grade/page/{copy}/{page}.pdf" target="_blank"') \
-                            .tooltip(f"Open page {page}: the whole page as scanned, in a new tab")
+                if mode and pages:   # on the tablet: a link (a tab opened from the server would be blocked as a pop-up)
+                    ui.button(icon="file_open").props(f'flat dense{big} href="/grade/copy/{copy}.pdf" target="_blank"') \
+                        .mark("open-copy").tooltip("Open the whole copy as scanned, in a new tab")
                 elif pages:   # on the PC: the whole copy as scanned, every page, in the PDF viewer
                     ui.button(icon="file_open", on_click=lambda: open_whole_copy(copy)).props("flat dense") \
                         .mark("open-copy").tooltip("Open the whole copy as scanned, in your PDF viewer")
@@ -1898,7 +1960,9 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                         """After a gap's transcription changes: its zigzag appears or goes."""
                         view.wrong = g.wrong_gaps(db(), copy, it, [gap.n for gap in view.gaps],
                                                   CTX.settings["loose_numbers"], CTX.settings["numbers_fewer_digits"])
-                        image.set_content(svg_overlay(view, marks, comments, hands))
+                        store = db()   # read again: marks added since are drawn in place (overlay_changed)
+                        image.set_content(svg_overlay(view, g.shown_marks(store, copy, it), g.comments_of(store, copy, it),
+                                                      g.handwriting_of(store, copy, it)))
                 if view.n:
                     tbox = None
                     # transcription and comment as a pair: each box grows with its content; the pair is one
@@ -2167,7 +2231,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 if start and state["tool"] in ("X", "~") and \
                         math.hypot(e.image_x - start[0], e.image_y - start[1]) >= DRAG_MM * PX_PER_MM:
                     state["dragged_at"] = time.monotonic()   # the click that follows a drag is not a tap
-                    use_tool(copy, it, view, *start, host, end=(e.image_x, e.image_y))
+                    use_tool(copy, it, view, *start, host, end=(e.image_x, e.image_y), image=e.sender)
             elif time.monotonic() - state.get("dragged_at", -9.0) > 0.5:
                 use_tool(copy, it, view, e.image_x, e.image_y, host, shift=e.shift, image=e.sender)
         return handle
@@ -2202,7 +2266,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 live_comment(copy, it, view, x + MARK_COMMENT_DX_MM, y - MARK_COMMENT_DY_MM, host, redraw_always=True,
                              mode=mode, redraw=redraw)
             else:
-                redraw(copy)
+                overlay_changed(copy, it, view, image)
         elif state["tool"] in ("comment", "note"):
             near = [c for c in g.comments_of(db(), copy, it)
                     if c["page"] == view.page and abs(c["x"] - x) + abs(c["y"] - y) < 6]
@@ -2225,7 +2289,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                         g.handwriting_of(store, copy, it), (px / (view.w * PX_PER_MM), py / (view.sh * PX_PER_MM)),
                         big=big)
         elif state["tool"] == "erase":
-            erase_near(copy, it, view.page, x, y)
+            erase_near(copy, it, view, x, y, image)
         # the finger: nothing
 
     def close_gap_bar() -> None:
@@ -2293,14 +2357,31 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         row = state.get("compare_rows", {}).get(copy) if state["compare"] else None
         (row.refresh if row else refresh_answer)()
 
-    stamps: dict[int, tuple] = {}   # data-stamp key -> (copy, item, view) of an answer image shown
+    def overlay_changed(copy: int, it: g.Item, view: View, image=None) -> None:
+        """After a mark is added (a tap, a drag, the Stamp pen) or something erased: the image keeps its
+        place and only its overlay is drawn again (a fill the gaps: its zigzags computed again, an erased
+        gap mark or tick brings one back), then the header (score, life bar); rebuilding the answer
+        reloaded the scan, a flicker. In Compare, or without the image, the usual redraw."""
+        if image is None or state["compare"]:
+            redraw(copy)
+            return
+        store = db()
+        if view.gaps:
+            view.wrong = g.wrong_gaps(store, copy, it, [gap.n for gap in view.gaps],
+                                      CTX.settings["loose_numbers"], CTX.settings["numbers_fewer_digits"])
+        image.set_content(svg_overlay(view, g.shown_marks(store, copy, it), g.comments_of(store, copy, it),
+                                      g.handwriting_of(store, copy, it)))
+        remember_view()
+        answer_head.refresh()
+
+    stamps: dict[int, tuple] = {}   # data-stamp key -> (copy, item, view, image) of an answer image shown
 
     def stampable(element, copy: int, it: g.Item, view: View):
         """Lets the Stamp pen (tablet) find which answer an image shows."""
         if len(stamps) > 1000:
             stamps.clear()
         key = len(stamps) + 1 + max(stamps, default=0)
-        stamps[key] = (copy, it, view)
+        stamps[key] = (copy, it, view, element)
         return element.props(f"data-stamp={key}")
 
     def stamped(e) -> None:
@@ -2310,14 +2391,14 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         found = stamps.get(a.get("key"))
         if not found or state["tool"] != "stamp" or state.get("locked"):
             return
-        copy, it, view = found
+        copy, it, view, image = found
         kind = stamp_kind(a["n"], a["w"] * view.w, a["h"] * view.sh)
         if kind is None or g.manual_score(db(), copy, it) is not None:
             return
         state["copy"] = copy
         done(("mark", g.add_mark(db(), copy, it, view.page, *view.to_page(a["cx"] * view.w * PX_PER_MM,
                                                                           a["cy"] * view.sh * PX_PER_MM), kind)))
-        redraw(copy)
+        overlay_changed(copy, it, view, image)
     if mode:
         ui.on("omr_stamp", stamped)
 
@@ -2471,7 +2552,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         g.delete_mark(db(), made[-1]["id"])
         redraw(copy)
 
-    def erase_near(copy: int, it: g.Item, page: int, x: float, y: float) -> None:
+    def erase_near(copy: int, it: g.Item, view: View, x: float, y: float, image=None) -> None:
+        page = view.page
         store = db()
         near = [(math.hypot(m["x"] - x, m["y"] - y), "mark", m["id"]) for m in g.shown_marks(store, copy, it)
                 if m["page"] == page and m["kind"] != g.MANUAL]
@@ -2487,14 +2569,14 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 ui.notify("Nothing to erase here", timeout=800)
             else:
                 g.delete_handwriting(store, hand)
-                redraw(copy)
+                overlay_changed(copy, it, view, image)
             return
         _, kind, ident = min(near)
         if kind == "tick":
             g.unreview_gap(store, copy, it, ident)
         else:
             (g.delete_mark if kind == "mark" else g.delete_comment)(store, ident)
-        redraw(copy)
+        overlay_changed(copy, it, view, image)
 
     def place_comment(copy: int, it: g.Item, view: View, text: str) -> None:
         """The comment box's text as a comment: the Comment tool, its next click on an answer puts

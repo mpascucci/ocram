@@ -12,6 +12,7 @@ imports them when it runs).
 import asyncio
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -281,9 +282,10 @@ COMPACT_PAGES = ("Scan and read", "Export")
 COMPACT_WIDTH, WIDE_WIDTH = "max-w-5xl", "max-w-[1832px]"
 
 
-def header(active: str, touch: str = "") -> None:
+def header(active: str, touch: str = "", on_help: Callable | None = None) -> None:
     """`touch`: Grading on a tablet ("tablet": a paired device) or its preview on the PC ("preview"):
-    no tabs, Process panel or settings, only Grading (tablet.py). Also sets the page's content width."""
+    no tabs, Process panel or settings, only Grading (tablet.py), and a help button (`on_help`)
+    at the right end. Also sets the page's content width."""
     if touch:
         with ui.header().classes("items-center gap-3 bg-blue-8"):
             ui.icon("tablet_mac", size="sm")
@@ -294,6 +296,9 @@ def header(active: str, touch: str = "") -> None:
             if touch == "preview":   # the PC's browser: back to the full page
                 ui.button("Leave tablet view", icon="close", on_click=lambda: ui.navigate.to("/grade")) \
                     .props("flat dense no-caps color=white")
+            if on_help:
+                ui.button(icon="help_outline", on_click=on_help).props("flat round color=white size=lg") \
+                    .mark("tablet-help-button")
         return
     ui.query(".nicegui-content").classes(
         (COMPACT_WIDTH if active in COMPACT_PAGES else WIDE_WIDTH) + " mx-auto")
