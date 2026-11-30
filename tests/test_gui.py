@@ -3190,6 +3190,46 @@ def test_stamp_images_are_findable(work):
     run_gui(work, scenario)
 
 
+def test_stamp_pen_tap_on_a_gap_opens_its_bar(work, tmp_path):
+    """The Stamp pen (tablet): a tap (one dot) inside a gap with a blue zigzag opens the gap's
+    X / ~ / tick bar, as a tap of any other tool does; no mark is placed."""
+    import re
+    from nicegui.events import GenericEventArguments
+    own = copy_exam(work, tmp_path)
+    s = Store(own)
+    with s.db:   # every gap transcribed wrong: each has its blue zigzag
+        part = s.db.execute("SELECT part FROM crops WHERE copy = 1 AND question = '2'").fetchone()["part"]
+        s.db.executemany("INSERT OR REPLACE INTO transcriptions (copy, question, part, n, text, model, prompt_version) "
+                         "VALUES (1, '2', ?, ?, 'zzz', 'fake', '0')", [(part, n) for n in range(1, 9)])
+        s.db.execute("DELETE FROM gap_reviews WHERE copy = 1 AND question = '2'")
+    s.close()
+    sql = "SELECT * FROM marks WHERE copy = 1 AND question = '2' AND source = 'manual'"
+    before = len(query(own, sql))
+
+    async def scenario(user):
+        await user.open("/grade?item=2&copy=1&touch=1")
+        await user.should_see(marker="gap-list")
+        set_tool(user, "stamp")
+        for _ in range(40):   # the overlay comes after the image
+            image = next((e for e in user.find(ui.interactive_image).elements
+                          if "data-stamp" in e.props and "omr-zigzag" in (e.content or "")), None)
+            if image is not None:
+                break
+            await asyncio.sleep(0.1)
+        assert image is not None
+        x0, y0, x1, y1 = map(float, re.search(r'data-box="([^"]+)"', image.content).group(1).split(","))
+        layout = user.client.layout
+        # what the page's script sends for a pen tap (stamp_script, emitEvent('omr_stamp')), at the gap's middle
+        with layout:
+            for listener in [v for v in layout._event_listeners.values() if v.type == "omr_stamp"]:
+                listener.handler(GenericEventArguments(sender=layout, client=user.client, args={
+                    "key": int(image.props["data-stamp"]), "n": 1, "cx": (x0 + x1) / 2, "cy": (y0 + y1) / 2,
+                    "w": 0.001, "h": 0.001}))
+        await user.should_see(marker="gap-bar")
+    run_gui(own, scenario)
+    assert len(query(own, sql)) == before
+
+
 def test_home_screen_entry(work):
     """The manifest and the blue icons (Add to Home Screen on the tablet; plain HTTP: no install offer)."""
     import cv2

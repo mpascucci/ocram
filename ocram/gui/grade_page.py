@@ -479,15 +479,14 @@ def copy_pdf_route(copy: int):
 
 # the grading page's styles (added by grade_page, each where it was)
 # the answer header: on one line (scrolling sideways if needed), on a tablet wrapping
-# the tools in groups, a space before each: on the tablet X ~ stamp | comment | pen | erase; on the PC each its own
+# the tools in groups, a space before each: on the tablet X ~ stamp, comment, pen, erase (no line); on the PC each its own, a line between
 # (the buttons' order in TOUCH_TOOLS, and in TOOLS on a computer)
 TOOL_GROUPS_CSS = """.omr-groups-touch .q-btn:nth-child(4), .omr-groups-touch .q-btn:nth-child(5),
                   .omr-groups-touch .q-btn:nth-child(6), .omr-groups-pc .q-btn:nth-child(2),
                   .omr-groups-pc .q-btn:nth-child(3), .omr-groups-pc .q-btn:nth-child(4),
                   .omr-groups-pc .q-btn:nth-child(5), .omr-sep { margin-left: 18px; }
-                  /* a thin vertical line in the middle of each gap between the groups */
-                  .omr-groups-touch .q-btn:nth-child(4)::after, .omr-groups-touch .q-btn:nth-child(5)::after,
-                  .omr-groups-touch .q-btn:nth-child(6)::after, .omr-groups-pc .q-btn:nth-child(2)::after,
+                  /* a thin vertical line in the middle of each gap between the groups (PC only; the tablet: the gap alone) */
+                  .omr-groups-pc .q-btn:nth-child(2)::after,
                   .omr-groups-pc .q-btn:nth-child(3)::after, .omr-groups-pc .q-btn:nth-child(4)::after,
                   .omr-groups-pc .q-btn:nth-child(5)::after { content: ''; position: absolute; left: -9px; top: 20%;
                       height: 60%; width: 1px; background: #bdbdbd; pointer-events: none; }"""
@@ -790,6 +789,13 @@ def stamp_script() -> str:
                 cx: ((g.x0 + g.x1) / 2 - r.left) / r.width, cy: ((g.y0 + g.y1) / 2 - r.top) / r.height,
                 w: (g.x1 - g.x0) / r.width, h: (g.y1 - g.y0) / r.height}});
             }};
+            // a tap (one stroke, a dot) inside a gap with a blue zigzag: its bar at once (stamped), as a tap of the other tools
+            const r = g.el.getBoundingClientRect(), fx = (g.x0 - r.left) / r.width, fy = (g.y0 - r.top) / r.height;
+            if (g.n == 1 && g.x1 - g.x0 < 10 && g.y1 - g.y0 < 10 && [...g.el.querySelectorAll('.omr-zigzag')].some(z => {{
+                  const [x0, y0, x1, y1] = z.dataset.box.split(',').map(Number);
+                  return fx >= x0 && fx <= x1 && fy >= y0 && fy <= y1; }})) {{
+              clearTimeout(timer); send(); return;
+            }}
             timer = setTimeout(send, g.n >= 2 ? 200 : GAP);   // a second stroke: an X, after a short pause to see the strokes
           }};
           document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
@@ -2392,12 +2398,21 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         if not found or state["tool"] != "stamp" or state.get("locked"):
             return
         copy, it, view, image = found
+        px, py = a["cx"] * view.w * PX_PER_MM, a["cy"] * view.sh * PX_PER_MM
+        x, y = view.to_page(px, py)
+        if a["n"] == 1 and max(a["w"] * view.w, a["h"] * view.sh) < STAMP_MIN_MM and not g.is_zero(db(), copy, it):
+            gap = next((gp for gp in view.gaps if gp.n in view.wrong
+                        and gp.x <= x <= gp.x + gp.w and gp.y <= y <= gp.y + gp.h), None)
+            if gap is not None:   # a pen tap on a blue zigzag's gap: its bar, as a tap of any other tool
+                close_gap_bar()
+                state["copy"] = copy
+                gap_bar(copy, it, view, gap, px, py, image.parent_slot.parent)
+                return
         kind = stamp_kind(a["n"], a["w"] * view.w, a["h"] * view.sh)
         if kind is None or g.manual_score(db(), copy, it) is not None:
             return
         state["copy"] = copy
-        done(("mark", g.add_mark(db(), copy, it, view.page, *view.to_page(a["cx"] * view.w * PX_PER_MM,
-                                                                          a["cy"] * view.sh * PX_PER_MM), kind)))
+        done(("mark", g.add_mark(db(), copy, it, view.page, x, y, kind)))
         overlay_changed(copy, it, view, image)
     if mode:
         ui.on("omr_stamp", stamped)

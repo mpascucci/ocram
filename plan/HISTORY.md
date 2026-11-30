@@ -30,3 +30,4 @@ Compacted on 2026-11-30 to one line per day; the full entries, one per request w
 2026-11-30 21:25 Grading: a new mark (tap, drag, Stamp pen) or the eraser redraws only the image's overlay and the header, not the whole answer (the scan reloaded: a flicker on the tablet); the drag and erase tests on their own folder copy.
 2026-11-30 21:27 Tablet Grading: the open button shows the whole copy as scanned (`/grade/copy/<copy>.pdf`, as the PC), not only the answer's page.
 2026-11-30 21:33 The whole copy's PDF (Grading's open button, tablet and PC; Identification): an image scan's pages stored as JPEG (quality 80, full resolution), ~0.7 MB a page instead of ~9 MB.
+2026-11-30 21:52 Tablet Grading: no grey lines between the tool groups (the gaps only; the PC keeps them); a Stamp pen tap on a fill-the-gaps blue zigzag opens the gap's X / ~ / tick bar, as with the other tools (the pen's script swallowed it).
