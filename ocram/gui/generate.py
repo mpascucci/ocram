@@ -312,7 +312,7 @@ def update_style(folder: Path, source: Path | None) -> None:
         ui.navigate.to("/generate")
 
     with theme.dialog("Update the style?", "md", ("Update", "update", apply, "negative")) as dialog:
-        ui.label(f"build/{STYLE} is replaced by OCRAM's style.").classes("text-sm")
+        ui.label(f"build/{STYLE} is replaced by OCRam's style.").classes("text-sm")
         if stale:
             ui.label("These PDFs were made with the old style: they are deleted, and must be made again "
                      "(Make exam copies PDF: it builds again first):").classes("text-sm")
@@ -473,7 +473,7 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
                 exam_details(source)
             if old_style(folder):
                 with ui.row().classes("items-center gap-2"):
-                    theme.status("warning", "This folder's style (build/omr.typ) differs from OCRAM's: "
+                    theme.status("warning", "This folder's style (build/omr.typ) differs from OCRam's: "
                                  "positions and colours may differ.")
                     ui.button("Update the style", icon="update", on_click=lambda: update_style(folder, source)) \
                         .props("outline dense")
@@ -528,7 +528,7 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
                             .mark("initialize") \
                             .tooltip("An empty exam: the header only")
                 with ui.tab_panel("import").classes("p-2 gap-2"):
-                    ui.label("Import existing .typ file: an exam already written in OCRAM's Typst syntax (from another "
+                    ui.label("Import existing .typ file: an exam already written in OCRam's Typst syntax (from another "
                              "working folder), taken as it is, without a check: its header and the images and other files it refers to are copied.") \
                         .classes("text-sm text-grey-8")
                     ui.label("Convert from another format: start from an exam you already have (Word, PDF, text). "
@@ -540,7 +540,7 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
                     with ui.row().classes("items-center gap-3 w-full justify-end"):
                         ui.button("Import existing .typ file", icon="upload_file",
                                   on_click=lambda: pick_path(above(folder), import_typ_file, {".typ"})) \
-                            .mark("import-typ").tooltip("An exam already written in Typst (OCRAM's syntax), used as it is")
+                            .mark("import-typ").tooltip("An exam already written in Typst (OCRam's syntax), used as it is")
                         ui.button("Convert from another format", icon="auto_fix_high",
                                   on_click=lambda: import_exam(dummy_info().file_name(), dummy_info, folder)).mark("import-exam")
 

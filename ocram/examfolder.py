@@ -292,7 +292,7 @@ def config(folder: Path) -> dict:
 
 def config_text(values: dict) -> str:
     """exam.toml's text for `values` (only KEPT keys)."""
-    lines = ["# settings of this exam kept by OCRAM (nothing here needs editing by hand)"]
+    lines = ["# settings of this exam kept by OCRam (nothing here needs editing by hand)"]
     # literal strings ('...'): Windows paths keep their backslashes
     lines += [f"{k} = '{v}'" if "'" not in str(v) else f"{k} = {json.dumps(str(v))}"
               for k, v in values.items() if v and k in KEPT]

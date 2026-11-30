@@ -57,9 +57,9 @@ def shortcuts_entry(entry) -> None:
         ui.notify(f"{len(gone)} shortcut{'s' * (len(gone) != 1)} deleted" if gone else "No shortcut to delete")
         where.refresh()
 
-    entry("Desktop and menu shortcuts", "OCRAM on the desktop and in the Start menu (Mac: Applications), opening "
+    entry("Desktop and menu shortcuts", "OCRam on the desktop and in the Start menu (Mac: Applications), opening "
           "in a window of its own; closing the window stops it.",
-          "The same as the command `ocram shortcuts`. They start this installation of OCRAM, with the default "
+          "The same as the command `ocram shortcuts`. They start this installation of OCRam, with the default "
           "settings of the command `ocram gui --app-window`. Making them again replaces them.")
     with ui.row().classes("items-center gap-2"):
         ui.button("Make shortcuts", icon="add_to_home_screen", on_click=make).props("outline").mark("shortcuts-make")
@@ -207,7 +207,7 @@ def settings_page() -> None:
                         ui.image(ICON).classes("w-8 h-8").props("no-spinner no-transition").mark("shortcuts-icon") \
                             .tooltip("The icon of the shortcuts")
                         ui.label("Shortcuts").classes("text-lg font-bold")
-                        ui.label("to start OCRAM without a terminal").classes("text-sm text-grey-7")
+                        ui.label("to start OCRam without a terminal").classes("text-sm text-grey-7")
                     with ui.column().classes("md:col-span-2 gap-1 min-w-0"):
                         shortcuts_entry(entry)
 

@@ -1,6 +1,6 @@
 # Writing an exam
 
-Exams are [Typst](https://typst.app/docs/) documents using the OCRAM style (`build/omr.typ` in each working folder, copied from `ocram/typst/omr.typ` when the folder is initialized). Typst comes with the `ocram` package (installed by pip): nothing else to install. The same source gives two PDFs: the **proof-reading exam PDF**, with answer space, identification boxes and corner markers, and the **solutions PDF**, with the solutions in red. The **exam copies PDF**, the one to print, is made from the proof-reading exam PDF: numbered copies, each page with a QR code.
+Exams are [Typst](https://typst.app/docs/) documents using the OCRam style (`build/omr.typ` in each working folder, copied from `ocram/typst/omr.typ` when the folder is initialized). Typst comes with the `ocram` package (installed by pip): nothing else to install. The same source gives two PDFs: the **proof-reading exam PDF**, with answer space, identification boxes and corner markers, and the **solutions PDF**, with the solutions in red. The **exam copies PDF**, the one to print, is made from the proof-reading exam PDF: numbered copies, each page with a QR code.
 
 No positions are hard-coded in the Python tools: when the proof-reading exam PDF is built, the style records the position of every marker, box, bubble and answer area, and the build writes them to a layout file (`build/<exam>.omr.csv`). It writes the text and solutions of every question to `build/<exam>.items.json`, shown while grading.
 

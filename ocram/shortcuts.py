@@ -2,19 +2,21 @@
 for users who don't open a terminal. Each one runs this Python with `-m ocram gui --app-window` (on Windows
 pythonw: no console window), so it follows the environment OCRAM is installed in.
 
-- Windows: OCRAM.lnk on the Desktop and in the Start menu's Programs (made by Windows' own WScript.Shell).
-- Mac: OCRAM.app in ~/Applications (a script in an app bundle), and a link to it on the Desktop.
+- Windows: OCRam.lnk on the Desktop and in the Start menu's Programs (made by Windows' own WScript.Shell).
+- Mac: OCRam.app in ~/Applications (a script in an app bundle), and a link to it on the Desktop.
 - Linux: ocram.desktop in ~/.local/share/applications and on the Desktop.
 
 Their icon is the app's (ocram/icons/: .ico, .icns, .png), taken from this installation."""
 
+import platform
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-NAME = "OCRAM"
-DESCRIPTION = "OCRAM: paper exams, graded on your computer"
+NAME = "OCRam"
+DESCRIPTION = "OCRam: paper exams, graded on your computer"
 ARGS = ["-m", "ocram", "gui", "--app-window"]
 ICONS = Path(__file__).resolve().parent / "icons"   # the app's icon, package data (ocram/make_icon.py)
 
@@ -67,22 +69,34 @@ def file_name(platform: str = sys.platform) -> str:
 
 def desktop_entry(python: str) -> str:
     """The Linux shortcut (freedesktop .desktop file)."""
-    return ("[Desktop Entry]\nType=Application\nName=OCRAM\n"
+    return ("[Desktop Entry]\nType=Application\nName=OCRam\n"
             f"Comment={DESCRIPTION}\nExec=\"{python}\" {' '.join(ARGS)}\nIcon={ICONS / 'ocram.png'}\n"
             "Terminal=false\nCategories=Education;Office;\n")
 
 
-def mac_script(python: str) -> str:
-    """The Mac app bundle's executable."""
-    return f"#!/bin/sh\nexec \"{python}\" {' '.join(ARGS)}\n"
+def log_path() -> Path:
+    """ocram.log in the settings folder, as `log_without_console` writes it on Windows."""
+    from .gui import settings
+    return settings.path().parent / "ocram.log"
+
+
+def mac_script(python: str, log: Path, machine: str | None = None) -> str:
+    """The Mac app bundle's executable. Started from the Dock or Finder, its output goes to /dev/null (not None,
+    so `log_without_console` doesn't catch it): the script sends it to `log` instead. A script isn't a Mach-O, so
+    macOS may run it under Rosetta (x86_64) on Apple Silicon, and a universal python then can't load the venv's
+    arm64 packages: `arch` starts python as `machine`, the architecture of the python making the shortcut."""
+    folder, log = shlex.quote(str(log.parent)), shlex.quote(str(log))
+    machine = machine or platform.machine()
+    return (f"#!/bin/sh\nmkdir -p {folder}\n"
+            f"exec /usr/bin/arch -{machine} \"{python}\" {' '.join(ARGS)} >{log} 2>&1\n")
 
 
 MAC_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>OCRAM</string>
+  <key>CFBundleName</key><string>OCRam</string>
   <key>CFBundleIdentifier</key><string>org.ocram.launcher</string>
-  <key>CFBundleExecutable</key><string>OCRAM</string>
+  <key>CFBundleExecutable</key><string>OCRam</string>
   <key>CFBundleIconFile</key><string>ocram</string>
   <key>CFBundlePackageType</key><string>APPL</string>
 </dict></plist>
@@ -112,7 +126,7 @@ def _make_mac(app: Path, python: str) -> None:
     (app / "Contents" / "Info.plist").write_text(MAC_PLIST, encoding="utf-8")
     (app / "Contents" / "Resources" / "ocram.icns").write_bytes((ICONS / "ocram.icns").read_bytes())   # CFBundleIconFile
     script = app / "Contents" / "MacOS" / NAME
-    script.write_text(mac_script(python), encoding="utf-8")
+    script.write_text(mac_script(python, log_path()), encoding="utf-8")
     script.chmod(0o755)
 
 
@@ -125,16 +139,15 @@ def create(places: Places | None = None, platform: str = sys.platform, python: s
     for d in dirs:
         d.mkdir(parents=True, exist_ok=True)
     paths = [d / name for d in dirs]
+    for old in existing(places, platform):   # deleted, not overwritten: on a case-insensitive disk (Mac, Windows)
+        _remove(old)                         # writing over OCRAM.app would keep that spelling, not NAME's
     if platform == "win32":
         _make_windows(paths, python)
     elif platform == "darwin":   # the app in Applications; on the Desktop a link to it
         app = (places.menu or places.desktop) / name
         _make_mac(app, python)
         if places.menu and places.desktop:
-            link = places.desktop / name
-            if link.is_symlink() or link.exists():
-                _remove(link)
-            link.symlink_to(app)
+            (places.desktop / name).symlink_to(app)
     else:
         for p in paths:
             p.write_text(desktop_entry(python), encoding="utf-8")

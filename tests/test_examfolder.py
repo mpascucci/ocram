@@ -592,7 +592,7 @@ def test_copied_source_gets_the_style(tmp_path):
     source = folder / "exam.typ"
     shutil.copy2(init, source)
     built = build(source)
-    assert built.warnings == ["build/omr.typ was missing: OCRAM's style copied",
+    assert built.warnings == ["build/omr.typ was missing: OCRam's style copied",
                               "build/exam.toml was missing: made from the source"]
     assert config(folder) == {"source": "exam.typ", "exam_color": settings.load()["exam_color"],
                               "id_label": settings.load()["id_label"]}   # what it was built with, kept

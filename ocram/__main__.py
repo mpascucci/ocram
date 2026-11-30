@@ -86,11 +86,11 @@ def cmd_shortcuts(args: argparse.Namespace) -> None:
     from . import shortcuts
     if args.remove:
         gone = shortcuts.remove()
-        print("\n".join(f"deleted {p}" for p in gone) if gone else "no OCRAM shortcut found")
+        print("\n".join(f"deleted {p}" for p in gone) if gone else "no OCRam shortcut found")
         return
     for p in shortcuts.create():
         print(f"made {p}")
-    print("They open OCRAM in its own window; closing the window stops it.")
+    print("They open OCRam in its own window; closing the window stops it.")
 
 
 def main(argv: list[str] | None = None, command: str | None = None, dev: bool = False) -> None:

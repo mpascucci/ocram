@@ -1,6 +1,6 @@
 # Student data
 
-Where OCRAM keeps student data, and where you should keep it.
+Where OCRam keeps student data, and where you should keep it.
 
 ## What counts as student data
 
@@ -20,14 +20,14 @@ The exam source, the proof-reading exam PDF and the solutions PDF are not studen
 
 Put each working folder on your own disk, for example `~/Exams/<year>/<exam>/`, and:
 
-- **not inside the OCRAM project folder** (a clone of the repository): its files can end up shared or published by mistake. OCRAM refuses such a folder.
-- **not in a cloud-synced folder** (OneDrive, Dropbox, iCloud Drive, Google Drive...): everything in it is copied to the cloud and to every device signed in to the account, deleted files stay in the version history and the recycle bin, and `build/read/` is large. OCRAM warns about OneDrive folders (on the command line, `--allow-synced` silences the warning); it does not recognise the other services, so check yourself. If your institution approves a synced folder for exam data, follow its rules.
+- **not inside the OCRam project folder** (a clone of the repository): its files can end up shared or published by mistake. OCRam refuses such a folder.
+- **not in a cloud-synced folder** (OneDrive, Dropbox, iCloud Drive, Google Drive...): everything in it is copied to the cloud and to every device signed in to the account, deleted files stay in the version history and the recycle bin, and `build/read/` is large. OCRam warns about OneDrive folders (on the command line, `--allow-synced` silences the warning); it does not recognise the other services, so check yourself. If your institution approves a synced folder for exam data, follow its rules.
 
 To archive an exam, keep the snapshot zip and `scans/` (see [Workflow](workflow.md)); both are student data, so store them as such.
 
 ## Nothing leaves your computer
 
-- The vision and language models run locally in Ollama. OCRAM accepts only a local Ollama address (`localhost`, `127.0.0.1`, `::1`).
-- OCRAM uses no online service and has no telemetry; its dependencies are chosen for this, and a test fails if one of them would load a package that reports usage.
+- The vision and language models run locally in Ollama. OCRam accepts only a local Ollama address (`localhost`, `127.0.0.1`, `::1`).
+- OCRam uses no online service and has no telemetry; its dependencies are chosen for this, and a test fails if one of them would load a package that reports usage.
 - The app runs on your computer. By default it also listens on the local network, so that a tablet can be paired for grading (plain HTTP: use a trusted network); `--local-only` keeps it on `127.0.0.1`.
 - What you send to the students (annotated PDFs, HTML pages) is your choice: the HTML pages are encrypted by default (see [Workflow](workflow.md), HTML pages for the students).

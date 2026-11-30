@@ -4,7 +4,8 @@ changes; the files are committed, the app never runs this.
 
     python -m ocram.make_icon [--out <folder>]
 
-The design: three solid columns in the sections' colours (Create, Grade, Aggregate results) in a rounded square;
+The design: three columns in the sections' colours (Create, Grade, Aggregate results), blended at their
+boundaries (BLEND), in a rounded square;
 a white "A+" in front, drawn as marker strokes (curved, thicker in the middle, round ends: no font needed),
 raised by two shadows (a tight one, a wide diffused one). OpenCV draws it; the .ico and .icns containers are written here (PNG images inside)."""
 
@@ -18,6 +19,7 @@ import numpy as np
 SIZE = 1024
 SS = 4                      # supersampling: drawn at 4x, then reduced (smooth edges)
 COLUMNS = ["#ea580c", "#1565c0", "#2e7d32"]   # theme.ORANGE, BLUE, GREEN: Create, Grade, Aggregate results
+BLEND = 0.18                # each boundary between columns blends over this share of the side (0: a neat jump)
 RADIUS = 0.18               # the corners, a share of the side
 # the strokes, in the 1024 square: (start, control, end) of a quadratic curve, and the pen's width at its middle
 STROKES = [
@@ -57,13 +59,25 @@ def stroke(mask: np.ndarray, start, control, end, width: float, scale: int) -> N
         cv2.circle(mask, (int(point[0]), int(point[1])), int(width * scale * pressure / 2), 255, -1, cv2.LINE_AA)
 
 
+def columns(side: int, blend: float = BLEND) -> np.ndarray:
+    """The three columns, BGR float, each boundary blended over `blend` of the side (smoothstep, mixed in CIELAB:
+    no kink where the blend starts, no muddy grey between orange and blue)."""
+    lab = cv2.cvtColor(np.array([[hex_bgr(c) for c in COLUMNS]], np.float32) / 255, cv2.COLOR_BGR2Lab)[0]
+    x = ((np.arange(side) + 0.5) / side).astype(np.float32)
+    row = np.repeat(lab[:1], side, axis=0)
+    for k, edge in enumerate((1 / 3, 2 / 3)):
+        t = (x >= edge).astype(np.float32) if blend == 0 else np.clip((x - edge + blend / 2) / blend, 0, 1)
+        t = t * t * (3 - 2 * t)
+        row = row * (1 - t[:, None]) + lab[k + 1] * t[:, None]
+    bgr = cv2.cvtColor(row[None].astype(np.float32), cv2.COLOR_Lab2BGR)[0] * 255
+    return np.repeat(bgr[None], side, axis=0)
+
+
 def draw(size: int = SIZE) -> np.ndarray:
     """The icon, BGRA, `size` square."""
     side = size * SS
     scale = side / SIZE
-    img = np.zeros((side, side, 3), np.float32)
-    for i, colour in enumerate(COLUMNS):   # the three columns
-        img[:, i * side // 3:(i + 1) * side // 3] = hex_bgr(colour)
+    img = columns(side)
     letters = np.zeros((side, side), np.uint8)
     for start, control, end, width in STROKES:
         stroke(letters, start, control, end, width, int(scale))

@@ -98,7 +98,7 @@ def build(source: Path, solutions: bool = False) -> Built:
     except typst.TypstError as e:
         # the diagnostic shows where: file, line and the source line with a pointer
         raise BuildError((getattr(e, "diagnostic", "") or str(e)).strip()) from None
-    built = Built(pdf, [f"{BUILD}/{STYLE} was missing: OCRAM's style copied"] * added + [str(w.message) for w in warnings])
+    built = Built(pdf, [f"{BUILD}/{STYLE} was missing: OCRam's style copied"] * added + [str(w.message) for w in warnings])
     if not solutions:
         check_text_blocks(records, pdf)
         built.warnings += check(records) + check_margin(records, pdf)

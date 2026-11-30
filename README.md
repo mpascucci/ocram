@@ -1,8 +1,8 @@
-# OCRAM (OCR exAMs)
+# OCRam (OCR exAMs)
 _**Paper exams, graded on your computer**_
 
 ## Abstract
-OCRAM is a software designed to edit printed exams in a format that can be scanned and graded on a Computer or Tablet. OCRAM manages the whole process since exam creation to grading and results aggregation over different tests.
+OCRam is a software designed to edit printed exams in a format that can be scanned and graded on a Computer or Tablet. OCRam manages the whole process since exam creation to grading and results aggregation over different tests.
 
 ## Description
 
@@ -23,7 +23,7 @@ Write exams, print numbered copies, scan the stack of completed exams, and grade
 
 ## Why
 
-Paper exams are still the norm for many courses, but grading them is slow, and the tools that speed it up either focus on multiple choice or send your students' work to a cloud service. OCRAM does the whole cycle locally:
+Paper exams are still the norm for many courses, but grading them is slow, and the tools that speed it up either focus on multiple choice or send your students' work to a cloud service. OCRam does the whole cycle locally:
 
 - **Open, handwritten answers** are graded on screen, one question at a time across all copies, with marks and comments that end up on each student's annotated PDF. Written code works too.
 - **Local AI only**: student identification, handwriting transcription and comment suggestions run on your computer with [Ollama](https://ollama.com). No student data goes to an online service, which matters under GDPR or FERPA.
@@ -62,10 +62,10 @@ ocram gui                                # home screen: generate, correct, aggre
 
 In Grade an exam, choose `~/ocram-demo` in Scan and read, then grade; in Create an exam, start your own exam. `ocram generate-gui` and `ocram correct-gui` open the app on that section.
 
-To start OCRAM without a terminal from then on, make a desktop and menu shortcut (or use Settings, GUI settings, Shortcuts):
+To start OCRam without a terminal from then on, make a desktop and menu shortcut (or use Settings, GUI settings, Shortcuts):
 
 ```sh
-ocram shortcuts                          # OCRAM on the desktop and in the Start menu (Mac: Applications)
+ocram shortcuts                          # OCRam on the desktop and in the Start menu (Mac: Applications)
 ```
 
 The shortcut opens the app in a window of its own (Edge or Chrome; otherwise a browser tab), and closing the window stops it. From a terminal, `ocram gui --app-window` does the same.
@@ -76,7 +76,7 @@ Run the tests with `pip install ".[test]"` and `pytest`; they don't need Ollama.
 
 Some features use language models that run offline, on your computer: reading the students' names, transcribing handwritten answers, suggesting comments and importing existing exams. Everything else works without them. To turn them on:
 
-OCRAM starts Ollama by itself (Mac and Windows) when it is installed. The home screen's setup wizard (also in Settings: Setup wizard) does steps 2 to 4 for you: it starts Ollama, downloads a model through it with a progress bar, and sets it for every task. By hand:
+OCRam starts Ollama by itself (Mac and Windows) when it is installed. The home screen's setup wizard (also in Settings: Setup wizard) does steps 2 to 4 for you: it starts Ollama, downloads a model through it with a progress bar, and sets it for every task. By hand:
 
 1. Install and start Ollama, the program that runs the models: [Download Ollama](https://ollama.com/download) · [Quickstart](https://docs.ollama.com/quickstart).
 2. Download at least one [vision model](https://ollama.com/search?c=local&c=vision) to read handwriting. To download, open a terminal and type:
@@ -111,12 +111,12 @@ Details: [Workflow](docs/workflow.md).
 
 - [Workflow](docs/workflow.md): the working folder and each step, from calibration to export.
 - [Writing an exam](ocram/docs/writing-exams.md): the Typst functions, grading, answer space, building.
-- [Student data](docs/student-data.md): where OCRAM keeps it, where to keep working folders, what stays on your computer.
+- [Student data](docs/student-data.md): where OCRam keeps it, where to keep working folders, what stays on your computer.
 - [Design notes](https://github.com/mpascucci/ocram/blob/development-history/plan/optical_reading.md): how the layout, image processing, reading and apps were designed, and the decisions taken.
 
 ## Privacy
 
-Scans, class lists and results contain student data. OCRAM keeps all of it in the exam's working folder on your disk and never sends it anywhere: the models run locally in Ollama, and the app runs on your computer. By default it also listens on the local network, so that tablets can be paired for grading; with `--local-only` it runs on `127.0.0.1` only. Keep working folders outside cloud-synced folders.
+Scans, class lists and results contain student data. OCRam keeps all of it in the exam's working folder on your disk and never sends it anywhere: the models run locally in Ollama, and the app runs on your computer. By default it also listens on the local network, so that tablets can be paired for grading; with `--local-only` it runs on `127.0.0.1` only. Keep working folders outside cloud-synced folders.
 
 ## AI disclosure
 
@@ -132,7 +132,7 @@ The photograph in the exam template, `ocram/templates/images/mars.jpg` (Valles M
 
 ## Licence
 
-OCRAM is free software, released under the GNU Affero General Public License, version 3 or (at your option) any later version (`AGPL-3.0-or-later`); the full text is in [`LICENSE`](LICENSE).
+OCRam is free software, released under the GNU Affero General Public License, version 3 or (at your option) any later version (`AGPL-3.0-or-later`); the full text is in [`LICENSE`](LICENSE).
 
 © 2026 Marco Pascucci
 

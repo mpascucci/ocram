@@ -64,7 +64,7 @@ def home_page() -> None:
     theme.nowrap_css()
     with ui.header().classes("items-center gap-4 bg-grey-9 omr-nowrap"):   # nothing in it wraps
         with ui.row().classes("items-baseline gap-2 no-wrap"):   # one title, not spread by the header's gap-4
-            ui.label("OCRAM").classes("text-lg font-bold")
+            ui.label("OCRam").classes("text-lg font-bold")
             ui.label("(OCR exam)").classes("text-lg")
             ui.label("–").classes("text-lg")
             ui.label("Exams with offline optical reading").classes("text-sm italic")
@@ -307,6 +307,6 @@ def start(page: str = "/", work: Path | None = None, port: int = 8080, model: st
         url = f"http://127.0.0.1:{port}{page}"
         app.on_startup(lambda: threading.Thread(target=appwindow.run_window, args=(url, port, app.shutdown),
                                                 daemon=True).start())
-    ui.run(host="0.0.0.0" if tablet_grading else "127.0.0.1", port=port, title="OCRAM", show=page if show else False,
-           show_welcome_message=True, favicon="📝",
+    ui.run(host="0.0.0.0" if tablet_grading else "127.0.0.1", port=port, title="OCRam", show=page if show else False,
+           show_welcome_message=True, favicon=Path(__file__).resolve().parent.parent / "icons" / "favicon.png",
            reload=dev, uvicorn_reload_dirs=str(Path(__file__).resolve().parent.parent))

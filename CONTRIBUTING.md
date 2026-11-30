@@ -1,6 +1,6 @@
-# Contributing to OCRAM
+# Contributing to OCRam
 
-Thank you for your interest. OCRAM is meant to grow into a project of its community of teachers: bug reports, ideas, documentation and code are all welcome.
+Thank you for your interest. OCRam is meant to grow into a project of its community of teachers: bug reports, ideas, documentation and code are all welcome.
 
 ## Never share student data
 
@@ -11,7 +11,7 @@ Before anything else: **do not attach real scans, class lists, results, snapshot
 Open an issue on GitHub. For a bug, say:
 
 - what you did, what you expected and what happened (the error message or the terminal output, if any);
-- your system (Windows, macOS, Linux), Python version and OCRAM version or commit;
+- your system (Windows, macOS, Linux), Python version and OCRam version or commit;
 - for reading problems: the printer and scanner, the scan settings (resolution, colour), and whether the calibration was done;
 - for the offline AI features: the Ollama version and the models chosen in Settings.
 
@@ -31,7 +31,7 @@ The tests don't need Ollama: they use fakes of the models. `python tests/synth.p
 
 A pull request must keep these:
 
-- **Offline only.** OCRAM handles student data and never uses the network, except Ollama on the same computer (`localhost` only). No dependency with telemetry or network clients: check a new or upgraded package's own requirements; `tests/test_offline.py` fails if one is loaded. (PyMuPDF stays below version 2 for this reason.)
+- **Offline only.** OCRam handles student data and never uses the network, except Ollama on the same computer (`localhost` only). No dependency with telemetry or network clients: check a new or upgraded package's own requirements; `tests/test_offline.py` fails if one is loaded. (PyMuPDF stays below version 2 for this reason.)
 - **Student data stays out of the repository**, tests included: tests make their own data (`tests/data/`, `tests/synth.py`).
 - **Working folders and snapshots must keep opening.** Names written into them (files, keys, the `omr` names such as `build/omr.typ`, `.omr.csv` and the Typst labels `<omr>`) are read back by later versions: don't rename them without reading the old form too.
 - **Names of the three PDFs**, in the code, the app and the docs: the *proof-reading exam PDF*, the *solutions PDF* and the *exam copies PDF*.
@@ -43,8 +43,8 @@ Before a large change (a new data format, a change to the working folder, a new 
 
 ## AI-assisted contributions
 
-OCRAM itself was developed with an AI coding assistant (see [DISCLAIMER.md](DISCLAIMER.md)). AI-assisted contributions are welcome on the same terms: you understand, review and test what you submit, and you say in the pull request which tools you used.
+OCRam itself was developed with an AI coding assistant (see [DISCLAIMER.md](DISCLAIMER.md)). AI-assisted contributions are welcome on the same terms: you understand, review and test what you submit, and you say in the pull request which tools you used.
 
 ## Licence
 
-OCRAM is released under the GNU Affero General Public License, version 3 or later ([`LICENSE`](LICENSE)). By contributing, you agree that your contribution is released under the same licence.
+OCRam is released under the GNU Affero General Public License, version 3 or later ([`LICENSE`](LICENSE)). By contributing, you agree that your contribution is released under the same licence.

@@ -258,19 +258,19 @@ def is_tablet(request) -> bool:
 # -- the gate: an ASGI middleware in front of the whole app ----------------------------
 
 PAIR_PAGE = """<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>OCRAM: pair this tablet</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>OCRam: pair this tablet</title>
 {pwa}
 <style>body{{font-family:system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem;color:#1f2937}}
 h1{{font-size:1.4rem}} input{{font-size:1.6rem;letter-spacing:.2em;width:100%;padding:.4rem;text-transform:uppercase}}
 button{{font-size:1.2rem;margin-top:1rem;padding:.6rem 1.2rem;background:#1565c0;color:#fff;border:0;border-radius:6px}}
 .error{{color:#b91c1c;font-weight:bold}}</style></head><body>
 <h1>Grade on this tablet</h1>{message}
-<form method="get" action="/pair"><p>Type the code shown in OCRAM on the PC (Grading, tablet button),
+<form method="get" action="/pair"><p>Type the code shown in OCRam on the PC (Grading, tablet button),
 or scan its QR code.</p><input name="code" autocomplete="off" autofocus>
 <button type="submit">Pair</button></form></body></html>"""
 
 CLOSED_PAGE = """<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>OCRAM</title></head>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>OCRam</title></head>
 <body style="font-family:system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem">
 <p>Not available. To pair this tablet, open the tablet button in Grading on the PC, then scan its
 QR code.</p></body></html>"""
@@ -324,7 +324,7 @@ class Gate:
             return await self.pair(scope, send, headers, client)
         if not paired:
             return await _send(send, 403, PAIR_PAGE.format(
-                pwa=PWA_HEAD, message='<p class="error">This device isn\'t paired with OCRAM.</p>'))
+                pwa=PWA_HEAD, message='<p class="error">This device isn\'t paired with OCRam.</p>'))
         if path.startswith(TABLET_PATHS):
             return await self.app(scope, receive, send)
         await _send(send, 303, headers=[("location", "/grade")])   # any other page: Grading
