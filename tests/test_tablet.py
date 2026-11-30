@@ -76,7 +76,13 @@ def test_gate():
     assert call("/grade/page/1/2.pdf", cookie=cookie)["passed"]
     assert call("/_nicegui/3.0/static/x.js", cookie=cookie)["passed"]
     assert call("/_nicegui_ws/socket.io/", cookie=cookie, kind="websocket")["passed"]
-    r = call("/results", cookie=cookie)                                  # not Grading: back to it
+    assert call("/work123/gui/shown/q1a/c001-1.png", cookie=cookie)["passed"]       # the read folder's images
+    for other in ("/work123/results.sqlite", "/work123/exam/build/exam.key", "/work123/exam/exam.typ",
+                  "/work123/x.png/../results.sqlite"):                               # nothing else of it
+        r = call(other, cookie=cookie)
+        assert not r["passed"] and r["status"] == 403, other
+    assert call("/work123/results.sqlite", host="127.0.0.1")["passed"]               # the PC: still everything
+    r = call("/results", cookie=cookie)                                 # not Grading: back to it
     assert not r["passed"] and r["status"] == 303 and r["headers"]["location"] == "/grade"
     assert not call("/grade", cookie="ocram_tablet=forged")["passed"]
     assert call("/pair")["status"] == 403                                # code used: closed again

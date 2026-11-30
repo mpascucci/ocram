@@ -36,6 +36,9 @@ CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"   # no 0/O, 1/I: easy to type
 LOCAL = {"127.0.0.1", "::1", "::ffff:127.0.0.1", "localhost"}
 # what a paired device may load: Grading, NiceGUI's own files and websocket, the work folder's files
 TABLET_PATHS = ("/grade", "/_nicegui", "/work", "/favicon.ico")
+# the read folder (app.CTX.media_route, /work<hash>/...) holds the results store and the exam as printed
+# (its key) too: a paired device gets only its images, all Grading shows from there (app.media)
+MEDIA_PREFIX, MEDIA_TYPES = "/work", (".png",)
 # the app's home-screen entry (Add to Home Screen): the manifest and its icons, served to a device that is
 # pairing or paired. Plain HTTP: browsers don't offer a real install there, only this shortcut.
 PWA_PATHS = ("/manifest.webmanifest", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png",
@@ -325,6 +328,8 @@ class Gate:
         if not paired:
             return await _send(send, 403, PAIR_PAGE.format(
                 pwa=PWA_HEAD, message='<p class="error">This device isn\'t paired with OCRam.</p>'))
+        if path.startswith(MEDIA_PREFIX) and not path.lower().endswith(MEDIA_TYPES):
+            return await _send(send, 403)
         if path.startswith(TABLET_PATHS):
             return await self.app(scope, receive, send)
         await _send(send, 303, headers=[("location", "/grade")])   # any other page: Grading

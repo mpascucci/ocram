@@ -246,6 +246,8 @@ Usually none are needed, since sub-questions never split. To force one: `#pagebr
 
 **Save** in the generation app's Exam editor (with **Build on save**, on by default), or `ocram build` in the working folder. Both PDFs land next to the source; the layout and items files in `build/`. Errors in the source (a misspelled function, a missing bracket) are shown with the line. **Check both PDFs after editing.**
 
+The build is offline, with one exception: a Typst package import (`#import "@preview/cetz:0.3.0"`, from Typst Universe) makes Typst download that package from `packages.typst.org` the first time it is built (then it is cached). Only the package's name and version are sent, nothing from the exam. OCRam's style and template need no package.
+
 ## Editing after printing
 
 Print from the generation app (Make exam copies PDF): it writes a snapshot of the exam as printed, and grading uses it. Editing or rebuilding the exam afterwards doesn't affect grading; once scans have been read, new copies are refused, since they wouldn't match.
