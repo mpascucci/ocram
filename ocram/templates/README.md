@@ -1,6 +1,6 @@
 # @TITLE@ – @COURSE@ (@TERM@)
 
-Working folder of this exam, made by `ocram init`. It holds everything for the exam: keep it **outside OneDrive** (it will contain student data: class list, scans, grades).
+Working folder of this exam, made by `ocram init`. It holds everything for the exam: keep it **outside cloud-synced folders** such as OneDrive, Dropbox or iCloud Drive (it will contain student data: class list, scans, grades).
 
 ```
 @SOURCE@                  the exam source (you edit this)
@@ -15,7 +15,7 @@ build/                    exam.toml (the exam's settings), the style, the layout
 
 ## 1. Write the exam
 
-Edit `@SOURCE@` (Typst): in the generation app (the Exam editor tab: each question as a card) or in any text editor (one with a Typst preview, such as VS Code with the Tinymist extension): add the questions after the header (in an exam made from the demo template, replace its example questions, each showing one kind of question). Every graded question or part has `max` and `weight`, and a question with parts has all its answer space inside the parts. The style is in `build/omr.typ`.
+Edit `@SOURCE@` (Typst): in the generation app (the Exam editor tab: each question as a card) or in any text editor (one with a Typst preview, such as VS Code with the Tinymist extension): add the questions after the header (in an exam made from the demo template, replace its example questions, each showing one kind of question). Each question is a `#question-block` holding one or more sub-questions (multiple choice, fill the gaps, open question, drawing), and all the answer space is in the sub-questions; their points, `error-budget:` and `weight:`, are optional (the defaults are in the guide to writing exams). The style is in `build/omr.typ`.
 
 ## 2. Build
 

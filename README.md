@@ -1,12 +1,7 @@
 # OCRam (OCR exAMs)
 _**Paper exams, graded on your computer**_
 
-## Abstract
-OCRam is a software designed to edit printed exams in a format that can be scanned and graded on a Computer or Tablet. OCRam manages the whole process since exam creation to grading and results aggregation over different tests.
-
-## Description
-
-Write exams, print numbered copies, scan the stack of completed exams, and grade them on screen. Multiple choice questions are read automatically, handwritten answers are graded question by question, and students can be identified from their handwriting by a local AI model. You **overview** each step, **Nothing leaves your computer**.
+OCRam handles paper exams from start to finish: write the exam, print numbered copies, scan the stack of completed exams, grade them on a computer or a tablet, and aggregate the results of several exams. Multiple choice questions are read automatically, handwritten answers are graded question by question, and students can be identified from their handwriting by a local AI model. You review each step, and **nothing leaves your computer**.
 
 <p align="center">
   <img src="docs/images/home.png" width="32%" alt="The home screen: Create, Grade and Aggregate results">

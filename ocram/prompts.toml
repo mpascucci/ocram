@@ -99,7 +99,7 @@ Follow these rules for the comment:
 # complete prompt: large chat models), then the syntax guide (the cheat
 # sheet, or the guide's sections), then the exam: pasted by the app for the local model, given by
 # the user in a chat.
-version = "12"
+version = "13"
 text = """Convert an existing exam into Typst for the OCRAM exam tool. Follow the syntax guide after
 these instructions exactly.
 - One #question-block per question of the exam, in the same order, with a short title; the parts
