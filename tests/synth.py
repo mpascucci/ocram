@@ -19,6 +19,11 @@ them at random, to look at Results:
 
     python tests/synth.py --out ~/Downloads/ocram-results-demo --copies 18 --graded
 
+--series makes four such exams of one class instead (quiz1, midterm, quiz2, final, each
+in its own folder, fully graded, the class average rising), to look at Aggregate:
+
+    python tests/synth.py --out ~/Downloads/ocram-aggregate-demo --copies 18 --series
+
 (demos go in Downloads: local, not synced by OneDrive)
 """
 
@@ -174,15 +179,15 @@ def make_fake_scans(layout: Layout, print_pdf: Path, copies: int, rng: np.random
     return scans
 
 
-def make_exam(out: Path, layout_file: str | None) -> tuple[Path, Layout]:
+def make_exam(out: Path, layout_file: str | None, info=None, name: str = "demo_CS101-F26.typ") -> tuple[Path, Layout]:
     """The demo exam in the working folder `out`: by default a new exam from the package's
-    template (one question of each kind), built; with `layout_file`, that exam as already
-    built (its .typ, proof-reading exam PDF and items file next to the layout file)."""
+    template (one question of each kind), built (`info`: its ExamInfo, by default CS101 Midterm
+    Fall 2026); with `layout_file`, that exam as already built (its .typ, proof-reading exam PDF
+    and items file next to the layout file)."""
     from ocram.examfolder import BUILD, STYLE, STYLE_SOURCE, ExamInfo, init_exam
     if layout_file is None:
         from ocram.gui.common import build
-        exam = init_exam(out, "demo_CS101-F26.typ", ExamInfo("CS101", "Introduction to Programming", "Midterm",
-                                                              "Fall", 2026))
+        exam = init_exam(out, name, info or ExamInfo("CS101", "Introduction to Programming", "Midterm", "Fall", 2026))
         for key in (False, True):
             build(exam, key)(print, lambda *a: None)
         return exam, load_layout(out / BUILD / f"{exam.stem}.omr.csv")
@@ -202,7 +207,7 @@ def read_and_grade(out: Path, seed: int) -> list[int]:
     """--graded: scan and read as the app does (no model: names printed, no transcription),
     every student confirmed, every answer graded with 0 to its error budget errors in steps of a
     half (X and ~ marks; a truncated geometric distribution: 0 the most likely, each error more
-    half as likely);
+    half as likely; an answer on a separate sheet: the same as a typed score);
     about one sheet in eight graded only in its first half. Returns those sheets."""
     from ocram import grading as g, snapshot
     from ocram.examfolder import CLASS_LIST, read_dir
@@ -243,12 +248,143 @@ def read_and_grade(out: Path, seed: int) -> list[int]:
                 page, x, y = (crop[0]["page"], crop[0]["x"] + 5, crop[0]["y"] + 3) if crop else (1, 20, 20)
                 odds = 0.5 ** (np.arange(int(item.error_budget * 2) + 1) / 2)   # by half errors
                 halves = int(rng.choice(len(odds), p=odds / odds.sum()))
+                if item.separate:   # answered on a separate sheet (no crop): a typed score, as the corrector does
+                    lost = halves / 2 / item.error_budget if item.error_budget else 0
+                    g.set_manual_score(store, c, item, round(item.weight * (1 - lost), 2))
+                    g.set_done(store, c, item)
+                    continue
                 for kind in ["X"] * (halves // 2) + ["~"] * (halves % 2):
                     g.add_mark(store, c, item, page, x, y, kind)
                 g.set_done(store, c, item)
     finally:
         store.close()
     return partial
+
+
+def grade_without_scans(out: Path, seed: int, percents: dict[int, float]) -> None:
+    """--series: a results store as Read and Grading would leave it, without scans: the items and the class
+    list (Read's own functions), every page of every copy recorded as scanned (no image), the copies confirmed
+    from their printed names, every answer done with a typed score: around the copy's percent (`percents`,
+    {copy: %}), the scores varying from question to question but adding up to it. Enough for Aggregate and
+    Results, not for Grading's crops."""
+    from ocram import grading as g, snapshot
+    from ocram.examfolder import CLASS_LIST, read_dir
+    from ocram.printing import read_copies
+    from ocram.read import apply_printed, load_items, save_roster
+    from ocram.roster import load_roster
+    from ocram.store import Store
+    snap = snapshot.current(out)
+    path = snapshot.extract(snap, out)
+    layout = load_layout(path)
+    roster = load_roster(out / CLASS_LIST)
+    store = Store(read_dir(out))
+    try:
+        store.bind_exam(layout)
+        with store.db:
+            store.db.execute("INSERT OR REPLACE INTO meta VALUES ('snapshot', ?)", (snap.name,))
+        load_items(store, layout, None, lambda _: None, texts=snapshot.item_texts(snapshot.info(snap)))
+        save_roster(store, roster)
+        printed = read_copies(path.parent / "copies.csv")
+        file_id = store.start_file(out / "scans" / "none", f"series-{out.name}")
+        for n, (copy, page) in enumerate((c, p) for c in sorted(printed) for p in range(1, layout.n_pages + 1)):
+            store.add_page(file_id, n, "ok", copy=copy, page=page, aligned=True)
+        store.finish_file(file_id, len(printed) * layout.n_pages)
+        apply_printed(store, printed, roster)
+        rng = np.random.default_rng(seed)
+        items = g.items(store)
+        weights = np.array([0.0 if it.bonus else it.weight for it in items])   # a bonus doesn't count in the percent
+        for c in store.copies():
+            target = percents[c] / 100
+            share = np.clip(target + rng.normal(0, 0.12, len(items)), 0, 1)   # of each question's weight
+            for _ in range(50):   # shifted until the weighted sum is the target
+                share = np.clip(share + target - (weights @ share) / weights.sum(), 0, 1)
+            for item, s in zip(items, share):
+                g.set_manual_score(store, c, item, 0.0 if item.bonus else round(item.weight * s, 2))
+                g.set_done(store, c, item)
+    finally:
+        store.close()
+
+
+# the --series exams: folder, kind, number, date, weight (% of the final score, to type in Aggregate) and offset
+# (% above or below the student's final score: rising, so that the class average rises; the weighted offsets add up to 0)
+SERIES = [("quiz1", "Quiz", 1, "2026-09-25", 10, -12), ("midterm", "Midterm", None, "2026-10-16", 30, -4),
+          ("quiz2", "Quiz", 2, "2026-11-13", 20, 2), ("final", "Final", None, "2026-12-15", 40, 5)]
+
+
+def series_targets(n: int, rng: np.random.Generator) -> list[float]:
+    """The final (weighted) score of each of `n` students, on the A–F scale (A 90, B 80, C 70): about 10% A,
+    two C, all the others B; away from the thresholds, so that no rounding changes a letter."""
+    a = max(1, round(n / 10))
+    targets = [float(v) for v in rng.uniform(91.5, 93.5, a)] + [74.0, 77.5] \
+        + [float(v) for v in rng.uniform(81.5, 88.5, n - a - 2)]
+    return [targets[i] for i in rng.permutation(n)]
+
+
+def series_percents(targets: list[float], rng: np.random.Generator) -> list[list[float]]:
+    """Per exam of SERIES, each student's percent: the target plus the exam's offset and a little noise, the
+    last exam's chosen so that the weighted sum is exactly the target."""
+    weights = [s[4] for s in SERIES]
+    out = [[0.0] * len(targets) for _ in SERIES]
+    for k, t in enumerate(targets):
+        for e, s in enumerate(SERIES[:-1]):
+            out[e][k] = float(np.clip(t + s[5] + rng.normal(0, 3), 0, 100))
+        last = (t * sum(weights) - sum(w * out[e][k] for e, w in enumerate(weights[:-1]))) / weights[-1]
+        out[-1][k] = float(np.clip(last, 0, 100))
+    return out
+
+
+def make_series(out: Path, copies: int, seed: int) -> list[str]:
+    """--series: the four exams of SERIES, each in its own working folder under `out`, ready for Aggregate:
+    the same class (the same students, each with a copy of every exam, every name printed), every sheet
+    confirmed and fully graded (`series_percents`: with the weights of SERIES, mostly B, about 10% A, two C), with
+    no scans (`grade_without_scans`: fast). Returns a line per exam (its class average)."""
+    from ocram import aggregate, snapshot
+    from ocram.examfolder import BUILD, CLASS_LIST, ExamInfo, ensure_password_key, save_class_list
+    from ocram.printing import write_copies
+    students = demo_students(copies, seed, extra_students=0)
+    per_copy = as_students(students)
+    rng = np.random.default_rng(seed)
+    percents = series_percents(series_targets(copies, rng), rng)
+    lines = []
+    for n, (name, kind, number, date, _, _) in enumerate(SERIES):
+        folder = out / name
+        folder.mkdir(parents=True)
+        save_class_list(folder, demo_class_list(students, seed), "Email")
+        info = ExamInfo("CS101", "Introduction to Programming", kind, "Fall", 2026, number, date)
+        exam, layout = make_exam(folder, None, info, f"CS101_{name}.typ")
+        print_pdf = folder / "export" / f"{exam.stem}_copies_to_print.pdf"
+        print_pdf.parent.mkdir(exist_ok=True)
+        make_print_pdf(layout, layout.pdf_path(), copies, print_pdf, students=per_copy,
+                       password_key=ensure_password_key(folder))
+        write_copies(folder / BUILD / "copies.csv", per_copy)
+        snapshot.make(folder, exam, layout, print_pdf, copies, copies, folder / CLASS_LIST)
+        grade_without_scans(folder, seed + n, {c: percents[n][c - 1] for c in range(1, copies + 1)})
+        problem = aggregate.exam_problem(folder)
+        if problem:
+            lines.append(f"  {name}/  NOT ready for Aggregate: {problem}")
+            continue
+        scores = [s[3] for s in aggregate.load_exam(folder).students if s[3] is not None]
+        lines.append(f"  {name}/  {kind}{f' {number}' if number else ''}, {date}: {len(scores)} graded, "
+                     f"class average {sum(scores) / len(scores):.1f}%")
+    lines.append(write_attendance(out / "attendance.csv", as_students(students), seed))
+    return lines
+
+
+def write_attendance(path: Path, students: list, seed: int) -> str:
+    """--series: an attendance table to import in Aggregate (one value per student, a percent): every student of
+    the class, most above 90%, one at 78% and one at 84%. Returns a line for the summary."""
+    if len(students) < 8:
+        raise ValueError("--series: at least 8 copies (the attendance table sets students 4 and 8)")
+    import csv
+    rng = np.random.default_rng(seed)
+    values = [int(v) for v in rng.integers(91, 101, len(students))]
+    values[3], values[7] = 78, 84
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["First name", "Last name", "Email", "Attendance (%)"])
+        w.writerows([s.first_name, s.last_name, s.identifier, v] for s, v in zip(students, values))
+    return (f"  {path.name}  attendance of the {len(students)} students (most above 90%, "
+            f"{students[3].name} 78%, {students[7].name} 84%): import it in Aggregate")
 
 
 def main() -> None:
@@ -265,7 +401,17 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--graded", action="store_true", help="also read the scans and grade them at random "
                         "(every name printed; no model): a folder to look at Results")
+    parser.add_argument("--series", action="store_true", help="four graded exams of one class (quiz1, midterm, "
+                        "quiz2, final: folders in --out, the average rising), to look at Aggregate")
     args = parser.parse_args()
+    if args.series:
+        out = Path(args.out)
+        if out.exists() and any(out.iterdir()):
+            sys.exit(f"{out} is not empty: choose a new folder for the demo")
+        lines = make_series(out, args.copies, args.seed)
+        print(f"{out}: four graded exams of one class ({args.copies} copies each), to add in Aggregate "
+              f"(weights {', '.join(f'{s[0]} {s[4]}%' for s in SERIES)}):\n" + "\n".join(lines))
+        return
     if args.graded:
         args.named = args.copies
     if args.no_class_list:

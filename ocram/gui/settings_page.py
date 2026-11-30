@@ -15,6 +15,7 @@ from .grading_scale import grading_editor
 from .page_helpers import settings_select
 from . import app as A
 
+ICON = Path(__file__).resolve().parent.parent / "icons" / "ocram.png"   # ocram/make_icon.py
 
 def settings_header() -> None:
     """Settings is shared by the three sections: the home screen's header (dark grey), no tabs."""
@@ -27,6 +28,43 @@ def settings_header() -> None:
         ui.label("shared by generation, correction and calibration").classes("text-sm")
         ui.space()
         model_indicator()
+
+
+def shortcuts_entry(entry) -> None:
+    """Settings, GUI settings: make or delete the desktop and menu shortcuts (`ocram shortcuts`); the line
+    under the buttons says where they are."""
+    from .. import shortcuts
+
+    @ui.refreshable
+    def where() -> None:
+        found = shortcuts.existing()
+        with ui.column().classes("gap-0").mark("shortcuts-where"):   # one line per shortcut
+            ui.label("Made:" if found else "No shortcut made yet.").classes("text-sm text-grey-7")
+            for p in found:
+                ui.label(str(p)).classes("text-sm text-grey-7 pl-4 break-all")
+
+    def make() -> None:
+        try:
+            made = shortcuts.create()
+        except OSError as e:
+            ui.notify(str(e), type="negative", multi_line=True)
+            return
+        ui.notify(f"{len(made)} shortcut{'s' * (len(made) != 1)} made", type="positive")
+        where.refresh()
+
+    def delete() -> None:
+        gone = shortcuts.remove()
+        ui.notify(f"{len(gone)} shortcut{'s' * (len(gone) != 1)} deleted" if gone else "No shortcut to delete")
+        where.refresh()
+
+    entry("Desktop and menu shortcuts", "OCRAM on the desktop and in the Start menu (Mac: Applications), opening "
+          "in a window of its own; closing the window stops it.",
+          "The same as the command `ocram shortcuts`. They start this installation of OCRAM, with the default "
+          "settings of the command `ocram gui --app-window`. Making them again replaces them.")
+    with ui.row().classes("items-center gap-2"):
+        ui.button("Make shortcuts", icon="add_to_home_screen", on_click=make).props("outline").mark("shortcuts-make")
+        ui.button("Delete them", icon="delete", on_click=delete).props("flat color=negative").mark("shortcuts-delete")
+    where()
 
 
 @ui.page("/settings")
@@ -165,6 +203,13 @@ def settings_page() -> None:
                         entry("Swipe help", "On a tablet, a dialog explains the two-finger swipes when Grading opens.")
                         ui.switch("Show the swipe help", value=CTX.settings["swipe_help"],
                                   on_change=lambda e: save("swipe_help", e.value))
+                    with ui.row().classes("md:col-span-2 items-center gap-2 no-wrap border-t pt-4"):
+                        ui.image(ICON).classes("w-8 h-8").props("no-spinner no-transition").mark("shortcuts-icon") \
+                            .tooltip("The icon of the shortcuts")
+                        ui.label("Shortcuts").classes("text-lg font-bold")
+                        ui.label("to start OCRAM without a terminal").classes("text-sm text-grey-7")
+                    with ui.column().classes("md:col-span-2 gap-1 min-w-0"):
+                        shortcuts_entry(entry)
 
             with panel(tab["Offline AI features"], "The models run in Ollama, on this computer: no data leaves it."):
                 if problem:

@@ -18,7 +18,7 @@ from .. import printconfig
 from ..convert import ram_gb
 from .. import ollamasetup
 from . import app as A
-from . import theme
+from . import appwindow, theme
 from . import aggregate_page, calibration, editor, generate, page_helpers, tablet   # their pages register on import (calibration: the home card)
 from .common import open_once, settings_button
 from .modelsetup import comfortable_size, gpu_memory_gb, setup_dialog
@@ -61,9 +61,13 @@ def reset_calibration() -> None:
 @ui.page("/")
 def home_page() -> None:
     theme.min_window()
-    with ui.header().classes("items-center gap-4 bg-grey-9"):
-        ui.label("OCRAM").classes("text-lg font-bold")
-        ui.label("exams with offline optical reading").classes("text-sm")
+    theme.nowrap_css()
+    with ui.header().classes("items-center gap-4 bg-grey-9 omr-nowrap"):   # nothing in it wraps
+        with ui.row().classes("items-baseline gap-2 no-wrap"):   # one title, not spread by the header's gap-4
+            ui.label("OCRAM").classes("text-lg font-bold")
+            ui.label("(OCR exam)").classes("text-lg")
+            ui.label("–").classes("text-lg")
+            ui.label("Exams with offline optical reading").classes("text-sm italic")
         ui.space()
         A.model_indicator()   # the calibration's benchmark uses the local model
         settings_button()
@@ -71,13 +75,14 @@ def home_page() -> None:
     # the cards centred vertically in the window (below the header: 66 px, and the content's 16 px of padding
     # above and below; 7rem leaves some room, with 6rem the page was 2 px taller than the window: a scrollbar)
     with ui.column().classes("w-full max-w-[67rem] mx-auto gap-6 justify-center").style("min-height: calc(100vh - 7rem)"):
-        with ui.element("div").classes("grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 w-full"):
+        # not responsive: always three across (the page has a minimum width, min_window; breakpoints follow the
+        # window, not that width, so they stacked the cards in a page that scrolled sideways)
+        with ui.element("div").classes("grid grid-cols-3 gap-6 w-full"):
             section("Create an exam", "Create a new exam or edit an existing one.", "edit_document",
                     ORANGE, "Create", "/generate")
             section("Grade an exam", "Scan, read and grade an exam.", "fact_check", BLUE, "Grade", "/scan")
-            with ui.element("div").classes("md:col-span-2 lg:col-span-1"):   # medium: full width under the two; large: third, right of Grade
-                section("Aggregate results", "Join the scores of several graded exams in one table.", "table_chart", GREEN,
-                        "Aggregate", "/aggregate")
+            section("Aggregate results", "Join the scores of several graded exams in one table.", "table_chart", GREEN,
+                    "Aggregate", "/aggregate")
 
         # done rarely: smaller, but first while nothing is saved
         cfg = printconfig.load()
@@ -278,12 +283,13 @@ class _DroppedConnection(logging.Filter):
 
 def start(page: str = "/", work: Path | None = None, port: int = 8080, model: str | None = None,
           ollama_url: str = "http://127.0.0.1:11434", show: bool = True, tablet_grading: bool = True,
-          dev: bool = False) -> None:
+          dev: bool = False, app_window: bool = False) -> None:
     """Run the app; the browser opens on `page` (the home screen, or a section). `tablet_grading`
     (off with --local-only): also on the local network, for paired tablets (tablet.py), behind its
     gate, closed to unpaired devices until the pairing dialog is opened. `dev`: only from dev_gui.py
     (the project's, not installed): reloads when a file of the package changes, the tablet pairings
-    kept on disk meanwhile; every other start deletes them."""
+    kept on disk meanwhile; every other start deletes them. `app_window` (--app-window, the shortcuts):
+    the app in a window of its own instead of a tab (appwindow.py); closing it stops the app."""
     if sys.platform == "win32":
         logging.getLogger("asyncio").addFilter(_DroppedConnection())
     A.setup(work, model, ollama_url)
@@ -296,6 +302,11 @@ def start(page: str = "/", work: Path | None = None, port: int = 8080, model: st
         app.add_middleware(tablet.Gate)
         print(f"Tablet grading: pair a tablet with the tablet button in Grading "
               f"(this computer: {', '.join(tablet.addresses())}, port {port}; --local-only to turn it off)")
+    if app_window and show:
+        show = False   # the window instead of a tab
+        url = f"http://127.0.0.1:{port}{page}"
+        app.on_startup(lambda: threading.Thread(target=appwindow.run_window, args=(url, port, app.shutdown),
+                                                daemon=True).start())
     ui.run(host="0.0.0.0" if tablet_grading else "127.0.0.1", port=port, title="OCRAM", show=page if show else False,
            show_welcome_message=True, favicon="📝",
            reload=dev, uvicorn_reload_dirs=str(Path(__file__).resolve().parent.parent))

@@ -587,7 +587,16 @@ def aggregate_page() -> None:
                              hint="Working folders of exams whose grading is complete: no flags, every student "
                                   "confirmed, no answer left to grade. Scores are read from each folder when the "
                                   "table is built."):
-            with ui.row().classes("items-center gap-4"):
+            async def reread() -> None:
+                """The Update button: the exams' folders read again (a grade changed in Results, say)."""
+                reload.props("loading")
+                try:
+                    await update()
+                    ui.notify("Scores read again from the exams' folders")
+                finally:
+                    reload.props(remove="loading")
+
+            with ui.row().classes("w-full items-center gap-4"):
                 ui.button("Add exam", icon="add", on_click=lambda: pick_path(
                     str(folders()[-1].parent) if folders() else "",
                     lambda chosen: background_tasks.create(add_all(chosen)), multiple=True)).props("color=primary") \
@@ -598,6 +607,10 @@ def aggregate_page() -> None:
                 ui.button("Add graded item", icon="playlist_add", on_click=lambda: add_item_dialog()).props("outline") \
                     .mark("aggregate-add-item") \
                     .tooltip("A weighted item that isn't an exam: a column with a score for every student")
+                ui.space()   # Update at the right end of the row
+                reload = ui.button("Update", icon="refresh", on_click=reread).props("outline") \
+                    .mark("aggregate-update") \
+                    .tooltip("Read the scores again from the exams' folders (their grading may have changed)")
             warning = ui.label().classes("text-sm font-bold text-negative")
 
             @ui.refreshable
@@ -842,11 +855,7 @@ def aggregate_page() -> None:
                             if points:
                                 with ui.column().classes("min-w-0 gap-0"):
                                     ui.label("Final score vs attendance").classes("font-bold")
-                                    ui.label(f"{len(points)} student{'s' * (len(points) != 1)}" + (
-                                        f" - correlation {statistics.correlation([p[1] for p in points], [p[2] for p in points]):.2f}"
-                                        if len(points) > 2 and len({p[1] for p in points}) > 1
-                                        and len({p[2] for p in points}) > 1 else "") + " - one box per 10% of attendance (quartiles, median, range)"
-                                        ).classes("text-sm text-grey-7")
+                                    ui.label(f"{len(points)} student{'s' * (len(points) != 1)}").classes("text-sm text-grey-7")
                                     ui.html(attendance_svg(points), sanitize=False).classes("w-full omr-chart")
                             with ui.column().classes("min-w-0 gap-0"):
                                 ui.label("Class trend").classes("font-bold")

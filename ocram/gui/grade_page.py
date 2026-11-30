@@ -2744,8 +2744,9 @@ def life_hearts(errors: float, budget: float, px: int) -> str:
 
 
 def life_label(errors: float, budget: float, points: float) -> str:
-    """The label after the hearts."""
-    return f"{max(0, budget - errors):g} errors left (w.pts {points:.2f})"
+    """The label after the hearts ("1 error left", else "errors": 0, 0.5, 1.5, 2...)."""
+    left = max(0, budget - errors)
+    return f"{left:g} {'error' if left == 1 else 'errors'} left (w.pts {points:.2f})"
 
 
 def settings_footer(on_display, grading: bool = False, extra: Callable | None = None, touch: bool = False) -> None:

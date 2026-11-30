@@ -6,6 +6,7 @@ ocram-<command> ..., e.g. ocram-correct-gui: ocram/run.py)
     gui            the app in the browser, on its home screen: generation, correction, calibration
     generate-gui   the app, on exam generation: exam source, class list, PDFs, exam copies PDF
     correct-gui    the app, on exam correction: scan and read, review, grade, export
+    shortcuts      desktop and menu shortcuts that open the app in its own window (--remove: delete them)
 
 The other steps (exam copies PDF, scan and read, calibration) are done in the app.
 """
@@ -52,7 +53,19 @@ def cmd_build(args: argparse.Namespace) -> None:
         sys.exit(f"ocram build: {e}")
 
 
+def log_without_console() -> None:
+    """Started without a console (pythonw, a shortcut): what the app prints goes to ocram.log in the settings
+    folder, instead of nowhere (no stdout then: some libraries fail writing to it)."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    from .gui import settings
+    log = settings.path().parent / "ocram.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    sys.stdout = sys.stderr = open(log, "w", encoding="utf-8", buffering=1)
+
+
 def cmd_gui(args: argparse.Namespace) -> None:
+    log_without_console()
     from .gui.main import start
     from .scan import check_data_location
     work = Path(args.work) if args.work else None
@@ -60,8 +73,24 @@ def cmd_gui(args: argparse.Namespace) -> None:
         if not results_db(work).exists():
             raise SystemExit(f"error: no results store in {work}: open the exam folder in the app and run Read first")
         check_data_location(work, "work folder", args.allow_synced, lambda msg: print(msg, file=sys.stderr))
+    if args.app_window and not args.no_browser:
+        from .gui import appwindow
+        if appwindow.port_open(args.port):   # already running (a second click on the shortcut): only a window
+            appwindow.open_window(f"http://127.0.0.1:{args.port}{args.page}")
+            return
     start(args.page, work, port=args.port, model=args.model, ollama_url=args.ollama_url, show=not args.no_browser,
-          tablet_grading=not args.local_only, dev=args.dev)
+          tablet_grading=not args.local_only, dev=args.dev, app_window=args.app_window)
+
+
+def cmd_shortcuts(args: argparse.Namespace) -> None:
+    from . import shortcuts
+    if args.remove:
+        gone = shortcuts.remove()
+        print("\n".join(f"deleted {p}" for p in gone) if gone else "no OCRAM shortcut found")
+        return
+    for p in shortcuts.create():
+        print(f"made {p}")
+    print("They open OCRAM in its own window; closing the window stops it.")
 
 
 def main(argv: list[str] | None = None, command: str | None = None, dev: bool = False) -> None:
@@ -107,11 +136,17 @@ def main(argv: list[str] | None = None, command: str | None = None, dev: bool = 
                        "(default: the one chosen in Settings)")
         p.add_argument("--ollama-url", default="http://127.0.0.1:11434", help="local Ollama server")
         p.add_argument("--no-browser", action="store_true", help="don't open the browser")
+        p.add_argument("--app-window", action="store_true", help="open the app in a window of its own (Edge or "
+                       "Chrome, no tabs), instead of a browser tab; closing the window stops the app")
         p.add_argument("--allow-synced", action="store_true", help="don't warn about OneDrive folders")
         p.add_argument("--local-only", action="store_true", help="accept this computer's browser only: no "
                        "grading on a tablet (by default the app also listens on the local network, closed to "
                        "devices not paired except while the pairing dialog is open)")
         p.set_defaults(func=cmd_gui, page=page)
+
+    p = add("shortcuts", help="desktop and menu shortcuts that open the app in its own window")
+    p.add_argument("--remove", action="store_true", help="delete the shortcuts instead")
+    p.set_defaults(func=cmd_shortcuts)
 
     if command:
         argv = [command] + list(sys.argv[1:] if argv is None else argv)

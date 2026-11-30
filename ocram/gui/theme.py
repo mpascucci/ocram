@@ -168,14 +168,18 @@ def min_window(px: int = MIN_WINDOW_PX) -> None:
     ui.add_css(f"html, body {{ min-width: {px}px; }}")
 
 
+def nowrap_css() -> None:
+    """A bar that never wraps (class omr-nowrap on the header or footer): nor does anything inside it
+    (`@layer overrides`: Quasar's `!important` rules are in a later layer, see Gotchas)."""
+    ui.add_css("@layer overrides { .omr-nowrap, .omr-nowrap * { white-space: nowrap; flex-wrap: nowrap !important; } }")
+
+
 def apply(section: str) -> None:
     """The section's colour as the primary colour (buttons, card borders); in the dark theme the
     correction section's is brighter (BLUE_DARK)."""
     ui.colors(primary=BLUE_DARK if section == "correct" and dark_theme() else SECTIONS[section])
     min_window()
-    # a bar that never wraps (class omr-nowrap on the header or footer): nor does anything inside it
-    # (`@layer overrides`: Quasar's `!important` rules are in a later layer, see Gotchas)
-    ui.add_css("@layer overrides { .omr-nowrap, .omr-nowrap * { white-space: nowrap; flex-wrap: nowrap !important; } }")
+    nowrap_css()
     # every tab (ui.tabs) with a faint background in the section's colour, a stronger one when active
     ui.add_css(".q-tabs .q-tab { background: color-mix(in srgb, var(--q-primary) 7%, transparent); "
                "border-radius: 6px 6px 0 0; } "

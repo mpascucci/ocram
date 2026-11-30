@@ -1,11 +1,22 @@
-# OCRAM: paper exams, graded on your computer
+# OCRAM (OCR exAMs)
+_**Paper exams, graded on your computer**_
 
-Write exams in Typst, print numbered copies, scan the stack of completed exams, and grade them on screen. Multiple choice is read automatically, handwritten answers are graded question by question, and students are identified from their handwriting by a local vision model. **Nothing leaves your computer.**
+## Abstract
+OCRAM is a software designed to edit printed exams in a format that can be scanned and graded on a Computer or Tablet. OCRAM manages the whole process since exam creation to grading and results aggregation over different tests.
+
+## Description
+
+Write exams, print numbered copies, scan the stack of completed exams, and grade them on screen. Multiple choice questions are read automatically, handwritten answers are graded question by question, and students can be identified from their handwriting by a local AI model. You **overview** each step, **Nothing leaves your computer**.
 
 <p align="center">
-  <img src="docs/images/generation-app.png" width="32%" alt="The generation app">
-  <img src="docs/images/grading-screen.png" width="32%" alt="Grading a question">
-  <img src="docs/images/annotated-pdf.png" width="32%" alt="An annotated PDF returned to a student">
+  <img src="docs/images/home.png" width="32%" alt="The home screen: Create, Grade and Aggregate results">
+  <img src="docs/images/create-editor.png" width="32%" alt="Create: the exam editor, with the proof-reading exam PDF beside it">
+  <img src="docs/images/identification.png" width="32%" alt="Identification: students recognised from their handwritten names">
+</p>
+<p align="center">
+  <img src="docs/images/grading-fill-gaps-transcription.png" width="32%" alt="Grading fill-the-gaps answers, each gap transcribed and compared with the solution">
+  <img src="docs/images/grading-tablet.png" width="32%" alt="Grading on a tablet (photo to come)">
+  <img src="docs/images/aggregate-charts.png" width="32%" alt="Aggregate results: the charts of a course's exams">
 </p>
 
 > **Status: alpha.** Every step works and has been tested on synthetic scans and on a few real exams. It is released for testing: expect rough edges; feedback is welcome.
@@ -50,6 +61,14 @@ ocram gui                                # home screen: generate, correct, aggre
 ```
 
 In Grade an exam, choose `~/ocram-demo` in Scan and read, then grade; in Create an exam, start your own exam. `ocram generate-gui` and `ocram correct-gui` open the app on that section.
+
+To start OCRAM without a terminal from then on, make a desktop and menu shortcut (or use Settings, GUI settings, Shortcuts):
+
+```sh
+ocram shortcuts                          # OCRAM on the desktop and in the Start menu (Mac: Applications)
+```
+
+The shortcut opens the app in a window of its own (Edge or Chrome; otherwise a browser tab), and closing the window stops it. From a terminal, `ocram gui --app-window` does the same.
 
 Run the tests with `pip install ".[test]"` and `pytest`; they don't need Ollama.
 

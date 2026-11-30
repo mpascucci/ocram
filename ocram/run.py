@@ -23,3 +23,7 @@ def generate_gui() -> None:
 def correct_gui() -> None:
     main(command="correct-gui")
 
+
+def shortcuts() -> None:
+    main(command="shortcuts")
+

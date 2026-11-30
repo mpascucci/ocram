@@ -3426,6 +3426,38 @@ def test_aggregate_exam_rows_are_draggable(work, monkeypatch):
         settings.save(settings.DEFAULTS)
 
 
+def test_aggregate_update_rereads(work, monkeypatch):
+    """Update, at the right of the Exams card's buttons: the exams' folders are read again, the table shows the
+    new scores (the exams are faked: the second read gives another score)."""
+    from ocram import aggregate as agg
+    from ocram.gui import settings
+    a = work / "exam-a"
+    reads = []
+
+    def fake(folders, by_name=True):
+        reads.append(1)
+        score = "80.00" if len(reads) == 1 else "91.00"
+        return agg.Aggregate(["exam-a"], ["first_name", "last_name", "identifier", "exam-a"],
+                             [["Ann", "Lee", "x", score]], percents=[[float(score)]], keys=["k1"], folders=[a])
+    monkeypatch.setattr(agg, "aggregate", fake)
+    monkeypatch.setattr(agg, "exam_details", lambda folder: agg.ExamDetails(code=folder.name))
+    settings.save(settings.DEFAULTS | {"aggregate_exams": f"50\t{a}"})
+
+    async def scenario(user):
+        await user.open("/aggregate")
+        await user.should_see(marker="aggregate-table")
+        score = lambda: user.find(marker="aggregate-table").elements.pop().rows[0]["c3"]   # the exam's column
+        assert score().startswith("80")
+        n = len(reads)
+        user.find(marker="aggregate-update").click()
+        await asyncio.sleep(0.5)
+        assert score().startswith("91") and len(reads) == n + 1
+    try:
+        run_gui(work, scenario)
+    finally:
+        settings.save(settings.DEFAULTS)
+
+
 def test_aggregate_weighted_item(work, monkeypatch):
     """Add item: a dialog with a name, a default score and a weight adds a column with the default for every
     student; a score typed for one student changes their w.sum. (The exams are faked.)"""

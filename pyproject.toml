@@ -37,11 +37,13 @@ ocram-build = "ocram.run:build"
 ocram-gui = "ocram.run:gui"
 ocram-generate-gui = "ocram.run:generate_gui"
 ocram-correct-gui = "ocram.run:correct_gui"
+ocram-shortcuts = "ocram.run:shortcuts"
 
 [tool.setuptools.packages.find]
 include = ["ocram*"]
 
 [tool.setuptools.package-data]
 # the Typst style and exam template copied into new working folders, the model prompts, the calibration sheet,
-# the GUI's own browser components, the guide to writing exams (shown in the generation app)
-ocram = ["typst/*.typ", "templates/*", "templates/images/*", "prompts.toml", "models.csv", "calibration/*", "gui/*.js", "docs/*.md", "export/page.js", "export/page.css", "export/shell.*"]
+# the app's icon (ocram/make_icon.py), the GUI's own browser components, the guide to writing exams (shown in the
+# generation app)
+ocram = ["typst/*.typ", "templates/*", "templates/images/*", "prompts.toml", "models.csv", "calibration/*", "icons/*", "gui/*.js", "docs/*.md", "export/page.js", "export/page.css", "export/shell.*"]
