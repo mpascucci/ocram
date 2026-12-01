@@ -135,7 +135,7 @@ Details: [Workflow](docs/workflow.md).
 - [Workflow](docs/workflow.md): the working folder and each step, from calibration to export.
 - [Writing an exam](ocram/docs/writing-exams.md): the Typst functions, grading, answer space, building.
 - [Student data](docs/student-data.md): where OCRam keeps it, where to keep working folders, what stays on your computer.
-- [Design notes](https://github.com/mpascucci/ocram/blob/development-history/plan/optical_reading.md): how the layout, image processing, reading and apps were designed, and the decisions taken.
+- [Design notes](https://github.com/mpascucci/ocram/blob/development-history/plan/optical_reading.md): how the layout, image processing, reading and apps were designed, and the decisions taken (the tag `development-history`, frozen on 2026-12-01).
 
 ## Privacy
 

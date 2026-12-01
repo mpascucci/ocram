@@ -27,3 +27,6 @@ bench-results*.csv
 /CLAUDE.md
 /.claude/commands
 /.computer_info.md
+
+# the frozen design notes (tag `development-history`), if mounted here with `git worktree add --detach plan development-history`
+/plan/

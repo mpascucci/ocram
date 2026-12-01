@@ -27,6 +27,8 @@ pytest
 
 The tests don't need Ollama: they use fakes of the models. `python tests/synth.py --out <new folder>` makes a demo working folder with fake filled-in scans, to try a change in the app (`ocram gui`). `python dev/dev_gui.py gui` runs the app and reloads it when the code changes (`dev/` holds the development helpers: this launcher and `dev_inspector.py`, whose Alt+click copies where an element is made in the code).
 
+The design notes (the plans and decisions behind the code, up to 2026-12-01; frozen) are kept in the tag `development-history`: [browse them](https://github.com/mpascucci/ocram/tree/development-history/plan), or read them in the project with `git worktree add --detach plan development-history`.
+
 ## The rules of the project
 
 A pull request must keep these:
