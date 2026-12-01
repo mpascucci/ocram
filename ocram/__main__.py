@@ -95,7 +95,7 @@ def cmd_shortcuts(args: argparse.Namespace) -> None:
 
 def main(argv: list[str] | None = None, command: str | None = None, dev: bool = False) -> None:
     """`command`: run only that one (ocram-<command>, ocram/run.py); argv are its arguments. `dev`:
-    development mode of the gui commands, only from dev_gui.py (not an option: never in normal use)."""
+    development mode of the gui commands, only from dev/dev_gui.py (not an option: never in normal use)."""
     parser = argparse.ArgumentParser(prog="python -m ocram", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)

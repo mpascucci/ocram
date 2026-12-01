@@ -23,4 +23,4 @@ def test_entry_points_exist():
         if module == "ocram.run":
             assert callable(getattr(run, func)), name
     assert set(scripts) == {"ocram", "ocram-init", "ocram-build", "ocram-gui", "ocram-generate-gui",
-                            "ocram-correct-gui"}
+                            "ocram-correct-gui", "ocram-shortcuts"}

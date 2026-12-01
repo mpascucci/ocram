@@ -116,7 +116,7 @@ def test_one_grading_page():
 
 def test_pairings_kept_only_in_dev(tmp_path):
     kept = tmp_path / "dev_pairings.json"
-    T.keep_pairings(True, kept)                     # dev_gui.py: kept on disk
+    T.keep_pairings(True, kept)                     # dev/dev_gui.py: kept on disk
     token = T.pair(T.new_code(), "Mozilla (iPad)", "10.0.0.5")
     T.STATE.devices = {}                            # the app reloads...
     T.keep_pairings(True, kept)
@@ -131,7 +131,7 @@ def test_pairings_kept_only_in_dev(tmp_path):
 
 
 def test_no_dev_option(monkeypatch):
-    """Development mode only from dev_gui.py: no option of the commands turns it on."""
+    """Development mode only from dev/dev_gui.py: no option of the commands turns it on."""
     import ocram.gui.main
     from ocram.__main__ import main
     seen = {}

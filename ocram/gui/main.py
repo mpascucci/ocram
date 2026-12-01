@@ -292,7 +292,7 @@ def start(page: str = "/", work: Path | None = None, port: int = 8080, model: st
           dev: bool = False, app_window: bool = False) -> None:
     """Run the app; the browser opens on `page` (the home screen, or a section). `tablet_grading`
     (off with --local-only): also on the local network, for paired tablets (tablet.py), behind its
-    gate, closed to unpaired devices until the pairing dialog is opened. `dev`: only from dev_gui.py
+    gate, closed to unpaired devices until the pairing dialog is opened. `dev`: only from dev/dev_gui.py
     (the project's, not installed): reloads when a file of the package changes, the tablet pairings
     kept on disk meanwhile; every other start deletes them. `app_window` (--app-window, the shortcuts):
     the app in a window of its own instead of a tab (appwindow.py); closing it stops the app."""

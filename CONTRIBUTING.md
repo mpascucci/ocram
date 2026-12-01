@@ -25,7 +25,7 @@ pip install -e ".[test]"
 pytest
 ```
 
-The tests don't need Ollama: they use fakes of the models. `python tests/synth.py --out <new folder>` makes a demo working folder with fake filled-in scans, to try a change in the app (`ocram gui`). `python dev_gui.py gui` runs the app and reloads it when the code changes.
+The tests don't need Ollama: they use fakes of the models. `python tests/synth.py --out <new folder>` makes a demo working folder with fake filled-in scans, to try a change in the app (`ocram gui`). `python dev/dev_gui.py gui` runs the app and reloads it when the code changes (`dev/` holds the development helpers: this launcher and `dev_inspector.py`, whose Alt+click copies where an element is made in the code).
 
 ## The rules of the project
 

@@ -15,7 +15,7 @@ the PC's own browser (localhost) keeps everything, another device gets in only o
 Plain HTTP on a trusted network: the code and the cookie keep strangers out, but the traffic is
 not encrypted (HTTPS with a certificate made by the app: later).
 
-Development only (dev_gui.py at the project root, not installed): the pairings are also kept in a
+Development only (dev/dev_gui.py, not installed): the pairings are also kept in a
 file (DEV_FILE), so that a paired tablet survives the app reloading on code changes. Any start
 without it deletes that file (keep_pairings).
 """
@@ -113,7 +113,7 @@ def dev_file() -> Path:
 
 
 def keep_pairings(dev: bool, file: Path | None = None) -> None:
-    """In development (dev_gui.py): the devices paired so far read from `file`, and written to it
+    """In development (dev/dev_gui.py): the devices paired so far read from `file`, and written to it
     at each change. Otherwise (every normal start) the file is deleted: pairings in memory only."""
     file = file or dev_file()
     if not dev:

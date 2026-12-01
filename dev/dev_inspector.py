@@ -1,4 +1,4 @@
-"""Development only (imported by dev_gui.py, never by the package): Alt+click on any element of
+"""Development only (imported by dev/dev_gui.py, never by the package): Alt+click on any element of
 the app copies one line saying what it is and where the code that made it is, to paste to Claude:
 
     {Export > HTML | button "Preview" | ocram/gui/export_page.py:412 <- ocram/gui/page_helpers.py:55 | c87}
@@ -19,7 +19,7 @@ import nicegui
 from nicegui import Client, app, ui
 from nicegui.element import Element
 
-HERE = Path(__file__).resolve().parent
+HERE = Path(__file__).resolve().parent.parent   # the project root (this file is in dev/)
 NICEGUI = Path(nicegui.__file__).resolve().parent
 FRAMES = 3   # how many ocram/ frames are kept (the creating line and the helpers that called it)
 
