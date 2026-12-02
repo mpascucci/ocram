@@ -65,6 +65,10 @@ def log_without_console() -> None:
 
 
 def cmd_gui(args: argparse.Namespace) -> None:
+    if args.app_window and not args.no_browser and not args.dev:
+        from . import splash   # first of all: the imports below take seconds, with nothing on screen
+        if not splash.port_open(args.port):   # not a second click on the shortcut (that one only opens a window)
+            splash.start(args.port)
     log_without_console()
     from .gui.main import start
     from .scan import check_data_location

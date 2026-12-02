@@ -18,6 +18,7 @@ from .. import printconfig
 from ..convert import ram_gb
 from .. import ollamasetup
 from . import app as A
+from .. import splash
 from . import appwindow, theme
 from . import aggregate_page, calibration, editor, generate, page_helpers, tablet   # their pages register on import (calibration: the home card)
 from .common import open_once, settings_button
@@ -314,6 +315,7 @@ def start(page: str = "/", work: Path | None = None, port: int = 8080, model: st
         app.on_startup(lambda: threading.Thread(target=appwindow.run_window, args=(url, port, app.shutdown),
                                                 daemon=True).start())
         app.on_connect(appwindow.note_connected)
+        app.on_connect(lambda client: splash.mark_ready(port))   # the window has loaded: the splash closes
         app.on_startup(lambda: appwindow.stop_when_idle(app.shutdown))   # the Mac: the browser outlives its window
         app.on_shutdown(appwindow.close_window)                           # and stays in the Dock: quit it
     ui.run(host="0.0.0.0" if tablet_grading else "127.0.0.1", port=port, title="OCRam", show=page if show else False,
