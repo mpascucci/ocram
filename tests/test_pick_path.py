@@ -98,6 +98,69 @@ def test_exam_with_a_snapshot_has_its_own_icon(tmp_path):
     run(tmp_path, out, scenario)
 
 
+def exams_root_setting(value: str):
+    """Set the exams root folder of the (throwaway) settings; returns what to put back."""
+    from ocram.gui import settings
+    before = settings.load()
+    settings.save(before | {"exams_root": value})
+    return before
+
+
+def test_exams_place_without_a_folder_says_to_set_it(tmp_path):
+    """Exams is always in the places; with no folder in the settings it asks to set one, and stays in the folder."""
+    from ocram.gui import settings
+    (tmp_path / "exam1").mkdir()
+    out = tmp_path / "out.txt"
+    before = exams_root_setting("")
+
+    async def scenario(user):
+        user.find(marker="place-exams").click()
+        await user.should_see("Set the exams folder in the settings.")
+        await user.should_see(marker="exams-folder-hint")   # where the settings are: the gear at the top right
+        (asking,) = user.find(marker="exams-folder-missing").elements
+        user.find(kind=ui.button, content="OK").click()
+        assert not asking.parent_slot.parent.parent_slot.parent.value   # its dialog is closed
+        user.find(kind=ui.button, content="Choose").click()
+    try:
+        run(tmp_path, out, scenario)
+    finally:
+        settings.save(before)
+    assert out.read_text() == str(tmp_path)   # the dialog did not move the picker
+
+
+def test_exams_place_with_a_folder_goes_there(tmp_path):
+    from ocram.gui import settings
+    exams = tmp_path / "Exams"
+    (exams / "midterm").mkdir(parents=True)
+    out = tmp_path / "out.txt"
+    before = exams_root_setting(str(exams))
+
+    async def scenario(user):
+        user.find(marker="place-exams").click()
+        await user.should_see("midterm")
+        await user.should_not_see("Set the exams folder in the settings.")
+        user.find(kind=ui.button, content="Choose").click()
+    try:
+        run(tmp_path, out, scenario)
+    finally:
+        settings.save(before)
+    assert out.read_text() == str(exams)
+
+
+def test_exams_place_whose_folder_is_gone_says_to_set_it(tmp_path):
+    from ocram.gui import settings
+    out = tmp_path / "out.txt"
+    before = exams_root_setting(str(tmp_path / "deleted"))
+
+    async def scenario(user):
+        user.find(marker="place-exams").click()
+        await user.should_see("Set the exams folder in the settings.")
+    try:
+        run(tmp_path, out, scenario)
+    finally:
+        settings.save(before)
+
+
 def test_graded_exam_has_a_green_icon(tmp_path):
     from ocram.gui.common import is_graded
     (tmp_path / "plain").mkdir()

@@ -8,6 +8,7 @@ from pathlib import Path
 from nicegui import ui
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from ocram.gui import theme  # noqa: E402,F401  (as in the app: it registers a startup handler, so before ui.run)
 from ocram.gui.common import pick_path  # noqa: E402
 
 

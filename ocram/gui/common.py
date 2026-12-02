@@ -166,11 +166,14 @@ def pick_path(start: str, on_pick: Callable, files: set[str] | None = None, mult
     here = {"dir": first if first.is_dir() else first.parent if first.parent.is_dir() else root}
     selected: dict = {"path": None, "paths": []}   # the one selected, or (`multiple`) those selected in this folder
     rows: dict[Path, ui.element] = {}   # the listed entries, to highlight the selected one without redrawing
-    places = [(label, icon, path) for label, icon, path in (
-        ("Home", "home", Path.home()), ("Exams", "folder_special", root),
-        ("Desktop", "desktop_windows", Path.home() / "Desktop"), ("Downloads", "download", Path.home() / "Downloads"))
-        if path.is_dir()]
-    places = [p for k, p in enumerate(places) if all(p[2] != q[2] for q in places[:k])]   # Exams may be Home
+    # Exams is always there; without a folder in the settings (or one that is gone) it says to set it, instead of
+    # leading to the home folder
+    configured = settings.load()["exams_root"]
+    exams_set = bool(configured) and Path(configured).expanduser().is_dir()
+    others = [(label, icon, path) for label, icon, path in (
+        ("Home", "home", Path.home()), ("Desktop", "desktop_windows", Path.home() / "Desktop"),
+        ("Downloads", "download", Path.home() / "Downloads")) if path.is_dir()]
+    places = [others[0], ("Exams", "folder_special", root if exams_set else None), *others[1:]]   # Home is first
 
     # no text selection in the dialog: a double click that enters a folder would select a word and show
     # the browser's mini menu (Edge); the new folder's name field stays editable
@@ -216,8 +219,8 @@ def pick_path(start: str, on_pick: Callable, files: set[str] | None = None, mult
             with ui.row().classes("w-full no-wrap gap-2"):
                 with ui.column().classes("w-36 gap-0 shrink-0"):   # the places
                     for label, icon, path in places:
-                        ui.button(label, icon=icon, on_click=lambda path=path: go(path)) \
-                            .props("flat dense no-caps align=left").classes("w-full")
+                        ui.button(label, icon=icon, on_click=lambda path=path: go(path) if path else set_exams_folder()) \
+                            .props("flat dense no-caps align=left").classes("w-full").mark(f"place-{label.lower()}")
                 with ui.scroll_area().classes("h-72 grow border"):
                     for sub in subdirs:
                         with ui.item(on_click=lambda sub=sub: select(sub)).props("clickable dense") \
@@ -270,6 +273,19 @@ def pick_path(start: str, on_pick: Callable, files: set[str] | None = None, mult
                     else selected["paths"] + [p]
             selected["path"] = p
             show_selection()
+
+        def set_exams_folder() -> None:
+            """The Exams place without an exams folder in the settings: say where to set it."""
+            with ui.dialog() as ask, ui.card().classes("w-[24rem]"):
+                ui.label("Set the exams folder in the settings.").mark("exams-folder-missing")
+                with ui.row().classes("items-center gap-1 text-sm text-grey-7").mark("exams-folder-hint"):
+                    ui.label("Click the gear")
+                    ui.icon("settings", size="xs")
+                    ui.label("at the top right of the app.")
+                with ui.row().classes("w-full justify-end"):
+                    ui.button("OK", on_click=ask.close).props("flat")
+            ask.on("hide", ask.delete)   # one dialog per click, none left behind
+            ask.open()
 
         def go(d: Path) -> None:
             here["dir"] = d
