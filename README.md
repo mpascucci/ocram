@@ -1,6 +1,8 @@
 # OCRam (OCR exAMs)
 _**Paper exams, graded on your computer**_
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24756253.svg)](https://doi.org/10.5281/zenodo.24756253)
+
 OCRam handles paper exams from start to finish: **write** the exam, **print** numbered copies, **scan** the stack of completed exams, **grade** them on a computer or a tablet, and **aggregate the results** of several exams. Multiple choice questions are read automatically, handwritten answers are graded question by question, and students can be identified from their handwriting by a local AI model. **You review each step**, and **nothing leaves your computer**.
 
 <p align="center">
@@ -140,6 +142,10 @@ Scans, class lists and results contain student data. OCRam keeps all of it in th
 ## AI disclosure
 
 This software was written with an AI coding assistant (Claude Code, Anthropic), directed by the author: the design decisions, recorded in the [design notes](https://github.com/mpascucci/ocram/tree/development-history/plan), and the testing on real prints and scans are the author's. Details, and your responsibility for the grades and the student data: [DISCLAIMER.md](DISCLAIMER.md).
+
+## Citing
+
+If you use OCRam in your work, please cite it: Pascucci, M. *OCRam: paper exams, graded on your computer*. Zenodo. <https://doi.org/10.5281/zenodo.24756253>. This DOI always points to the latest version; each release also has its own DOI, listed on the Zenodo page. GitHub's "Cite this repository" button (from [`CITATION.cff`](CITATION.cff)) gives the reference in APA and BibTeX.
 
 ## Contributing
 

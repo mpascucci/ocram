@@ -7,6 +7,14 @@ authors:
   - family-names: Pascucci
     given-names: Marco
     orcid: "https://orcid.org/0000-0002-3150-256X"
+doi: 10.5281/zenodo.24756253
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.24756253
+    description: "The concept DOI: all versions of OCRam, resolves to the latest"
+  - type: doi
+    value: 10.5281/zenodo.24756254
+    description: "The DOI of version 0.1.0"
 version: 0.1.0
 date-released: "2026-12-02"
 license: AGPL-3.0-or-later
