@@ -18,7 +18,7 @@ OCRam handles paper exams from start to finish: **write** the exam, **print** nu
 
 ## Rationale
 
-Paper exams are still the norm for many courses, and the advent of AI recently revived them[^guardian][^nature][^axios]. But grading them is an intense process and the tools that speed it up either focus on multiple choice or send your students' work to a cloud service, which is not optimal when privacy is a concern. OCRam does the whole cycle locally:
+Paper exams are still the norm for many courses, and the advent of AI recently revived them[^guardian][^axios]. But grading them is an intense process and the tools that speed it up either focus on multiple choice or send your students' work to a cloud service, which is not optimal when privacy is a concern. OCRam does the whole cycle locally:
 
 - **Scanning** the copies is made easy. OCRam reads handwritten names and flags missing pages with clear warnings.
 - **Handwritten answers** are graded on screen, one question at a time across all copies, with marks and comments that end up on each student's annotated PDF.
@@ -163,5 +163,4 @@ Marco Pascucci
 
 
 [^guardian]: (2026-11-11). *AI has made it ‘close to impossible’ to assess university coursework, regulator says*. The Guardian. <https://www.theguardian.com/education/2026/nov/11/ai-close-to-impossible-assess-university-coursework-regulator>
-[^nature]:  Katarina Zimmer (1-09-2026). *From Trojan horses to AI-proof exams: how professors are tackling students’ AI use*. Nature. <https://www.nature.com/articles/d41586-026-02370-2>
 [^axios]: 2026-03-14. *Blue books make an “out of step” campus comeback in the AI era*. Axios. <https://www.axios.com/2026/03/14/ai-blue-books-colleges-jobs>
