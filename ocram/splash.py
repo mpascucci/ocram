@@ -89,6 +89,8 @@ def show(port: int) -> None:
 
 def start(port: int) -> None:
     """In the app's process, first thing: show the splash in a process of its own (never raises)."""
+    if sys.platform == "darwin":
+        return   # tkinter's window registers a second Dock app: when it quits, the launcher's Dock icon goes too
     try:
         marker(port).unlink(missing_ok=True)   # one left by an earlier run would close the splash at once
         flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0

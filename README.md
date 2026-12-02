@@ -61,7 +61,7 @@ curl -LsSf https://raw.githubusercontent.com/mpascucci/ocram/main/install.sh | s
 powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/mpascucci/ocram/main/install.ps1 | iex"
 ```
 
-It installs [uv](https://docs.astral.sh/uv/) (a Python installer, which brings its own Python), then OCRam's latest release in an environment of its own, then an OCRam icon on the desktop and in Applications (Windows: the Start menu). The internet is needed for the installation only: **the app itself works offline**.
+It installs [uv](https://docs.astral.sh/uv/) (a Python installer, which brings its own Python), then OCRam's latest release in an environment of its own, then an OCRam icon on the desktop and in Applications (Windows: the Start menu). On the Mac, "Applications" is your own `~/Applications` folder, which the Finder sidebar's *Applications* doesn't show: open it with Finder's Go > Home > Applications, or find OCRam with Spotlight. The internet is needed for the installation only: **the app itself works offline**.
 
 If uv can't run on your computer (programs blocked by its administrators, for example), see [Install from the source](CONTRIBUTING.md#install-from-the-source).
 
