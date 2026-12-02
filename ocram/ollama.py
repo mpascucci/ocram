@@ -79,9 +79,13 @@ def abort_all() -> int:
         calls = list(_ACTIVE)
     for call in calls:
         call.cancelled = True
+        sock = call.conn.sock
         try:
-            if call.conn.sock:
-                call.conn.sock.shutdown(socket.SHUT_RDWR)
+            if sock:
+                sock.shutdown(socket.SHUT_RDWR)
+                # Windows: shutdown doesn't wake a read waiting in another thread, closing the socket does; and
+                # close() is deferred while the response's file object still uses it, so close it for real
+                getattr(sock, "_real_close", sock.close)()
         except OSError:
             pass
         call.conn.close()
