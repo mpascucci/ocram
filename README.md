@@ -10,8 +10,8 @@ OCRam handles paper exams from start to finish: write the exam, print numbered c
 </p>
 <p align="center">
   <img src="docs/images/grading-fill-gaps-transcription.png" width="32%" alt="Grading fill-the-gaps answers, each gap transcribed and compared with the solution">
-  <img src="docs/images/grading-tablet.png" width="32%" alt="Grading on a tablet (photo to come)">
   <img src="docs/images/aggregate-charts.png" width="32%" alt="Aggregate results: the charts of a course's exams">
+  <img src="docs/images/grading-tablet.png" width="32%" alt="Grading on a tablet">
 </p>
 
 > **Status: alpha.** Every step works and has been tested on synthetic scans and on a few real exams. It is released for testing: expect rough edges; feedback is welcome.
