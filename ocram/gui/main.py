@@ -288,12 +288,19 @@ class _DroppedConnection(logging.Filter):
         return not (record.exc_info and isinstance(record.exc_info[1], ConnectionResetError))
 
 
+def listens_on_network(settings: dict, local_only: bool = False) -> bool:
+    """Whether the app listens on the local network, for paired tablets: the Tablet tab's switch in Settings
+    (off by default), read here at the start, unless the command line says --local-only."""
+    return bool(settings["tablet_grading"]) and not local_only
+
+
 def start(page: str = "/", work: Path | None = None, port: int = 8080, model: str | None = None,
-          ollama_url: str = "http://127.0.0.1:11434", show: bool = True, tablet_grading: bool = True,
+          ollama_url: str = "http://127.0.0.1:11434", show: bool = True, local_only: bool = False,
           dev: bool = False, app_window: bool = False) -> None:
-    """Run the app; the browser opens on `page` (the home screen, or a section). `tablet_grading`
-    (off with --local-only): also on the local network, for paired tablets (tablet.py), behind its
-    gate, closed to unpaired devices until the pairing dialog is opened. `dev`: only from dev/dev_gui.py
+    """Run the app; the browser opens on `page` (the home screen, or a section). Only this computer's browser
+    can connect, unless the Tablet tab's switch in Settings is on (and not `local_only`, --local-only): then
+    the app is also on the local network, for paired tablets (tablet.py), behind its gate, closed to
+    unpaired devices until the pairing dialog is opened. `dev`: only from dev/dev_gui.py
     (the project's, not installed): reloads when a file of the package changes, the tablet pairings
     kept on disk meanwhile; every other start deletes them. `app_window` (--app-window, the shortcuts):
     the app in a window of its own instead of a tab (appwindow.py); closing it stops the app."""
@@ -301,6 +308,8 @@ def start(page: str = "/", work: Path | None = None, port: int = 8080, model: st
         logging.getLogger("asyncio").addFilter(_DroppedConnection())
     A.setup(work, model, ollama_url)
     threading.Thread(target=start_ollama_quietly, daemon=True).start()   # never delays the app
+    tablet_grading = listens_on_network(A.CTX.settings, local_only)
+    tablet.STATE.local_only = local_only
     tablet.keep_pairings(dev and tablet_grading)
     if dev:
         print("Development mode: reloads on code changes, tablet pairings kept on disk; don't use it with real exams")
@@ -308,7 +317,7 @@ def start(page: str = "/", work: Path | None = None, port: int = 8080, model: st
         tablet.enable(port)
         app.add_middleware(tablet.Gate)
         print(f"Tablet grading: pair a tablet with the tablet button in Grading "
-              f"(this computer: {', '.join(tablet.addresses())}, port {port}; --local-only to turn it off)")
+              f"(this computer: {', '.join(tablet.addresses())}, port {port}; Settings, Tablet to turn it off)")
     if app_window and show:
         show = False   # the window instead of a tab
         url = f"http://127.0.0.1:{port}{page}"

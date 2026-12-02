@@ -83,7 +83,7 @@ def cmd_gui(args: argparse.Namespace) -> None:
             appwindow.open_window(f"http://127.0.0.1:{args.port}{args.page}")
             return
     start(args.page, work, port=args.port, model=args.model, ollama_url=args.ollama_url, show=not args.no_browser,
-          tablet_grading=not args.local_only, dev=args.dev, app_window=args.app_window)
+          local_only=args.local_only, dev=args.dev, app_window=args.app_window)
 
 
 def cmd_shortcuts(args: argparse.Namespace) -> None:
@@ -146,8 +146,9 @@ def main(argv: list[str] | None = None, command: str | None = None, dev: bool = 
                        "Chrome, no tabs), instead of a browser tab; closing the window stops the app")
         p.add_argument("--allow-synced", action="store_true", help="don't warn about OneDrive folders")
         p.add_argument("--local-only", action="store_true", help="accept this computer's browser only: no "
-                       "grading on a tablet (by default the app also listens on the local network, closed to "
-                       "devices not paired except while the pairing dialog is open)")
+                       "grading on a tablet, whatever Settings, Tablet says (the app listens on the local network "
+                       "only when that switch is on, closed to devices not paired except while the pairing "
+                       "dialog is open)")
         p.set_defaults(func=cmd_gui, page=page)
 
     p = add("shortcuts", help="desktop and menu shortcuts that open the app in its own window")

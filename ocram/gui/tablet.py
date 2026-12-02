@@ -1,5 +1,6 @@
 """Grading on a tablet paired with the app on the corrector's PC (no_git/TABLET_NOTES.md; plan 10,
-scenario 1). The app listens on the local network, not only on 127.0.0.1 (unless --local-only);
+scenario 1). When the Tablet switch in Settings is on (off by default, read at the start; --local-only
+overrides it), the app listens on the local network, not only on 127.0.0.1;
 the PC's own browser (localhost) keeps everything, another device gets in only once paired:
 
 - the PC shows a one-time code (Tablet button in the Grading header), as a QR code of
@@ -91,7 +92,8 @@ class Device:
 
 @dataclass
 class Pairing:
-    enabled: bool = False        # the app listens on the network (not --local-only)
+    enabled: bool = False        # the app listens on the network (the Tablet switch was on at the start)
+    local_only: bool = False     # started with --local-only: the switch is overridden
     port: int = 8080
     code: str = ""               # the current one-time code ("" once used, cancelled or never made)
     expires: float = 0.0
@@ -298,7 +300,7 @@ async def _send(send, status: int, body: str = "", headers: list[tuple[str, str]
 
 
 class Gate:
-    """In front of the app (main.start, unless --local-only): the PC (localhost) passes; another
+    """In front of the app (main.start, when it listens on the network): the PC (localhost) passes; another
     device may open /pair while the PC's pairing dialog shows a code, and once paired (the cookie)
     Grading only; the rest is refused."""
 
@@ -373,14 +375,34 @@ def pairing_dialog() -> None:
     with ui.dialog() as dialog, ui.card().classes("w-[34rem] max-w-full"):
         ui.label("Grade on a tablet").classes("text-lg font-bold")
         if not STATE.enabled:
-            ui.label("The app was started with --local-only: it accepts this computer's browser only. To pair "
-                     "a tablet, start it without that option (the tablet and this computer on the same "
-                     "network, the port open):").classes("text-sm")
-            ui.label("python -m ocram gui").classes("font-mono text-sm bg-grey-2 px-2 py-1")
-            ui.label("The tablet then opens Grading only, after scanning a one-time code shown here. The "
-                     "connection is plain HTTP: use it on a trusted network (the university's, at home), "
-                     "not on a public Wi-Fi.").classes("text-sm text-grey-8")
-            with ui.row().classes("w-full"):
+            from .app import CTX
+            switch_on = bool(CTX.settings["tablet_grading"])
+            if STATE.local_only:
+                ui.label("The app was started with --local-only, which overrides the Tablet switch in Settings: "
+                         "it accepts this computer's browser only. To pair a tablet, start it without that "
+                         "option:").classes("text-sm")
+                ui.label("python -m ocram gui").classes("font-mono text-sm bg-grey-2 px-2 py-1")
+            elif switch_on:
+                ui.label("Tablet grading is on in Settings, but the app started with it off. Restart OCRam "
+                         "to apply it.").classes("text-sm")
+            else:
+                ui.label("Tablet grading is off: the app accepts this computer's browser only. To pair a "
+                         "tablet, turn on Tablet grading in Settings (Tablet tab), then restart OCRam.") \
+                    .classes("text-sm")
+            ui.label("The tablet then opens Grading only, after scanning a one-time code shown here (the tablet "
+                     "and this computer on the same network, the port open). The connection is plain HTTP: "
+                     "use it on a trusted network (the university's, at home), not on a public Wi-Fi.") \
+                .classes("text-sm text-grey-8")
+
+            def to_settings() -> None:
+                from . import settings_page
+                settings_page.REOPEN["tab"] = "Tablet"
+                ui.navigate.to("/settings")
+
+            with ui.row().classes("w-full items-center"):
+                if not STATE.local_only:
+                    ui.button("Open settings", icon="settings", on_click=to_settings).props("outline") \
+                        .mark("tablet-open-settings")
                 ui.space()
                 ui.button("Close", on_click=dialog.close).props("flat")
             open_once(dialog)

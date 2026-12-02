@@ -114,6 +114,9 @@ DEFAULTS = {"display": "real", "quality": "original",
             "my_rules": "", "my_own_text": "",
             "auto_next": True,  # grading: the next answer opens when one is marked done
             "shown_pad": True,  # grading: answers shown with half a line of the page more above and below
+            # Settings, Tablet: the app listens on the local network for paired tablets. Read when the app starts
+            # (the address it listens on can't change while it runs); off: only this computer's browser can connect
+            "tablet_grading": False,
             "swipe_help": True,        # grading on a tablet: the two-finger swipe help dialog at each opening
             "loose_numbers": False,    # grading: a number written in another form (same value) is no zigzag
             "numbers_fewer_digits": False,   # ... and one correctly rounded to fewer digits (0.12 for 0.121); needs the above

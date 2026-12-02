@@ -24,7 +24,7 @@ Paper exams are still the norm for many courses, and the advent of AI recently r
 - **Handwritten answers** are graded on screen, one question at a time across all copies, with marks and comments that end up on each student's annotated PDF.
 - **Local AI** is used for student identification, handwriting transcription and comment suggestions, all running on your computer with [Ollama](https://ollama.com). No student data goes to an online service, which matters under GDPR or FERPA.
 - **Visual exam editor** built in, to prepare and store your exams and question banks. Behind the scenes, OCRam uses a light markup language ([typst](https://typst.app/)) with math and code highlighting, compiled by the Python package itself (no TeX distribution to install).
-- **Grading on a tablet** is possible by syncing it with your computer via a QR code. You can then comment on answers with a stylus.
+- **Grading on a tablet** is possible by pairing it with your computer via a QR code (turn it on in Settings first: it is off by default). You can then comment on answers with a stylus.
 - **Corrected copies** can be exported as **PDF** or **HTML** documents and uploaded to a learning management system (e.g. Blackboard or Moodle). The HTML export has an **encryption** option that gives each student access to their own copy only.
 - **Aggregate** multiple exams, assignments and quizzes to issue a final grade per student.
 - **Setup Wizard** helps set up the AI tools via [Ollama](https://ollama.com/download) (see [Offline AI features](#offline-ai-features)). You can start it from OCRam's home screen or Settings.
@@ -135,7 +135,7 @@ Details: [Workflow](docs/workflow.md).
 
 ## Privacy
 
-Scans, class lists and results contain student data. OCRam keeps all of it in the exam's working folder on your disk and never sends it anywhere: the models run locally in Ollama, and the app runs on your computer. It contacts the internet in two cases only, both started by you: when you click *Check for updates* in Settings (one request to github.com, with no identifier and nothing from your exams or students), and when an exam you wrote imports a Typst package, which the build then downloads (the package's name and version only). Details: [Student data](docs/student-data.md). By default it also listens on the local network, so that tablets can be paired for grading; to run on `127.0.0.1` only, use `ocram gui --local-only` in the terminal. **Keep working folders outside cloud-synced folders**.
+Scans, class lists and results contain student data. OCRam keeps all of it in the exam's working folder on your disk and never sends it anywhere: the models run locally in Ollama, and the app runs on your computer. It contacts the internet in two cases only, both started by you: when you click *Check for updates* in Settings (one request to github.com, with no identifier and nothing from your exams or students), and when an exam you wrote imports a Typst package, which the build then downloads (the package's name and version only). Details: [Student data](docs/student-data.md). By default it listens on this computer only (`127.0.0.1`). To grade on a tablet, turn on *Tablet grading* in Settings (Tablet tab) and restart OCRam: it then also listens on the local network, closed to devices not paired; `ocram gui --local-only` keeps it on this computer whatever the setting. **Keep working folders outside cloud-synced folders**.
 
 ## AI disclosure
 

@@ -26,7 +26,7 @@ Scans, class lists, results, exports and snapshots contain personal data about y
 
 - keep working folders and archives (the snapshot zip and the scans) in safe storage: your own disk, protected by your account's password and, preferably, disk encryption; not in cloud-synced or shared folders unless your institution approves them for this data;
 - send each student only their own results (annotated PDFs, HTML pages, passwords), and keep the password list to yourself;
-- pair tablets only on a trusted network, or run the app with `--local-only`: the connection is plain HTTP, and the tablet shows your students' scans while you grade;
+- tablet grading is off by default (Settings, Tablet); turn it on only when you need it, pair tablets only on a trusted network, and switch it off or run the app with `--local-only` otherwise: the connection is plain HTTP, and the tablet shows your students' scans while you grade;
 - follow your institution's rules on student data: who may access it, how long it is kept, how it is deleted.
 
 Details: [Student data](docs/student-data.md).

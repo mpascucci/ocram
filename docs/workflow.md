@@ -56,7 +56,8 @@ Grade (`ocram correct-gui`, blue):
 
 ### Grading on a tablet
 
-- **Pairing**: click the tablet button in the Grading header and scan its QR code with the tablet (or open the address shown under it). Devices not paired can reach the app only while that dialog shows a code. Pairing lasts until the app stops; Revoke ends it earlier. `--local-only` (e.g. `ocram correct-gui --local-only`) keeps the app on this computer only, with no tablet.
+- **Turn it on first**: *Tablet grading* in Settings, Tablet tab (off by default: the app then listens on this computer only). It applies at the next start, so restart OCRam after switching it on.
+- **Pairing**: click the tablet button in the Grading header (with the switch off, it says where to turn it on) and scan its QR code with the tablet (or open the address shown under it). Devices not paired can reach the app only while that dialog shows a code. Pairing lasts until the app stops; Revoke ends it earlier. `--local-only` (e.g. `ocram correct-gui --local-only`) keeps the app on this computer only, with no tablet, whatever the setting.
 - **Network**: the tablet and the PC must be on the same network, with the port (8080) open. The connection is plain HTTP, so use it on a trusted network.
 - **What the tablet shows**: Grading only, with larger buttons and icons. The footer is a row of icons: an eye (hide confirmed), a person (names), full screen, a double arrow (larger crops), fast forward (open the next answer on confirm).
 - **Marking**: marks are placed with the finger or the pen. With the finger tool a tap does nothing, to look without marking. The zoom tool opens the answer at full width (pinch with two fingers to enlarge it); the page itself has no pinch zoom or pull-to-refresh.

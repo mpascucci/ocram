@@ -166,6 +166,35 @@ def test_settings(work):
     settings.save(saved)
 
 
+def test_settings_tablet_switch(work):
+    """The Tablet tab: the switch is off by default, is saved as the user's choice, and says the app must be
+    restarted since it listens (or not) from its start."""
+    from ocram.gui import settings, tablet
+
+    seen = {}
+
+    async def scenario(user):
+        await user.open("/settings")
+        tablet.STATE.__init__()                         # this session started without the network
+        await user.open("/settings")
+        switch = user.find(marker="tablet-grading").elements.pop()
+        assert switch.value is False
+        await user.should_not_see(marker="tablet-restart-note")   # the switch matches how the app started
+        switch.set_value(True)
+        seen["on"] = settings.load()["tablet_grading"]
+        await user.should_see("Takes effect when OCRam is restarted")
+        switch.set_value(False)
+        seen["off"] = settings.load()["tablet_grading"]
+        await user.should_not_see(marker="tablet-restart-note")
+    try:
+        run_gui(work, scenario)
+    finally:
+        saved = settings.load()
+        saved["tablet_grading"] = False
+        settings.save(saved)
+    assert seen == {"on": True, "off": False}
+
+
 def test_settings_dark_theme_on_and_off(work):
     """The Dark theme switch: on, then off again: the setting, what the next page loads (the theme's style
     sheet and script, NiceGUI's own dark flag) all follow."""
@@ -968,10 +997,17 @@ def test_tablet_pairing_dialog(work):
         await user.open("/overview")
         await user.should_not_see(marker="tablet")      # only in Grading
         await user.open("/grade?item=2&copy=2")
-        tablet.STATE.__init__()                          # started with --local-only: how to
+        tablet.STATE.__init__()                          # the switch off (the default): where to turn it on
+        user.find(marker="tablet").click()
+        await user.should_see("Tablet grading is off")
+        await user.should_see(marker="tablet-open-settings")
+        user.find(kind=ui.button, content="Close").click()
+        tablet.STATE.local_only = True                   # started with --local-only: how to start without it
         user.find(marker="tablet").click()
         await user.should_see("started with --local-only")
+        await user.should_not_see(marker="tablet-open-settings")
         user.find(kind=ui.button, content="Close").click()
+        tablet.STATE.local_only = False
         tablet.enable(8080)                              # on the network: a code and its QR code
         user.find(marker="tablet").click()
         await user.should_see("Valid once")

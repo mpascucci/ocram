@@ -99,6 +99,16 @@ def test_gate_off_local_only():
     assert call("/results")["passed"]   # --local-only: not on the network, the gate lets all through
 
 
+def test_listens_on_network_only_when_switched_on():
+    from ocram.gui import settings
+    from ocram.gui.main import listens_on_network
+    assert settings.DEFAULTS["tablet_grading"] is False       # the app starts without listening to the network
+    assert not listens_on_network(dict(settings.DEFAULTS))
+    on = dict(settings.DEFAULTS, tablet_grading=True)
+    assert listens_on_network(on)
+    assert not listens_on_network(on, local_only=True)        # --local-only wins over the switch
+
+
 def test_addresses_only_own(monkeypatch):
     # the router's name lookup may keep an address the computer no longer has (192.0.2.1: never assigned)
     monkeypatch.setattr(T.socket, "gethostbyname_ex", lambda name: (name, [], ["192.0.2.1"]))

@@ -8,7 +8,7 @@ from nicegui import run, ui
 
 from .. import grades
 from ..ollama import OllamaError, vision_models
-from . import settings, theme
+from . import settings, tablet, theme
 from .common import home_button, pick_path
 from .app import CTX, model_indicator
 from .grading_scale import grading_editor
@@ -172,7 +172,8 @@ def settings_page() -> None:
         settings.save(CTX.settings)
         ui.notify(f"Exams root folder: {value or Path.home()}")
 
-    tabs_spec = (("Exams root folder", "folder"), ("GUI settings", "tune"), ("Install and update", "system_update"),
+    tabs_spec = (("Exams root folder", "folder"), ("GUI settings", "tune"), ("Tablet", "tablet_mac"),
+                 ("Install and update", "system_update"),
                  ("Offline AI features", "auto_awesome"),
                  ("Identification matches", "badge"), ("Grading scales", "workspace_premium"))
 
@@ -248,10 +249,34 @@ def settings_page() -> None:
                         settings_select("comment_font", "Font size").classes("w-32").tooltip(
                             "In points of the printed page: the same size on the annotated PDFs. On the answer "
                             "images (300 dpi) 1 pt is 4.2 px; Grading shows them at the display size.")
-                    with ui.row().classes("md:col-span-2 items-center gap-2 no-wrap border-t pt-4"):
-                        ui.icon("tablet_mac", size="sm", color="primary")
-                        ui.label("Tablet").classes("text-lg font-bold")
-                        ui.label("used by Grading on a paired tablet").classes("text-sm text-grey-7")
+
+            with panel(tab["Tablet"], "Grade on a tablet paired with this computer."):
+                def set_tablet(on: bool) -> None:
+                    save("tablet_grading", on)
+                    restart_note.set_visibility(on != tablet.STATE.enabled)
+
+                with ui.column().classes("gap-1 min-w-0"):
+                    entry("Tablet grading", "Let a tablet on the same network grade, paired from the tablet button "
+                          "in Grading.",
+                          "Off: the app accepts this computer's browser only and listens on no network address. "
+                          "On: it also listens on the local network. A device not paired gets nothing, except while "
+                          "the pairing dialog shows its one-time code; a paired tablet opens Grading only.")
+                    ui.switch("Tablet grading", value=CTX.settings["tablet_grading"],
+                              on_change=lambda e: set_tablet(bool(e.value))).mark("tablet-grading")
+                    restart_note = ui.label("Takes effect when OCRam is restarted.") \
+                        .classes("text-sm text-orange-9").mark("tablet-restart-note")
+                    restart_note.set_visibility(bool(CTX.settings["tablet_grading"]) != tablet.STATE.enabled)
+                    if tablet.STATE.local_only:
+                        ui.label("This session was started with --local-only: it overrides this switch.") \
+                            .classes("text-sm text-grey-8")
+                    ui.label("The connection is plain HTTP and the tablet shows your students' scans: use it on a "
+                             "trusted network (the university's, at home), not on a public Wi-Fi.") \
+                        .classes("text-sm text-grey-8")
+                with ui.row().classes("items-center gap-2 no-wrap border-t pt-4 mt-4"):
+                    ui.icon("draw", size="sm", color="primary")
+                    ui.label("Grading").classes("text-lg font-bold")
+                    ui.label("used by Grading on a paired tablet").classes("text-sm text-grey-7")
+                with ui.element("div").classes("grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-6 w-full"):
                     with ui.column().classes("gap-1 min-w-0"):
                         entry("Stamp pen", "On a tablet, the stylus writes an X (two strokes) or a ~ (one stroke) on an answer.",
                               "A stroke is remembered, and shown in red, for this long after it ended: strokes closer "
