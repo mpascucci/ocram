@@ -10,7 +10,7 @@
 #let truth = cal.truth
 #let sample-text = "Q1 0123 @ àé fill"
 
-#set document(title: "OCRAM calibration sheet")
+#set document(title: "OCRam calibration sheet")
 #set text(font: "Libertinus Serif", size: 11pt, fill: ink)
 #set par(spacing: 0.9em)
 // the exam pages' margins (omr.typ: page-x, page-top, page-bottom), so that the sheet follows the style
