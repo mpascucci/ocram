@@ -10,7 +10,7 @@
     $ErrorActionPreference = 'Stop'
     $Repo = 'mpascucci/ocram'
     $Python = '3.13'   # the version the tests run with; uv downloads it, whatever Python the computer has
-    $Manual = "https://github.com/$Repo#install-from-the-source"
+    $Manual = "https://github.com/$Repo/blob/main/CONTRIBUTING.md#install-from-the-source"
 
     function Fail($Message) { throw "OCRam installer: $Message" }
 

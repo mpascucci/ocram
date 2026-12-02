@@ -27,6 +27,34 @@ pytest
 
 The tests don't need Ollama: they use fakes of the models. `python tests/synth.py --out <new folder>` makes a demo working folder with fake filled-in scans, to try a change in the app (`ocram gui`). `python dev/dev_gui.py gui` runs the app and reloads it when the code changes (`dev/` holds the development helpers: this launcher and `dev_inspector.py`, whose Alt+click copies where an element is made in the code).
 
+### Install from the source
+
+For users too, on a computer where uv can't run (the one-line installer in the [README](README.md#install) is the usual way). Requirements: Python 3.11+ (Typst, which builds the exams, is installed with the package), and, for the offline AI features, [Ollama](https://ollama.com) with a vision model (see [Offline AI features](README.md#offline-ai-features)).
+
+```sh
+git clone https://github.com/mpascucci/ocram.git && cd ocram
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install .
+```
+
+Try it on fake filled-in scans, then open the app:
+
+```sh
+python tests/synth.py --out ~/ocram-demo # a demo exam with 3 scanned copies
+ocram gui                                # home screen: create, grade, aggregate, calibration
+```
+
+In Grade an exam, choose `~/ocram-demo` in Scan and read, then grade; in Create an exam, start your own exam. `ocram generate-gui` and `ocram correct-gui` open the app on that section.
+
+To start OCRam without a terminal from then on, make a desktop and menu shortcut (or use Settings, Install and update, Shortcuts):
+
+```sh
+ocram shortcuts                          # OCRam on the desktop and in the Start menu (Mac: Applications)
+```
+
+The shortcut opens the app in a window of its own (Edge or Chrome; otherwise a browser tab), and closing the window stops it. From a terminal, `ocram gui --app-window` does the same.
+
 The design notes (the plans and decisions behind the code, up to 2026-12-01; frozen) are kept in the tag `development-history`: [browse them](https://github.com/mpascucci/ocram/tree/development-history/plan), or copy them into the project, as a plain folder `plan/`, with `git archive development-history plan | tar -x`.
 
 ## The rules of the project
