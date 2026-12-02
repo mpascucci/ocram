@@ -17,7 +17,7 @@ from typing import Callable
 
 from . import settings
 
-WINDOW_SIZE = "1400,1000"   # the pages need 1303 px (theme.MIN_WINDOW_PX)
+WINDOW_SIZE = "1400,1000"   # the pages need 1283 px (theme.MIN_WINDOW_PX)
 HANDOFF_SECONDS = 3         # a browser that exits sooner handed the window to one already running: not a close
 IDLE_SECONDS = 5            # no page this long: the window was closed (a reload or another page reconnects sooner)
 

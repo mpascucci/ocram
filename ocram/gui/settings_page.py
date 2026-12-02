@@ -115,6 +115,9 @@ def updates_entry(entry) -> None:
     result = ui.column().classes("gap-1 min-w-0").mark("updates-result")   # under the button (`show`, `check` use both)
 
 
+REOPEN = {"tab": ""}   # the tab the page was on when it reloaded itself (one local user): shown once, then forgotten
+
+
 @ui.page("/settings")
 def settings_page() -> None:
     """The local models: one group per use, each with its model, timeout and longest
@@ -122,6 +125,11 @@ def settings_page() -> None:
     printer and scanner calibration is a section of its own: calibration.py)."""
     settings_header()
     theme.apply("settings")
+    # dark theme: the outline and flat buttons in the primary colour (a grey) have white labels and borders: the
+    # grey alone looks disabled on the dark card (the red Delete keeps its colour). In the theme layer, which
+    # wins among Quasar's important rules (theme.py, DARK_CSS)
+    ui.add_css("@layer theme { body.body--dark .q-btn--outline.text-primary, "
+               "body.body--dark .q-btn--flat.text-primary { color: #ffffff !important; } }")
     try:
         installed = sorted(A.ollama().models())
         problem = ""
@@ -189,7 +197,7 @@ def settings_page() -> None:
     with ui.column().classes("w-full mx-auto gap-2").style("max-width: 67.2rem"):   # 56rem (max-w-4xl) + 20%
         with ui.tabs().props("dense no-caps align=left").classes("w-full") as bar:
             tab = {title: ui.tab(title, icon=icon) for title, icon in tabs_spec}
-        with ui.tab_panels(bar, value=tab["Exams root folder"]).classes("w-full bg-transparent"):
+        with ui.tab_panels(bar, value=tab.get(REOPEN.pop("tab", ""), tab["Exams root folder"])).classes("w-full bg-transparent"):
             with panel(tab["Exams root folder"], "Where the file and folder dialogs start when "
                        "nothing else is known (e.g. the folder that holds your exams' working folders)."):
                 ui.label("Empty: your home folder.").classes("text-sm text-grey-8")
@@ -205,7 +213,8 @@ def settings_page() -> None:
                     save("dark_theme", on)
                     theme.sync_dark()   # the pages loaded from now on
                     # the page drawn again for the new theme: switching it live left Quasar's components
-                    # (the cards' text) in the old one
+                    # (the cards' text) in the old one; the next load opens on this tab, not the first one
+                    REOPEN["tab"] = "GUI settings"
                     ui.navigate.reload()
 
                 # two columns (one on a narrow window): the settings in pairs, row by row
@@ -224,7 +233,7 @@ def settings_page() -> None:
                         entry("Error line", "The line traced when an error mark (X or ~) is placed by dragging.",
                               "Applies on the image when an answer is opened again, and on the annotated PDFs "
                               "when exported.")
-                        with ui.row().classes("items-center gap-3"):
+                        with ui.row().classes("items-end gap-3"):   # the boxes level at the bottom
                             settings_select("error_line_style", "Line type").classes("w-36")
                             low, high, step = settings.GAP_RANGES["error_line_width"]
                             ui.number("Thickness", value=CTX.settings["error_line_width"], min=low, max=high, step=step,
@@ -330,7 +339,7 @@ def settings_page() -> None:
                                   ).mark("ai-comment-tools").tooltip(
                             "Off: Grading shows no comment box and no Comment or Auto comment button (Transcribe stays). "
                             "Applies when Grading is opened again.")
-                    with ui.row().classes("items-center gap-4"):
+                    with ui.row().classes("items-end gap-4"):   # the boxes level at the bottom
                         if use == "ident":
                             model("ident_model", "Model", none=True, vision=True)
                             second = model("ident_model2", "Second model", none=True, vision=True)
@@ -356,7 +365,7 @@ def settings_page() -> None:
                                 "(every exam). Type another one if it is not listed.")
                         if use == "comment":
                             # the model's temperature: 0 the same comment at each click, up to 1 more varied
-                            with ui.column().classes("gap-0 w-56"):
+                            with ui.column().classes("gap-0 w-56 self-center"):   # the slider keeps its own centre
                                 ui.label("Variety").classes("text-xs text-grey-7")
                                 comment_controls.append(
                                     ui.slider(min=0, max=1, step=0.1, value=CTX.settings["comment_variety"],

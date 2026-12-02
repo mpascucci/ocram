@@ -166,6 +166,39 @@ def test_settings(work):
     settings.save(saved)
 
 
+def test_settings_dark_theme_on_and_off(work):
+    """The Dark theme switch: on, then off again: the setting, what the next page loads (the theme's style
+    sheet and script, NiceGUI's own dark flag) all follow."""
+    from nicegui import app
+    from ocram.gui import settings, theme
+
+    seen = {}
+
+    async def scenario(user):
+        await user.open("/settings")
+        switch = user.find(marker="dark-theme").elements.pop()
+        assert switch.value is False
+        switch.set_value(True)   # (the reload of the page is not simulated: the tab is remembered for the next load)
+        seen["on"] = (settings.load()["dark_theme"], theme.dark_theme(), app.config.dark,
+                      "omr-light" in theme.theme_js() and "const dark = true" in theme.theme_js())
+        await user.open("/settings")   # the page the switch reloaded: it opens on the tab the switch is on
+        (panels,) = user.find(ui.tab_panels).elements
+        assert panels.value.props["name"] == "GUI settings"
+        switch = user.find(marker="dark-theme").elements.pop()
+        assert switch.value is True
+        switch.set_value(False)
+        seen["off"] = (settings.load()["dark_theme"], theme.dark_theme(), app.config.dark,
+                       "const dark = false" in theme.theme_js(), "body:not(.omr-light)" in theme.theme_css())
+    try:
+        run_gui(work, scenario)
+    finally:
+        saved = settings.load()
+        saved["dark_theme"] = False
+        settings.save(saved)
+    assert seen["on"] == (True, True, True, True)
+    assert seen["off"] == (False, False, False, True, False)
+
+
 def test_settings_update_check(work, monkeypatch):
     """Settings, Install and update: opening the page makes no request; the button does, and shows a newer
     release with its command, or why the check failed (the network is never touched: the check is faked)."""

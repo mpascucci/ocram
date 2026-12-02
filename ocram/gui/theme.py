@@ -182,9 +182,16 @@ ui.add_head_html(f'<link rel="stylesheet" href="{PAGE_CSS}">', shared=True)
 
 
 BLUE_DARK = "#5898d4"   # the correction section's primary in the dark theme: brighter, the header's blue is too dark there
+# Settings' primary in the dark theme: #616161 on the dark card (#343434) is 1.9:1, so an outline button looks
+# disabled; #8f8f8f is 3.9:1 there, and white on it (a filled button) 3.3:1
+GREY_DARK = "#8f8f8f"
+DARK_PRIMARY = {"correct": BLUE_DARK, "settings": GREY_DARK}
 
 
-MIN_WINDOW_PX = 1303   # the app is not laid out for less (the user's window, measured 2026-11-13): a narrower window scrolls sideways
+# The app is not laid out for less: a narrower window scrolls sideways. 1303 px was measured on 2026-11-13; 20 px
+# less (2026-12-02) so that a classic vertical scrollbar (Windows: 17 px, the tall tabs of Settings) doesn't push the
+# page past a window of that width and bring a sideways one.
+MIN_WINDOW_PX = 1283
 
 
 def min_window(px: int = MIN_WINDOW_PX) -> None:
@@ -201,8 +208,8 @@ def nowrap_css() -> None:
 
 def apply(section: str) -> None:
     """The section's colour as the primary colour (buttons, card borders); in the dark theme the
-    correction section's is brighter (BLUE_DARK)."""
-    ui.colors(primary=BLUE_DARK if section == "correct" and dark_theme() else SECTIONS[section])
+    correction section's is brighter (BLUE_DARK), and Settings' too (GREY_DARK)."""
+    ui.colors(primary=DARK_PRIMARY.get(section, SECTIONS[section]) if dark_theme() else SECTIONS[section])
     min_window()
     nowrap_css()
     # every tab (ui.tabs) with a faint background in the section's colour, a stronger one when active
