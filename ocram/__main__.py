@@ -98,6 +98,8 @@ def main(argv: list[str] | None = None, command: str | None = None, dev: bool = 
     development mode of the gui commands, only from dev/dev_gui.py (not an option: never in normal use)."""
     parser = argparse.ArgumentParser(prog="python -m ocram", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
+    from .updates import installed_version
+    parser.add_argument("--version", action="version", version=f"OCRam {installed_version()}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     def add(name: str, **kwargs) -> argparse.ArgumentParser:

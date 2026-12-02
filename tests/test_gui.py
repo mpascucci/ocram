@@ -166,6 +166,42 @@ def test_settings(work):
     settings.save(saved)
 
 
+def test_settings_update_check(work, monkeypatch):
+    """Settings, Install and update: opening the page makes no request; the button does, and shows a newer
+    release with its command, or why the check failed (the network is never touched: the check is faked)."""
+    from ocram import updates
+
+    calls = []
+    answers = [updates.UpdateCheck("0.1.0", "0.2.0", f"{updates.RELEASES_URL}/tag/v0.2.0"),
+               updates.UpdateCheck("0.2.0", "0.2.0", f"{updates.RELEASES_URL}/tag/v0.2.0"),
+               updates.UpdateError("Could not reach GitHub. Are you online?")]
+
+    def fake_check():
+        calls.append(1)
+        answer = answers[len(calls) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(updates, "check", fake_check)
+
+    async def scenario(user):
+        await user.open("/settings")
+        assert calls == []                                        # nothing at startup
+        button = user.find(marker="updates-check")
+        button.click()
+        await user.should_see("0.2.0 is available (you have 0.1.0).")
+        await user.should_see(marker="updates-command")           # the installer's command, to copy
+        button.click()
+        await user.should_see("You have the latest version.")
+        await user.should_not_see("is available")
+        button.click()
+        await user.should_see("Could not reach GitHub. Are you online?")
+        assert len(calls) == 3
+        user.find(marker="shortcuts-make")                        # Shortcuts moved here from GUI settings
+    run_gui(work, scenario)
+
+
 def test_loose_numbers_info_dialog(work):
     """The (i) next to the loose-match switch opens the table of cases."""
     async def scenario(user):

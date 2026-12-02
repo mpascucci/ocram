@@ -4,7 +4,7 @@ the display and the grading scale."""
 from contextlib import contextmanager
 from pathlib import Path
 
-from nicegui import ui
+from nicegui import run, ui
 
 from .. import grades
 from ..ollama import OllamaError, vision_models
@@ -31,7 +31,7 @@ def settings_header() -> None:
 
 
 def shortcuts_entry(entry) -> None:
-    """Settings, GUI settings: make or delete the desktop and menu shortcuts (`ocram shortcuts`); the line
+    """Settings, Install and update: make or delete the desktop and menu shortcuts (`ocram shortcuts`); the line
     under the buttons says where they are."""
     from .. import shortcuts
 
@@ -65,6 +65,54 @@ def shortcuts_entry(entry) -> None:
         ui.button("Make shortcuts", icon="add_to_home_screen", on_click=make).props("outline").mark("shortcuts-make")
         ui.button("Delete them", icon="delete", on_click=delete).props("flat color=negative").mark("shortcuts-delete")
     where()
+
+
+def updates_entry(entry) -> None:
+    """Settings, Install and update: the installed version and the button that looks for a newer release (ocram/
+    updates.py: the one time the app contacts the internet, only on this click). The result goes under the button;
+    a newer version comes with a link to its page and the installer's command to copy: nothing is installed."""
+    from .. import updates
+
+    current = updates.installed_version()
+    command = updates.installer_command()
+
+    def show(found: updates.UpdateCheck | None = None, error: str = "") -> None:
+        result.clear()
+        with result:
+            if error:
+                theme.status("warning", error)
+            elif found.newer:
+                theme.status("info", f"{found.latest} is available (you have {found.current}).")
+                ui.link("What's new", found.url, new_tab=True).classes("text-sm")
+                ui.label("To update, run this in a terminal:").classes("text-sm text-grey-8 mt-1")
+                with ui.row().classes("items-center gap-2 no-wrap"):
+                    ui.label(command).classes("font-mono text-xs bg-grey-2 px-2 py-1 rounded break-all") \
+                        .mark("updates-command")
+                    ui.button(icon="content_copy", on_click=lambda: (ui.clipboard.write(command),
+                                                                     ui.notify("Command copied", timeout=1500))) \
+                        .props("flat round dense").tooltip("Copy the command")
+            elif found.latest is None:
+                theme.status("info", "No release has been published yet.")
+            else:
+                theme.status("ok", "You have the latest version.")
+
+    async def check() -> None:
+        button.props("loading disable")
+        try:
+            found = await run.io_bound(updates.check)
+        except updates.UpdateError as e:
+            show(error=str(e))
+        else:
+            show(found)
+        finally:
+            button.props(remove="loading disable")
+
+    entry("Check for updates", f"You have OCRam {current}. Looks for a newer release on GitHub; this is the only "
+          "time OCRam contacts the internet, and only when you click.",
+          "A single request to github.com, with no identifier and nothing from your exams or students. "
+          "Nothing is downloaded or installed: a newer version is shown with the command that installs it.")
+    button = ui.button("Check for updates", icon="sync", on_click=check).props("outline").mark("updates-check")
+    result = ui.column().classes("gap-1 min-w-0").mark("updates-result")   # under the button (`show`, `check` use both)
 
 
 @ui.page("/settings")
@@ -116,7 +164,8 @@ def settings_page() -> None:
         settings.save(CTX.settings)
         ui.notify(f"Exams root folder: {value or Path.home()}")
 
-    tabs_spec = (("Exams root folder", "folder"), ("GUI settings", "tune"), ("Offline AI features", "auto_awesome"),
+    tabs_spec = (("Exams root folder", "folder"), ("GUI settings", "tune"), ("Install and update", "system_update"),
+                 ("Offline AI features", "auto_awesome"),
                  ("Identification matches", "badge"), ("Grading scales", "workspace_premium"))
 
     @contextmanager
@@ -203,13 +252,27 @@ def settings_page() -> None:
                         entry("Swipe help", "On a tablet, a dialog explains the two-finger swipes when Grading opens.")
                         ui.switch("Show the swipe help", value=CTX.settings["swipe_help"],
                                   on_change=lambda e: save("swipe_help", e.value))
-                    with ui.row().classes("md:col-span-2 items-center gap-2 no-wrap border-t pt-4"):
+
+            with panel(tab["Install and update"], "Keep OCRam current, and start it without a terminal."):
+                with ui.column().classes("w-full gap-4"):
+                    with ui.row().classes("items-center gap-2 no-wrap"):
+                        ui.icon("sync", size="sm", color="primary")
+                        ui.label("Updates").classes("text-lg font-bold")
+                        ui.label("look for a newer release").classes("text-sm text-grey-7")
+                    with ui.column().classes("gap-1 min-w-0"):
+                        updates_entry(entry)
+                    with ui.row().classes("w-full items-center gap-2 no-wrap border-t pt-4"):
                         ui.image(ICON).classes("w-8 h-8").props("no-spinner no-transition").mark("shortcuts-icon") \
                             .tooltip("The icon of the shortcuts")
                         ui.label("Shortcuts").classes("text-lg font-bold")
                         ui.label("to start OCRam without a terminal").classes("text-sm text-grey-7")
-                    with ui.column().classes("md:col-span-2 gap-1 min-w-0"):
+                    with ui.column().classes("gap-1 min-w-0"):
                         shortcuts_entry(entry)
+                    with ui.row().classes("w-full items-center gap-2 no-wrap border-t pt-4"):
+                        ui.icon("delete_forever", size="sm", color="grey-7")
+                        ui.label("Uninstall").classes("text-lg font-bold")
+                        ui.link("How to uninstall OCRam (README)",
+                                "https://github.com/mpascucci/ocram#install", new_tab=True).classes("text-sm")
 
             with panel(tab["Offline AI features"], "The models run in Ollama, on this computer: no data leaves it."):
                 if problem:

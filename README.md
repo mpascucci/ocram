@@ -53,7 +53,7 @@ powershell -ExecutionPolicy ByPass -c "irm https://raw.githubusercontent.com/mpa
 
 It installs [uv](https://docs.astral.sh/uv/) (a Python installer, which brings its own Python), then OCRam's latest release in an environment of its own, then an OCRam icon on the desktop and in Applications (Windows: the Start menu). The icon opens the app in a window of its own; closing the window stops it. The internet is needed for the installation only: the app itself works offline. Like pip, uv tells PyPI its version and the system's (OS, Python, CPU) when downloading packages; nothing about you or your students. For the offline AI features, install [Ollama](https://ollama.com/download) too: the app's setup wizard does the rest (see [Offline AI features](#offline-ai-features)).
 
-To **update**, paste the same line again. To **uninstall**, paste the line of `uninstall.sh` (Mac, Linux) or `uninstall.ps1` (Windows):
+To **update**, paste the same line again. In the app, Settings, Install and update has a *Check for updates* button that tells you whether a newer release exists and shows the line to paste (it installs nothing itself). To **uninstall**, paste the line of `uninstall.sh` (Mac, Linux) or `uninstall.ps1` (Windows):
 
 ```sh
 curl -LsSf https://raw.githubusercontent.com/mpascucci/ocram/main/uninstall.sh | sh
@@ -85,7 +85,7 @@ ocram gui                                # home screen: generate, correct, aggre
 
 In Grade an exam, choose `~/ocram-demo` in Scan and read, then grade; in Create an exam, start your own exam. `ocram generate-gui` and `ocram correct-gui` open the app on that section.
 
-To start OCRam without a terminal from then on, make a desktop and menu shortcut (or use Settings, GUI settings, Shortcuts):
+To start OCRam without a terminal from then on, make a desktop and menu shortcut (or use Settings, Install and update, Shortcuts):
 
 ```sh
 ocram shortcuts                          # OCRam on the desktop and in the Start menu (Mac: Applications)
@@ -139,7 +139,7 @@ Details: [Workflow](docs/workflow.md).
 
 ## Privacy
 
-Scans, class lists and results contain student data. OCRam keeps all of it in the exam's working folder on your disk and never sends it anywhere: the models run locally in Ollama, and the app runs on your computer. By default it also listens on the local network, so that tablets can be paired for grading; with `--local-only` it runs on `127.0.0.1` only. Keep working folders outside cloud-synced folders.
+Scans, class lists and results contain student data. OCRam keeps all of it in the exam's working folder on your disk and never sends it anywhere: the models run locally in Ollama, and the app runs on your computer. The only time it contacts the internet is when you click *Check for updates* in Settings: one request to github.com, with no identifier and nothing from your exams or students. By default it also listens on the local network, so that tablets can be paired for grading; with `--local-only` it runs on `127.0.0.1` only. Keep working folders outside cloud-synced folders.
 
 ## AI disclosure
 
