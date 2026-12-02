@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use OCRam, please cite it as below."
+type: software
+title: "OCRam: paper exams, graded on your computer"
+abstract: "OCRam handles paper exams from start to finish: write the exam in Typst, print numbered copies, scan the completed exams, grade them on a computer or a tablet, and aggregate the results of several exams. Multiple choice questions are read automatically, handwritten answers are graded question by question, and local AI models can identify the students and transcribe the answers. Everything runs offline."
+authors:
+  - family-names: Pascucci
+    given-names: Marco
+    orcid: "https://orcid.org/0000-0002-3150-256X"
+version: 0.1.0
+date-released: "2026-12-02"
+license: AGPL-3.0-or-later
+repository-code: "https://github.com/mpascucci/ocram"
+keywords:
+  - optical mark recognition
+  - exam grading
+  - handwriting recognition
+  - Typst
+  - offline
+  - education
