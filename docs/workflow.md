@@ -94,4 +94,4 @@ ocram correct-gui      # Scan and read: choose ~/ocram-demo, then Read
 
 ## Student data
 
-Scans, class lists, results and snapshots contain student data. Keep working folders on your own disk, outside cloud-synced folders. The tools refuse a working folder inside the OCRam project and warn about OneDrive locations. All processing, including the vision models, runs on your computer: nothing is sent anywhere. Details: [Student data](student-data.md).
+Scans, class lists, results and snapshots contain student data. Keep working folders on your own disk, outside cloud-synced folders. The tools refuse a working folder inside the OCRam project and warn about OneDrive locations. All processing, including the vision models, runs on your computer: no student data is sent anywhere (the two network requests you can start are listed in the Student data page). Details: [Student data](student-data.md).

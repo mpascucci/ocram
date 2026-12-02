@@ -28,7 +28,7 @@ Paper exams are still the norm for many courses, and the advent of AI recently r
 - **Corrected copies** can be exported as **PDF** or **HTML** documents and uploaded to a learning management system (e.g. Blackboard or Moodle). The HTML export has an **encryption** option that gives each student access to their own copy only.
 - **Aggregate** multiple exams, assignments and quizzes to issue a final grade per student.
 - **Setup Wizard** helps set up the AI tools via [Ollama](https://ollama.com/download) (see [Offline AI features](#offline-ai-features)). You can start it from OCRam's home screen or Settings.
-  
+
 Related tools: [Auto Multiple Choice](https://www.auto-multiple-choice.net/) (LaTeX, mature, focused on multiple choice), [R/exams](https://www.r-exams.org/) (exams generated in R, with scanning), [Gradescope](https://www.gradescope.com/) (grading by question, commercial, in the cloud).
 
 ## Features
@@ -135,7 +135,7 @@ Details: [Workflow](docs/workflow.md).
 
 ## Privacy
 
-Scans, class lists and results contain student data. OCRam keeps all of it in the exam's working folder on your disk and never sends it anywhere: the models run locally in Ollama, and the app runs on your computer. The only time it contacts the internet is when you click *Check for updates* in Settings: one request to github.com, with no identifier and nothing from your exams or students. By default it also listens on the local network, so that tablets can be paired for grading; to run on `127.0.0.1` only, use `ocram gui --local-only` in the terminal. **Keep working folders outside cloud-synced folders**.
+Scans, class lists and results contain student data. OCRam keeps all of it in the exam's working folder on your disk and never sends it anywhere: the models run locally in Ollama, and the app runs on your computer. It contacts the internet in two cases only, both started by you: when you click *Check for updates* in Settings (one request to github.com, with no identifier and nothing from your exams or students), and when an exam you wrote imports a Typst package, which the build then downloads (the package's name and version only). Details: [Student data](docs/student-data.md). By default it also listens on the local network, so that tablets can be paired for grading; to run on `127.0.0.1` only, use `ocram gui --local-only` in the terminal. **Keep working folders outside cloud-synced folders**.
 
 ## AI disclosure
 

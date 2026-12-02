@@ -61,7 +61,7 @@ The design notes (the plans and decisions behind the code, up to 2026-12-01; fro
 
 A pull request must keep these:
 
-- **Offline only.** OCRam handles student data and never uses the network, except Ollama on the same computer (`localhost` only). No dependency with telemetry or network clients: check a new or upgraded package's own requirements; `tests/test_offline.py` fails if one is loaded. (PyMuPDF stays below version 2 for this reason.)
+- **Offline only.** OCRam handles student data and never uses the network, except Ollama on the same computer (`localhost` only) and the two requests the user starts, documented in [Student data](docs/student-data.md) (the update check; the download of a Typst package an exam imports). A new network call needs the same decision and a documentation update. No dependency with telemetry or network clients: check a new or upgraded package's own requirements; `tests/test_offline.py` fails if one is loaded. (PyMuPDF stays below version 2 for this reason.)
 - **Student data stays out of the repository**, tests included: tests make their own data (`tests/data/`, `tests/synth.py`).
 - **Working folders and snapshots must keep opening.** Names written into them (files, keys, the `omr` names such as `build/omr.typ`, `.omr.csv` and the Typst labels `<omr>`) are read back by later versions: don't rename them without reading the old form too.
 - **Names of the three PDFs**, in the code, the app and the docs: the *proof-reading exam PDF*, the *solutions PDF* and the *exam copies PDF*.
