@@ -71,6 +71,18 @@ def test_check_passes_on_the_error_of_the_request():
         updates.check(offline)
 
 
+def test_request_verifies_with_the_os_certificate_store(monkeypatch):
+    seen = {}
+
+    def fake_urlopen(request, timeout=None, context=None):
+        seen["context"] = context
+        raise updates.urllib.error.URLError("stop")
+    monkeypatch.setattr(updates.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(updates.UpdateError):
+        updates._final_url()
+    assert type(seen["context"]).__module__.startswith("truststore")
+
+
 def test_installer_command_per_system():
     assert updates.installer_command("win32").startswith("powershell") and "install.ps1" in updates.installer_command("win32")
     for system in ("darwin", "linux"):

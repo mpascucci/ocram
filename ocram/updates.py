@@ -7,6 +7,7 @@ carries no identifier and nothing from a working folder (a generic User-Agent). 
 installs anything: it shows the installer's command, and the user runs it."""
 
 import re
+import ssl
 import sys
 import urllib.error
 import urllib.request
@@ -76,11 +77,18 @@ def installer_command(platform: str | None = None) -> str:
     return INSTALL_COMMAND["windows" if (platform or sys.platform).startswith("win") else "unix"]
 
 
+def _tls_context() -> ssl.SSLContext:
+    """Verify GitHub's certificate against the operating system's store (macOS Keychain, Windows): a python.org
+    Python has no certificates of its own, and a school's proxy has its own root certificate."""
+    import truststore
+    return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+
+
 def _final_url() -> str:
     """The address the releases/latest redirect ends at."""
     request = urllib.request.Request(LATEST_URL, method="HEAD", headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
+        with urllib.request.urlopen(request, timeout=TIMEOUT, context=_tls_context()) as response:
             return response.geturl()
     except urllib.error.HTTPError as e:
         raise UpdateError(f"GitHub answered {e.code}.") from e

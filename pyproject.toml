@@ -23,6 +23,8 @@ dependencies = [
     "typst==0.15.0",        # builds the exams (pinned: Typst is 0.x and may break between versions)
     "cryptography>=42",     # AES-GCM of the password-protected student pages (needs cffi only; no telemetry,
                             # no network: checked 2026-11-12)
+    "truststore>=0.9",      # the update check verifies GitHub against the OS certificate store (pure Python,
+                            # no telemetry, no network of its own; pip vendors it)
 ]
 # Ollama with a vision model, to identify students and transcribe answers.
 

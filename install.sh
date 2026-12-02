@@ -10,7 +10,7 @@
 set -eu
 
 REPO="mpascucci/ocram"
-PYTHON="3.13"   # the version the tests run with; uv downloads it, whatever Python the computer has
+PYTHON="3.13"   # the version the tests run with; uv downloads it (--managed-python below), never the computer's own Python
 
 say() { printf '%s\n' "$*"; }
 fail() { printf 'OCRam installer: %s\n' "$*" >&2; exit 1; }
@@ -42,9 +42,9 @@ fi
 
 say "Installing OCRam from $source ..."
 if [ -d "$source" ]; then
-    uv tool install --force --python "$PYTHON" "$source"
+    uv tool install --force --managed-python --python "$PYTHON" "$source"
 else
-    uv tool install --force --python "$PYTHON" "ocram @ $source"
+    uv tool install --force --managed-python --python "$PYTHON" "ocram @ $source"
 fi
 
 # the shortcuts, made by OCRam's own Python (they start the app with it)

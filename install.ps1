@@ -41,7 +41,7 @@
 
         Write-Host "Installing OCRam from $Source ..."
         $Spec = if (Test-Path -PathType Container $Source) { $Source } else { "ocram @ $Source" }
-        & uv tool install --force --python $Python $Spec
+        & uv tool install --force --managed-python --python $Python $Spec
         if ($LASTEXITCODE -ne 0) { Fail 'uv couldn''t install OCRam (the messages above say why)' }
 
         # the shortcuts, made by OCRam's own Python (they start the app with it; no .exe launcher, which some
