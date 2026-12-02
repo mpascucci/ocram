@@ -3,7 +3,7 @@ _**Paper exams, graded on your computer**_
 
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24756253.svg)](https://doi.org/10.5281/zenodo.24756253)
 
-OCRam handles paper exams from start to finish: **write** the exam, **print** numbered copies, **scan** the stack of completed exams, **grade** them on a computer or a tablet, and **aggregate the results** of several exams. Multiple choice questions are read automatically, handwritten answers are graded question by question, and students can be identified from their handwriting by a local AI model. **You review each step**, and **nothing leaves your computer**.
+OCRam handles paper exams from start to finish: **write** the exam, **print** numbered copies, **scan** the stack of completed exams, **grade** them on a computer or a tablet, and **aggregate the results** of several exams. Multiple choice questions are read automatically, it supports open questions, fill-the-gaps, drawings and more. Handwriting is transcribed by a local AI model, used for identification and answers. **You review each step**, and **nothing leaves your computer**.
 
 <p align="center">
   <img src="docs/images/home.png" width="32%" alt="The home screen: Create, Grade and Aggregate results">
