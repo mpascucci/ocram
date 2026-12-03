@@ -9,7 +9,7 @@
 & {
     $ErrorActionPreference = 'Stop'
     $Repo = 'mpascucci/ocram'
-    $Python = '3.13'   # the version the tests run with; uv downloads it, whatever Python the computer has
+    $Python = '3.13'   # the version the tests run with; uv downloads it; the computer's own only if that fails
     $Manual = "https://github.com/$Repo/blob/main/CONTRIBUTING.md#install-from-the-source"
 
     function Fail($Message) { throw "OCRam installer: $Message" }
@@ -42,7 +42,12 @@
         Write-Host "Installing OCRam from $Source ..."
         $Spec = if (Test-Path -PathType Container $Source) { $Source } else { "ocram @ $Source" }
         & uv tool install --force --managed-python --python $Python $Spec
-        if ($LASTEXITCODE -ne 0) { Fail 'uv couldn''t install OCRam (the messages above say why)' }
+        if ($LASTEXITCODE -ne 0) {
+            # some computers block the Python uv downloads: use one already installed (e.g. from python.org)
+            Write-Host "Trying again with the Python $Python installed on this computer..."
+            & uv tool install --force --no-managed-python --python $Python $Spec
+        }
+        if ($LASTEXITCODE -ne 0) { Fail "uv couldn't install OCRam (the messages above say why). If they say 'Access is denied' or that no Python was found, install Python $Python from https://www.python.org/downloads/ and paste the line again" }
 
         # the shortcuts, made by OCRam's own Python (they start the app with it; no .exe launcher, which some
         # computers block)
