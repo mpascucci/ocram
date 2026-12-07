@@ -6,14 +6,14 @@ _**Paper exams, graded on your computer**_
 OCRam handles paper exams from start to finish: **write** the exam, **print** numbered copies, **scan** the stack of completed exams, **grade** them on a computer or a tablet, and **aggregate the results** of several exams. Multiple choice questions are read automatically, it supports open questions, fill-the-gaps, drawings and more. Handwriting is transcribed by a local AI model, used for identification and answers. **You review each step**, and **nothing leaves your computer**.
 
 <p align="center">
-  <img src="docs/images/home.png" width="32%" alt="The home screen: Create, Grade and Aggregate results">
-  <img src="docs/images/create-editor.png" width="32%" alt="Create: the exam editor, with the proof-reading exam PDF beside it">
-  <img src="docs/images/identification.png" width="32%" alt="Identification: students recognised from their handwritten names">
+  <a href="docs/images/home.png"><img src="docs/images/home.png" width="32%" alt="The home screen: Create, Grade and Aggregate results"></a>
+  <a href="docs/images/create-editor.png"><img src="docs/images/create-editor.png" width="32%" alt="Create: the exam editor, with the proof-reading exam PDF beside it"></a>
+  <a href="docs/images/identification.png"><img src="docs/images/identification.png" width="32%" alt="Identification: students recognised from their handwritten names"></a>
 </p>
 <p align="center">
-  <img src="docs/images/grading-fill-gaps-transcription.png" width="32%" alt="Grading fill-the-gaps answers, each gap transcribed and compared with the solution">
-  <img src="docs/images/aggregate-charts.png" width="32%" alt="Aggregate results: the charts of a course's exams">
-  <img src="docs/images/grading-tablet.png" width="32%" alt="Grading on a tablet">
+  <a href="docs/images/grading-fill-gaps-transcription.png"><img src="docs/images/grading-fill-gaps-transcription.png" width="32%" alt="Grading fill-the-gaps answers, each gap transcribed and compared with the solution"></a>
+  <a href="docs/images/aggregate-charts.png"><img src="docs/images/aggregate-charts.png" width="32%" alt="Aggregate results: the charts of a course's exams"></a>
+  <a href="docs/images/grading-tablet.png"><img src="docs/images/grading-tablet.png" width="32%" alt="Grading on a tablet"></a>
 </p>
 
 > **Development status: alpha.** Every step works and has been tested on synthetic scans and on a few real exams. It is released for testing: expect rough edges; feedback is welcome.
