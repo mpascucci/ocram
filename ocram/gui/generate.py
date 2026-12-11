@@ -31,7 +31,7 @@ from ..examfolder import (BUILD, clear_folder, clear_problem, EXPORT, STYLE, STY
                           print_pdf as print_name, compiled_copy, roster_path, save_class_list, save_config, typ_files)
 from .importexam import convert_dialog
 from ..layout import load_layout
-from ..printing import make_print_pdf, write_copies
+from ..printing import duplex_of, make_print_pdf, write_copies
 from ..roster import load_roster
 
 
@@ -103,6 +103,16 @@ def copies_pdf(folder: Path, source: Path) -> Path:
     return folder / snapshot.info(snap)["print_pdf"] if snap else print_name(source)
 
 
+def sides_svg(two_sided: bool) -> str:
+    """The one- / two-sided button's icon: a written page with its top corner folded over, showing its back,
+    blank (one-sided) or written too (two-sided)."""
+    back = '<path d="M10.5 8.5h2M10.5 11.5h5"/>' if two_sided else ""
+    return ('<svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" '
+            'stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">'
+            '<path d="M8 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"/>'
+            f'<path d="M8 2l12 12H10a2 2 0 0 1-2-2z"/>{back}<path d="M7.5 17h9M7.5 19.5h9"/></svg>')
+
+
 def process(folder: Path | None) -> list[tuple[int, str, str, str, Path | None]]:
     """The steps of generation, as (indent, label, state, note, what a click opens); state "done",
     "todo" or "none" (optional, not used). A step older than one above it is "todo" again, with a note
@@ -161,7 +171,9 @@ def copies_count(folder: Path, copies: Path, compiled: Path) -> int:
         return n
     try:
         with pymupdf.open(copies) as c, pymupdf.open(compiled) as p:
-            return c.page_count // p.page_count if p.page_count else 0
+            if not p.page_count:
+                return 0
+            return c.page_count // (p.page_count + (p.page_count % 2 if duplex_of(c) else 0))
     except (OSError, RuntimeError, ValueError):
         return 0
 
@@ -626,6 +638,11 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
                     students, warnings = students_of(str(current_roster))
                     theme.status("ok", f"{current_roster.name}: {len(students)} students. Label on the sheet: "
                                        f"{identifier_label(folder)}")
+                    # the list's first names, to see that it is the right class and its columns the right ones
+                    shown = ", ".join(f"{s.first_name} {s.last_name}".strip() for s in students[:5])
+                    more = len(students) - 5
+                    ui.label(shown + (f" and {more} more" if more > 0 else "")) \
+                        .classes("text-sm text-grey-8").mark("class-list-preview")
                     for w in warnings:
                         theme.status("warning", w)
                 except (OSError, ValueError) as e:
@@ -647,39 +664,92 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
                         "Numbered copies, each page with a QR code carrying its copy number"
                         + (", with the students' names printed if you choose so." if students else ".")
                         + " Saved in export/."):
-            ui.label("Print this file, not the proof-reading exam PDF.").classes("text-sm text-grey-8")
             named = None
-            if students:
-                def set_named(e) -> None:
-                    A.CTX.settings["print_named_copies"] = bool(e.value)
-                    settings.save(A.CTX.settings)
-                    show_mode()
-                named = ui.switch("Print named copies", value=bool(A.CTX.settings.get("print_named_copies", False)),
-                                  on_change=set_named).mark("print-named")
-            with ui.row().classes("items-center gap-4"):
-                blank = ui.number("Copies", value=30, min=1, step=1, format="%d").classes("w-28")
-                plus_named = ui.label(f"+ {len(students)} with name")
-                if source is None:
-                    blank.disable()
+            # who gets a copy, then how it is printed; then the total
+            with ui.column().classes("w-full gap-2"):
+                ui.label("Copies").classes("font-bold")
+                with ui.row().classes("items-center gap-2 pl-3"):
+                    ui.label("With name")
+                    def set_named(e) -> None:
+                        A.CTX.settings["print_named_copies"] = bool(e.value)
+                        settings.save(A.CTX.settings)
+                        show_mode()
+                    named = ui.switch(on_change=set_named, value=bool(students) and bool(
+                        A.CTX.settings.get("print_named_copies", False))).mark("print-named")
+                    named_count = ui.label()
+                    if not students:
+                        named.disable()   # no class list: no names to print
+                    ui.separator().props("vertical").classes("self-stretch mx-3")
+                    ui.label("Without name")
+                    blank = ui.number(value=30, min=1, step=1, format="%d").props("dense").classes("w-20")
+                    if source is None:
+                        blank.disable()
+                with ui.row().classes("items-center gap-2"):   # the buttons right after "Sides"
+                    ui.label("Sides").classes("font-bold")
+                    side_buttons = {}   # a radio: both icons shown, one chosen
+                    with ui.button_group().props("flat"):
+                        for value, mark, tip in (
+                                (False, "print-one-sided", "One-sided printing"),
+                                (True, "print-two-sided", "Two-sided printing: a copy with an odd number of pages "
+                                 "ends with a blank page, so each copy starts on a new sheet")):
+                            with ui.button(on_click=lambda _, v=value: set_sides(v)).props("dense padding=6px") \
+                                    .mark(mark) as side_buttons[value]:
+                                ui.html(sides_svg(value), sanitize=False).classes("flex")
+                                ui.tooltip(tip)
+                    sides_name = ui.label()
+            total = ui.label().classes("text-sm text-grey-8").mark("print-total")
+
+            def two_sided() -> bool:
+                return bool(A.CTX.settings.get("print_two_sided", False))
+
+            def show_sides() -> None:
+                """The chosen button filled, the other outlined, and what is chosen."""
+                on = two_sided()
+                for value, button in side_buttons.items():
+                    button.props(remove="outline unelevated")
+                    button.props("unelevated" if value == on else "outline")
+                sides_name.text = "Two-sided" if on else "One-sided"
+
+            def show_total() -> None:
+                """The copies to make, once the exam is built (its pages known) the PDF's pages, and the sides."""
+                copies = int(blank.value or 0) + (len(students) if named.value else 0)
+                text = f"Generating {copies} cop{'y' if copies == 1 else 'ies'}"
+                try:
+                    pages = load_layout(layout_file_of(source)).n_pages if source is not None else 0
+                except (OSError, ValueError, KeyError):
+                    pages = 0   # not built yet
+                if pages:
+                    made = copies * (pages + (pages % 2 if two_sided() else 0))   # with the blank ones
+                    text += f" ({made} page{'' if made == 1 else 's'})"
+                total.text = f"{text}, {'two' if two_sided() else 'one'}-sided"
+
+            def set_sides(on: bool) -> None:
+                A.CTX.settings["print_two_sided"] = on
+                settings.save(A.CTX.settings)
+                show_sides()
+                show_total()
+            show_sides()
 
             def show_mode() -> None:
-                """The copies field: with names, the copies without name after the named ones; else all the
-                copies (by default one per student and a spare)."""
-                with_names = bool(named is not None and named.value)
-                plus_named.set_visibility(with_names)
-                blank.props(f'label="{"Copies without name" if with_names else "Copies"}"')
-                blank.classes(replace="w-44" if with_names else "w-28")
+                """The two counts: with names, one copy per student and the ones without name after them; else all
+                the copies without name (by default one per student and a spare)."""
+                with_names = bool(named.value)
+                named_count.text = (f"{len(students) if with_names else 0}/{len(students)}" if students
+                                    else "No class list")
                 blank.props(f"min={0 if with_names else 1}")
                 blank.value = 1 if with_names else (len(students) + 1 if students else 30)
+                show_total()
+            blank.on_value_change(show_total)
             show_mode()
             if source is not None:
                 snapshot_status(folder)
-            with ui.row().classes("items-center gap-2 no-wrap mt-auto w-full justify-end"):   # bottom right: Make, then Open
+            with ui.row().classes("items-center gap-2 no-wrap mt-auto w-full justify-end"):   # bottom right: Open, then Make
                 def make_copies() -> None:
                     def go() -> None:
                         run_step("Print", print_pdf(source, print_name(source),
-                                                    students if named is not None and named.value else [],
-                                                    int(blank.value or 0), current_roster), refresh_files)
+                                                    students if named.value else [],
+                                                    int(blank.value or 0), current_roster,
+                                                    two_sided()), refresh_files)
                     if source is None or snapshot.current(folder) is None or snapshot.read_with(folder) is not None:
                         go()   # the first copies; or scans were read: refused with its own message
                         return
@@ -690,9 +760,9 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
                         ui.label(f"The current snapshot is kept in {snapshot.PREVIOUS}/.").classes("text-sm")
                     open_once(dialog)
 
-                step_button("Make exam copies PDF", "print", make_copies)
                 if source is not None:
                     open_copies(folder, source)
+                step_button("Make exam copies PDF", "print", make_copies)
 
     step_status(buttons)
     if source is not None:
@@ -703,6 +773,7 @@ def generate_page(done: str = "", name: str = "", missing: str = "") -> None:
         process_list.refresh()
         snapshot_status.refresh()
         open_copies.refresh()
+        show_total()   # the build may have changed the exam's pages
 
 
 def guide_dialog() -> None:
@@ -719,7 +790,7 @@ def guide_dialog() -> None:
 
 @ui.refreshable
 def open_copies(folder: Path, source: Path) -> None:
-    """Card 4: Open, right of Make exam copies PDF, once the exam copies PDF exists."""
+    """Card 4: Open, left of Make exam copies PDF, once the exam copies PDF exists."""
     pdf = copies_pdf(folder, source)
     if pdf.exists():
         ui.button("Open", icon="file_open", on_click=lambda: open_path(pdf)).props("outline") \
@@ -746,7 +817,7 @@ def build_both(source: Path):
     return work
 
 
-def print_pdf(source: Path, out: Path, students: list, blank: int, roster: Path | None):
+def print_pdf(source: Path, out: Path, students: list, blank: int, roster: Path | None, two_sided: bool = False):
     """The proof-reading exam and solutions PDFs built again from the source as saved, then the
     exam copies PDF (export/), copies.csv (build/), then the snapshot of the exam as printed (export/)."""
     layout_file = layout_file_of(source)
@@ -771,7 +842,7 @@ def print_pdf(source: Path, out: Path, students: list, blank: int, roster: Path 
             if embedding != "as-built":
                 log("fonts: pages as images")
             make_print_pdf(layout, pdf, copies, out, progress=progress, students=per_copy,
-                           password_key=ensure_password_key(source.parent))
+                           password_key=ensure_password_key(source.parent), two_sided=two_sided)
         copies_csv = source.parent / BUILD / "copies.csv"
         for old in {copies_file(source), copies_csv}:
             old.unlink(missing_ok=True)   # an old list would identify the wrong students
@@ -780,8 +851,10 @@ def print_pdf(source: Path, out: Path, students: list, blank: int, roster: Path 
             write_copies(copies_csv, per_copy)
             log(f"copies.csv: copies 1-{len(students)} with names, {blank} without")
 
-        log(f"{out}: {copies} copies of {layout.exam} v{layout.version}, {copies * layout.n_pages} pages. "
-            "Print this file, not the proof-reading exam PDF.")
+        padded = two_sided and layout.n_pages % 2
+        log(f"{out}: {copies} copies of {layout.exam} v{layout.version}, {copies * (layout.n_pages + padded)} pages"
+            + (" (a blank one ends each copy)" if padded else "")
+            + f". Print this file, not the proof-reading exam PDF, {'two' if two_sided else 'one'}-sided.")
         printing = {"calibrated": cfg.date, "printer": cfg.printer, "scanner": cfg.scanner, "font": cfg.font,
                     "embedding": embedding, "bubbles": cfg.thresholds()} if cfg else {}
         snap = snapshot.make(source.parent, source, layout, out, copies, len(students) if per_copy else 0, roster,

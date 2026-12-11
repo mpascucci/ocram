@@ -198,8 +198,11 @@ def read_copies(path: Path) -> dict[int, str]:
 
 def make_print_pdf(layout: Layout, student_pdf: Path, copies: int, out: Path,
                    first_copy: int = 1, progress: Callable[[str, int, int], None] | None = None,
-                   students: list[Student | None] | None = None, password_key: bytes | None = None) -> None:
+                   students: list[Student | None] | None = None, password_key: bytes | None = None,
+                   two_sided: bool | None = None) -> None:
     """`progress(phase, done, total)` is called after each copy (GUI progress bar).
+    `two_sided`: the printing the PDF asks the print dialog for (None: it asks for nothing). True: a copy with
+    an odd number of pages ends with a blank page, so each copy starts on a new sheet.
     `students`: one per copy (None for a copy without name), printed on page 1 and in the header's `Name:` field
     of the next pages.
     `password_key`: the exam's key (`examfolder.ensure_password_key`): each copy's password is printed on page 1
@@ -238,6 +241,28 @@ def make_print_pdf(layout: Layout, student_pdf: Path, copies: int, out: Path,
             if name_field:
                 for page_no in range(2, layout.n_pages + 1):
                     fill_header_name(doc[len(doc) - layout.n_pages + page_no - 1], name_field, id_right, student)
+        if two_sided and layout.n_pages % 2:
+            # after the copy's stamping (which counts from the end); nothing on it: Read skips a page as blank
+            # only without markers and ink
+            doc.new_page(width=src[0].rect.width, height=src[0].rect.height)
         if progress:
             progress("print", copy - first_copy + 1, copies)
+    if two_sided is not None:
+        set_duplex(doc, two_sided)
     doc.save(out, garbage=4, deflate=True)
+
+
+DUPLEX = "ViewerPreferences/Duplex"   # in the PDF's catalog
+
+
+def set_duplex(doc: pymupdf.Document, two_sided: bool) -> None:
+    """Ask the print dialog for two-sided (long edge: portrait pages) or one-sided printing; viewers that
+    don't read this keep their own default."""
+    doc.xref_set_key(doc.pdf_catalog(), "ViewerPreferences",
+                     f"<</Duplex/{'DuplexFlipLongEdge' if two_sided else 'Simplex'}>>")
+
+
+def duplex_of(doc: pymupdf.Document) -> bool | None:
+    """The `two_sided` a copies PDF was made with (`set_duplex`); None if it asks for nothing."""
+    kind, value = doc.xref_get_key(doc.pdf_catalog(), DUPLEX)
+    return value != "/Simplex" if kind == "name" else None

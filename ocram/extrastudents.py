@@ -22,7 +22,7 @@ import pymupdf
 from . import printconfig, snapshot, stats
 from .examfolder import EXPORT, ensure_password_key
 from .layout import Layout
-from .printing import make_print_pdf, stamp_footer
+from .printing import duplex_of, make_print_pdf, set_duplex, stamp_footer
 from .roster import Student, normalize_identifier
 from .scanio import sha256
 from .store import Store
@@ -93,6 +93,12 @@ def sync(store: Store) -> int:
 def _exam_info(folder: Path) -> dict | None:
     snap = snapshot.current(folder)
     return snapshot.info(snap) if snap else None
+
+
+def _printed_copies(snap: Path, info: dict) -> pymupdf.Document:
+    """The exam copies PDF as printed, from the snapshot."""
+    with zipfile.ZipFile(snap) as z:
+        return pymupdf.open(stream=z.read(info["print_pdf"]), filetype="pdf")
 
 
 def printed_count(folder: Path) -> int:
@@ -215,14 +221,17 @@ def reprint_pdf(folder: Path, copies: list[int], out: Path) -> Path:
     snap, info = snapshot.current(folder), _exam_info(folder)
     if snap is None or info is None:
         raise ValueError("no snapshot of the exam: make the exam copies PDF in Create")
-    n_pages = int(info["pages"])
     if not copies or any(not 1 <= c <= int(info["copies"]) for c in copies):
         raise ValueError("choose copies among the printed ones")
-    with zipfile.ZipFile(snap) as z:
-        src = pymupdf.open(stream=z.read(info["print_pdf"]), filetype="pdf")
+    src = _printed_copies(snap, info)
+    # the copies PDF holds copy 1 first, all as long: the exam's pages, and a blank one if padded
+    per_copy = len(src) // int(info["copies"])
     doc = pymupdf.open()
-    for c in sorted(set(copies)):   # the copies PDF holds copy 1 first, `pages` pages each
-        doc.insert_pdf(src, from_page=(c - 1) * n_pages, to_page=c * n_pages - 1)
+    for c in sorted(set(copies)):
+        doc.insert_pdf(src, from_page=(c - 1) * per_copy, to_page=c * per_copy - 1)
+    two_sided = duplex_of(src)
+    if two_sided is not None:
+        set_duplex(doc, two_sided)
     out.parent.mkdir(parents=True, exist_ok=True)
     doc.save(out, garbage=4, deflate=True)
     return out
@@ -271,7 +280,11 @@ def new_copy_pdf(store: Store, folder: Path, layout: Layout, first_name: str, la
     if existing and existing["copy"]:
         raise ValueError(f"copy {existing['copy']} was already made for this student")
     copy = next_copy(store, folder)
-    info = _exam_info(folder) or {}
+    snap, info = snapshot.current(folder), _exam_info(folder) or {}
+    try:
+        two_sided = duplex_of(_printed_copies(snap, info)) if snap else None   # as the other copies
+    except (OSError, KeyError, RuntimeError, ValueError):
+        two_sided = None   # the stored PDF can't be read: the copy is made all the same
     embedding = (info.get("print") or {}).get("embedding", "as-built")
     out = folder / EXPORT / f"{layout.path.name.removesuffix('.omr.csv')}_copy_{copy}_to_print.pdf"
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -279,7 +292,7 @@ def new_copy_pdf(store: Store, folder: Path, layout: Layout, first_name: str, la
         pdf = printconfig.prepared_pdf(layout.pdf_path(), embedding, Path(tmp))
         make_print_pdf(layout, pdf, 1, out, first_copy=copy, progress=progress,
                        students=[Student(first_name, last_name, identifier, 0)],
-                       password_key=ensure_password_key(folder))
+                       password_key=ensure_password_key(folder), two_sided=two_sided)
     add_extra(store, first_name, last_name, identifier, copy)
     with store.db:
         store.db.execute("INSERT OR REPLACE INTO made_copies VALUES (?, ?, ?)",

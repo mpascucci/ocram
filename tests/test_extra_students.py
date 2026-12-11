@@ -6,7 +6,7 @@ import pytest
 from ocram import extrastudents as ex, snapshot
 from ocram.examfolder import ensure_password_key, read_dir
 from ocram.layout import load_layout
-from ocram.printing import make_print_pdf, write_copies
+from ocram.printing import duplex_of, make_print_pdf, write_copies
 from ocram.roster import Student
 from ocram.store import Store
 from test_snapshot import STEM, exam_folder
@@ -57,6 +57,21 @@ def test_unused_copies_and_reprint(exam):
     assert "Copy 1" in doc[0].get_text() or "page 1/" in doc[0].get_text()
     with pytest.raises(ValueError):
         ex.reprint_pdf(folder, [4], folder / "export" / "x.pdf")
+
+
+def test_reprints_and_late_copies_follow_two_sided_printing(exam):
+    folder, layout, store = exam
+    n = layout.n_pages
+    assert n % 2   # else nothing is padded
+    out = folder / "export" / f"{STEM}_copies_to_print.pdf"
+    make_print_pdf(layout, layout.pdf_path(), 3, out, two_sided=True)
+    snapshot.make(folder, folder / f"{STEM}.typ", layout, out, 3, 0, None)
+    doc = pymupdf.open(ex.reprint_pdf(folder, [3, 2], folder / "export" / "again.pdf"))
+    assert len(doc) == 2 * (n + 1) and duplex_of(doc) is True
+    assert "Copy 2 " in doc[0].get_text() and "Copy 3 " in doc[n + 1].get_text()
+    _, pdf = ex.new_copy_pdf(store, folder, layout, "Grace", "Hopper", "grace@x.org")
+    doc = pymupdf.open(pdf)
+    assert len(doc) == n + 1 and duplex_of(doc) is True
 
 
 def test_new_copy_has_the_next_number_and_is_confirmed_when_scanned(exam):

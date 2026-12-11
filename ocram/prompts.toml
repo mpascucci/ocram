@@ -99,11 +99,15 @@ Follow these rules for the comment:
 # complete prompt: large chat models), then the syntax guide (the cheat
 # sheet, or the guide's sections), then the exam: pasted by the app for the local model, given by
 # the user in a chat.
-version = "13"
+version = "14"
 text = """Convert an existing exam into Typst for the OCRAM exam tool. Follow the syntax guide after
 these instructions exactly.
-- One #question-block per question of the exam, in the same order, with a short title; the parts
-  of a question are its sub-questions, in the same #question-block.
+- One #question-block per question of the exam, in the same order; the parts of a question are
+  its sub-questions, in the same #question-block.
+- title: is the question's title as the exam gives it. When the exam gives none, don't make one
+  up: write title: "". Where possible, put untitled questions that follow each other into one
+  #question-block, as its sub-questions, when they are in the same section or of the same format
+  (for example several multiple-choice questions in a row).
 - Keep the exam's text intact, word for word: no rewording, no rephrasing, no corrections, no
   summarizing, no invention. Leave it exactly as it is, even if it sounds wrong, has typos or
   looks odd. Keep the language. Don't add or drop questions.
@@ -112,6 +116,8 @@ these instructions exactly.
 - Choose each sub-question's function from what the student does: picks among options:
   #multiple-choice; writes a word or a value in a sentence or in code: #fill-gaps; writes text, a
   calculation or code: #open-question; draws: #drawing.
+- In a #multiple-choice, when any option is longer than 5 words, give it columns: 1
+  (#multiple-choice(columns: 1)[...][...]), so the options go one per line.
 - Mark the right options with #correct[...] and write the answers inside the #blank[...] gaps:
   they are always needed, choose the right ones.
 - When the exam gives points to a question, write them as weight: on its sub-questions.

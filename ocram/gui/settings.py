@@ -107,6 +107,7 @@ DEFAULTS = {"display": "real", "quality": "original",
             "exam_color": "#1E40AF",   # the main colour of the exam PDFs (EXAM_COLORS)
             "id_label": "ID",   # the label of the identifier line without a class list (ID_LABELS): the default of new exams
             "print_named_copies": False,   # Generate, card 4 (with a class list): print the students' names on the copies
+            "print_two_sided": False,   # Generate, card 4: the copies PDF for two-sided printing
             # the note printed in place of the answer space of separate-sheet: true ("": this default)
             "separate_note": "Answer on a separate sheet",
             # the instructions box: the user's own rules (after the default ones, one per line) and

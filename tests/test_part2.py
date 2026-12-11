@@ -12,13 +12,13 @@ import numpy as np
 import pymupdf
 import pytest
 
-from ocram.align import PX_PER_MM, read_qr
+from ocram.align import PX_PER_MM, align, ink_fraction, read_qr
 from ocram.layout import load_layout
 from ocram.export.protect import derive_password
-from ocram.printing import PT_PER_MM, header_top, make_print_pdf
+from ocram.printing import PT_PER_MM, duplex_of, header_top, make_print_pdf
 from ocram.qrcodes import PageCode, format_code, parse_code
 from ocram import grading as g
-from ocram.scan import PROJECT_DIR, check_data_location, run_scan
+from ocram.scan import BLANK_INK, PROJECT_DIR, check_data_location, run_scan
 from ocram.scanio import read_png, write_png
 from ocram.store import Store
 from synth import make_fake_scans, render
@@ -57,6 +57,24 @@ def test_layout(layout):
 
 
 # -- exam copies PDF -----------------------------------------------------------------
+
+def test_two_sided_copies_start_on_a_new_sheet(layout, tmp_path):
+    n = layout.n_pages
+    assert n % 2   # else nothing is padded
+    out = tmp_path / "two.pdf"
+    make_print_pdf(layout, layout.pdf_path(), COPIES, out, two_sided=True)
+    doc = pymupdf.open(out)
+    assert len(doc) == COPIES * (n + 1) and duplex_of(doc) is True
+    for k in range(COPIES):   # each copy's pages, then a page Read skips as blank
+        assert read_qr(render(doc, k * (n + 1)), layout) == format_code(layout.exam, 1, k + 1)
+        back = render(doc, k * (n + 1) + n)
+        assert align(back, layout) is None and ink_fraction(back) < BLANK_INK
+    for two_sided, asked in ((False, False), (None, None)):
+        one = tmp_path / f"one_{two_sided}.pdf"
+        make_print_pdf(layout, layout.pdf_path(), COPIES, one, two_sided=two_sided)
+        doc = pymupdf.open(one)
+        assert len(doc) == COPIES * n and duplex_of(doc) is asked
+
 
 def test_print_pdf_has_one_numbered_qr_per_page(layout, tmp_path):
     out = tmp_path / "print.pdf"
