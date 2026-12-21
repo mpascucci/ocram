@@ -2400,7 +2400,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 ui.notify("Manual score: no marks (remove it to mark)", timeout=1500)
                 return
             segment = (x, y, *view.to_page(*end)) if end is not None else None
-            done(("mark", g.add_mark(db(), copy, it, view.page, x, y, state["tool"], segment)))
+            done(("mark", g.add_mark(db(), copy, it, view.page, x, y, state["tool"], segment, within=view.bounds())))
             if shift and end is None and host is not None:
                 # Shift+tap: the mark and, to the right of it, the box of an inline comment. The mark is drawn at
                 # once on the image (its overlay, in place: the answer isn't rebuilt, the box lives in it); the
@@ -2552,7 +2552,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         if kind is None or g.manual_score(db(), copy, it) is not None:
             return
         state["copy"] = copy
-        done(("mark", g.add_mark(db(), copy, it, view.page, x, y, kind)))
+        done(("mark", g.add_mark(db(), copy, it, view.page, x, y, kind, within=view.bounds())))
         overlay_changed(copy, it, view, image)
     if mode:
         ui.on("omr_stamp", stamped)

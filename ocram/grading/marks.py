@@ -101,10 +101,12 @@ def marks_of(store: Store, copy: int, item: Item) -> list:
 
 
 def add_mark(store: Store, copy: int, item: Item, page: int, x: float, y: float, kind: str,
-             segment: tuple[float, float, float, float] | None = None) -> int:
+             segment: tuple[float, float, float, float] | None = None,
+             within: tuple[float, float, float, float] | None = None) -> int:
     """A mark at (x, y). `segment` (x1, y1, x2, y2): a dragged mark, a line drawn with it; the mark is placed
     at the line's beginning, with SEGMENT_GAP_MM between them (the line goes with the mark: erasing the mark
-    removes it)."""
+    removes it). `within` (left, top, right, bottom): the answer image; the whole mark is kept inside it (a mark
+    past its edge would count without being seen)."""
     if kind not in MARK_KINDS:
         raise ValueError(f"unknown mark {kind!r}")
     if segment is not None:   # the mark before the line's start, 1 mm of space between them
@@ -112,6 +114,10 @@ def add_mark(store: Store, copy: int, item: Item, page: int, x: float, y: float,
         dist = math.hypot(dx, dy) or 1.0
         back = MARK_RADIUS_MM + SEGMENT_GAP_MM
         x, y = segment[0] - dx / dist * back, segment[1] - dy / dist * back
+    if within is not None:
+        left, top, right, bottom = within
+        x = min(max(x, left + MARK_RADIUS_MM), right - MARK_RADIUS_MM)
+        y = min(max(y, top + MARK_RADIUS_MM), bottom - MARK_RADIUS_MM)
     ends = tuple(round(v, 2) for v in segment) if segment is not None else (None,) * 4
     with store.db:
         mark_id = store.db.execute(

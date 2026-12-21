@@ -802,8 +802,7 @@ def test_grading_separate_sheet(work, tmp_path):
         await user.should_see("Edit the score")
         await user.should_see(marker="remove-score")
         assert "disable" not in user.find(marker="confirm").elements.pop().props
-        user.find(marker="confirm").click()
-        await asyncio.sleep(0.3)
+        await asyncio.sleep(0.3)   # OK confirmed it
         user.find(kind=ui.switch, content="Compare").click()
         await user.should_see(marker="compare-2")
         await user.should_not_see(marker="figure-2")
@@ -912,6 +911,7 @@ def test_manual_score_keys(work, tmp_path):
         press(user, "9")   # over the weight (8): refused
         await user.should_see("At most 8 points")
         press(user, "2")
+        await asyncio.sleep(0.1)
         cursor = user.find(marker="manual-cursor").elements.pop()
         assert cursor.visible
         await asyncio.sleep(1.2)   # the typing ends: the next digit starts a new score

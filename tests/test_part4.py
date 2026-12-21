@@ -178,6 +178,11 @@ def test_dragged_mark_has_a_dashed_segment(store, tmp_path):
     assert dashed
     g.delete_mark(store, mid)
     assert all(m["id"] != mid for m in g.marks_of(store, 3, q))
+    # a drag begun at the right edge of the answer image, leftwards: the mark would be past the edge, kept inside
+    mid = g.add_mark(store, 3, q, 1, 0, 0, "X", segment=(194, 158, 145, 171), within=(13.5, 139.4, 196.5, 197.4))
+    row = next(m for m in g.marks_of(store, 3, q) if m["id"] == mid)
+    assert (row["x"], row["x1"]) == (194.7, 194)   # 196.5 - 1.8 mm; the line where it was drawn
+    g.delete_mark(store, mid)
 
 
 def test_inline_comment_has_a_background_as_big_as_its_text(store):

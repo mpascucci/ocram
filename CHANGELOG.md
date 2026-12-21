@@ -7,6 +7,7 @@ What changed in each release, from the user's point of view. The version is the 
 ## 0.2.0 (2026-12-21)
 
 - Grading: dragging to draw an error line now behaves the same every time, including a release outside the answer.
+- Grading: a mark made near the edge of an answer stays on it, instead of counting out of sight.
 - Grading: the manual score can be typed from the keyboard. OK also confirms the answer, reopening edits the score, and a button removes it.
 - Printing: choice of one-sided or two-sided copies.
 - Import: the parts of a question are more often kept together.

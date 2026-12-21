@@ -47,6 +47,10 @@ class View:
     def to_px(self, x: float, y: float) -> tuple[float, float]:
         return (x - self.x) * PX_PER_MM, (y - self.sy) * PX_PER_MM
 
+    def bounds(self) -> tuple[float, float, float, float]:
+        """The part of the page shown: left, top, right, bottom (mm)."""
+        return self.x, self.sy, self.x + self.w, self.sy + self.sh
+
 
 MC_X_MM = 18.0       # the bubbles of a multiple choice are shown across the page, from this margin...
 MC_PAD_X_MM = 4.0    # ...or this far from the outermost bubble, if that is closer to the page's edge
