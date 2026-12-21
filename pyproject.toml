@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ocram"
-version = "0.1.0"
+version = "0.2.0"
 description = "Exams with offline optical reading: generate, print, scan, read and grade, all locally"
 requires-python = ">=3.11"
 license = "AGPL-3.0-or-later"
