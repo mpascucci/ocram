@@ -169,7 +169,8 @@ def fill_answers(w: Writer, layout: Layout, solutions: dict[tuple[str, str], lis
 
     # open answers: the solution with small mistakes; a few left blank
     for (q, p), texts in solutions.items():
-        areas = [b for b in layout.boxes if b.kind == "answer-area" and (b.question, b.part) == (q, p)]
+        areas = [b for b in layout.boxes if b.kind == "answer-area" and (b.question, b.part) == (q, p)
+                 and b.label != "separate"]   # answered on a separate sheet: nothing is written on the page
         if rng.random() < 0.1:
             continue
         lines = texts if len(texts) == len(areas) else ["\n".join(texts)] + [""] * (len(areas) - 1)

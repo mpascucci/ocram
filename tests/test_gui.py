@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 from nicegui import ui
+from nicegui.events import GenericEventArguments
 from nicegui.testing.user_interaction import UserInteraction
 from nicegui.testing.user_simulation import user_simulation
 
@@ -798,7 +799,8 @@ def test_grading_separate_sheet(work, tmp_path):
         await user.should_see("Manual score: Q10, copy 2")
         user.find(marker="manual-slider").elements.pop().set_value(1)
         user.find(kind=ui.button, content="OK").click()
-        await user.should_see("Remove the score")
+        await user.should_see("Edit the score")
+        await user.should_see(marker="remove-score")
         assert "disable" not in user.find(marker="confirm").elements.pop().props
         user.find(marker="confirm").click()
         await asyncio.sleep(0.3)
@@ -812,7 +814,7 @@ def test_grading_separate_sheet(work, tmp_path):
 
 def test_grading_manual_score(work, tmp_path):
     """The manual score button: its dialog sets the score (the lock in place of the bar, 0 points
-    off), X marks are refused meanwhile; clicked again, the score is removed."""
+    off), X marks are refused meanwhile; clicked again, the dialog edits it, and Remove score drops it."""
     folder = copy_exam(work, tmp_path)
     sql = "SELECT * FROM marks WHERE copy = 2 AND question = '2' AND source = 'manual'"
     before = len(query(folder, sql))
@@ -830,7 +832,10 @@ def test_grading_manual_score(work, tmp_path):
         image = sorted(user.find(ui.interactive_image).elements, key=lambda e: e.id)[0]
         UserInteraction(user, {image}, None).trigger("mouse", {"type": "click", "image_x": 300, "image_y": 60})
         await user.should_see("Manual score: no marks")
-        user.find(marker="manual").click()                 # off: the marks count again
+        user.find(marker="manual").click()                 # edited: the score given, not removed
+        await user.should_see("Manual score: Q2, copy 2")
+        assert user.find(marker="manual-slider").elements.pop().value == 5.25
+        user.find(kind=ui.button, content="Remove score").click()   # the marks count again
         await user.should_see("errors")
     run_gui(folder, scenario)
     assert len(query(folder, sql)) == before
@@ -863,29 +868,66 @@ def test_grading_tablet_view(work, tmp_path):
 
 
 def test_drag_places_a_mark_with_a_segment(work, tmp_path):
-    """Press, drag and release with the X tool: one mark before the segment's start (and the click that follows a
-    drag places nothing more); a press and release at the same place is a plain click. The image is not
-    rebuilt by a mark (its overlay is drawn again in place: no flicker)."""
+    """A drag with the X tool (the page's script sends it as omr_drag): one mark before the segment's start; a
+    click is a plain mark. The image is not rebuilt by a mark (its overlay is drawn again in place: no flicker)."""
     work = copy_exam(work, tmp_path)   # its own copy, students confirmed
-    sql ="SELECT x1, y1, x2, y2 FROM marks WHERE copy = 2 AND question = '2' AND source = 'manual'"
+    sql ="SELECT x, x1, y1, x2, y2 FROM marks WHERE copy = 2 AND question = '2' AND source = 'manual'"
     before = len(query(work, sql))
 
     async def scenario(user):
         await user.open("/grade?item=2&copy=2")
         set_tool(user, "X")
         image = sorted(user.find(ui.interactive_image).elements, key=lambda e: e.id)[0]
-        act = UserInteraction(user, {image}, None)
-        for kind, x in (("mousedown", 300), ("mouseup", 500), ("click", 500)):
-            act.trigger("mouse", {"mouse_event_type": kind, "image_x": x, "image_y": 60})
-        await asyncio.sleep(0.6)   # the click that follows a drag is ignored for half a second
+        layout = user.client.layout
+        with layout:   # what the page's script sends for a drag (ghost_script, emitEvent('omr_drag'))
+            for listener in [v for v in layout._event_listeners.values() if v.type == "omr_drag"]:
+                listener.handler(GenericEventArguments(sender=layout, client=user.client, args={
+                    "key": int(image.props["data-stamp"]), "x0": 0.2, "y0": 0.5, "x1": 0.4, "y1": 0.5}))
         assert sorted(user.find(ui.interactive_image).elements, key=lambda e: e.id)[0] is image   # not rebuilt
         assert "<line" in image.content   # the dashed segment, drawn on it in place
-        for kind in ("mousedown", "mouseup", "click"):   # no move: a click
-            act.trigger("mouse", {"mouse_event_type": kind, "image_x": 300, "image_y": 60})
+        click_image(user, 300, 60)
     run_gui(work, scenario)
     rows = query(work, sql)
-    assert len(rows) >= before + 2, rows   # the drag, then the plain click
+    assert len(rows) == before + 2, rows   # the drag, then the plain click
     assert rows[-2]["x1"] is not None and rows[-1]["x1"] is None, rows[-3:]
+    assert rows[-2]["x"] < min(rows[-2]["x1"], rows[-2]["x2"]), rows[-2:]   # dragged rightwards: the mark at its start
+
+
+def test_manual_score_keys(work, tmp_path):
+    """The manual score dialog from the keyboard: a digit or "." types the score (not held to the step, at most the
+    weight), the arrows move it by a step, Home and End, Enter saves; the page's shortcuts are off meanwhile."""
+    work = copy_exam(work, tmp_path)
+    sql = "SELECT score FROM manual_scores WHERE copy = 2 AND question = '2'"
+
+    def press(user, *keys):
+        for key in keys:
+            for keyboard in sorted(user.find(ui.keyboard).elements, key=lambda e: e.id):   # the page's first
+                UserInteraction(user, {keyboard}, None).trigger("key", KEY | {"key": key, "code": key})
+
+    async def scenario(user):
+        await user.open("/grade?item=2&copy=2")
+        press(user, "d")
+        await user.should_see("Manual score: Q2, copy 2")
+        press(user, "x")   # the page's shortcuts: off
+        press(user, "9")   # over the weight (8): refused
+        await user.should_see("At most 8 points")
+        press(user, "2")
+        cursor = user.find(marker="manual-cursor").elements.pop()
+        assert cursor.visible
+        await asyncio.sleep(1.2)   # the typing ends: the next digit starts a new score
+        assert not cursor.visible
+        press(user, "5", ".", "3", "Backspace", "7", "Enter")
+        await user.should_see("5.70 / 8 w.pts")
+        await asyncio.sleep(1.0)
+        assert query(work, "SELECT * FROM answers_done WHERE copy = 2 AND question = '2'")   # OK confirms
+        await user.open("/grade?item=2&copy=2")   # (OK confirmed it and may have moved on)
+        press(user, "d")   # the dialog again, on the score given
+        await user.should_see("Manual score: Q2, copy 2")
+        press(user, "Home", "ArrowRight", "ArrowRight", "ArrowLeft", "Enter")
+        await asyncio.sleep(0.3)
+    run_gui(work, scenario)
+    (row,) = query(work, sql)
+    assert row["score"] in (0.25, 0.5, 1.0), row["score"]   # one step of the precision
 
 
 def test_finger_is_no_tool(work):

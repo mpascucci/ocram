@@ -7,9 +7,8 @@ import functools
 import html
 import json
 import math
-import time
 import zlib
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import nullcontext
 from dataclasses import field
 from pathlib import Path
@@ -163,12 +162,16 @@ TRANSCRIPTION_LANGUAGE: dict[str, str] = {}
 # until the app closes: opening /grade from the header, with no item or copy in the link, comes back to it
 LAST_VIEW: dict = {}
 MARK_COMMENT_DX_MM, MARK_COMMENT_DY_MM = 3.0, 2.0   # Shift+tap with X or ~: the comment box starts this far to the right of the mark and above it
+TYPING_S = 1.0    # manual score dialog: a digit typed this long after the last one starts a new score
+CARET_CSS = """.omr-caret { width: 2px; height: 1.6rem; margin-left: 1px; background: currentColor;
+                             animation: omr-blink 1s step-end infinite; }
+                  @keyframes omr-blink { 50% { opacity: 0; } }"""
 DRAG_MM = 2.0     # a press and release further apart than this (X and ~ tools) trace a dashed segment: a drag, not a tap
 
 
 # the grading page's shortcuts, as listed by H (not while typing in a text box)
 SHORTCUTS = [("1 or x", "X tool: one error"), ("2", "~ tool: half an error"), ("m", "comment tool"),
-             ("e", "erase tool"), ("z, Backspace or Ctrl+Z", "undo the last mark or handwriting"), ("0", "0 points on / off"), ("d", "manual score on / off (not in Compare)"), ("Enter or c", "Confirm on / off"),
+             ("e", "erase tool"), ("z, Backspace or Ctrl+Z", "undo the last mark or handwriting"), ("0", "0 points on / off"), ("d", "manual score: type or edit it (not in Compare)"), ("Enter or c", "Confirm on / off"),
              ("→ or n", "next answer (after the last copy: the next question)"),
              ("← or p", "previous answer (before the first copy: the previous question)"),
              ("Home / End", "first / last answer of this question"),
@@ -698,27 +701,63 @@ def ghost_script(state: dict) -> str:
       for (const type of ['keydown', 'keyup'])
         document.addEventListener(type, e => {{ if (e.key == 'Shift' && lastMove) show(lastMove, e.type == 'keydown'); }});
       document.addEventListener('pointerleave', () => {{ ghost.style.display = 'none'; }});
-      // X and ~: while the button is down and the pointer moves over an answer, the dashed segment
-      // that will be traced (an overlay on the screen, not the SVG: the mark is placed on release)
+      // X and ~: a press on an answer, a move of at least DRAG_MM and a release trace a dashed segment. The browser
+      // alone decides tap or drag, so the preview and the mark always agree: a drag is sent as one event, omr_drag
+      // (its ends as shares of the image, held inside it: a release outside counts), and the click that follows it is
+      // swallowed; a tap stays a click. Not a finger (it scrolls). The preview (an overlay on the screen, not the
+      // SVG) stays until the mark is drawn on the image
       const drag = document.createElement('div');
       drag.style.cssText = 'position: fixed; inset: 0; pointer-events: none; display: none; z-index: 9000';
       drag.innerHTML = '<svg width="100%" height="100%"><line stroke="#d00" stroke-width="2" stroke-dasharray="7 5" /></svg>';
       document.addEventListener('DOMContentLoaded', () => document.body.appendChild(drag));
-      let from = null;
+      let from = null, swallow = false, gesture = 0;
+      const hide = () => {{ drag.style.display = 'none'; }};
+      // the pointer's place, held inside the image
+      const within = (e, r) => [Math.min(Math.max(e.clientX, r.left), r.right), Math.min(Math.max(e.clientY, r.top), r.bottom)];
       document.addEventListener('pointerdown', e => {{
-        from = ['X', '~'].includes(window.omrTool) && e.isPrimary && e.target.closest && e.target.closest('.omr-answer-image')
-               ? [e.clientX, e.clientY] : null;
+        from = null; swallow = false; gesture++; hide();
+        if (!['X', '~'].includes(window.omrTool) || !e.isPrimary || e.button != 0 || e.pointerType == 'touch') return;
+        const box = e.target.closest && e.target.closest('.omr-answer-image[data-stamp]');
+        const img = box && box.querySelector('img');
+        if (!img || !img.naturalWidth) return;
+        const r = img.getBoundingClientRect();
+        from = {{box, img, id: e.pointerId, at: within(e, r), moved: false,
+                 min: {DRAG_MM * PX_PER_MM:.1f} * r.width / img.naturalWidth}};
       }});
       document.addEventListener('pointermove', e => {{
-        if (!from || Math.hypot(e.clientX - from[0], e.clientY - from[1]) < 8) return;
+        if (!from || e.pointerId != from.id) return;
+        const to = within(e, from.img.getBoundingClientRect());
+        if (!from.moved && Math.hypot(to[0] - from.at[0], to[1] - from.at[1]) < from.min) return;
+        from.moved = true;
         ghost.style.display = 'none';   // no mark preview while a segment is drawn
         const line = drag.querySelector('line');
-        line.setAttribute('x1', from[0]); line.setAttribute('y1', from[1]);
-        line.setAttribute('x2', e.clientX); line.setAttribute('y2', e.clientY);
+        line.setAttribute('x1', from.at[0]); line.setAttribute('y1', from.at[1]);
+        line.setAttribute('x2', to[0]); line.setAttribute('y2', to[1]);
         drag.style.display = 'block';
       }});
-      const stop = () => {{ from = null; drag.style.display = 'none'; }};
-      document.addEventListener('pointerup', stop); document.addEventListener('pointercancel', stop);
+      document.addEventListener('pointerup', e => {{
+        if (!from || e.pointerId != from.id) return;
+        const {{box, img, at, min}} = from, r = img.getBoundingClientRect(), to = within(e, r);
+        from = null;
+        if (Math.hypot(to[0] - at[0], to[1] - at[1]) < min) {{ hide(); return; }}   // a tap: its click places the mark
+        swallow = true;
+        emitEvent('omr_drag', {{key: +box.dataset.stamp, x0: (at[0] - r.left) / r.width, y0: (at[1] - r.top) / r.height,
+                               x1: (to[0] - r.left) / r.width, y1: (to[1] - r.top) / r.height}});
+        // until the image changes (the mark drawn) or goes (the answer rebuilt), 2 s at most
+        const before = box.innerHTML, mine = gesture, start = Date.now();
+        const wait = () => {{
+          if (mine != gesture) return;   // a new press: its own preview
+          if (!box.isConnected || box.innerHTML != before || Date.now() - start > 2000) hide();
+          else requestAnimationFrame(wait);
+        }};
+        wait();
+      }});
+      document.addEventListener('pointercancel', () => {{ from = null; hide(); }});
+      // (on the way down to the image, so its own click listeners don't see it)
+      document.addEventListener('click', e => {{
+        if (swallow && e.target.closest && e.target.closest('.omr-answer-image')) {{ e.stopPropagation(); e.preventDefault(); }}
+        swallow = false;
+      }}, true);
     }})();
     </script>"""
 
@@ -1203,21 +1242,99 @@ def copy_button(text) -> ui.button:
         .mark("copy-transcription").tooltip("Copy the transcription to the clipboard")
 
 
-def toggle_manual(copy: int, it: g.Item, after: Callable[[], None]) -> None:
-    """The manual score button (or `d`): off, a dialog asks the score; on, it is removed and
-    the marks count again. `after` redraws."""
+def toggle_manual(copy: int, it: g.Item, after: Callable[[], None], state: dict,
+                  confirm: Callable[[int], Awaitable[None]]) -> None:
+    """The manual score button (or `d`): a dialog asks the score, or edits the one given (slider or keyboard); OK
+    saves it and confirms the answer (`confirm`), Remove score drops it and the marks count again. `after` redraws.
+    While the dialog is open `state["manual_open"]` mutes the page's shortcuts."""
     ui.run_javascript("document.activeElement && document.activeElement.blur()")
     # the item as stored: its weight may have changed since the button was drawn (the slider's maximum)
     it = next(i for i in g.items(db()) if i.key == it.key)
-    if g.manual_score(db(), copy, it) is not None:
-        g.set_manual_score(db(), copy, it, None)
-        after()
-        return
+    given = g.manual_score(db(), copy, it)   # already typed: the dialog edits it
+    typed = {"text": ""}   # a score being typed: saved as typed (not held to the slider's step)
+    listening: list[asyncio.TimerHandle] = []   # typing: digits add to the score until TYPING_S after the last key
 
-    def ok() -> None:
-        g.set_manual_score(db(), copy, it, slider.value)
+    def listen(on: bool) -> None:
+        """The cursor after the score shows while a next digit adds to it; after TYPING_S, one starts a new score."""
+        while listening:
+            listening.pop().cancel()
+        if on:
+            listening.append(asyncio.get_running_loop().call_later(TYPING_S, listen, False))
+        if not cursor.is_deleted:
+            cursor.set_visibility(on)
+
+    def score() -> float:
+        return float(typed["text"]) if typed["text"] else slider.value
+
+    def show() -> None:
+        shown.set_text(typed["text"] or f"{slider.value:g}")
+
+    def put(value: float) -> None:
+        """A score set by a key or the slider: whatever was typed is dropped."""
+        typed["text"] = ""
+        listen(False)
+        slider.set_value(min(max(round(value, 2), 0), it.weight))
+        show()
+
+    def type_key(key: str) -> None:
+        """A digit, the decimal point or Backspace in the typed score: at most the weight, two decimals."""
+        text = typed["text"]
+        if key == "Backspace":
+            if not text:
+                return
+            text = text[:-1]
+        else:
+            char = "." if key == "," else key
+            if not listening:   # a new score
+                text = ""
+            if char == "." and "." in text:
+                return
+            text = char if text == "0" and char != "." else (text or ("0" if char == "." else "")) + char
+            if "." in text and len(text.split(".")[1]) > 2:
+                return
+            if float(text) > it.weight:
+                ui.notify(f"At most {it.weight:g} points", timeout=1500)
+                return
+        typed["text"] = text
+        listen(True)
+        slider.set_value(float(text or 0))
+        show()
+
+    async def on_key(e: events.KeyEventArguments) -> None:
+        if not e.action.keydown or not dialog.value or e.modifiers.ctrl or e.modifiers.meta or e.modifiers.alt:
+            return
+        key = str(e.key.name if hasattr(e.key, "name") else e.key)
+        step = settings.MANUAL_PRECISION[CTX.settings["manual_precision"]]
+        if key in ("ArrowRight", "ArrowUp"):
+            put(score() + step)
+        elif key in ("ArrowLeft", "ArrowDown"):
+            put(score() - step)
+        elif e.action.repeat:
+            return   # a key held down repeats only the arrows
+        elif key in ("Home", "End"):
+            put(it.weight if key == "End" else 0)
+        elif key in ("p", "P"):
+            labels = list(settings.MANUAL_PRECISION)
+            toggle.set_value(labels[(labels.index(toggle.value) + 1) % len(labels)])
+        elif key == "Enter":
+            await ok()
+        elif key == "Backspace" or key in (".", ",") or (len(key) == 1 and key in "0123456789"):
+            type_key(key)
+
+    client = ui.context.client
+
+    def remove() -> None:
+        g.set_manual_score(db(), copy, it, None)
         dialog.close()
-        after()
+        with client.content:
+            after()
+
+    async def ok() -> None:
+        g.set_manual_score(db(), copy, it, score())
+        dialog.close()
+        with client.content:   # not in the dialog, deleted as it closes
+            after()
+            await confirm(copy)
 
     def precision(label: str) -> None:
         """The slider's step: 1, 0.5 or 0.25 (the Precision control, remembered in the user
@@ -1226,26 +1343,40 @@ def toggle_manual(copy: int, it: g.Item, after: Callable[[], None]) -> None:
             remember("manual_precision", label)
         step = settings.MANUAL_PRECISION[label]
         slider.props(f"step={step}")
-        slider.set_value(min(round(slider.value / step) * step, it.weight))
+        put(round(slider.value / step) * step)
     with ui.dialog() as dialog, ui.card().classes("w-[24rem] max-w-full"):
         ui.label(f"Manual score: {it.label}, copy {copy}").classes("text-lg font-bold")
         ui.label("In place of the marks, which stay shown but are not counted until the manual score is "
-                 "turned off.").classes("text-sm text-grey-8")
+                 "removed.").classes("text-sm text-grey-8")
         with ui.row().classes("w-full items-baseline gap-2"):
-            shown = ui.label().classes("text-2xl font-bold text-primary")
+            with ui.row().classes("items-center no-wrap gap-0 self-center"):
+                shown = ui.label().classes("text-2xl font-bold text-primary")
+                cursor = ui.element("div").classes("omr-caret text-primary").mark("manual-cursor")
+                cursor.set_visibility(False)
             ui.label(f"/ {it.weight:g} w.pts").classes("text-grey-8")
             ui.space()
             ui.label("Precision").classes("text-sm text-grey-8")
-            ui.toggle(list(settings.MANUAL_PRECISION), value=CTX.settings["manual_precision"],
-                      on_change=lambda e: precision(e.value)).props("dense no-caps size=sm") \
-                .mark("manual-precision").tooltip("The steps of the score, in weighted points")
+            toggle = ui.toggle(list(settings.MANUAL_PRECISION), value=CTX.settings["manual_precision"],
+                               on_change=lambda e: precision(e.value)).props("dense no-caps size=sm") \
+                .mark("manual-precision")
+            toggle.tooltip("The steps of the score, in weighted points")
         slider = ui.slider(min=0, max=it.weight, step=settings.MANUAL_PRECISION[CTX.settings["manual_precision"]],
-                           value=it.weight).props("snap").mark("manual-slider")
-        shown.bind_text_from(slider, "value", backward=lambda v: f"{v:g}")
+                           value=it.weight if given is None else min(given, it.weight),
+                           on_change=lambda _: show()).props("snap").mark("manual-slider")
+        slider.on("update:model-value", lambda: put(slider.value))   # moved by hand: what was typed is dropped
+        show()
+        ui.label("Keys: type the score · ← → one step · Home / End 0 or full · p precision · Enter OK and confirm · Esc cancel") \
+            .classes("text-xs text-grey-7")
+        ui.keyboard(on_key=on_key)
         with ui.row().classes("w-full"):
+            if given is not None:
+                ui.button("Remove score", on_click=remove).props("flat color=negative") \
+                    .tooltip("The marks count again")
             ui.space()
             ui.button("Cancel", on_click=dialog.close).props("flat")
             ui.button("OK", icon="bolt", on_click=ok).props("color=primary")
+    state["manual_open"] = True
+    dialog.on_value_change(lambda e: state.update(manual_open=e.value))
     open_once(dialog)
 
 
@@ -1340,6 +1471,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     if mode:
         ui.add_css(TOUCH_CSS)
     ui.add_css(NO_SELECT_CSS)
+    ui.add_css(CARET_CSS)
     ui.add_css(ANSWER_HEAD_CSS)
     if mode == "tablet" and (not has_work() or g.grading_blocked(db())):
         # the steps before Grading are done on the PC: this page shows them when they are
@@ -1503,6 +1635,15 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             box.classes(remove="bg-white").style(INFO_DONE)
         else:
             box.classes("bg-white").style(remove=INFO_DONE)
+
+    async def confirm_manual(copy: int) -> None:
+        """A manual score given (the dialog's OK): the answer is confirmed, as with Confirm."""
+        state["copy"] = copy
+        if state["compare"]:
+            g.set_done(db(), copy, state["item"])
+            redraw(copy)
+        else:
+            await set_done(True)
 
     async def set_done(done: bool) -> None:
         """The Confirm button (or Enter or `c`): marked done, the next answer opens if the footer's
@@ -1734,7 +1875,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                         .mark("open-copy").tooltip("Open the whole copy as scanned, in your PDF viewer")
                 # icons only, to fit any window width (the tooltips say what they are)
                 bookmark_button(copy, it, big, "bookmark")
-                ui.button("" if mode else "Manual score", icon="bolt", on_click=lambda: toggle_manual(copy, it, refresh_answer)) \
+                ui.button("" if mode else "Manual score", icon="bolt",
+                          on_click=lambda: toggle_manual(copy, it, refresh_answer, state, confirm_manual)) \
                     .props(("unelevated color=primary" if manual is not None else "outline color=grey-8") + big) \
                     .classes("omr-resp").mark("manual").tooltip("Type the score of this answer, in place of the marks (d)")
                 if not it.separate:   # on a separate sheet: 0 is a manual score
@@ -1960,7 +2102,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     # (the wrapper is as large as the image: the live comment box is placed in it, in %)
                     with ui.element("div").classes("relative").style(f"width: {view.w * px_per_mm:.0f}px"):
                         image = ui.interactive_image(media(view.shown), content=svg_overlay(view, marks, comments, hands),
-                                                     on_mouse=on_click, events=["click", "mousedown", "mouseup"], sanitize=False
+                                                     on_mouse=on_click, sanitize=False
                                                      ).classes("omr-answer-image border cursor-crosshair").style(
                                                          f"width: {view.w * px_per_mm:.0f}px")
                     stampable(image, copy, it, view)
@@ -2021,7 +2163,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
 
     def separate_panel(store, copy: int, it: g.Item) -> None:
         """An answer on a separate sheet: no image; its manual score (or none yet) and the button
-        that types it (or removes it, as the Manual score button)."""
+        that types or edits it (as the Manual score button)."""
         manual = g.manual_score(store, copy, it)
         with ui.card().classes("w-full max-w-2xl").props("flat bordered").mark("separate-sheet"):
             with ui.row().classes("items-center gap-3 no-wrap"):
@@ -2035,9 +2177,15 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     ui.label("No score yet").classes("text-grey-7")
                 else:
                     ui.label(f"{manual:g} / {it.weight:g} w.pts").classes("text-xl font-bold text-primary")
-                ui.button("Type the score" if manual is None else "Remove the score", icon="bolt",
-                          on_click=lambda: toggle_manual(copy, it, refresh_answer)) \
+                ui.button("Type the score" if manual is None else "Edit the score", icon="bolt",
+                          on_click=lambda: toggle_manual(copy, it, refresh_answer, state, confirm_manual)) \
                     .props("outline color=primary").tooltip("The manual score (d)")
+                if manual is not None:
+                    def remove() -> None:
+                        g.set_manual_score(db(), copy, it, None)   # no longer confirmed either
+                        refresh_answer()
+                    ui.button("Remove the score", icon="delete", on_click=remove) \
+                        .props("outline color=negative").mark("remove-score")
 
     def highlighted(it: g.Item, tbox: ui.textarea, tall: bool = False) -> Callable[[], None]:
         """Syntax highlighting for a transcription box: a CodeMirror twin of `tbox`, shown in its place while the
@@ -2087,7 +2235,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             with ui.element("div").classes("min-w-0").style("max-width: 100%; overflow: auto; max-height: calc(100vh - 16rem)"):
                 with ui.element("div").classes("relative").style(f"width: {view.w * px_per_mm:.0f}px; max-width: 100%"):
                     image = ui.interactive_image(media(view.shown), content=svg_overlay(view, marks, comments, hands),
-                                                 on_mouse=on_click, events=["click", "mousedown", "mouseup"], sanitize=False
+                                                 on_mouse=on_click, sanitize=False
                                                  ).classes("omr-answer-image border cursor-crosshair").style(
                                                      f"width: {view.w * px_per_mm:.0f}px; max-width: 100%")
                 stampable(image, copy, it, view)
@@ -2166,7 +2314,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                     with ui.element("div").classes("relative").style(
                             f"width: {min(view.w, column_mm) * px_per_mm:.0f}px; max-width: 100%"):
                         stampable(ui.interactive_image(media(view.shown), content=svg_overlay(view, marks, comments, hands),
-                                             on_mouse=on_click, events=["click", "mousedown", "mouseup"], sanitize=False
+                                             on_mouse=on_click, sanitize=False
                                              ).classes("omr-answer-image border cursor-crosshair").style(
                                                  f"width: {min(view.w, column_mm) * px_per_mm:.0f}px; max-width: 100%"),
                                   copy, it, view)
@@ -2228,28 +2376,17 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         open_once(dialog)
 
     def image_mouse(copy: int, it: g.Item, view: View):
-        """The mouse handler of an answer's image: a click (a tap) uses the tool there; with the X or ~ tool,
-        a press, drag and release (a stylus stroke) places the mark at the middle of the dashed segment
-        traced from the press to the release (shorter than DRAG_MM: a click)."""
+        """The click handler of an answer's image: a click (a tap) uses the tool there. A drag is not a click
+        (the page's script, ghost_script, sends it as omr_drag: dragged)."""
         def handle(e: events.MouseEventArguments) -> None:
-            host = e.sender.parent_slot.parent
-            if e.type == "mousedown":
-                state["press"] = (e.image_x, e.image_y)
-            elif e.type == "mouseup":
-                start = state.pop("press", None)
-                if start and state["tool"] in ("X", "~") and \
-                        math.hypot(e.image_x - start[0], e.image_y - start[1]) >= DRAG_MM * PX_PER_MM:
-                    state["dragged_at"] = time.monotonic()   # the click that follows a drag is not a tap
-                    use_tool(copy, it, view, *start, host, end=(e.image_x, e.image_y), image=e.sender)
-            elif time.monotonic() - state.get("dragged_at", -9.0) > 0.5:
-                use_tool(copy, it, view, e.image_x, e.image_y, host, shift=e.shift, image=e.sender)
+            use_tool(copy, it, view, e.image_x, e.image_y, e.sender.parent_slot.parent, shift=e.shift, image=e.sender)
         return handle
 
     def use_tool(copy: int, it: g.Item, view: View, px: float, py: float, host=None,
                  end: tuple[float, float] | None = None, shift: bool = False, image=None) -> None:
         """A tap on an answer at (px, py) of its image, in Grading or Compare: the chosen tool.
         `host` is the element holding the image (the live comment box goes in it). `end`: where a drag
-        from (px, py) was released (X and ~: a dashed segment, the mark at its middle)."""
+        from (px, py) was released (X and ~: a dashed segment, the mark just before its start)."""
         x, y = view.to_page(px, py)
         close_gap_bar()   # a bar left open by an earlier click: any click closes it
         zero = g.is_zero(db(), copy, it)
@@ -2260,7 +2397,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
             return
         if state["tool"] in ("X", "~"):
             if g.manual_score(db(), copy, it) is not None:
-                ui.notify("Manual score: no marks (turn it off to mark)", timeout=1500)
+                ui.notify("Manual score: no marks (remove it to mark)", timeout=1500)
                 return
             segment = (x, y, *view.to_page(*end)) if end is not None else None
             done(("mark", g.add_mark(db(), copy, it, view.page, x, y, state["tool"], segment)))
@@ -2420,6 +2557,19 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
     if mode:
         ui.on("omr_stamp", stamped)
 
+    def dragged(e) -> None:
+        """A drag on an answer with the X or ~ tool (JS: omr_drag, ghost_script), in Grading or Compare: the mark
+        and its dashed segment."""
+        a = e.args
+        found = stamps.get(a.get("key"))
+        if not found or state["tool"] not in ("X", "~") or state.get("locked"):
+            return
+        copy, it, view, image = found
+        state["copy"] = copy
+        w, h = view.w * PX_PER_MM, view.sh * PX_PER_MM
+        use_tool(copy, it, view, a["x0"] * w, a["y0"] * h, end=(a["x1"] * w, a["y1"] * h), image=image)
+    ui.on("omr_drag", dragged)
+
     def compare_view(store, it: g.Item, cs: list[int]) -> None:
         """Compare: the item's answer in every copy (Hide confirmed doesn't apply), one below the
         other, graded there with the same tools; each copy's line: open it alone, its life bar,
@@ -2496,7 +2646,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                                 ui.tooltip(warning)
                         ui.space()
                         bookmark_button(c, it, "dense" + big, f"bookmark-{c}")
-                        ui.button(icon="bolt", on_click=lambda: toggle_manual(c, it, lambda: redraw(c))) \
+                        ui.button(icon="bolt", on_click=lambda: toggle_manual(c, it, lambda: redraw(c), state, confirm_manual)) \
                             .props(("unelevated color=primary" if manual is not None else "outline color=grey-8")
                                    + " dense" + big).mark(f"manual-{c}") \
                             .tooltip("Type the score of this answer, in place of the marks")
@@ -2674,7 +2824,8 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
         open_once(dialog)
 
     async def on_key(e: events.KeyEventArguments) -> None:
-        if not e.action.keydown or state.get("shortcuts_open") or state.get("locked") or client.id in PAUSED:
+        if not e.action.keydown or state.get("shortcuts_open") or state.get("manual_open") or state.get("locked") \
+                or client.id in PAUSED:
             return
         key = str(e.key.name if hasattr(e.key, "name") else e.key)
         if e.action.repeat and not key.startswith("Arrow"):
@@ -2699,7 +2850,7 @@ def grade_page(item: str = "", copy: int = 0, touch: int = 0) -> None:
                 and g.manual_score(db(), state["copy"], state["item"]) is None:
             set_zero(not g.is_zero(db(), state["copy"], state["item"]))
         elif key == "d" and state["copy"] is not None and not state["compare"]:   # in Compare: which answer?
-            toggle_manual(state["copy"], state["item"], refresh_answer)
+            toggle_manual(state["copy"], state["item"], refresh_answer, state, confirm_manual)
         elif (key == "c" or e.key.enter) and state.get("done_button"):
             # (ignored while typing in a comment or transcription box: ui.keyboard's default)
             await set_done(g.answer_status(db(), state["copy"], state["item"]) != "done")
